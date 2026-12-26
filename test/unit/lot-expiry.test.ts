@@ -119,6 +119,7 @@ test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
     renderDailyStockPage({
       kind: 'expiry',
       title: 'Expiry dates of lots',
+      zone: 'America/Edmonton',
       status: 200,
       companies: [{ id: 'c1', name: 'One' }],
       company: 'c1',

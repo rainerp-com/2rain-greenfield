@@ -533,6 +533,7 @@ test('S2 page: will return, already returned, not out and no permission read apa
     targetName: 'Order A',
     unitName: 'U-7',
     unitRole: 'equipment',
+    zone: 'America/Toronto',
     source: 'pickup',
     move: 'complete',
   };
@@ -558,7 +559,7 @@ test('S2 page: will return, already returned, not out and no permission read apa
       returnedByName: 'Kim',
       returnedAt: '2031-03-04T15:00:00Z',
     }),
-    'U-7 was already returned on Visit Order A by Kim at 2031-03-04 15:00 UTC. Confirming records that, as you; nothing is returned again.',
+    'U-7 was already returned on Visit Order A by Kim at 4 March 2031, 10:00. Confirming records that, as you; nothing is returned again.',
   );
   assert.equal(
     line('notOut'),
@@ -587,15 +588,17 @@ test('S2 page: will return, already returned, not out and no permission read apa
       { ...run, outcome: 'returned' },
       'Pickup P-1',
       'Complete',
+      'America/Toronto',
     ),
-    'Returned by Kim at 2031-03-04 15:00 UTC, from Pickup P-1.',
+    'Returned by Kim at 4 March 2031, 10:00, from Pickup P-1.',
   );
   assert.equal(
     linkedStepRunLine(
       { ...run, outcome: 'alreadyReturned' },
       'Pickup P-1',
       'Complete',
+      'America/Toronto',
     ),
-    'Pickup P-1 (Complete) on 2031-03-04 16:00 UTC; already returned by Kim at 2031-03-04 15:00 UTC.',
+    'Pickup P-1 (Complete) on 4 March 2031, 11:00; already returned by Kim at 4 March 2031, 10:00.',
   );
 });

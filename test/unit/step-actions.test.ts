@@ -291,6 +291,7 @@ const names = (kind: StepActionNames['kind'], more = {}): StepActionNames => ({
   target: 'this repair order',
   made: 'Slip',
   typeLabel: 'Repair order',
+  zone: 'America/Toronto',
   ...more,
 });
 const line = {
@@ -311,7 +312,7 @@ test('the person reads what each step does or why it stops, and never a key', ()
   assert.match(says('billLines'), /The draft is not issued\./u);
   assert.match(
     says('clockOut', { clockedInAt: '2031-03-04T09:00:00Z' }),
-    /clocked in since 2031-03-04 09:00 UTC, without a note/u,
+    /clocked in since 4 March 2031, 04:00, without a note/u,
   );
   assert.match(
     stepActionLine({ ...line, outcome: 'permission' }, names('makeSlip')),

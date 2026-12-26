@@ -109,7 +109,7 @@ const STOCK_HELD_MESSAGE =
 export const COSTS_NOT_SEEN =
   'Goods that move are also booked at what they cost, and you may not see costs, so you cannot confirm this. Nothing was changed.';
 const stockClosedSentence = (through: unknown) =>
-  `Stock is closed${typeof through === 'string' ? ` through ${through.slice(0, 10)} ${through.slice(11, 16)} UTC` : ' for that day'}, and this would move goods in the closed time. Nothing was changed. Give a later day where one is asked, or ask whoever closes stock periods to open it.`;
+  `Stock is closed${typeof through === 'string' ? ` through ${through}` : ' for that day'}, and this would move goods in the closed time. Nothing was changed. Give a later day where one is asked, or ask whoever closes stock periods to open it.`;
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
@@ -201,7 +201,7 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (error.name === 'InventoryPostingError') {
     if (details?.missing === 'stockCost') return COSTS_NOT_SEEN;
     if (error.code === 'INVENTORY_PERIOD_CLOSED')
-      return stockClosedSentence(details?.closedThrough);
+      return stockClosedSentence(details?.closedThroughWords);
   }
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;

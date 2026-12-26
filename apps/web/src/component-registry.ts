@@ -6540,7 +6540,7 @@ function taxRates(page: TaxMain): string {
         ),
         version.counts ? 'Yes' : 'No: newer rates took its place',
         escapeHtml(
-          `${whoWords(version.enteredBy, page.principalId)}, ${whenWords(version.enteredAt)}`,
+          `${whoWords(version.enteredBy, page.principalId)}, ${whenWords(version.enteredAt, page.zone)}`,
         ),
       ]);
       return `<section data-tax-code="${escapeHtml(code.code)}"><h3>${escapeHtml(code.code)} · ${escapeHtml(code.label)}${code.active ? '' : ' · not in use'}</h3>${taxTable(['From', 'Rates', 'Last day', 'Counts', 'Entered by'], versions)}<p>${taxLink(page, 'code', 'Enter the rates again', { code: code.code }, code.code)} ${taxLink(page, 'codeName', 'Name, and in use or not', { code: code.code }, code.code)}</p></section>`;
@@ -6657,7 +6657,7 @@ function taxRules(page: TaxMain): string {
         : `from ${one.effectiveFrom}, but a newer rule took its place`,
     ),
     escapeHtml(
-      `${whoWords(one.enteredBy, page.principalId)}, ${whenWords(one.enteredAt)}`,
+      `${whoWords(one.enteredBy, page.principalId)}, ${whenWords(one.enteredAt, page.zone)}`,
     ),
     one.counts && one.until === null
       ? taxLink(
@@ -6796,7 +6796,7 @@ function taxHistory(page: TaxMain): string {
         escapeHtml(TAX_CHANGES[one.action] ?? 'Change'),
         escapeHtml(what),
         escapeHtml(whoWords(one.by, page.principalId)),
-        escapeHtml(whenWords(one.at)),
+        escapeHtml(whenWords(one.at, page.zone)),
       ];
     });
   return rows.length
@@ -11482,7 +11482,7 @@ export function mergedNoticeHtml(
   const name = href
     ? `<a href="${escapeHtml(href)}">${escapeHtml(into.label)}</a>`
     : escapeHtml(into.label);
-  return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
+  return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at, standing.zone ?? null))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
 }
 
 const mergeSideHtml = (
@@ -11568,7 +11568,7 @@ export function recordMergeBody(
       `<p role="alert" data-merge-refused="notFound">${escapeHtml(RECORD_MERGE_REFUSALS.notFound!)}</p>`,
     );
   const from = standing.from.length
-    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at))}</li>`).join('')}</ul>`
+    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at, standing.zone ?? null))}</li>`).join('')}</ul>`
     : '';
   const self = mergeSideHtml(standing.record, link, ask.entityId);
   if (!standing.mayMerge)

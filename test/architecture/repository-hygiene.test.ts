@@ -129,6 +129,7 @@ const suiteDefinitions = [
       'test/unit/company-budget.test.ts',
       'test/unit/company-rule-press.test.ts',
       'test/unit/company-rule.test.ts',
+      'test/unit/company-time.test.ts',
       'test/unit/compile-chain-work.test.ts',
       'test/unit/connector-secrets.test.ts',
       'test/unit/connector-transport.test.ts',

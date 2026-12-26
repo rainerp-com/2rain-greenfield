@@ -1,3 +1,5 @@
+import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import { goodsMarkColumns } from './result-marks.js';
 import { randomUUID } from 'node:crypto';
 
@@ -485,6 +487,14 @@ export async function previewDifference(
   };
   const less = different.some((l) => l.quantity.startsWith('-'));
   const more = different.some((l) => !l.quantity.startsWith('-'));
+  const countedZone = document.countedAt
+    ? await withTrustedRequestTransaction(
+        context.pool,
+        request.context,
+        async (client) =>
+          (await companyAccountHorizon(client, document.company)).zone,
+      )
+    : null;
   const summary = !different.length
     ? 'Nothing is different, so no entry is booked.'
     : opens
@@ -496,7 +506,7 @@ export async function previewDifference(
             `${sums ? sums.in : 'The cost of what was found'} goes from ${account} to Inventory.`,
           preview.withheld && 'The amounts are not shown to you.',
           document.countedAt
-            ? `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`
+            ? `Counted ${companyMomentWords(document.countedAt, countedZone)}, booked on the day you post it.`
             : `Booked on ${preview.day}, the day this document states.`,
         ]
           .filter(Boolean)

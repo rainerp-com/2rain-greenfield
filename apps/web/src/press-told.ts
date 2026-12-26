@@ -15,6 +15,11 @@ export interface ChangedSince {
   readonly zone: string;
 }
 export interface PressToldGateway {
+  /** LOST-SAYS-1: the zone of a company's own calendar, null without one. */
+  zoneOf(
+    view: RequestRuntimeView,
+    company: string | null,
+  ): Promise<string | null>;
   changedSince(
     view: RequestRuntimeView,
     company: string | null,

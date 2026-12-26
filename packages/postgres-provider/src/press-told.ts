@@ -36,6 +36,12 @@ export interface ChangedSince {
   readonly zone: string;
 }
 export interface PressTold {
+  /** LOST-SAYS-1: the zone of a company's own calendar, for the moments a page
+   * tells; null where there is no company, or it has no calendar. */
+  zoneOf(
+    view: RequestRuntimeView,
+    company: string | null,
+  ): Promise<string | null>;
   /** The last press of `operationId` since the revision that was read; else the
    * last change since; null when nothing is known, or it may not be told. */
   changedSince(
@@ -66,6 +72,14 @@ export function createPressTold({
   ) => Promise<StorageTargetPayloadV1 | null>;
 }): PressTold {
   return {
+    async zoneOf(view, company) {
+      if (company === null) return null;
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => (await companyAccountHorizon(client, company)).zone,
+      ).catch(() => null);
+    },
     async changedSince(view, company, record, operationId, revision) {
       const readId = `${record.entityId.replace(':entity.', ':query.')}_get`;
       const get = registeredSemanticQueryFromPinnedView(view, readId);

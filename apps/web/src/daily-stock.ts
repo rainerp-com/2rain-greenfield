@@ -1,3 +1,4 @@
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 /**
  * SHOP-STOCK-1: two pages of daily stock. "Pick list": what is to be taken
  * next, by place, to print. "Expiry dates of lots": what ends within a number
@@ -227,6 +228,8 @@ interface PageHead {
   readonly status: number;
   readonly companies: readonly { readonly id: string; readonly name: string }[];
   readonly company: string;
+  /** LOST-SAYS-1: the zone of that company's own calendar. */
+  readonly zone: string | null;
   readonly owner: boolean;
   /** Why the press just made changed nothing. */
   readonly problem: string | null;
@@ -262,6 +265,8 @@ export type DailyStockPage =
   | PickListShown;
 type Form = Readonly<Record<string, string>>;
 export interface DailyStockContext {
+  /** LOST-SAYS-1: the zone of a company's own calendar. */
+  readonly zoneOf?: (company: string) => Promise<string | null>;
   readonly gateway: DailyStockGateway;
   readonly companies: readonly { readonly id: string; readonly name: string }[];
   readonly hrefOf: (
@@ -447,6 +452,7 @@ async function expiryPage(
     status: problem === null ? 200 : 422,
     companies: context.companies,
     company,
+    zone: (await context.zoneOf?.(company)) ?? null,
     owner: shown.owner,
     problem,
     pasted: problem !== null && form?.act === 'file' ? (form.rows ?? '') : '',
@@ -454,16 +460,15 @@ async function expiryPage(
   };
 }
 
-const atTime = (instant: string) =>
-  `${instant.slice(0, 16).replace('T', ' ')} UTC`;
 /** A unit that is only held may lapse: it is not said to be booked. */
 export const bookedWords = (
   from: string,
   held: { readonly until: string | null } | null,
+  zone: string | null,
 ) =>
   held
-    ? `Only held${held.until ? ` until ${atTime(held.until)}` : ''}, not confirmed; from ${atTime(from)}`
-    : `Booked from ${atTime(from)}`;
+    ? `Only held${held.until ? ` until ${companyMomentWords(held.until, zone)}` : ''}, not confirmed; from ${companyMomentWords(from, zone)}`
+    : `Booked from ${companyMomentWords(from, zone)}`;
 const some = (names: readonly string[]) =>
   names.length > 5
     ? `${names.slice(0, 5).join(', ')} and ${String(names.length - 5)} more`
@@ -551,6 +556,7 @@ async function pickPage(
     status: problem === null ? 200 : 422,
     companies: context.companies,
     company,
+    zone: (await context.zoneOf?.(company)) ?? null,
     owner: shown.owner,
     problem,
   };

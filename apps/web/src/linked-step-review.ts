@@ -1,3 +1,4 @@
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import type {
   LinkedActionReviewLine,
   LinkedMoveReviewLine,
@@ -20,12 +21,12 @@ import { listWholeness } from '../../../packages/customization/src/step-list-wor
  * linked step, and any record type such a step lands on. Read-only; the engine
  * stays the authority and the writer re-checks at confirm.
  */
-const minute = (instant: string | null | undefined) =>
-  instant ? `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC` : '';
+const minute = (instant: string | null | undefined, zone?: string | null) =>
+  instant ? companyMomentWords(instant, zone ?? null) : '';
 
 /** The same instant where a time is asked too: in the zone it is typed in. */
 const inZone = (instant: string | null | undefined, zone: string | null) =>
-  instant && zone ? `${zoned(instant, zone)} (${zone})` : minute(instant);
+  instant && zone ? `${zoned(instant, zone)} (${zone})` : minute(instant, zone);
 
 /** The names a line needs, resolved under the viewer's own reads. */
 export interface LinkedStepNames {
@@ -64,6 +65,8 @@ export interface LinkedStepNames {
   };
   /** The booking's own sentence for why this step is refused. */
   readonly refused?: string;
+  /** LOST-SAYS-1: the zone of the company's calendar. */
+  readonly zone?: string | null;
 }
 
 const targetRef = (names: LinkedStepNames) =>
@@ -139,13 +142,13 @@ export function linkedStepLine(
     case 'return':
       return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)} (all of it that is out), recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}`;
     case 'alreadyReturned':
-      return `${cap(unitRef(names))} was already returned on ${targetRef(names)} by ${line.returnedByName ?? 'someone'} at ${minute(line.returnedAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is returned again.`;
+      return `${cap(unitRef(names))} was already returned on ${targetRef(names)} by ${line.returnedByName ?? 'someone'} at ${minute(line.returnedAt, names.zone)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is returned again.`;
     case 'notOut':
       return `${cap(unitRef(names))} isn't out on ${targetRef(names)} yet, so there is nothing to return.`;
     case 'handOver':
       return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}${names.unsigned ? ` On ${targetRef(names)}, ${names.unsigned}` : ''}`;
     case 'alreadyOut':
-      return `${cap(unitRef(names))} was already handed over on ${targetRef(names)} by ${line.handedOverByName ?? 'someone'} at ${minute(line.handedOverAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is handed over again.`;
+      return `${cap(unitRef(names))} was already handed over on ${targetRef(names)} by ${line.handedOverByName ?? 'someone'} at ${minute(line.handedOverAt, names.zone)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is handed over again.`;
     case 'notRecorded':
       // The engine allows Return on an in-use booking (booking.fulfilment
       // `return` needs state inUse), so this is a way forward, not a dead end.
@@ -167,11 +170,11 @@ export function linkedStepLine(
     case 'notStarted':
       if (line.moment)
         return `The booking on ${targetRef(names)} starts at ${inZone(line.agreed?.start, line.moment.zone)}, so ${unitRef(names)} cannot have been handed over before then. Enter the time it really left below.`;
-      return `The booking on ${targetRef(names)} starts at ${minute(line.agreed?.start)}; it can't be handed over before then.`;
+      return `The booking on ${targetRef(names)} starts at ${minute(line.agreed?.start, names.zone)}; it can't be handed over before then.`;
     case 'ended':
       if (line.moment && line.moment.lateDays !== null)
         return `The booked hours on ${targetRef(names)} ended at ${inZone(line.agreed?.end, line.moment.zone)}, and ${line.moment.stated ? 'the time you entered is' : 'it is now'} later than that. If ${unitRef(names)} left within those hours, enter the time it really left below. If it did not, change the booking's hours on the ${names.target.toLowerCase()} first.`;
-      return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end)}; change the booking's hours on the ${names.target.toLowerCase()} before handing over.`;
+      return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end, names.zone)}; change the booking's hours on the ${names.target.toLowerCase()} before handing over.`;
     case 'permission':
       return `You can't ${returning ? 'return' : 'hand over'} on ${names.target.toLowerCase()}s.`;
     case 'tryAgain':
@@ -388,21 +391,23 @@ export function linkedStepRunLine(
   source: string,
   /** The move's own label on A ("Complete"). */
   move: string,
+  /** LOST-SAYS-1: the zone of the company's calendar. */
+  zone: string | null = null,
 ): string {
   const by = ` by ${run.handedOverByName ?? 'someone'}`;
   // HIRE-CORRECT-1: it stands in its history, and no longer counts.
   const undone = run.takenBackAt
-    ? `. That was taken back at ${minute(run.takenBackAt)}: it never happened.`
+    ? `. That was taken back at ${minute(run.takenBackAt, zone)}: it never happened.`
     : '.';
   switch (run.outcome) {
     case 'handedOver':
-      return `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}${undone}`;
+      return `Handed over${by} at ${minute(run.handedOverAt, zone)}, from ${source}${undone}`;
     case 'returned':
-      return `Returned${by} at ${minute(run.handedOverAt)}, from ${source}${undone}`;
+      return `Returned${by} at ${minute(run.handedOverAt, zone)}, from ${source}${undone}`;
     case 'alreadyReturned':
-      return `${source} (${move}) on ${minute(run.createdAt)}; already returned${by} at ${minute(run.handedOverAt)}${undone}`;
+      return `${source} (${move}) on ${minute(run.createdAt, zone)}; already returned${by} at ${minute(run.handedOverAt, zone)}${undone}`;
     default:
-      return `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}${undone}`;
+      return `${source} (${move}) on ${minute(run.createdAt, zone)}; already handed over${by} at ${minute(run.handedOverAt, zone)}${undone}`;
   }
 }
 

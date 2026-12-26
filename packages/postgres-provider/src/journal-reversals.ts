@@ -1,3 +1,4 @@
+import { companyAccountHorizon } from './open-item-detail.js';
 import type { Pool, PoolClient } from 'pg';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import {
@@ -134,15 +135,33 @@ export function reversalPressRefused(error: unknown): never {
   throw error;
 }
 
-const tried = (row: Tried) =>
+/** LOST-SAYS-1: the zone of the journal's company, only where a try is told. */
+const tried = async (client: PoolClient, company: string, row: Tried) =>
   row.reason === undefined
     ? {}
     : {
         refused: {
           at: row.triedAt ?? null,
+          zone: (await companyAccountHorizon(client, company)).zone,
           why: reversalRefusalWords(row.reason),
         },
       };
+
+async function eachTried<T extends Tried & { readonly companyId?: string }>(
+  client: PoolClient,
+  journals: readonly T[],
+  company = '',
+) {
+  const told = [];
+  for (const { reason, triedAt, ...journal } of journals)
+    told.push({
+      ...journal,
+      ...(await tried(client, journal.companyId ?? company, {
+        ...(reason !== undefined && { reason, triedAt }),
+      })),
+    });
+  return told;
+}
 
 export interface WaitingReversals {
   readonly total: number;
@@ -174,10 +193,7 @@ export const waitingReversals = async (
   return {
     total: waiting.total,
     totals: waiting.totals,
-    journals: waiting.journals.map(({ reason, triedAt, ...journal }) => ({
-      ...journal,
-      ...tried({ ...(reason !== undefined && { reason, triedAt }) }),
-    })),
+    journals: await eachTried(client, waiting.journals),
   };
 };
 
@@ -229,7 +245,7 @@ export function journalReversalsRead(pool: Pool) {
           reverseOn: found.reverseOn,
           due: found.due,
           byItself: await reversesByItself(client),
-          ...tried(found),
+          ...(await tried(client, company, found)),
         };
       });
     },
@@ -258,10 +274,7 @@ export function journalReversalsRead(pool: Pool) {
           ).rows[0]!;
           return {
             total: due.total,
-            journals: due.journals.map(({ reason, triedAt, ...journal }) => ({
-              ...journal,
-              ...tried({ ...(reason !== undefined && { reason, triedAt }) }),
-            })),
+            journals: await eachTried(client, due.journals, company),
           };
         },
       ),

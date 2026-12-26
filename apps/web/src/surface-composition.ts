@@ -1,3 +1,5 @@
+import type { PressToldGateway } from './press-told.js';
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
 import {
   NOT_SHOWN_FOR_ROLE,
@@ -554,6 +556,8 @@ export interface CompositionData {
   taskJournals?: readonly TaskJournalNotice[] | 'failed';
   /** TASKS-SURVIVE-3: the viewer may edit the record, so may Dismiss. */
   taskJournalMayEdit?: boolean;
+  /** LOST-SAYS-1: the zone of the company's calendar, where one is told. */
+  companyZone?: string | null;
 }
 /** One unfinished Task as the record page shows it. */
 export interface TaskJournalNotice {
@@ -2012,6 +2016,9 @@ export async function loadSurfaceComposition(
           })),
       )
       .catch(() => 'failed' as const);
+    if (data.taskJournals !== 'failed' && data.taskJournals.length)
+      data.companyZone =
+        (await gateways.pressTold?.zoneOf(view, scope)) ?? null;
     if (
       data.taskJournals !== 'failed' &&
       data.taskJournals.some((journal) => !journal.startedByMe)
@@ -3853,6 +3860,7 @@ export function renderCompositionChildren(
         data.taskJournals,
         data.url,
         data.taskJournalMayEdit === true,
+        data.companyZone,
       ),
     );
   if (region !== 'body' && data.approvals?.length) {
@@ -5747,9 +5755,10 @@ async function submitTaskStage(
       const who = journal.startedByMe
         ? 'you'
         : (journal.starterName ?? 'another person');
+      const startedIn = (await gateways.pressTold?.zoneOf(view, scope)) ?? null;
       return taskDocument(
         () =>
-          `<section data-task-dismiss-review><h2>${h(`Dismiss ${journal.label}?`)}</h2><p>Started by ${h(who)} at ${h(journal.startedAt.toISOString().slice(0, 16).replace('T', ' '))} UTC.</p><p>Done, and staying done (nothing is undone): ${list(done)}.</p><p>Will never be done: ${list(journal.uncertain ? remaining.slice(1) : remaining)}.</p>${journal.uncertain ? `<p>${h(remaining[0] ?? '')} may already be done: dismissing checks it by its receipt first and lists it where it belongs.</p>` : ''}<p>What was typed for this task is erased. Its steps cannot be finished afterwards.</p><form method="post" action="${h(url.pathname + url.search)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><input type="hidden" name="taskJournal" value="${h(journal.journalId)}"><button name="taskStage" value="dismissConfirm">Dismiss task</button></form></section>${back}`,
+          `<section data-task-dismiss-review><h2>${h(`Dismiss ${journal.label}?`)}</h2><p>Started by ${h(who)} at ${h(companyMomentWords(journal.startedAt.toISOString(), startedIn))}.</p><p>Done, and staying done (nothing is undone): ${list(done)}.</p><p>Will never be done: ${list(journal.uncertain ? remaining.slice(1) : remaining)}.</p>${journal.uncertain ? `<p>${h(remaining[0] ?? '')} may already be done: dismissing checks it by its receipt first and lists it where it belongs.</p>` : ''}<p>What was typed for this task is erased. Its steps cannot be finished afterwards.</p><form method="post" action="${h(url.pathname + url.search)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><input type="hidden" name="taskJournal" value="${h(journal.journalId)}"><button name="taskStage" value="dismissConfirm">Dismiss task</button></form></section>${back}`,
       );
     }
     const dismissed = await gateways.taskJournal
@@ -9178,6 +9187,7 @@ export function renderTaskJournals(
   journals: readonly TaskJournalNotice[] | 'failed',
   url: string,
   mayEdit: boolean,
+  zone: string | null = null,
 ): string {
   if (journals === 'failed')
     return '<p role="alert" data-task-journal>Unfinished tasks could not be loaded.</p>';
@@ -9186,10 +9196,7 @@ export function renderTaskJournals(
       const who = journal.startedByMe
         ? 'you'
         : (journal.starterName ?? 'another person');
-      const when = journal.startedAt
-        .toISOString()
-        .slice(0, 16)
-        .replace('T', ' ');
+      const when = companyMomentWords(journal.startedAt.toISOString(), zone);
       const list = (labels: readonly string[]) =>
         labels.length ? labels.map((label) => h(label)).join(', ') : 'none';
       const finish = journal.moved
@@ -9207,8 +9214,8 @@ export function renderTaskJournals(
       // BATCH-249E: a refused step says so, with its reason, what stays done
       // and what was not done; starting the Task again is open to everyone.
       if (journal.refusedReason != null)
-        return `<section class="composition-rail__group" data-task-journal-refused data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and was refused at ${h(journal.remaining[0] ?? '')}: ${h(journal.refusedReason)}</p><p>Done, and staying done: ${list(journal.done)}.</p><p>Not done: ${list(journal.remaining)}.</p><p>${journal.startedByMe ? 'Starting it again dismisses this one first.' : 'It does not stop anyone starting it again.'}</p>${finish}${dismiss}</section>`;
-      return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and ${journal.running ? 'is still running. Dismiss is offered if it stays still for two minutes' : 'did not finish'}.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
+        return `<section class="composition-rail__group" data-task-journal-refused data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} and was refused at ${h(journal.remaining[0] ?? '')}: ${h(journal.refusedReason)}</p><p>Done, and staying done: ${list(journal.done)}.</p><p>Not done: ${list(journal.remaining)}.</p><p>${journal.startedByMe ? 'Starting it again dismisses this one first.' : 'It does not stop anyone starting it again.'}</p>${finish}${dismiss}</section>`;
+      return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} and ${journal.running ? 'is still running. Dismiss is offered if it stays still for two minutes' : 'did not finish'}.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
     })
     .join('');
 }
@@ -9429,6 +9436,7 @@ interface CompositionGateways {
   };
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;
+  readonly pressTold?: Pick<PressToldGateway, 'zoneOf'>;
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
@@ -9871,7 +9879,7 @@ function renderLotExpiry(page: LotExpiryShown): string {
         item.yeses
           .map(
             (yes) =>
-              `<tr><td>${h(yes.lot)}</td><td>${h(yes.expires)}</td>${stockFigure(h(yes.quantity))}<td>${h(yes.by ?? 'A person without a name here')}</td><td>${h(yes.at.slice(0, 16).replace('T', ' '))} UTC</td><td>${h(yes.reason)}</td><td>${yes.taken ? h(`${yes.taken} on ${yes.takenOn!}`) : 'Not used'}</td></tr>`,
+              `<tr><td>${h(yes.lot)}</td><td>${h(yes.expires)}</td>${stockFigure(h(yes.quantity))}<td>${h(yes.by ?? 'A person without a name here')}</td><td>${h(companyMomentWords(yes.at, page.zone))}</td><td>${h(yes.reason)}</td><td>${yes.taken ? h(`${yes.taken} on ${yes.takenOn!}`) : 'Not used'}</td></tr>`,
           )
           .join(''),
       )}</section>`
@@ -9882,7 +9890,7 @@ function renderLotExpiry(page: LotExpiryShown): string {
         item.dates
           .map(
             (one) =>
-              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(one.at.slice(0, 16).replace('T', ' '))} UTC</td><td>${h(one.reason ?? '')}</td></tr>`,
+              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(companyMomentWords(one.at, page.zone))}</td><td>${h(one.reason ?? '')}</td></tr>`,
           )
           .join(''),
       )}</details>`
@@ -9921,7 +9929,7 @@ function renderPickList(page: PickListShown): string {
           rows
             .map(
               (row) =>
-                `<tr data-pick-for="${h(row.record.name)}">${stockFigure(`${h(row.take)}${row.unit ? ` ${h(row.unit)}` : ''}`)}<td>${h(row.what)}</td><td>${link(row.record)}${row.record.day ? ` <small>${h(row.record.day)}</small>` : ''}</td>${stockFigure(h(row.here ?? (row.from ? '' : 'Not known')))}${stockFigure(row.short === null ? (row.from ? '' : 'Not known') : row.short === '0' ? '0' : `<strong data-pick-short>${h(row.short)}</strong>`)}<td>${h(row.lots ?? (row.from ? bookedWords(row.from, row.held) : ''))}</td><td aria-label="Tick by hand">☐</td></tr>`,
+                `<tr data-pick-for="${h(row.record.name)}">${stockFigure(`${h(row.take)}${row.unit ? ` ${h(row.unit)}` : ''}`)}<td>${h(row.what)}</td><td>${link(row.record)}${row.record.day ? ` <small>${h(row.record.day)}</small>` : ''}</td>${stockFigure(h(row.here ?? (row.from ? '' : 'Not known')))}${stockFigure(row.short === null ? (row.from ? '' : 'Not known') : row.short === '0' ? '0' : `<strong data-pick-short>${h(row.short)}</strong>`)}<td>${h(row.lots ?? (row.from ? bookedWords(row.from, row.held, page.zone) : ''))}</td><td aria-label="Tick by hand">☐</td></tr>`,
             )
             .join(''),
         )}</section>`,

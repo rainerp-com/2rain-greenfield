@@ -60,13 +60,15 @@ import {
   noteLostCommit,
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
+import { closedThroughWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import {
   recordWriterAttempt,
   writerConnection,
 } from './record-writer-transaction.js';
 import { passesThrough } from './direct-delivery.js';
 import { recordCreations } from './record-creation-occurrences.js';
-import { ExchangeMoveRefused } from './record-holds.js';
+import { asRuntime, ExchangeMoveRefused } from './record-holds.js';
 import {
   givingHosts,
   holdForWaiting,
@@ -6731,10 +6733,26 @@ async function enforcePeriodLock(
   const closedThrough = result.rows[0]!.closedThrough;
   if (closedThrough && Date.parse(effectiveAt) <= closedThrough.getTime()) {
     const lock = closedThrough.toISOString();
+    // LOST-SAYS-1: the day a person reads is the company's own.
+    // Whatever happens to that read, this is still the refusal.
+    const calendar = await asRuntime(client, () =>
+      companyAccountHorizon(client, legalEntityId),
+    ).catch(() => null);
     throw postingError(
       'INVENTORY_PERIOD_CLOSED',
       `effectiveAt ${effectiveAt} is at or before closedThrough ${lock}`,
-      { closedThrough: lock, effectiveAt, legalEntityId },
+      {
+        closedThrough: lock,
+        ...(calendar && {
+          closedThroughWords: closedThroughWords(
+            lock,
+            calendar.zone,
+            calendar.boundary,
+          ),
+        }),
+        effectiveAt,
+        legalEntityId,
+      },
     );
   }
 }

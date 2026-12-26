@@ -4,6 +4,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import { issuedWords } from '../../../packages/runtime/src/step-actions.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -26,6 +27,8 @@ export interface StepActionNames {
   /** The record type it drafts ("Customer invoice"), or null. */
   readonly made: string | null;
   readonly typeLabel: string;
+  /** LOST-SAYS-1: the zone of the company's calendar, for a moment it tells. */
+  readonly zone?: string | null;
   /** STEPS-2: a later step of the list posts what this one makes. */
   readonly postedAfter?: true;
   /** STEPS-2: the pressed action, its record's type, and the actions that lead
@@ -80,8 +83,6 @@ export function setFieldNames(
   };
 }
 
-const minute = (instant: string) =>
-  `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC`;
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** An engine's own refusal in the page's words; never a key or a code. */
@@ -309,6 +310,6 @@ export function stepActionLine(
     case 'clockIn':
       return `This will also clock you in on ${target} when you confirm.`;
     case 'clockOut':
-      return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${minute(line.clockedInAt)}` : ''}, without a note. To add a note, clock out on the record instead.`;
+      return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${companyMomentWords(line.clockedInAt, names.zone ?? null)}` : ''}, without a note. To add a note, clock out on the record instead.`;
   }
 }

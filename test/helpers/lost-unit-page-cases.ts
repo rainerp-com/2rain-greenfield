@@ -34,7 +34,12 @@ async function named(w: LostWorld): Promise<void> {
   );
 }
 /** Stock of the company is closed through this moment. */
-const stockClosed = async (w: LostWorld, through: string | null) =>
+const stockClosed = async (
+  w: LostWorld,
+  through: string | null,
+  /** So many minutes before it. */
+  before = 0,
+) =>
   w.admin.query(
     `UPDATE ${await w.table('inventory_period_lock')} SET ${pg.escapeIdentifier(
       physicalNameFor(
@@ -42,8 +47,18 @@ const stockClosed = async (w: LostWorld, through: string | null) =>
         `${NS}:field.inventory_period_lock_closed_through`,
       ),
     )}=$2 WHERE legal_entity_id=$1`,
-    [w.company, through],
+    [
+      w.company,
+      through && new Date(Date.parse(through) - before * 60_000).toISOString(),
+    ],
   );
+
+/** "3 December 2026" of a day. */
+const dayWords = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(day));
 
 async function pages(
   w: LostWorld,
@@ -200,25 +215,26 @@ export const PAGE_CASES: readonly LostCase[] = [
       const rental = await w.out('Closed', await w.unit('Loader P6'), 10);
       await pages(w, async ({ review, yes }) => {
         const before = await w.stock();
-        await stockClosed(w, new Date(Date.now() + 86_400_000).toISOString());
+        // LOST-SAYS-1: through the end of tomorrow, as the company counts it.
+        await stockClosed(w, await w.instant(`${w.day(2)}T00:00`), 1);
         const refused = await review(rental, 'report_lost');
         await stockClosed(w, null);
         assert.equal(refused.status, 422);
         saysWhy(refused);
-        assert.match(
-          refused.said,
-          /Stock is closed through \d{4}-\d{2}-\d{2}/u,
-        );
+        const closed = `Stock is closed through ${dayWords(w.day(1))}, and this would move goods`;
+        assert.ok(refused.said.includes(closed), refused.said);
+        assert.doesNotMatch(refused.said, /UTC/u);
         assert.deepEqual(await w.stock(), before);
         const done = await yes(rental, await review(rental, 'report_lost'));
         assert.equal(done.status, 200, done.said);
         const lost = await w.stock();
-        await stockClosed(w, new Date(Date.now() + 86_400_000).toISOString());
+        // LOST-SAYS-1: through the end of tomorrow, as the company counts it.
+        await stockClosed(w, await w.instant(`${w.day(2)}T00:00`), 1);
         const undo = await review(rental, 'undo_report_lost');
         await stockClosed(w, null);
         assert.equal(undo.status, 422);
         saysWhy(undo);
-        assert.match(undo.said, /Stock is closed through \d{4}-\d{2}-\d{2}/u);
+        assert.ok(undo.said.includes(closed), undo.said);
         assert.deepEqual(await w.stock(), lost);
       });
     },

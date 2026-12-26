@@ -572,6 +572,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-counts.test.ts',
     'test/unit/lot-expiry.test.ts',
     'test/unit/exchange-asks-words.test.ts',
+    'test/unit/company-time.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
