@@ -12,7 +12,16 @@ Branch `packet/CHARGE-FAST-1` from 610cd3762 (`packet/BATCH-274`). Critical: mig
 | a price rule compiled and its fingerprint made | again for every review | once for each page |
 | statements | 626 | 319 |
 
-@@TIMES@@
+Old code (610cd3762) and new (87c0b6a6d) one after the other on the same quiet machine, one database each, nothing beside it, 26 December. All in ms:
+| Reading | Before | Now |
+|---|---|---|
+| 25 rows (`charge-so-far-possession`), four runs | 613, 664, 572, 624 | 337, 325, 320, 326 |
+| 25 records of 26 weeks (`charge-so-far-periods`), three runs | 1,045, 1,025, 1,042 | 659, 647, 622 |
+| the longest wait of another request there (limit 250) | 51, 47, 46 | 35, 36, 34 |
+| one record's charge alone, median of 36 | 144 | 97 |
+| Generate for one record, median of 12 | 560 | 379 |
+
+The goal of 800 ms is met. The time is 53 % of the old one (median 325 of 618), so a little over the half the title names. In both versions 5 of the 25 long records are worked out whole.
 
 ## What changed
 1. **Migration 0327, bookings.** `booking_usage_owner` is split: what is the same for all records of a question (release, fence, the two queries, the storage plan) and what is asked of EACH record (it is there, its company, both rights of the person, its cursor). The answers of `booking_owner_usage` (0062) and `booking_owner_live` (0293) are one internal text each, for one record and for a page; the public functions keep name, arguments, grants and every refusal. The five parts of the live answer take the operations instead of reading them five times.
