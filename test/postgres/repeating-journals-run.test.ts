@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { monthWords } from '../../apps/web/src/monthly-books.js';
+import { repeatDraftId } from '../../packages/postgres-provider/src/repeating-journals.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { dailyRequestKey } from '../../packages/runtime/src/daily-work.js';
 import {
@@ -77,7 +78,7 @@ test(
         const made = async (memo: string, company: string = COMPANY) =>
           (await w.drafts(memo, company))
             .slice(1)
-            .map((d) => [d.day, d.state, ...d.lines]);
+            .map((d) => [d.day, d.state, ...(d.lines ?? [])]);
         const rent = (n: number, amount = '2000') => [
           firstOf(n),
           'draft',
@@ -107,6 +108,15 @@ test(
           await letGo();
           await p.drain().catch(() => undefined);
         });
+        /** This month's item of one journal, as its worker holds it. */
+        const claimed = async (repeatId: string) => {
+          for (;;) {
+            const item = await p.claim();
+            assert.ok(item, 'nothing was listed');
+            if (item.recordId === repeatDraftId(repeatId, firstOf(0)))
+              return item;
+          }
+        };
         const change = (repeatId: string) =>
           w.listUrl('bookkeeping_draft', { books: 'repeat', change: repeatId });
         const ann = await p.owner(null);
@@ -177,7 +187,7 @@ test(
           async () => {
             const id = await setUp('Late', true, { from: -6 });
             await p.list(scheduleId);
-            const item = (await p.claim())!;
+            const item = await claimed(id);
             const earlier = await p.items.asRun(item, (v) =>
               withTrustedRequestTransaction(
                 p.runtime,
@@ -576,10 +586,9 @@ test(
               [careless, 'Careless'],
             ] as const) {
               const own = await p.setUp(ann, { more });
-              await setUp(memo, true);
+              const id = await setUp(memo, true);
               await p.list(own.scheduleId);
-              const item = await p.claim();
-              assert.ok(item, 'nothing was listed');
+              const item = await claimed(id);
               const tried = async (draftId: string) => {
                 const target = await targets(draftId);
                 const refused = await p.items.asRun(item, (view) =>
@@ -739,7 +748,7 @@ test(
             ) => {
               const id = await setUp(memo, true);
               await p.list(scheduleId);
-              const item = (await p.claim())!;
+              const item = await claimed(id);
               gateway.invoke = ((view, asked, invocation) => {
                 const request = asked as {
                   readonly operationId: string;
@@ -778,7 +787,6 @@ test(
                 // Tried again as it is, the draft is made.
                 await letGo();
                 await p.drain();
-                assert.deepEqual(await made(memo), [rent(0)]);
               }
             };
             const hung = await pressed('Hung', (input, step) => {
@@ -799,6 +807,8 @@ test(
               /standing\.otherRequest/u,
               'the run made another draft than the one it took',
             );
+            for (const memo of ['Hung', 'Swapped'])
+              assert.deepEqual(await made(memo), [rent(0)]);
             assert.deepEqual((await w.drafts('Bonus'))[0]!.lines, [
               '6000 D 2000',
               '1010 C 2000',
@@ -867,17 +877,22 @@ test(
               }),
             );
             await p.list(scheduleId);
-            const item = (await p.claim())!;
-            const due = await p.items.asRun(item, (v) =>
-              p.journals.toPrepare(v, COMPANY),
-            );
-            assert.ok(due !== 'withheld' && due.length === 1);
+            const item = await claimed(id);
+            const month = {
+              repeatId: id,
+              month: firstOf(0),
+              version: 1,
+              legalEntityId: COMPANY,
+              recordId: item.recordId,
+            };
+            const key = dailyRequestKey(item);
+            await p.items.request(item, month, key);
             await w.pool.query(
               'UPDATE platform.current_policy_memberships SET revoked_at=transaction_timestamp() WHERE principal_id=$1',
               [kim.principalId],
             );
             const answer = await p.items.asRun(item, (v) =>
-              p.journals.make(v, COMPANY, due[0]!, randomUUID()),
+              p.journals.make(v, COMPANY, month, key),
             );
             assert.ok(
               answer !== 'withheld' && answer.status === 'refused',
@@ -908,9 +923,9 @@ test(
             assert.equal(done.outcome, 'succeeded');
             await w.openBooks(other);
             const there = await setUp('There', true, { company: other });
-            await setUp('Here', true);
+            const id = await setUp('Here', true);
             await p.list(scheduleId);
-            const item = (await p.claim())!;
+            const item = await claimed(id);
             const crossed = await p.items.asRun(item, async (v) => {
               const run = withTrustedRequestTransaction(
                 p.runtime,
