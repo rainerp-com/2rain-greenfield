@@ -117,7 +117,7 @@
     },
     {
       "name": "role-choices-take-needs-its-tick",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0311_direct_delivery.sql",
       "claim": "The lists alone do not let a person take stock at cost without its reads: only the tick for it does.",
       "original": "          AND (g.permission_id,g.resource_id)=('northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost')",
       "replacement": "          AND g.permission_id IS NOT NULL",
