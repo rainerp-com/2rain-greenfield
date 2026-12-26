@@ -7,3 +7,6 @@
 Until packet/CONTROLS-TRIM-1 is on main the old runner still refuses a failure that a control did not declare: inside the five areas declare the extra test; outside them the entry goes. Once it is on main: merge main and follow the new AGENTS.md.
 QUICK CHECKS BEFORE ANY FULL RUN (joining lanes): types, lint, `regen-shared --check`, architecture, unit, compiler and integration tests, and the database snapshot check. All green on the last tree, with counts, before you write that a batch is ready; no full run starts with one of them red. What the sandbox cannot run (architecture tests that need a real Docker or a user who is not root) you name one by one: the orchestrator runs exactly those before the full run.
 Do not restart or rework what is already built in batches 270 to 273 for this.
+
+## Never end your turn while something still runs (orchestrator, 26 December 2026)
+Nothing wakes a cloud lane: a run left in the background when you end your turn is lost, and the lane sleeps for good. Three lanes stopped that way tonight with their gates unfilled. Wait in the foreground, in pieces of at most ten minutes, until every run has ended and its result stands in the record. Only then set the Status and push. If you cannot finish, write what is still open in the record and push that.
