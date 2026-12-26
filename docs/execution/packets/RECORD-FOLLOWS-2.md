@@ -1,6 +1,6 @@
 # RECORD-FOLLOWS-2 — One list of jobs for delivery and collection: two rules on one record type
 
-Status: BUILDING
+Status: BUILDING (code final; waits for the review)
 CI tier: pending full
 Branch `packet/RECORD-FOLLOWS-2` from 2d55460ef (batches 271 to 274 joined). Critical by content: records, bookings. No permission, grant, role, account or tax rule. Migration 0327, operation reader 240, shards 595 and 596 (provisional). No question to the owner.
 
@@ -32,7 +32,16 @@ Into a date: the day of the wall time it was typed as. Into a date with a time, 
 Hours typed only in Hold and kept on no date of the record. A stop of the charge before the return: its day is a booking's event, not its end. The press "Exchange" of a booking makes no record by itself. A button that copies lines writes no choice. A day worked out from a booked date.
 
 ## Controls (`test/evidence/RECORD-FOLLOWS-2.expected-red.json`)
-`pairs-booking-leaves-nothing-behind`: bookings, the only one of the five areas it touches. The 622 older controls on the changed files still find their text once.
+`pairs-booking-leaves-nothing-behind`: bookings, the only one of the five areas it touches. Red with its four tests and restored. The 682 older controls on the changed files find their text once; 19 of them name functions that 0327 states again and point there now, and `clock-fix-credit-waits-in-worker` has its new text. Those were not run red again.
+
+## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
+- Types, the production build, lint and format of the changed files, `regen-shared --check`, shards packed (596): green.
+- PostgreSQL, own: `record-pairs` 7, `record-pairs-booked` 5: all pass.
+- PostgreSQL, neighbours, all pass: record-follows 9, -people 5, -steps 5, -doors 5, -billed 1, -posting 1, -clicks 5 (Chromium); batch-274-line-leaves 4, -followed-plan 1; hire-dates 6; hire-corrections-dates 1; booked-stages-lock 6; many-makers 14, -linked 12; company-rule-two-buttons 1; made-totals 3; role-choices 12; staff-finished-goods-closed 1; customer-link-days 10.
+- Unit, compiler and integration: every file ran, some before the last small commits; the files those touch ran again. All pass but `new-change-kind` (one of six), red at 2d55460ef too: its script looks for text that batch 274 moved.
+- Architecture: red here are three of `dependency-boundaries` and one of `repository-hygiene` (they need Docker), two of `test-lock-observability` (a user who is not root), and two more of it, "each derived container-bearing entry point" and "the matrix downgrades only after its last": the first is red at 2d55460ef too, the second gives the same reason (`test:unit:core:4`) and was not run there.
+- Database picture: three functions changed. This sandbox sorts functions of one name in another order than the file, so only those three texts were taken over; all rows are the same.
+- Not run: the whole matrix, `check:language-coverage`, the other PostgreSQL files, a click through Customize's form in a browser (the form is tested by its posts), a live company that goes from one rule to two by an upgrade (its stored row is tested, D in `record-pairs`).
 ## Filed
 - Two rules of one type both say "The two are two record types: each has a list of its own"; the sentence after it names the others in the same list.
 - The list of the jobs is sorted by day and driver as every list is; nothing was built for it.
