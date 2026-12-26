@@ -64,7 +64,7 @@ export const TWO_ACCOUNT_STEPS: readonly Step[] = [
       const { also, rhythm, slot, early, ...rest } = ruleChoice({
         name: 'Delivery',
         unit: 'atStart',
-        schedule: 'end',
+        schedule: 'days28',
         invoice: { target: entity(INVOICE), roleId: OTHER_INCOME },
       });
       void [also, rhythm, slot, early];
