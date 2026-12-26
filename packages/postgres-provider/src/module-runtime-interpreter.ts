@@ -92,6 +92,7 @@ import {
   requireCollectedUnchanged,
   requireNotInvoiced,
   standsOnInvoice,
+  standsOnIssued,
 } from './docgen-invoiced-guard.js';
 import {
   refuseBilledMove,
@@ -6850,6 +6851,8 @@ function formerEvidenceOf(
 
 interface StartingFill {
   readonly allowed: boolean;
+  /** A decided change is written: no amount is added to what was approved. */
+  readonly staged?: true;
   /** Set when a value was filled into a saved record. */
   made: boolean;
 }
@@ -6877,7 +6880,7 @@ async function fillingWhatMayChange<T>(
   // Review B3: a decided change is written as it was read and approved, and
   // nothing is added to it.
   if (stagedChangeApplication.getStore())
-    return accept({ allowed: false, made: false });
+    return accept({ allowed: false, staged: true, made: false });
   const fill: StartingFill = { allowed: true, made: false };
   await client.query('SAVEPOINT starting_values');
   let done: T;
@@ -7031,7 +7034,7 @@ async function resolveStartingValues(
       // It is also put right where it was left behind: the value was edited
       // while the rule was off, or by an older release.
       let basis = basisOfTyped(rule, old, current);
-      if (own && fill?.allowed !== false) {
+      if (own && (fill?.allowed !== false || fill.staged)) {
         const changed = [rule.sourceFieldId, rule.atLeastFieldId].some(
           (id) =>
             id !== undefined &&
@@ -7039,30 +7042,25 @@ async function resolveStartingValues(
         );
         if (!changed) basis = keepSince(basis, old[basisFieldId]);
         else {
-          // An answer the owner's table cannot give stops nobody here.
-          const now = await readStartingValue(
+          const said = await sinceSaid(
             client,
             storage,
             entity,
             rule,
             input,
-            update,
-            false,
             own,
-          ).catch((error: unknown) => {
-            if (error instanceof StartingValueRefusal) return null;
-            throw error;
-          });
-          if (now && !sameStartingValue(now.value, current))
-            basis = sinceThen(basis, now, current as StartingValue['value']);
-          else if (now?.value != null) {
-            // Typed in, or changed back: it is what the cost makes.
-            basis = now.basis;
-            patch[referenceValueFieldId] = now.value;
-          }
-          if (!sameStartingValue(basis, old[basisFieldId] ?? null)) {
+            basis,
+            current,
+            fill?.staged === true,
+          );
+          if (
+            !sameStartingValue(
+              said[basisFieldId] ?? null,
+              old[basisFieldId] ?? null,
+            )
+          ) {
             if (fill) fill.made = true;
-            patch[basisFieldId] = basis;
+            Object.assign(patch, said);
           }
           continue;
         }
@@ -7082,7 +7080,15 @@ async function resolveStartingValues(
     const follows =
       current === null ||
       (old && kept !== null && sameStartingValue(current, kept));
-    if (follows && !(await fillable())) {
+    // MARKUP-1 (B1): emptied by the person in this very write: it is worked out
+    // again wherever they may write it, on a drafted bill too, or the write is
+    // refused. Left blank it would come off that bill.
+    const emptied =
+      current === null &&
+      old?.[fieldId] != null &&
+      Object.hasOwn(input.patch, fieldId) &&
+      !fill?.staged;
+    if (follows && !emptied && !(await fillable())) {
       // Emptied by the person all the same: nothing is left to explain.
       if (current === null && old?.[fieldId] != null) {
         patch[basisFieldId] = null;
@@ -7151,10 +7157,109 @@ async function resolveStartingValues(
       if (
         fill &&
         follows &&
+        !emptied &&
         !sameStartingValue(patch[fieldId] ?? null, input.patch[fieldId] ?? null)
       )
         fill.made = true;
     }
+  }
+  return { ...input, patch };
+}
+
+/**
+ * MARKUP-1: the evidence of a price whose cost on the same record changed: the
+ * price stays, and what it would be now is said with it, or that it is what
+ * the cost makes again. An answer the owner's table cannot give says nothing.
+ */
+async function sinceSaid(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  own: Readonly<Record<string, ImmutableJsonValue>>,
+  basis: string | null,
+  current: ImmutableJsonValue,
+  staged: boolean,
+): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
+  const now = await readStartingValue(
+    client,
+    storage,
+    entity,
+    rule,
+    input,
+    true,
+    false,
+    own,
+  ).catch((error: unknown) => {
+    if (error instanceof StartingValueRefusal) return null;
+    throw error;
+  });
+  if (now?.value != null && sameStartingValue(now.value, current))
+    return {
+      [rule.basisFieldId]: now.basis,
+      [rule.referenceValueFieldId]: now.value,
+    };
+  return {
+    [rule.basisFieldId]: now
+      ? sinceThen(
+          basis,
+          now,
+          current as StartingValue['value'],
+          staged
+            ? 'agreed'
+            : (await standsOnIssued(client, entity.entityId, input.recordId))
+              ? 'issued'
+              : null,
+        )
+      : basis,
+  };
+}
+
+/**
+ * MARKUP-1 (R5): a cost the line works out from its record, or from its own
+ * lines, changed with no save of the line. The same is said of its price.
+ */
+async function withSinceSaid(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  update: RegisteredRecordOperationDefinition,
+  input: MutationInput,
+  prior: RawRecord,
+): Promise<MutationInput> {
+  const patch = { ...input.patch };
+  const own = { ...prior.values, ...input.patch };
+  for (const rule of startingValues(update.inputContract?.resolvedValues)) {
+    const { fieldId, basisFieldId, sourceFieldId, atLeastFieldId } = rule;
+    const kept = prior.values[basisFieldId] ?? null;
+    if (
+      rule.relationId !== undefined ||
+      ![sourceFieldId, atLeastFieldId].some(
+        (id) =>
+          id !== undefined &&
+          !sameStartingValue(own[id] ?? null, prior.values[id] ?? null),
+      )
+    )
+      continue;
+    const current = prior.values[fieldId] ?? null;
+    // Neither looked up nor typed yet: the next save of it says everything.
+    if (current === null && kept === null) continue;
+    const said = await sinceSaid(
+      client,
+      storage,
+      entity,
+      rule,
+      input,
+      own,
+      current === null
+        ? notTypedOver(kept)
+        : basisOfTyped(rule, prior.values, current),
+      current,
+      false,
+    );
+    if (!sameStartingValue(said[basisFieldId] ?? null, kept))
+      Object.assign(patch, said);
   }
   return { ...input, patch };
 }
@@ -8476,7 +8581,17 @@ async function refreshStoredTotals(
     },
     storage,
     header,
-    { ...derived.input, totalsOnly: true },
+    {
+      ...(await withSinceSaid(
+        client,
+        storage,
+        header,
+        update,
+        derived.input,
+        prior,
+      )),
+      totalsOnly: true,
+    },
     verifying,
     new Set(),
     writeInvariants,
@@ -9728,7 +9843,14 @@ async function rederiveLine(
     { ...request, definition: lineUpdate, input: { recordId, patch: {} } },
     storage,
     line,
-    derived.input,
+    await withSinceSaid(
+      client,
+      storage,
+      line,
+      lineUpdate,
+      derived.input,
+      prior,
+    ),
     verifying,
     new Set(),
     writeInvariants,

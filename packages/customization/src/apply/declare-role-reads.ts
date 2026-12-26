@@ -83,9 +83,7 @@ export function applyRoleReads(
   // Price and mark-up together tell the cost, so the mark-up is hidden from
   // the role with it, and stays so until the company gives it back.
   for (const price of prices.filter((one) => added.includes(one.fieldId))) {
-    // A percentage of the rule itself stands in no record.
-    if (!price.bands) continue;
-    const { entityId } = price.bands;
+    const entityId = price.bands!.entityId;
     const at = next.findIndex(
       (one) => one.roleKey === patch.roleKey && one.entityId === entityId,
     );

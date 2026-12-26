@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "MARKUP-1",
+  "entries": [
+    {
+      "name": "mark-up-moves-by-itself",
+      "claim": "A price nobody touched stays when its cost changes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (old && !moved && !otherwiseMoved && current !== null) {",
+      "replacement": "    if (old && !own && !moved && !otherwiseMoved && current !== null) {",
+      "test": {
+        "files": ["test/postgres/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "the cost changes: the price stays, and the page says what it would be",
+          "expected": "168.75"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-two-currencies-as-one",
+      "claim": "A cost in one currency makes no price in another.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (one && (mine === null || (await of(one)) !== mine))",
+      "replacement": "      if (one && (await of(one)) === '')",
+      "test": {
+        "files": ["test/postgres/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "two currencies are never taken for one",
+          "expected": "120.00"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-comes-off-the-draft",
+      "claim": "A price a person empties on a drafted bill is worked out again, never billed as nothing.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      Object.hasOwn(input.patch, fieldId) &&\n      !fill?.staged;",
+      "replacement": "      Object.hasOwn(input.patch, fieldId) &&\n      fill?.staged === true;",
+      "test": {
+        "files": ["test/postgres/proof2-repair-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof2-repair-stock.test.ts",
+          "name": "a cost changes on a drafted and on an issued bill, up and down",
+          "expected": "it came off the bill"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-taken-twice",
+      "claim": "The percentage is put on the cost once.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "        (100n * 10n ** BigInt(percent.scale) + percent.coefficient),",
+      "replacement": "        (100n * 10n ** BigInt(percent.scale) + 2n * percent.coefficient),",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "so many percent on top of a cost, or off it, rounded once to the cent",
+          "expected": "180"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-tick-on-a-percentage",
+      "claim": "A price made with a percentage of the rule itself, which nobody can hide, is shown to no role without the cost.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "  if (rule.percent !== undefined)\n    return refused(",
+      "replacement": "  if (rule.percent === '')\n    return refused(",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price is shown without its cost only where the mark-up can be hidden",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-cost-worked-out-in-sight",
+      "claim": "A price is not shown without its cost to a role that sees what the cost is worked out from.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "  if (from?.length)",
+      "replacement": "  if (from?.length === 0)",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price is shown without its cost only where the mark-up can be hidden",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-on-an-older-server",
+      "claim": "A server that does not know the new forms refuses the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresMarkedUpValues(revision))",
+      "replacement": "  if (declaresMarkedUpValues(null))",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "only the new forms ask for a newer runtime",
+          "expected": "false"
+        }
+      ]
+    }
+  ]
+}

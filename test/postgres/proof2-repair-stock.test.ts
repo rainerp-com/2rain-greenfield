@@ -40,6 +40,14 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
       'S33 billed at 110.00: the page says 10.00 less, the line 12.00 less, and nothing moves by itself',
       days.cheaperShop,
     );
+    await say(
+      'a cost changes on a drafted and on an issued bill, up and down',
+      days.changedCost,
+    );
+    await say(
+      '0.34 plus 20 % is 0.41 on the line, on the bill and in the books',
+      days.roundedOnce,
+    );
     await say('S34 complete, close, reopen', days.finishing);
     await say('S34 a task is added while Complete is pressed', days.atOnce);
     await say(

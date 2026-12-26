@@ -10,7 +10,10 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
-import { hiddenWith } from '../../packages/canonical-model/src/role-reads.js';
+import {
+  hiddenWith,
+  roleReadsProblem,
+} from '../../packages/canonical-model/src/role-reads.js';
 import {
   MARKED_UP_OPERATION_READER,
   startingValueCopies,
@@ -117,6 +120,7 @@ test('so many percent on top of a cost, or off it, rounded once to the cent', ()
     ['12.5', '0.99', '1.11'],
     ['-10', '120', '108'],
     ['25', '0', '0'],
+    ['25', '0.33', '0.41'],
   ])
     assert.equal(
       startingValueOf(rule(percent!), { source: cost! }).value,
@@ -138,7 +142,7 @@ test('what the price would be now is said beside it, once', () => {
   const said = sinceThen('Cost 120.00 plus 25 %', now, '150');
   assert.equal(
     said,
-    'Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75, 18.75 more than here. Empty this field and save to take that',
+    'Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75, 18.75 more than here. Empty this field and save to take that, as long as it is on no issued bill and not agreed',
   );
   assert.equal(notTypedOver(said), 'Cost 120.00 plus 25 %');
   assert.equal(
@@ -152,6 +156,15 @@ test('what the price would be now is said beside it, once', () => {
   assert.equal(
     sinceThen('a', { value: null, basis: 'Nothing in “Cost”' }, '1'),
     'a. Since then: Nothing in “Cost”',
+  );
+  // Where nobody may empty it, the way is another line, or a credit.
+  assert.equal(
+    sinceThen('a', now, '150', 'issued'),
+    'a. Since then: Cost 135.00 plus 25 %. It is on an issued bill, so it stays at 150.00. Now it would be 168.75, 18.75 more: put the difference on a line of its own if you want to charge it',
+  );
+  assert.match(
+    sinceThen('a', { value: '137.5', basis: 'b' }, '150', 'agreed')!,
+    /It is agreed, so it stays at 150\.00\. Now it would be 137\.50, 12\.50 less: give the difference back with a credit/u,
   );
   assert.equal(keepSince('Cost 120.00 plus 25 %', said), said);
   assert.equal(keepSince('Cost', 'Cost'), 'Cost');
@@ -198,7 +211,8 @@ test('only the new forms ask for a newer runtime', () => {
 });
 
 test('what cannot hold is refused in words', () => {
-  const { percent: _, ...bare } = plus25 as Json;
+  const bare: Json = { ...plus25 };
+  delete bare.percent;
   for (const [change, why] of [
     [bare, /the same as Cost\. Choose a percentage or a mark-up table/u],
     [
@@ -237,7 +251,7 @@ test('what cannot hold is refused in words', () => {
         kind: 'arithmetic',
         operator: 'multiply',
         left: { kind: 'field', fieldId: field(`${COSTS}_price`) },
-        right: { kind: 'field', fieldId: field(`${COSTS}_distance`) },
+        right: { kind: 'decimalLiteral', value: '2' },
       },
     },
   };
@@ -257,18 +271,99 @@ test('hiding the cost hides the price and the note; a mark-up may be shown over 
   const shown = hiddenWith(design, [cost], [plus25.fieldId]);
   assert.ok(!shown.has(plus25.fieldId));
   assert.ok(shown.has(`${plus25.fieldId}_comes_from`));
-  // The tick is drafted for a percentage as for a table.
-  const role = parse(technicianRole(base));
-  const ticked = applied(applied(applied(base, plus25), role), {
-    ...hide(COSTS, cost),
-    shownPrices: [plus25.fieldId],
-  });
-  assert.match(
-    JSON.stringify(ticked.roleReads),
-    /"shownFieldIds":\["[^"]*_price"\]/u,
-  );
   // A percentage is a mark-up: the price is never the cost as it is.
   assert.deepEqual(startingValueCopies(rule('25')), []);
+});
+
+test('a price is shown without its cost only where the mark-up can be hidden', () => {
+  const role = parse(technicianRole(base));
+  const [cost, workedOut, distance, rate] = [
+    field(`${COSTS}_cost`),
+    field(`${COSTS}_worked_out`),
+    field('custom_repairs_distance'),
+    field(`${COSTS}_rate`),
+  ];
+  const tick = (price: string, ...hidden: string[]) => ({
+    ...hide(COSTS, ...hidden),
+    shownPrices: [price],
+  });
+  const refusedOn = (from: Json, ...changes: unknown[]) => {
+    const outcome = customization.applyCustomizationPatches(
+      from,
+      changes.map(parse),
+    );
+    assert.equal(outcome.status, 'refused', JSON.stringify(changes));
+    return (outcome as { message: string }).message;
+  };
+  const people = (...changes: unknown[]) =>
+    applied(applied(base, ...changes), role);
+  // (a) Whoever opens the design reads a percentage of the rule itself.
+  const percent = people(plus25);
+  assert.match(
+    refusedOn(percent, tick(plus25.fieldId, cost)),
+    /Only a price that starts from a cost with a mark-up can be shown/u,
+  );
+  const byHand = structuredClone(
+    applied(percent, hide(COSTS, cost)),
+  ) as Json & { roleReads: Json[] };
+  byHand.roleReads[0]!.shownFieldIds = [plus25.fieldId];
+  assert.match(
+    roleReadsProblem(byHand)!.rule,
+    /its percentage stands in the rule itself.*a mark-up table instead: one record with “up to” left empty and 25 as its percentage/u,
+  );
+  // The way it names works, and does not lead back.
+  const bare: Json = { ...plus25 };
+  delete bare.percent;
+  const table = { ...bare, markUp: TABLE };
+  const shown = applied(people(table), tick(plus25.fieldId, cost));
+  assert.equal(roleReadsProblem(shown), null);
+  assert.match(refusedOn(shown, plus25), /its percentage stands in the rule/u);
+  // (b) What it is worked out from tells the cost, through any steps.
+  const trip = people({ ...table, from: beside(COSTS, 'worked_out') });
+  assert.match(
+    refusedOn(trip, tick(plus25.fieldId, workedOut)),
+    /“Worked out”, which is worked out from “(?:Distance|Rate)” and “(?:Distance|Rate)”, and this role sees all of them/u,
+  );
+  assert.equal(
+    roleReadsProblem(applied(trip, tick(plus25.fieldId, workedOut, rate))),
+    null,
+  );
+  const twice = applied(base, {
+    kind: 'addField',
+    entity: plus25.entity,
+    field: {
+      label: 'Twice',
+      type: 'money',
+      currency: { kind: 'fixed', code: 'CAD' },
+    },
+  });
+  const second = applied(
+    applied(
+      twice,
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: plus25.entity,
+        value: {
+          kind: 'derived',
+          fieldId: field(`${COSTS}_twice`),
+          expression: {
+            kind: 'arithmetic',
+            operator: 'multiply',
+            left: { kind: 'field', fieldId: workedOut },
+            right: { kind: 'decimalLiteral', value: '2' },
+          },
+        },
+      },
+      { ...table, from: beside(COSTS, 'twice') },
+    ),
+    role,
+  );
+  assert.match(
+    refusedOn(second, tick(plus25.fieldId, workedOut, field(`${COSTS}_twice`))),
+    /“Twice”, which is worked out from “(?:Distance|Rate)” and/u,
+  );
+  assert.ok(distance);
 });
 
 test('the form offers an amount beside it, and the approver reads what happens', () => {
@@ -292,7 +387,12 @@ test('the form offers an amount beside it, and the approver reads what happens',
   assert.match(text, /“Price” on Other costs starts as “Cost” plus 25 %\./u);
   assert.match(
     text,
-    /A later change of “Cost” does not change it on a saved record\. .* a person who empties “Price” and saves takes that\./u,
+    /A later change of “Cost” does not change it on a saved record\. .* a person who empties “Price” and saves takes that, as long as it is on no issued bill and not agreed\./u,
+  );
+  assert.match(text, /The 25 % counts for every record of Other costs\./u);
+  assert.match(
+    text,
+    /“Cost” is read by “[^.]*”\. Hidden from a role .*, it takes “Price”, the note and every total made of them with it\./u,
   );
   assert.match(text, /Nothing is converted: .* stays empty and says so/u);
 });

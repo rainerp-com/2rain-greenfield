@@ -49,7 +49,7 @@ const currency = { label: 'Currency', type: 'currency', required: true };
 
 const TYPES = [
   changeSet([
-    type('Repairs', [currency]),
+    type('Repairs', [currency, decimal('Distance')]),
     type('Hires', [currency]),
     type('Work orders', [currency]),
     type('Markups', [cad('Cost up to'), decimal('Percent')]),
@@ -57,13 +57,16 @@ const TYPES = [
   changeSet([
     lines(ORDERS, 'Lines', [money('Amount', ORDERS)]),
     lines(JOBS, 'Other costs', [
-      decimal('Distance'),
       cad('Rate'),
       cad('Worked out'),
       money('Cost', JOBS),
       money('Price', JOBS),
       money('Banded price', JOBS),
       money('Travel price', JOBS),
+      cad('Cost each'),
+      cad('Price each'),
+      decimal('Count'),
+      cad('Comes to'),
     ]),
     lines(HIRES, 'Deliveries', [
       money('Carrier asks', HIRES),
@@ -105,7 +108,7 @@ export const plus25 = starts(COSTS, 'price', beside(COSTS, 'cost'), {
 export const banded = starts(COSTS, 'banded_price', beside(COSTS, 'cost'), {
   markUp: TABLE,
 });
-/** 48 km x 0.65: a cost the line works out itself. */
+/** 48 km x 0.65: a cost the line works out; how far it is stands on the job. */
 const WORKED_OUT = {
   kind: 'addDerivedValue',
   schemaVersion: 'v6',
@@ -116,8 +119,29 @@ const WORKED_OUT = {
     expression: {
       kind: 'arithmetic',
       operator: 'multiply',
-      left: { kind: 'field', fieldId: field(`${COSTS}_distance`) },
-      right: { kind: 'field', fieldId: field(`${COSTS}_rate`) },
+      left: { kind: 'field', fieldId: field(`${COSTS}_rate`) },
+      right: {
+        kind: 'path',
+        relationIds: [relation(`${COSTS}_parent`)],
+        fieldId: field(`${JOBS}_distance`),
+      },
+    },
+  },
+};
+/** 100 holes at 0.33 each: the price of one is rounded, then multiplied. */
+const each = starts(COSTS, 'price_each', beside(COSTS, 'cost_each'), {
+  percent: '25',
+});
+const COMES_TO = {
+  ...WORKED_OUT,
+  value: {
+    kind: 'derived',
+    fieldId: field(`${COSTS}_comes_to`),
+    expression: {
+      kind: 'arithmetic',
+      operator: 'multiply',
+      left: { kind: 'field', fieldId: field(`${COSTS}_price_each`) },
+      right: { kind: 'field', fieldId: field(`${COSTS}_count`) },
     },
   },
 };
@@ -134,15 +158,36 @@ export const delivery = starts(
   { percent: '10' },
 );
 
+/** What is agreed is changed only with a yes. */
+const AGREED = [
+  {
+    kind: 'declareLifecycle',
+    entity: entity(JOBS),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Agreed', role: 'inProgress' }],
+    transitions: [{ label: 'Agree', from: 'Open', to: 'Agreed' }],
+  },
+  {
+    kind: 'requireApproval',
+    entity: entity(COSTS),
+    changes: true,
+    whileIn: ['Agreed'],
+    requesterMayDecide: true,
+  },
+];
+
 const step = (name: string, one: unknown) => ({ name, draft: () => one });
 export const MARK_UP_TYPES = TYPES.map((one, at) =>
   step(`Types ${String(at + 1)}`, one),
 );
+export const MARK_UP_STAGES = AGREED.map((one) => step(one.kind, one));
 export const MARK_UP_RULES = [
   step('What the distance costs', WORKED_OUT),
   step('Outside work costs what was ordered', orderedCost),
   step('Outside work sells at its cost plus 25 %', plus25),
   step('or at the mark-up of the table', banded),
   step('Travel sells at its cost plus 30 %', travel),
+  step('One of many sells at its cost plus 25 %', each),
+  step('What many of them come to', COMES_TO),
   step('A delivery is charged at 10 % more than the carrier asks', delivery),
 ];

@@ -251,39 +251,52 @@ export const costList: Step = {
     ],
   }),
 };
-/** MARKUP-1: what a cost is sold at is worked out: the owner's bands, 30 % up
- * to 50.00 and 20 % above. Work another shop does costs what it was ordered
+/** MARKUP-1: what a cost is sold at is worked out. Each kind of line is a list
+ * of its own, with its own percentage and its own button: travel and freight
+ * at 30 %, work another shop does at 20 %. That work costs what it was ordered
  * at, and stands on the job from the order on. */
-const BANDS = 'custom_markups';
+export const WORK = `${JOB}_outside_work`;
+const inJobs = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
+});
+const soldAt = (list: string, percent: string): Step => ({
+  name: `${list} is sold at its cost plus ${percent} %`,
+  draft: () => ({
+    kind: 'declareStartingValue',
+    entity: entity(list),
+    fieldId: field(`${list}_sold_at`),
+    from: `this ${field(`${list}_paid`)}`,
+    percent,
+  }),
+});
 const pricedCosts: readonly Step[] = [
   {
-    name: 'A job has a list of other costs, and mark-ups',
+    name: 'A job has a list of other costs and one of outside work',
     draft: () =>
       set([
-        recordType('Markups', [
-          { label: 'Name', type: 'text', required: true },
-          {
-            label: 'Cost up to',
-            type: 'money',
-            currency: { kind: 'fixed', code: 'CAD' },
-          },
-          { label: 'Percent', type: 'decimal', scale: 2 },
-        ]),
         {
           kind: 'addLineTable',
           entity: entity(JOB),
           label: 'Other costs',
           fields: [
             { label: 'Cost', type: 'text', required: true },
-            ...['Paid', 'Sold at'].map((label) => ({
-              label,
-              type: 'money',
-              currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
-            })),
-            { label: 'Billed on', type: 'date' },
+            inJobs('Paid'),
+            inJobs('Sold at'),
           ],
         },
-        link(entity(COST), 'Ordered as', entity(`${ORDER}_lines`), false),
+        {
+          kind: 'addLineTable',
+          entity: entity(JOB),
+          label: 'Outside work',
+          fields: [
+            { label: 'Work', type: 'text', required: true },
+            inJobs('Paid'),
+            inJobs('Sold at'),
+          ],
+        },
+        link(entity(WORK), 'Ordered as', entity(`${ORDER}_lines`), false),
         link(entity(`${ORDER}_lines`), 'For the job', entity(JOB), false),
       ]),
   },
@@ -291,25 +304,13 @@ const pricedCosts: readonly Step[] = [
     name: 'Ordered work costs what it was ordered at',
     draft: () => ({
       kind: 'declareStartingValue',
-      entity: entity(COST),
-      fieldId: field(`${COST}_paid`),
-      from: `${relation(`${COST}_ordered_as`)} ${field(`${ORDER}_lines_amount`)}`,
+      entity: entity(WORK),
+      fieldId: field(`${WORK}_paid`),
+      from: `${relation(`${WORK}_ordered_as`)} ${field(`${ORDER}_lines_amount`)}`,
     }),
   },
-  {
-    name: 'A cost is sold with a mark-up',
-    draft: () => ({
-      kind: 'declareStartingValue',
-      entity: entity(COST),
-      fieldId: field(`${COST}_sold_at`),
-      from: `this ${field(`${COST}_paid`)}`,
-      markUp: [
-        entity(BANDS),
-        field(`${BANDS}_cost_up_to`),
-        field(`${BANDS}_percent`),
-      ].join(' '),
-    }),
-  },
+  soldAt(COST, '30'),
+  soldAt(WORK, '20'),
 ];
 const orderedCounts: Step = {
   name: 'What is ordered for a job counts until its bill comes',
@@ -340,25 +341,24 @@ export const billsOnComplete: Step = {
       operation: `${N}operation.${JOB}_job_invoice_generate`,
     }),
 };
-/** S14: a second list of a job billed by a second button. */
-export const otherCosts: Step = {
-  name: 'Other costs are billed onto the same invoice',
+/** S14: another list of a job billed by a button of its own. */
+const billsList = (label: string, amount?: string): Step => ({
+  name: `${label}, onto the same invoice`,
   draft: (authored) => {
     const offers = lineBillingTargets(authored).filter(
-      (one) => one.source === entity(JOB) && one.document === entity(BILL),
-    );
-    // What it is sold at, never what was paid for it.
-    const sold = offers.filter(
-      (one) => one.amount === field(`${COST}_sold_at`),
+      (one) =>
+        one.source === entity(JOB) &&
+        one.document === entity(BILL) &&
+        (amount === undefined || one.amount === amount),
     );
     assert.ok(
       offers.length,
-      `no way to bill other costs: ${JSON.stringify(lineBillingTargets(authored).map((o) => [o.source, o.document]))}`,
+      `no way to bill other costs: ${JSON.stringify(lineBillingTargets(authored).map((o) => [o.source, o.document, o.amount]))}`,
     );
     const { member } = draftLineBilling(
       offers,
-      lineBillingKey((sold[0] ?? offers[0])!),
-      'Bill costs',
+      lineBillingKey(offers[0]!),
+      label,
       {},
       undefined,
       // Only while the job is worked on or done: never a Draft one.
@@ -375,7 +375,8 @@ export const otherCosts: Step = {
       ids: deriveGenerationIds(member as never, (id) => taken.has(id)),
     };
   },
-};
+});
+export const otherCosts = billsList('Bill costs');
 export const voidReason = guard(BILL, 'Void', {
   kind: 'textGiven',
   field: field(`${BILL}_why_void`),
@@ -401,13 +402,23 @@ export const STOCK_JOB_STEPS: readonly Step[] = [
   ...KEPT.slice(0, billsTime),
   completed,
   ...pricedCosts,
-  otherCosts,
+  billsList('Bill costs', field(`${COST}_sold_at`)),
+  billsList('Bill outside work', field(`${WORK}_sold_at`)),
   ...KEPT.slice(billsTime).filter((step) => step !== completed),
   held,
   reason,
   tasks,
   outside,
   orderedCounts,
+  {
+    name: 'What the parts of a job are planned to cost',
+    draft: () => ({
+      kind: 'declareCostPlan',
+      entity: entity(JOB),
+      keeping: 'whenOpened',
+      stage: `${N}state.${JOB}_open`,
+    }),
+  },
   ...['Close anyway', 'Reopen'].map((action) =>
     guard(JOB, action, {
       kind: 'textGiven',

@@ -214,22 +214,33 @@ export const notTypedOver = (basis: unknown): string | null => {
  * price stays as it was told; what it would be now is said beside it.
  */
 const SINCE = '. Since then: ';
+export type StartingValueHeld = 'issued' | 'agreed' | null;
 export const sinceThen = (
   basis: string | null,
   now: StartingValue,
   /** What the field holds, which stays. */
   current: Value,
+  /** Why nobody can empty it to take the new one; null: a person can. */
+  held: StartingValueHeld = null,
 ): string | null => {
   if (now.basis === null) return basis;
   const said = `${basis ?? TYPED_ONLY}${SINCE}${now.basis}`;
   const [was, is] = [exact(current), exact(now.value)];
-  if (!was || !is) return said;
+  if (!is) return said;
+  if (!was)
+    return `${said}, which makes ${money(now.value)}. Save this record to take that`;
   const scale = Math.max(was.scale, is.scale);
   const at = (value: Exact) =>
     value.coefficient * 10n ** BigInt(scale - value.scale);
   const more = at(is) - at(was);
-  const by = money(canonicalDecimalText(more < 0n ? -more : more, scale));
-  return `${said}, which makes ${money(now.value)}, ${by} ${more < 0n ? 'less' : 'more'} than here. Empty this field and save to take that`;
+  const by = `${money(canonicalDecimalText(more < 0n ? -more : more, scale))} ${more < 0n ? 'less' : 'more'}`;
+  if (!held)
+    return `${said}, which makes ${money(now.value)}, ${by} than here. Empty this field and save to take that, as long as it is on no issued bill and not agreed`;
+  return `${said}. It is ${held === 'issued' ? 'on an issued bill' : 'agreed'}, so it stays at ${money(current)}. Now it would be ${money(now.value)}, ${by}: ${
+    more < 0n
+      ? 'give the difference back with a credit if you want to'
+      : 'put the difference on a line of its own if you want to charge it'
+  }`;
 };
 /** What was said since, kept when neither the cost nor the price changed. */
 export const keepSince = (

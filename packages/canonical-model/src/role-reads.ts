@@ -408,9 +408,7 @@ export function markedUpPrices(
   entityId: string,
 ): readonly StartingValueDeclaration[] {
   return startsOf(definition).filter(
-    (rule) =>
-      rule.entityId === entityId &&
-      (rule.bands !== undefined || rule.percent !== undefined),
+    (rule) => rule.entityId === entityId && rule.bands !== undefined,
   );
 }
 
@@ -603,6 +601,42 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
 }
 
 /**
+ * MARKUP-1 (B2): the fields a role sees from which it can work out one that is
+ * hidden from it, through any number of steps; null when one of them is not
+ * seen, or the field is worked out from nothing.
+ */
+function workedOutOfSeen(
+  definition: unknown,
+  fieldId: string,
+  sees: (id: string) => boolean,
+  above: ReadonlySet<string> = new Set(),
+): readonly string[] | null {
+  if (above.has(fieldId)) return null;
+  const below = new Set([...above, fieldId]);
+  const through = (id: string) =>
+    sees(id) ? [id] : workedOutOfSeen(definition, id, sees, below);
+  // One that may be taken over as it is tells it by itself.
+  for (const rule of startsOf(definition))
+    if (rule.fieldId === fieldId)
+      for (const id of startingValueCopies(rule)) {
+        const from = through(id);
+        if (from) return from;
+      }
+  const known = rowsOf(definition, 'fields').map((row) => String(row.fieldId));
+  for (const section of WORKED_OUT)
+    for (const { fieldId: made, ...rest } of rowsOf(definition, section)) {
+      if (made !== fieldId) continue;
+      const text = JSON.stringify(rest);
+      const found = known
+        .filter((id) => id !== fieldId && text.includes(`"${id}"`))
+        .map(through);
+      if (found.every((one) => one !== null))
+        return [...new Set(found.flatMap((one) => one!))];
+    }
+  return null;
+}
+
+/**
  * Why a role cannot be shown a price without the cost. It holds as long as
  * the price is made so: taken off, it asks nothing, and the price stays seen.
  */
@@ -629,6 +663,12 @@ function showingProblem(
   );
   if (!rule) return null;
   const names = fieldLabels(definition);
+  // MARKUP-1 (B2): a table can be hidden from a role, a percentage of the rule
+  // itself cannot: whoever opens the design reads it, and so the cost.
+  if (rule.percent !== undefined)
+    return refused(
+      `its percentage stands in the rule itself, where it cannot be hidden, and with both the cost could be worked out. Let it start with a mark-up table instead: one record with “up to” left empty and ${rule.percent} as its percentage gives the same price. Or take the price from the role first.`,
+    );
   const { hidden } = roleSees(definition, roleKey);
   const costs = costsOf(definition);
   const copied = startingValueCopies(rule).find(
@@ -641,6 +681,15 @@ function showingProblem(
   if (!costs.has(rule.sourceFieldId) && !hidden.has(rule.sourceFieldId))
     return refused(
       `it starts from “${names.get(rule.sourceFieldId) ?? rule.sourceFieldId}”, which this role sees, and with both the mark-up could be worked out. Hide that from the role too, or take the price from the role first.`,
+    );
+  const from = workedOutOfSeen(
+    definition,
+    rule.sourceFieldId,
+    (id) => !costs.has(id) && !hidden.has(id),
+  );
+  if (from?.length)
+    return refused(
+      `it starts from “${names.get(rule.sourceFieldId) ?? rule.sourceFieldId}”, which is worked out from ${from.map((id) => `“${names.get(id) ?? id}”`).join(' and ')}, and this role sees ${from.length > 1 ? 'all of them' : 'that'}. With the price the mark-up could be worked out. Hide ${from.length > 1 ? 'one of them' : 'that'} from the role too, or take the price from the role first.`,
     );
   const markUp = markUpFields(rule).find((id) => !hidden.has(id));
   return markUp === undefined

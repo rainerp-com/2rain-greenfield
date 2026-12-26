@@ -296,6 +296,7 @@ const suiteDefinitions = [
       'test/unit/made-totals.test.ts',
       'test/unit/many-makers.test.ts',
       'test/unit/map-imagery.test.ts',
+      'test/unit/mark-up.test.ts',
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
       'test/unit/merge-costs.test.ts',

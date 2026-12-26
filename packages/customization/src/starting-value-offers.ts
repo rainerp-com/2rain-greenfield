@@ -14,6 +14,7 @@ import {
   startingValues,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { roleSees } from '../../canonical-model/src/role-reads.js';
 import { relationLabels } from './relation-labels.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -359,6 +360,26 @@ function staysHidden(def: Row, rule: StartingValueDeclaration): string {
     : 'What shows where a saved value came from stays hidden from a person who may not read the records it was looked up in. The value itself is shown to whoever reads this field.';
 }
 
+/** The roles that read a field of its own record type, by name. */
+function seenBy(def: Row, fieldId: string): readonly string[] {
+  const reads = rows(def, 'queries')
+    .filter(
+      (query) =>
+        active(query) &&
+        rows(query, 'selections').some((one) => ref(one.field) === fieldId),
+    )
+    .map((query) => ref(query.permission));
+  return rows(def, 'staffRoles')
+    .filter(({ applicationPermissions: granted, roleKey }) =>
+      granted === 'all'
+        ? true
+        : Array.isArray(granted) &&
+          reads.some((id) => granted.includes(id)) &&
+          !roleSees(def, String(roleKey)).hidden.has(fieldId),
+    )
+    .map(({ label, roleKey }) => `“${String(label ?? roleKey)}”`);
+}
+
 /** Whether a currency is compared at each save. */
 const currencyNamed = (def: Row, rule: StartingValueDeclaration): boolean =>
   [rule.fieldId, rule.sourceFieldId].some((id) => {
@@ -387,10 +408,18 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     if (old && JSON.stringify(old) === JSON.stringify(rule)) continue;
     const field = label(to, 'fields', fieldId);
     const type = label(to, 'entities', rule.entityId);
+    const readers = seenBy(to, rule.sourceFieldId);
     lines.push(
       `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is filled in when a record is saved with the field empty, also a record saved before this change. A person may type over it, and what they typed stays.`,
       rule.relationId === undefined
-        ? `  A later change of “${rule.names.source}”${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} does not change it on a saved record. When “${rule.names.source}” is changed there, the page says beside “${field}” what it would be now, and a person who empties “${field}” and saves takes that.`
+        ? [
+            `  ${rule.percent === undefined ? '' : `The ${rule.percent} % counts for every record of ${type}. `}A later change of “${rule.names.source}”${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} does not change it on a saved record. When “${rule.names.source}” is changed there, the page says beside “${field}” what it would be now, and a person who empties “${field}” and saves takes that, as long as it is on no issued bill and not agreed.`,
+            ...(readers.length
+              ? [
+                  `“${rule.names.source}” is read by ${readers.join(', ')}. Hidden from a role (“What a role does not see”), it takes “${field}”, the note and every total made of them with it.`,
+                ]
+              : []),
+          ].join(' ')
         : `  A later change of the linked record${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} changes no saved record. When a record gets another link, a value nobody typed over follows it.`,
       ...(currencyNamed(to, rule)
         ? [
