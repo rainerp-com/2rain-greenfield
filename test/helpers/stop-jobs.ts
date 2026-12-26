@@ -55,6 +55,25 @@ export const parsed = (chain: readonly Json[]): CustomizationPatch[] =>
     if (read.status !== 'parsed') throw new Error(JSON.stringify(read));
     return read.patch;
   });
+/** RENT-STOPS-1: a Fetch that goes by the stop, whose Start also says that the
+ * driver has the thing on the truck. */
+export const fetchJob = (
+  of: string,
+  slot: string,
+  collected: string,
+): CustomizationPatch[] =>
+  parsed([
+    ...job('Fetch', of),
+    button('Plan fetch', of, 'fetch', undefined, {}, 'hire'),
+    stopRule(of, 'fetch', { stopOf: slot }),
+    {
+      kind: 'addLinkedStep',
+      entity: id('entity', 'fetch'),
+      action: 'Start',
+      link: id('relation', 'fetch_hire'),
+      operation: collected,
+    },
+  ]);
 /** `of`: the record that books, `slot`: its role. */
 export const stopJobs = (of: string, slot: string): CustomizationPatch[] =>
   parsed([

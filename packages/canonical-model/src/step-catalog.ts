@@ -33,6 +33,7 @@ export type StepActionKind =
   | 'clockOut'
   | 'billTime'
   | 'endLost'
+  | 'collect'
   | 'moveBooked'
   | 'addLine'
   | 'takeBack'
@@ -190,6 +191,12 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     takesRevision: true,
     first: true,
   },
+  // RENT-STOPS-1. Its button: that what the record booked is collected and on
+  // its way back. Where that is recorded already it says so, and goes on.
+  collect: {
+    ...action('collect', ['record', 'unit', 'person']),
+    takesRevision: true,
+  },
   // A move of the one the record has booked, by its own button.
   moveBooked: {
     ...action('moveBooked', ['record', 'state']),
@@ -231,6 +238,11 @@ function posting(kind: StepPostingKind): StepCatalogEntry {
     posts: true,
   };
 }
+
+/** LOST-UNIT-1B's kinds that act on the very record the step names, as every
+ * other action does, and not on what it has booked or on a line of it. */
+export const actsOnTarget = (kind: StepActionKind): boolean =>
+  kind === 'billTime' || kind === 'collect';
 
 /** Whether an entry posts to the books or the stock. */
 export const stepPosts = (

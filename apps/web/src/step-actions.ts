@@ -300,6 +300,8 @@ export function stepActionLine(
       return `This will also draft every charge of ${target} that is due (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
     case 'endLost':
       return `This will also end the booking, because what it has booked is lost.${notes}`;
+    case 'collect':
+      return `This will also record on ${target} that what it booked is collected.${notes}`;
     case 'moveBooked':
       return `This will also do ${step} on what is booked.${notes}`;
     case 'addLine':

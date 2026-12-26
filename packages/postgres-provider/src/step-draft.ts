@@ -65,6 +65,7 @@ export function draftedType(
   // LOST-UNIT-1B: what these wrote is told and bound by `pressStep` itself.
   if (
     kind === 'endLost' ||
+    kind === 'collect' ||
     kind === 'moveBooked' ||
     kind === 'addLine' ||
     kind === 'takeBack'

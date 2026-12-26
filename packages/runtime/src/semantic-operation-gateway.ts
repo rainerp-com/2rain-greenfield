@@ -1358,7 +1358,8 @@ export interface StepDraft {
 
 /** LOST-UNIT-1B: the input of a step, and what the person reads of it. */
 export interface PressStepAnswer {
-  readonly input: Record<string, ImmutableJsonValue>;
+  /** Null: it is done already, so its button is not pressed (RENT-STOPS-1). */
+  readonly input: Record<string, ImmutableJsonValue> | null;
   /** Of what the person read; the yes binds it. */
   readonly digest: string;
   /** In the review. A record stands as `‹type ID›`; the page names it to who
@@ -5736,6 +5737,29 @@ export class SemanticOperationGateway {
                 }),
               );
               if (!own) return;
+              if (own.input === null) {
+                const stands: StepDraft = {
+                  ...nothingToDo(step.stepId),
+                  digest: own.digest,
+                };
+                const said = (notes: readonly string[]) => ({
+                  ...NOTHING_DONE,
+                  capabilityResult: { notes: [...notes] },
+                });
+                drafts.set(step.stepId, stands);
+                if (rehearse) await rehearse(step, said(own.notes), stands);
+                else if (stands.digest !== told.shown)
+                  throw new StepActionRefusal(
+                    'stale',
+                    step,
+                    new StepOutcomeChanged(operation.label ?? 'A step'),
+                  );
+                done.push({
+                  label: operation.label ?? 'A step',
+                  result: said(own.done ?? []).capabilityResult,
+                });
+                return;
+              }
             }
             const input =
               own?.input ??

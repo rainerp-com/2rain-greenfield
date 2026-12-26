@@ -31,7 +31,10 @@ import {
 import { DueTermsRefusal } from './due-terms.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
-import { stepFamily } from '../../canonical-model/src/step-catalog.js';
+import {
+  actsOnTarget,
+  stepFamily,
+} from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -596,7 +599,7 @@ export async function stepLockRecords(
   const records: StepLockRecord[] = [own];
   for (const { compiled, reviewed } of steps) {
     // LOST-UNIT-1B: it acts on what the record has booked (`bookedByList`).
-    if (compiled.acts && compiled.acts !== 'billTime') continue;
+    if (compiled.acts && !actsOnTarget(compiled.acts)) continue;
     records.push({
       entityId: compiled.targetEntityId,
       recordId: reviewed.targetRecordId,

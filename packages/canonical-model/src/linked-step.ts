@@ -325,7 +325,14 @@ export const CompiledLinkedStep = z.strictObject({
   /** LOST-UNIT-1B (rung 241): which of its kinds the step is, and what type of
    * record it drafts, since a catalog alone does not say so. */
   acts: z
-    .enum(['billTime', 'endLost', 'moveBooked', 'addLine', 'takeBack'])
+    .enum([
+      'billTime',
+      'endLost',
+      'collect',
+      'moveBooked',
+      'addLine',
+      'takeBack',
+    ])
     .optional(),
   makes: id.optional(),
   /** STEPS-2 (c): present only on a step that issues: what the review tells of
@@ -1082,6 +1089,11 @@ export function linkableAction(
       booking.ownerEntity === targetEntityId
       ? { kind: 'endLost', problem: null }
       : null;
+  if (record(booking) && booking.records === 'moments')
+    return booking.operation === 'pause' &&
+      booking.ownerEntity === targetEntityId
+      ? { kind: 'collect', problem: null }
+      : null;
   if (effect?.capability?.targetId === BILLING_GENERATE) {
     const plan = ratePlansOf(revision).find(
       (one) => one.generateOperationId === operationId,
@@ -1797,6 +1809,7 @@ function pressFactsOf(
       return { acts: kind, ...(makes ? { makes } : {}) };
     }
     case 'endLost':
+    case 'collect':
     case 'moveBooked':
     case 'addLine':
     case 'takeBack':

@@ -67,6 +67,8 @@ export interface LossFacts {
   readonly mayHandOver: boolean;
   readonly live: { readonly state: string } | null;
   readonly now: string;
+  /** RENT-STOPS-1: absent before 0348. */
+  readonly moments?: { readonly collected: string | null } | null;
   readonly loss: {
     readonly bookingId: string;
     /** `BookingLost.othersUntil`. */
@@ -163,6 +165,7 @@ const bookingOf = (operation: RegisteredOperationDefinition | undefined) =>
             readonly operation: string;
             readonly records?: string;
             readonly ownerEntity: string;
+            readonly resourceEntity: string;
           }
         | undefined)
     : undefined;
@@ -197,6 +200,91 @@ export async function lossFacts(
     [view.release.releaseId, operationId, recordId],
   );
   return rows[0]!.state;
+}
+
+/** RENT-STOPS-1: what the booking engine says of a role that is collected. */
+interface CollectFacts {
+  readonly ownerRevision: number;
+  readonly mayHandOver: boolean;
+  readonly latestState: string | null;
+  readonly live: {
+    readonly bookingId: string;
+    readonly state: string;
+    readonly revision: number;
+    readonly resourceId: string | null;
+  } | null;
+  readonly moments: {
+    readonly stopped: string | null;
+    readonly collected: string | null;
+  } | null;
+}
+const collectFacts = async (
+  { client, view }: Pick<PressStepRead, 'client' | 'view'>,
+  operationId: string,
+  recordId: string,
+): Promise<CollectFacts> =>
+  (
+    await client.query<{ state: CollectFacts }>(
+      'SELECT north_star_internal.booking_linked_state($1,$2,$3) AS state',
+      [view.release.releaseId, operationId, recordId],
+    )
+  ).rows[0]!.state;
+
+/** What it booked is on its way back, by its own button; where that is known
+ * already, or it is back, there is nothing to press and the action goes on. */
+async function collect(
+  read: PressStepRead,
+  step: CompiledLinkedStep,
+  recordId: string,
+): Promise<PressStepAnswer> {
+  const { ownerRevision, live, moments, latestState } = await collectFacts(
+    read,
+    step.operationId,
+    recordId,
+  );
+  const unitEntity = bookingOf(
+    catalogOf(read.view).find(
+      ({ operationId }) => operationId === step.operationId,
+    ),
+  )!.resourceEntity;
+  const unit = live?.resourceId
+    ? namedRecord({ entityId: unitEntity, recordId: live.resourceId })
+    : 'What it booked';
+  const known = !live && latestState === 'returned' ? 'back' : null;
+  const already = moments?.collected ? 'collected' : known;
+  const digest = digestOf({ booking: live?.bookingId ?? null, already });
+  if (already)
+    return {
+      input: null,
+      digest,
+      notes: [
+        already === 'back'
+          ? 'It is back already, so nothing more is recorded.'
+          : `${unit} is recorded as collected already, so nothing more is recorded.`,
+      ],
+      done: ['It was recorded before; nothing more was recorded.'],
+    };
+  if (live?.state !== 'inUse')
+    return stop(
+      'It is not out: only what was handed over and is not back can be collected.',
+    );
+  return {
+    input: {
+      recordId,
+      expectedRevision: ownerRevision,
+      arguments: {
+        bookingId: live.bookingId,
+        bookingRevision: live.revision,
+        pauseReason: 'collected',
+        reason: null,
+      },
+    },
+    digest,
+    notes: [
+      `${unit} is on its way back when you confirm. ${moments?.stopped && Date.parse(moments.stopped) <= Date.now() ? 'Its charge stopped before.' : 'What is charged by its use stops then.'} It stays out until its return is recorded.`,
+    ],
+    done: ['It is on its way back.'],
+  };
 }
 
 /** The last instant of a civil day in a zone, or now while that day goes on. */
@@ -278,6 +366,14 @@ async function endLost(
     (moment === latest || civil(moment!, loss.zone) === day)
       ? moment!
       : latest;
+  // RENT-STOPS-1: what was collected was with nobody who could lose it before.
+  const collected = state.moments?.collected;
+  if (collected && Date.parse(at) < Date.parse(collected)) {
+    const on = civil(collected, loss.zone);
+    return stop(
+      `It was collected on ${on}, so it was not lost before that. Enter a day from ${on} on, or take the collection back first.`,
+    );
+  }
   // One that was over by then took nothing from it.
   const bookedLater = loss.later.filter(
     ({ end }) => Date.parse(end) > Date.parse(at),
@@ -595,6 +691,35 @@ export async function bookedByList(
 > {
   const found = [];
   for (const step of steps) {
+    // RENT-STOPS-1: the unit of the record the step is on, itself or linked.
+    if (step.acts === 'collect') {
+      const { relationId } = step;
+      const target = relationId
+        ? (
+            await cellsOf(
+              read,
+              {
+                entityId: read.storage.relations.find(
+                  (one) => one.relationId === relationId,
+                )!.sourceEntityId,
+                recordId,
+              },
+              [relationId],
+            )
+          )[relationId]
+        : recordId;
+      const unitId =
+        target &&
+        (await collectFacts(read, step.operationId, target)).live?.resourceId;
+      const unit = bookingOf(
+        catalogOf(read.view).find(
+          ({ operationId }) => operationId === step.operationId,
+        ),
+      )?.resourceEntity;
+      if (unitId && unit)
+        found.push({ unit: { entityId: unit, recordId: unitId } });
+      continue;
+    }
     const slotId =
       step.addLine?.slotId ??
       step.booked ??
@@ -826,6 +951,8 @@ export function pressStep(
   switch (step.acts) {
     case 'endLost':
       return endLost(read, step, at.recordId, at.given, at.moment);
+    case 'collect':
+      return collect(read, step, at.recordId);
     case 'moveBooked':
       return moveBooked(read, step, at.recordId);
     case 'addLine':

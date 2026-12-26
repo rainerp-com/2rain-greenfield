@@ -22,6 +22,7 @@ import {
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
+  actsOnTarget,
   outcomeActs,
   STEP_CATALOG,
   stepFamily,
@@ -1490,7 +1491,7 @@ export async function previewLinkedSteps(
     }
     // LOST-UNIT-1B: what it acts on and writes is found when its turn comes;
     // the rehearsal reads it, and its digest binds it.
-    if (step.acts && step.acts !== 'billTime') {
+    if (step.acts && !actsOnTarget(step.acts)) {
       const own = await withModuleRole(() =>
         readActionTarget(
           client,

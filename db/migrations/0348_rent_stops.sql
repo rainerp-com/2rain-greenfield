@@ -800,7 +800,7 @@ DECLARE
   IF role_binding->>'records' IS NOT DISTINCT FROM 'losses' THEN
     answer:=answer||jsonb_build_object('loss',north_star_internal.booking_loss_facts(t,e,role_binding,coalesce(live_id,latest_id))); END IF;
   -- RENT-STOPS-1: when the charge stopped and when it was collected, of the one that is out.
-  IF role_binding->>'records' IS NOT DISTINCT FROM 'moments' THEN
+  IF role_binding->>'records' IN ('moments','losses') THEN
     answer:=answer||jsonb_build_object('moments',(SELECT to_jsonb(m) FROM platform.booking_commitments f
       CROSS JOIN LATERAL north_star_internal.booking_moments(f) m WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,live_id))); END IF;
   RETURN answer;

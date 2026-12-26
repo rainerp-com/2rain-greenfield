@@ -742,6 +742,7 @@ import {
   isReviewedLinkedMove,
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
+import { actsOnTarget } from '../../canonical-model/src/step-catalog.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
@@ -4861,7 +4862,7 @@ export class PostgresModuleRuntimeInterpreter
               if (
                 isReviewedLinkedAction(reviewed) &&
                 !compiled.madeBy &&
-                (!compiled.acts || compiled.acts === 'billTime')
+                (!compiled.acts || actsOnTarget(compiled.acts))
               )
                 await checkActionStep(
                   client,

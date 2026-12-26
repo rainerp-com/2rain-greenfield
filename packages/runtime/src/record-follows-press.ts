@@ -345,6 +345,15 @@ async function dayOfOwnStop<V, R extends FollowResult>(
       throw new RecordFollowsRefusal(
         `The ${entry.label} could not be planned for ${dayWords(source.day!)}. Nothing was saved.`,
       );
+    // Where the rule made it, that sentence names the day already.
+    if (
+      run.lines.some(
+        (line) =>
+          line.operationId === entry.operationId &&
+          line.sourceId === source.recordId,
+      )
+    )
+      continue;
     run.lines.push({
       operationId: entry.operationId,
       sourceId: source.recordId,

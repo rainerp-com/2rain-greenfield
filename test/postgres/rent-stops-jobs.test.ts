@@ -111,12 +111,13 @@ test(
           const {
             rows: [table],
           } = await pool.query<{ name: string }>(
-            `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-              WHERE n.nspname='north_star_module' AND c.relkind='r' AND c.relname LIKE '%custom_' || $1 || '%' ORDER BY length(c.relname) LIMIT 1`,
-            [type],
+            `SELECT ent->>'physicalTableName' AS name FROM platform.active_release_pointers p,
+                jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') ent
+              WHERE ent->>'entityId'=$1 LIMIT 1`,
+            [id('entity', type)],
           );
           const { rows } = await pool.query<{ row: Record<string, unknown> }>(
-            `SELECT to_jsonb(f) AS row FROM north_star_module."${table!.name}" f WHERE to_jsonb(f)::text LIKE '%' || $1 || '%' ORDER BY f.created_at`,
+            `SELECT to_jsonb(f) AS row FROM north_star_module."${table!.name}" f WHERE to_jsonb(f)::text LIKE '%' || $1 || '%'`,
             [on.recordId],
           );
           return rows.map(({ row }) => {
