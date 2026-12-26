@@ -319,6 +319,93 @@ test('every pair of rhythms, changed at every fifth day, comes to one bill at th
   assert.ok(changed > 300, String(changed));
 });
 
+/** BATCH-275: the hire is back and billed to its end, each period ahead; its
+ * first bill is taken back (a credit answered "Bill it again", or a void) and
+ * the later ones stand. The checkpoint of time billed ahead is the last period
+ * that had ended then. What Generate bills now, under the answer of now. */
+function firstBilledAgain(
+  before: RhythmSay,
+  after: RhythmSay,
+  prices: Use['prices'] = CARD,
+  start = '2027-06-01T00:00',
+) {
+  const plan = followingPlan('days28', { ahead: true });
+  const [from, to] = [at(start), at('2027-08-01T00:00')];
+  const use = (answer: RhythmSay): Use => {
+    const { schedule, bindings, components } = answered(plan, answer);
+    const time = components[0]!;
+    return {
+      prices,
+      agreed: from,
+      out: from,
+      back: to,
+      schedule: 'days28',
+      until: { at: to, charged: false },
+      terms: {
+        plan: { schedule, bindings },
+        // Only when it is billed: how it is priced is the rule's own.
+        time: 'timing' in time && time.timing ? { timing: time.timing } : {},
+      },
+    };
+  };
+  const press = (answer: RhythmSay, prior: Prior | undefined) => {
+    const made: { amount: number; end: string }[] = [];
+    for (let k = 0; k < 40; k++) {
+      const result = review(use(answer), at(END), prior);
+      if (result.status !== 'due') break;
+      const line = result.quote.lines[0]!;
+      const cents = BigInt(line.differenceCents);
+      assert.ok(cents >= 0n, `${String(cents)} read as billed too much`);
+      if (cents) made.push({ amount: Number(cents), end: result.cycle!.end });
+      prior = {
+        cents: (prior?.cents ?? 0n) + cents,
+        occurrence: line.occurrence,
+        periodStart: result.cycle!.end,
+        pins: result.quote.terms,
+        pricedAt: result.quote.pricedAt,
+      };
+    }
+    return { made, prior: prior! };
+  };
+  const { made, prior } = press(before, undefined);
+  const first = made[0]!;
+  const again = press(after, {
+    ...prior,
+    cents: prior.cents - BigInt(first.amount),
+    periodStart: first.end,
+  });
+  return {
+    freed: first.amount / 100,
+    made: again.made.map(({ amount }) => amount / 100),
+  };
+}
+
+test('the first bill taken back while later ones stand: billed again under any rhythm', () => {
+  // 930.00 a month from 11 June: June's 620.00 is free, July's 930.00 stands.
+  // 28 days cost 860.00, less than July alone, and nothing is billed too much.
+  const june = (after: RhythmSay) =>
+    firstBilledAgain(month(31), after, { month: 930 }, '2027-06-11T00:00');
+  for (const [after, made] of [
+    [days(28), [620]],
+    [month(31), [620]],
+    [DONE, [620]],
+    // Until 16 July the time costs 1,070.00: 140.00 more than July's bill.
+    [month(15), [140, 480]],
+    [days(7), [140, 210, 210, 60]],
+  ] as const)
+    assert.deepEqual(june(after), { freed: 620, made });
+  const answers = [days(7), days(28), days(10), month(31), month(15)];
+  for (const before of answers)
+    for (const after of [...answers, DONE]) {
+      const { freed, made } = firstBilledAgain(before, after);
+      assert.equal(
+        made.reduce((sum, one) => sum + one, 0),
+        freed,
+        `${rhythmWords(before)}, then ${rhythmWords(after)}: ${made.join(' ')}`,
+      );
+    }
+});
+
 test('a percentage of the time follows it under every rhythm', () => {
   const own = aheadPlan({});
   const { rhythm } = followingPlan('days28', { ahead: true }).bindings!;

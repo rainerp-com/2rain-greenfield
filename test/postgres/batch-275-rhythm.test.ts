@@ -468,9 +468,7 @@ import {
           ahead: false,
         });
         await june.lateBack(END);
-        const both = await inAll(june);
-        assert.equal(sum(both), 1550, both.join(' '));
-        assert.equal(both[0], 930);
+        assert.deepEqual(await inAll(june), [620, 930]);
       });
     },
   );

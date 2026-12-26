@@ -135,6 +135,23 @@
           "expected": "\"bindRatePlan\",\"rhythm\""
         }
       ]
+    },
+    {
+      "name": "rc-earlier-bill-freed-under-another-rhythm",
+      "claim": "Money lost and a credit nobody owes: June, billed ahead and taken back while July's bill stands, is never billed again once the hire is billed every 28 days; 70.00 are told as paid and not used.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    !overBilledOf(plan, structuredClone(evidence), use, said)\n",
+      "replacement": "    false\n",
+      "test": {
+        "files": ["test/unit/billing-rhythm.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rhythm.test.ts",
+          "name": "the first bill taken back while later ones stand: billed again under any rhythm",
+          "expected": "-7000 read as billed too much"
+        }
+      ]
     }
   ]
 }
