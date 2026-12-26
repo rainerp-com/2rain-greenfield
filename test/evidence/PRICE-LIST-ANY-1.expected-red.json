@@ -219,7 +219,7 @@
         {
           "file": "test/unit/line-prices.test.ts",
           "name": "who sees only their own orders is told no last price of others",
-          "expected": "applied"
+          "expected": "is kept from the role"
         }
       ]
     },
@@ -253,7 +253,7 @@
         {
           "file": "test/unit/line-prices.test.ts",
           "name": "a line that is there starts from the price lists, and compiles",
-          "expected": "false"
+          "expected": "falsy value"
         }
       ]
     },
