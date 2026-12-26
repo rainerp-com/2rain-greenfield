@@ -1,7 +1,7 @@
 # PARTS-BY-SECTION-1: one work order for several sections, each part's cost under its own section
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: cost figures, one migration (0334; 0327 in the lane). "Section" is only an example: the company names its own record type (a section of a job, a machine of a repair, a place of a hire). No new role, permission, ledger role, account, tax rule or kind of change; nothing is posted.
 
 The three stops, as ruled on 26 December (c547c6269): a button puts a saved line on another section (built; A9 of `LINK-SET-LATER.md` is lifted for this one link and nothing else); splitting a line off is filed as SPLIT-WORK-ORDER-1; narrowing the list of the line editor is filed, the button's own page offers only sections of the same job.

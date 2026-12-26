@@ -1,7 +1,7 @@
 # PRICE-DAYS-1: a share of a price counts started days, and a monthly price goes by the calendar
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/PRICE-DAYS-1` from `2d55460ef` (batch 274). Money: Critical by content. The owner decided both on 25 December 2026. No migration, right, account or setting. One surface reader rung, provisional 240. Joined in BATCH-275 at `560e15878`, surface reader 241 there.
 Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly price); cured as it proposed (a), its filed points 1 to 4 with it. Code review ACCEPT at `57ba35287`; its filed points 1, 2, 3, 9, 10 (the page's opening) and 11 are cured after it.
 
