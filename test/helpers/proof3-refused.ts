@@ -12,7 +12,7 @@ import { documentFieldMembers } from '../../packages/customization/src/field-mem
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { required, rule } from './proof-hire-stock-steps.js';
 import { N, entity, field, relation, type Json } from './proof-names.js';
-import { paper } from './proof3-company.js';
+import { paper } from './proof3-paper.js';
 import {
   composeSteps,
   link,
