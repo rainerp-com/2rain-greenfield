@@ -59,7 +59,7 @@ test(
         await other.press('Save');
         assert.match(
           await other.text(),
-          /Operation refused/u,
+          /^Update: not done You did “Approve” on this record .* Your own press did nothing\. /u,
           'the approved amounts were edited',
         );
         await withheld('Approved', [...BOOKING, 'Close', 'Edit']);
