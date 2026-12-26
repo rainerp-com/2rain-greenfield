@@ -1,0 +1,30 @@
+# BATCH-277: notes for the join (kept by the orchestrator; BINDING)
+Base: the head of packet/BATCH-276. Merge its later commits when they come; once main holds 276, merge main.
+**Numbers:** here migrations start at 0348, operation readers at 256, page readers at the next free one. ONE last text each for `staff_member_closed_part` and `staff_part_waits`, with the rows of all pieces: a piece's own text would silently lose rows.
+
+## Order. "now" = the code is accepted and may be joined; "wait" = only when this table says so
+| | Piece | Take |
+|---|---|---|
+| 1 | BILL-PRICE-1 | now: accepted at `ab7927c5a`, it has 276 merged; two tests and its record follow |
+| 2 | PAPER-NAMES-1 | now: accepted at `4eb1be503`, it has 276 merged; two small build-ins follow |
+| 3 | STARTER-2 | now: accepted at `c3370c9b9`; three small build-ins follow |
+| 4 | PRICE-LIST-ANY-1 | wait: accepted at `3b1462793` except that "Price exact" must follow "Price" for every role (short read) |
+| 5 | LINK-START-1 | wait: one point in repair |
+| 6 | PICK-LIST-1 | wait: one point in repair |
+| 7 | KIND-COUNT-1 | wait: two points in repair |
+| last | LOST-SAYS-1 | only if a line below says so |
+"now" means: join that code at once; when the lane pushes its last tests and record, merge its head again.
+
+## Where they meet
+- **PAPER-NAMES-1 and BILL-PRICE-1 both claim 0348 and reader 256**, and both state the closed-part function again: the later one starts from the other's text (`via` of PAPER-NAMES-1, the rows of BILL-PRICE-1, `placeChanges`, `losses`, `eachAccount`). KIND-COUNT-1 (0345), PICK-LIST-1 (0345) and PRICE-LIST-ANY-1 (0347) started from older texts: compare row by row with the last text on your tree.
+- **BILL-PRICE-1:** goods and stock functions start from 0342, 0345 to 0347 in it; keep that. Locks: items before the order (its cure), and KIND-COUNT-1's lock of the kind in ADR-0094's order beside it: write the full order of a sale, a shipment, a bill and a write-off in the record.
+- **Tests the join owes** (PostgreSQL, figures by hand):
+  1. BILL-PRICE-1 with PRICE-LIST-ANY-1: the supplier's own price for an item (12.00) stands on the order, the bill says 13.00; stock 78.00 for the six left of ten, 4.00 on what left; a second supplier's 11.50 is untouched.
+  2. KIND-COUNT-1 with PICK-LIST-1: a hire that leaves today asks for 2 by kind and nobody has picked yet: the list names the kind, the number and "not chosen yet"; it never vanishes. After the pick it shows the two by name, nothing twice.
+  3. KIND-COUNT-1 with LOST-UNIT-2 and MOVE-IN-BOOKS-1: a lost one of the kind is not free, taken back it is; one moved to the other yard counts there.
+  4. KIND-COUNT-1 with EXCHANGE-ASKS-1: an exchange takes another of the same kind that nobody asked for; the last one that is asked for is refused or named, by the company's own choice.
+  5. LINK-START-1 with PRICE-LIST-ANY-1: a line that starts its note and a price from the item: the price list decides the price, the item's other fields fill in; another item changes both, a typed value stays.
+  6. LINK-START-1 with PAPER-NAMES-1: a paper shows the name behind a link that filled itself in; a person without the right to that record sees no name on it.
+  7. STARTER-2 with all: its journeys stay green; the ready-made company gets nothing new by itself.
+- **LINK-START-1** starts from 275, the others from 276: its conflicts in module-runtime-interpreter.ts and the form code are to be read by meaning; PRICE-LIST-ANY-1 changes the same save.
+- LINK-SET-LATER-S3 (278) follows LINK-START-1: nothing of it here.
