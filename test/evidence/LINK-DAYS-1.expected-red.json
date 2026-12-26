@@ -152,6 +152,11 @@
           "file": "test/unit/customer-link-days.test.ts",
           "name": "days wait in the real sign-in, whatever was opened",
           "expected": "days are taken from a signed-in owner"
+        },
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "days to read wait in the real sign-in",
+          "expected": "days to read are taken from a signed-in owner"
         }
       ]
     },

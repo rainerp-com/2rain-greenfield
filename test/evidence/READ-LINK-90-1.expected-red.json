@@ -17,6 +17,11 @@
           "file": "test/postgres/read-link.test.ts",
           "name": "answered until 15 June, readable on 20 June without an answer, like an address that never existed on 30 August",
           "expected": "an answer was taken after its time"
+        },
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "eight hours to answer and 90 days to read is a link of days",
+          "expected": "the eight hours did not end"
         }
       ]
     },
@@ -35,6 +40,11 @@
           "file": "test/postgres/read-link.test.ts",
           "name": "a newer paper ends the answer of the earlier link, which stays readable and says so; the same paper sent again ends the earlier link",
           "expected": "the overtaken paper was answered"
+        },
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "the sender reads how long it can be read and answered, and the database writes both by itself",
+          "expected": "the overtaken one stands as open to an answer"
         }
       ]
     },

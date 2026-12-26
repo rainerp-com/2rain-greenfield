@@ -355,7 +355,11 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           await w.clock(SENT + 9 * HOUR);
           const later = (await w.open(sent))!;
           assert.ok(later, 'it opened only once');
-          assert.equal((await w.beside(sent, later))?.asks, 'past');
+          assert.equal(
+            (await w.beside(sent, later))?.asks,
+            'past',
+            'the eight hours did not end',
+          );
           assert.equal(await w.answer(sent, later), false);
           await w.clock(at('08-01'));
           assert.ok(await w.seen((await w.open(sent))!));
@@ -531,6 +535,7 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           assert.match(
             String(standing[0]),
             /^sent on Tuesday, June 1, 2027, only to read, can be read until Monday, August 30, 2027/u,
+            'the overtaken one stands as open to an answer',
           );
           assert.match(
             String(standing[1]),
