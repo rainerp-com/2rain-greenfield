@@ -427,6 +427,7 @@ export const reachabilityProducers = [
     'test/unit/exchange-asks-customize.test.ts',
     'test/unit/own-credit-read.test.ts',
     'test/unit/bill-rules.test.ts',
+    'test/unit/bill-rules-draft.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
