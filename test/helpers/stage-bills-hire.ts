@@ -152,3 +152,15 @@ export const HIRE_STEPS: readonly Step[] = [
   },
   whenReached(HIRE, 'Close', 'Undo close'),
 ];
+/** The same, where the daily run prepares the rent. */
+export const RENT_STEPS: readonly Step[] = [
+  ...HIRE_STEPS,
+  {
+    name: 'The daily run prepares what is due',
+    draft: () => ({
+      kind: 'declarePreparedBills',
+      entity: order,
+      prepare: 'whenDue',
+    }),
+  },
+];
