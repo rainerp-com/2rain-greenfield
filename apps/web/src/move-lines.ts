@@ -10,7 +10,6 @@ import type { DocumentGenerationDeclaration } from '../../../packages/canonical-
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticOperationGateway } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import type { TaskInputOffers } from './surface-composition.js';
 
 /**
  * LINES-MOVE-1: a button that moves chosen lines asks which, and where they
@@ -22,6 +21,23 @@ import type { TaskInputOffers } from './surface-composition.js';
 type Action = SurfaceComposition['actions'][number];
 type Input = Action['inputs'][number];
 type Typed = Readonly<Record<string, string>>;
+/** What the form picks from: one of a list, or with `many` any number. */
+export interface MoveOffers {
+  readonly note: string;
+  readonly inputs: Readonly<
+    Record<
+      string,
+      {
+        readonly many: boolean;
+        readonly options: readonly {
+          readonly value: string;
+          readonly label: string;
+          readonly stop?: string;
+        }[];
+      }
+    >
+  >;
+}
 /** Not a canonical ID, so no declared input can carry it. */
 const ASK = 'move-lines.';
 const LINES = `${ASK}${MOVED_LINES}`;
@@ -52,7 +68,7 @@ export async function offerMoveLines(
 ): Promise<{
   action: Action;
   inputs: Record<string, string>;
-  offers?: TaskInputOffers;
+  offers?: MoveOffers;
 } | null> {
   const [step, ...others] = action.steps;
   if (!step || others.length || action.inputs.length || action.rows || !company)
@@ -170,7 +186,7 @@ export function moveLinesAnswers(
 
 /** The choices by name, as the review repeats them. */
 export function moveLinesShown(
-  offers: TaskInputOffers,
+  offers: MoveOffers,
   typed: Typed,
 ): Record<string, string> {
   return Object.fromEntries(
