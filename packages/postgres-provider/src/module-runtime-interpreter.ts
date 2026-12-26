@@ -7702,6 +7702,8 @@ async function startFromPlaces(
   if (prior && follows && !(await fillable())) return input;
   const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
   if (typeof found === 'string') {
+    // An edit of something else does not wait for an amount that is empty.
+    if (prior && !follows && !emptied && before === null) return input;
     if (!follows)
       throw failure('MODULE_STARTING_VALUE_REFUSED', found, fieldId);
     filledIn(fill, fieldId);

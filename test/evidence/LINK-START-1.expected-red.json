@@ -267,23 +267,18 @@
     },
     {
       "name": "link-start-tells-the-amount",
-      "claim": "Who may not see an amount reads that it stays, without the amount.",
-      "file": "packages/canonical-model/src/starting-value.ts",
-      "original": "    ? basis.replace(/^Stays at [^:]*/u, STAYS)",
-      "replacement": "    ? basis",
+      "claim": "Who may not see a price or a cost reads none of the stored words about it, not in the answer of a save either.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "        Object.entries(values).filter(([fieldId]) => !fieldIds.has(fieldId)),",
+      "replacement": "        Object.entries(values).filter(\n          ([fieldId]) =>\n            !fieldIds.has(fieldId) || fieldId.endsWith('_comes_from'),\n        ),",
       "test": {
-        "files": ["test/unit/link-start.test.ts"]
+        "files": ["test/postgres/link-start-seen.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/link-start.test.ts",
-          "name": "who may not see the amount reads that it stays and why, and nothing else",
-          "expected": "The input was expected to not match"
-        },
-        {
-          "file": "test/unit/link-start.test.ts",
-          "name": "a value that could not follow, or has to be filled in, says that it stays",
-          "expected": "Stays at 85"
+          "file": "test/postgres/link-start-seen.test.ts",
+          "name": "the answer of a save tells nothing of a price that stayed to a person who may see neither price nor cost",
+          "expected": "the answer of the save tells what is hidden"
         }
       ]
     }

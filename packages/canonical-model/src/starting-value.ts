@@ -371,15 +371,6 @@ export const staysFilled = (
     names,
   );
 };
-/**
- * What a person reads who may not see the amount: that it stays and why, in
- * the same words without the amount. Null: these are no such words.
- */
-export const staysUntold = (fieldId: string, basis: unknown): string | null =>
-  fieldId.endsWith('_comes_from') && saysStays(basis)
-    ? basis.replace(/^Stays at [^:]*/u, STAYS)
-    : null;
-
 /** Whether a person chose what the field holds, or its emptiness. */
 export const saysChosen = (basis: unknown): boolean =>
   typeof basis === 'string' &&
