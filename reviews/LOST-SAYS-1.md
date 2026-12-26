@@ -1,4 +1,40 @@
 Verdict: REVISE
+5ab1c7c555c00393be3b1e5dd55a4a7aa095a97f
+Fourth read of LOST-SAYS-1: only the difference since dda891fb9. By reading (git show, diff, grep); no test was run. The earlier reads stand below.
+
+## In short
+P1 and P2 are each cured, each with a sound test and control. One small point is left, where the two meet: P1's new refusal also stops a loss, which the ruling P2 says is never stopped for a linked record. Part of it is mine: the cure I wrote for P1 in the third read did not except lists that end a booking.
+
+## What is right
+1. **P1, a step gone since the press.** `refuseOtherSteps` (press-steps.ts:1611) now also reads the press's own change document. Moves and hand-overs count, also one that found nothing to do. A step a rule did not ask for does not. Actions ("started") are judged by their receipt, as before. Read by company and environment; no migration.
+2. **P2, a loss with a linked record.** `whatStays` (press-steps.ts:1066) goes on where the list ends a booking. The note stands in the review and is bound to the yes by the digest. The record is named only to who may read it. For all other lists the refusal stays.
+3. **Tests and controls.** Both cases check what stands afterwards: booking, stock, 11,300.00 void and the visit as it was; or 250.00 open and the job still billed. `ls1-a-step-gone-since-counts` and `ls1-a-loss-can-always-be-taken-back` each remove exactly what their test needs. The new text of `lu1b-changed-steps-unseen` still removes its protection.
+4. **The sentences** are true for the list as it stands today, and the refusal now says how the record itself goes back.
+
+## Blocks
+
+**B1. A loss is refused again when its linked step was taken off the list since (press-steps.ts:1343, 1650-1660).**
+- *Scenario.* "Lost with its visit" ends the booking, issues 11,300.00 and calls off the visit. A week later the owner takes "Call off" off the list and publishes. The unit turns up. "It turned up" is refused: "The steps of that action were changed in Customize since it was pressed ... Undo each part by hand."
+- *What is wrong.* By hand is not possible: a loss goes back only by the action (`booking.lossNeedsAction`). The booking stays lost and the unit out of stock. Whoever follows the sentence makes the 11,300.00 void and is left with a loss nobody is billed for. At dda891fb9 this undo went through, though without a word about the visit. The packet's record says "a loss is never refused for a linked record"; here it is.
+- *How bad.* Nothing wrong is written, and there is a way out that no sentence tells: put the same step back in Customize (it gets its old number again when that number is free), publish, then undo.
+- *Cure.* Where today's list ends a booking, a gone step that is an ordinary move does not refuse. If it moved a record, it joins `stays` with the same sentence; if it moved none, nothing is said. Take the action from `pressed_steps` and the record from the stored entry, not from today's list by step number: a number that became free may belong to another action now. Where the action itself is gone from the app, say it without its name. Gone hand-overs and gone steps with a receipt keep refusing, as accepted in LOST-UNIT-1B.
+- *Owed.* The loss case once more with "Call off" gone since the press: the note names the visit before the yes, the booking stands as agreed, stock is back, 11,300.00 is void, the visit is unchanged. One control (bookings) that puts the refusal back.
+
+## Filed (words only, no round)
+- The refusal names only the first linked step. Where two moved a record, the second is not in the instructions.
+- "Was done with it for another record" is also said of a step that found nothing to do or that a rule did not ask for.
+- A gone move that moved nothing refuses a list that ends no booking. Safe, only stricter than needed.
+- For a loss, a linked step that only let go of a record is not told.
+- "If it has to go back, press ... on it" supposes that the record still stands where the press left it.
+
+## At the join
+The notes of the second and third reads stay valid (277: diaries inside `lockUnits`, each kind's row in one statement, `lock-order.test.ts` follows; S3: links changed later; a new number and snapshot for 0348). New: the reader test of g16 holds the exact text of the query in `storedSteps`; a lane that changes that query changes the test with it.
+
+After the cure only that difference needs a read.
+
+# Third read, at dda891fb9
+
+Verdict: REVISE
 dda891fb9c91481cffcab74ee3b3d194dd2a8a61
 Third read of LOST-SAYS-1: only the lane's own difference since 526b0d449 (dda891fb9; the merge of batch 276 left out). By reading (git show, diff, grep); no test was run. The earlier reads stand below.
 
