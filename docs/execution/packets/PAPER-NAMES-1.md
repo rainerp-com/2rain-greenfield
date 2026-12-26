@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Critical: migration `0348_paper_names` (rights of a printed file). Reader rung `LINKED_NAME_SURFACE_READER` 256. Trades: a distributor's packing slip, a repair shop's work order. Design read: REVISE at 714973f11, answered below. Code read: ACCEPT at d3e0b756e, its difference ACCEPT at 4eb1be503; the two small points it asked for are built in after it. First written as 0346; renumbered when BATCH-276 took 0346 and 0347, and its closed list starts from the last text of 0347.
+Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Critical: migration `0349_paper_names` (rights of a printed file). Reader rung `LINKED_NAME_SURFACE_READER` 257. Trades: a distributor's packing slip, a repair shop's work order. Design read: REVISE at 714973f11, answered below. Code read: ACCEPT at d3e0b756e, its difference ACCEPT at 4eb1be503; the two small points it asked for are built in after it. First written as 0346; renumbered when BATCH-276 took 0346 and 0347, and its closed list starts from the last text of 0347.
 
 **The shipped order, shipment and invoice print no linked names** (orchestrator's ruling): they keep the customer and the item as a stored number, not as a link, and orders, slips and invoices are to be built from blocks. No second way was built for them. The slip and the work order are shown on types built from blocks.
 
@@ -49,8 +49,8 @@ Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Criti
 
 ## Controls (`test/evidence/PAPER-NAMES-1.expected-red.json`, 11)
 Red for the declared reason and restored: `paper-names-` other-company, place-unsaid (3 tests), shared-right, opened-unasked, unaccounted, whole-shared-record, amounts-printed, closed-for-staff, undisclosed, signature-told, signature-hidden-field. B2 (old words of the first link) was seen red with a control that was not kept.
-Run again because they moved to 0348, red and restored: `sh-open-in-database` (with BATCH-276's repair) and `role-choices-paper-asks-every-source` (it still changed 0301, whose text 0348 states again; it would have survived).
-Older ones that follow restated text to 0348 or to moved lines: BATCH-266, BATCH-268 (2), BATCH-271, BUDGET-CHARTS-1, DOC-GRANTS-1, DOCS-1 (3), DRAFTER-COVERAGE-S1, JOB-GAPS-276, MADE-PLAN-1, PAPERS-LINKED-1 (5), PARTS-BY-SECTION-1, SELL-HOME-1, SIGNED-MOVE-1 (5), SMALL-GAPS-275, X14-CUSTOMER-LINKS-S1. `validate` only. Edited older tests: `document-template-draft` (own stored-number fields became an invoice date and a line number, by the ruling of B1), `line-host`, `g16-linked-reads-s2`, `company-rule-pins`.
+Run again because they moved to 0349, red and restored: `sh-open-in-database` (with BATCH-276's repair) and `role-choices-paper-asks-every-source` (it still changed 0301, whose text 0349 states again; it would have survived).
+Older ones that follow restated text to 0349 or to moved lines: BATCH-266, BATCH-268 (2), BATCH-271, BUDGET-CHARTS-1, DOC-GRANTS-1, DOCS-1 (3), DRAFTER-COVERAGE-S1, JOB-GAPS-276, MADE-PLAN-1, PAPERS-LINKED-1 (5), PARTS-BY-SECTION-1, SELL-HOME-1, SIGNED-MOVE-1 (5), SMALL-GAPS-275, X14-CUSTOMER-LINKS-S1. `validate` only. Edited older tests: `document-template-draft` (own stored-number fields became an invoice date and a line number, by the ruling of B1), `line-host`, `g16-linked-reads-s2`, `company-rule-pins`.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
 Every red was looked at; what could not run here is named.
