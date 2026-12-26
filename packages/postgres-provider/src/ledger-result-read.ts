@@ -329,7 +329,7 @@ export function resultTables(
       'Books start ' + meta.booksStart,
       'Books closed through ' + (meta.closedThrough ?? 'open'),
       meta.markedSince === null
-        ? `No amount names ${article} ${word} yet.`
+        ? `No amount names ${article} ${word} in this period or before it.`
         : `Amounts name ${article} ${word} since ${meta.markedSince}. Nothing booked before that day is marked.`,
       ...currencies.map((currency) => {
         const own = page.rows.filter((row) => row.currency_code === currency);

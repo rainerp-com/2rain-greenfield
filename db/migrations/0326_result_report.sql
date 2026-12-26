@@ -79,11 +79,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       GROUP BY 1,2,3,4
   ), parts AS MATERIALIZED (
     SELECT f.currency_code,u.minor_unit,a.class,f.account_id,a.code,a.label,f.record,
-      -- A price difference on goods sent back is booked by the credit note itself.
+      -- A price difference on goods sent back is booked by the credit note itself, and
+      -- by nothing else: no journal by hand or posting rule may name that account (0251).
       CASE WHEN f.record IS NULL AND a.kind_role_id='northstar.ledger:role.purchase_price_variance' THEN 'goods' ELSE f.origin END AS origin,
       CASE a.class WHEN 'expense' THEN f.net ELSE -f.net END AS amount
       FROM sums f JOIN accounts a USING (account_id) JOIN platform.ledger_currencies u USING (currency_code)
-      WHERE unit IS NULL OR f.currency_code=unit
   ), marked AS (
     -- The first day on which an amount names one, in any currency: within the period, else before it. The
     -- oldest entries are looked at first; only when none of them is marked, all marks.
@@ -98,13 +98,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date<since_day
           AND CASE WHEN l.dimension_set_id IN (SELECT m.set_id FROM members m) THEN true ELSE false END))) AS since
   ), sizes AS (
+    -- Over every currency of the period, also when one is asked for: the page and an
+    -- amount opened from it, which asks for its own, must name the same columns.
     SELECT record,row_number() OVER (ORDER BY sum(abs(amount)/(10::numeric^minor_unit)) DESC,record) AS place
       FROM (SELECT record,currency_code,minor_unit,account_id,sum(amount) AS amount FROM parts WHERE record IS NOT NULL
         GROUP BY 1,2,3,4) one GROUP BY record
   ), placed AS (
     -- Beyond the first 30 a shop is not named one by one: `rest` holds them all.
     SELECT p.*,CASE WHEN p.record IS NULL THEN 'none' WHEN s.place<=30 THEN p.record ELSE 'rest' END AS at
-      FROM parts p LEFT JOIN sizes s USING (record)
+      FROM parts p LEFT JOIN sizes s USING (record) WHERE unit IS NULL OR p.currency_code=unit
   ), cells AS (
     SELECT currency_code,minor_unit,class,account_id,code,label,at,sum(amount) AS amount FROM placed GROUP BY 1,2,3,4,5,6,7
   ), rows AS MATERIALIZED (
@@ -123,7 +125,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         'income',income::text,'expense',expense::text) ORDER BY origin,currency_code COLLATE "C") FROM (
         SELECT origin,currency_code,minor_unit,sum(CASE class WHEN 'income' THEN amount ELSE 0 END) AS income,
           sum(CASE class WHEN 'expense' THEN amount ELSE 0 END) AS expense
-          FROM parts WHERE origin IS NOT NULL GROUP BY 1,2,3) o WHERE income<>0 OR expense<>0),'[]')) END INTO answer;
+          FROM parts WHERE origin IS NOT NULL AND (unit IS NULL OR currency_code=unit) GROUP BY 1,2,3) o WHERE income<>0 OR expense<>0),'[]')) END INTO answer;
   RETURN answer; END $$;
 
 -- The lines behind one column of one account. `including` names the records of the

@@ -139,7 +139,7 @@ test(
 );
 
 test(
-  'a company that named no kind has the page it had, and no more reads',
+  'a company that named no kind has the page it had',
   { timeout: 900_000 },
   async () => {
     await withBudgetWorld(

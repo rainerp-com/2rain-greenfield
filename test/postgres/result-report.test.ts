@@ -74,9 +74,20 @@ test(
           const { owner } = await company();
           const { found, names } = await r.byShop(owner);
           assert.deepEqual(names, ['Not marked', 'Whole company']);
-          assert.ok(found.notes.includes('No amount names a shop yet.'));
+          assert.ok(
+            found.notes.includes(
+              'No amount names a shop in this period or before it.',
+            ),
+          );
           await invoice(owner, '40');
           await r.agrees(owner, 'with nothing marked');
+          // The report calls what stands there goods: nothing else may book it.
+          await r.accountOf(owner, '5100', 'purchase_price_variance');
+          const byHand = await w.journal(owner, [
+            ['5100', 'debit', '3'],
+            ['1000', 'credit', '3'],
+          ]);
+          await assert.rejects(byHand.post(), /originClaimRequired/u);
         },
       );
 
@@ -358,6 +369,93 @@ test(
           assert.equal(line('6000')['Others (3)'], '60.00');
           await r.agrees(owner, 'with others');
           assert.equal(await r.opens(owner, found), 12);
+        },
+      );
+
+      await t.test(
+        'with three currencies the page and the opened amount name the same shops',
+        async () => {
+          const { owner } = await company();
+          const shops: string[] = [];
+          for (let n = 1; n <= 14; n += 1)
+            shops.push(await w.shop(owner, `S${String(n)}`));
+          // The largest in dollars here are the smallest in the other ones.
+          const sold = async (currency: string, amounts: readonly number[]) =>
+            (
+              await w.journal(
+                owner,
+                [
+                  [
+                    '1000',
+                    'debit',
+                    String(amounts.reduce((sum, one) => sum + one, 0)),
+                  ],
+                  ...amounts.flatMap((amount, n) =>
+                    amount
+                      ? [
+                          [
+                            '4000',
+                            'credit',
+                            String(amount),
+                            { [JOURNAL_LINE_SHOP]: shops[n]! },
+                          ] as const,
+                        ]
+                      : [],
+                  ),
+                ],
+                {},
+                { currency },
+              )
+            ).post();
+          await sold(
+            'CAD',
+            shops.map((_, n) => 1_400 - n * 100),
+          );
+          await sold(
+            'USD',
+            shops.map((_, n) => n + 1),
+          );
+          const two = await r.byShop(owner);
+          assert.equal(await r.opens(owner, two.found), 24);
+          // Only one shop has this one, and it stands among the others.
+          await sold(
+            'EUR',
+            shops.map((_, n) => (n === 12 ? 5 : 0)),
+          );
+          const { found, names, table } = await r.byShop(owner);
+          assert.deepEqual(names, [
+            ...Array.from({ length: 11 }, (_, n) => `S${String(n + 1)}`),
+            'Others (3)',
+            'Not marked',
+            'Whole company',
+          ]);
+          assert.deepEqual(
+            table.rows
+              .filter(({ cells }) => cells[2] === '4000')
+              .map(({ cells }) => [cells[0], cells[15]]),
+            [
+              ['CAD', '600.00'],
+              ['EUR', '5.00'],
+              ['USD', '39.00'],
+            ],
+          );
+          assert.equal(await r.opens(owner, found), 25);
+          await r.agrees(owner, 'with three currencies');
+          for (const [currency, amounts] of [
+            ['CAD', 12],
+            ['EUR', 1],
+            ['USD', 12],
+          ] as const) {
+            const one = await r.byShop(owner, { ...PERIOD, currency });
+            assert.deepEqual(one.names, names, `other shops in ${currency}`);
+            assert.deepEqual(
+              one.table.rows.map(({ cells }) => cells),
+              table.rows
+                .filter(({ cells }) => cells[0] === currency)
+                .map(({ cells }) => cells),
+            );
+            assert.equal(await r.opens(owner, one.found), amounts);
+          }
         },
       );
 

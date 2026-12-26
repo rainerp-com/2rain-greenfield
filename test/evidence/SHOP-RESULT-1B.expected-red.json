@@ -122,8 +122,30 @@
         },
         {
           "file": "test/postgres/result-report.test.ts",
+          "name": "with three currencies the page and the opened amount name the same shops",
+          "expected": "the entries behind S1 are not its amount"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
           "name": "invoices, credits, journals, fees and every undo, mixed: the whole is the statement after each",
           "expected": "the entries behind North are not its amount"
+        }
+      ]
+    },
+    {
+      "name": "result-same-columns-in-every-currency",
+      "claim": "An amount in one currency opens the entries of the shops its column named on the page, which ranks them over all currencies. Ranked again over the one currency, “Others” holds other shops and opens another sum, or nothing.",
+      "file": "db/migrations/0326_result_report.sql",
+      "original": "sum(amount) AS amount FROM parts WHERE record IS NOT NULL",
+      "replacement": "sum(amount) AS amount FROM parts WHERE record IS NOT NULL AND (unit IS NULL OR currency_code=unit)",
+      "test": {
+        "files": ["test/postgres/result-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "with three currencies the page and the opened amount name the same shops",
+          "expected": "the entries behind Others (3) are not its amount"
         }
       ]
     },
