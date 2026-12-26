@@ -377,7 +377,7 @@
     {
       "name": "pinned-report",
       "claim": "A historical owner cursor reconstructs its original evidence.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "MATERIALIZED (SELECT h.* FROM platform.booking_history h WHERE h.owner_key=own.owner_key AND h.cursor_value<=pinned)",
       "replacement": "MATERIALIZED (SELECT h.* FROM platform.booking_history h WHERE h.owner_key=own.owner_key)",
       "test": {
@@ -394,7 +394,7 @@
     {
       "name": "incremental-page",
       "claim": "Incremental delivery cannot advance past the last delivered cursor.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "ORDER BY h.cursor_value LIMIT page_size)",
       "replacement": "ORDER BY h.cursor_value)",
       "test": {
@@ -581,7 +581,7 @@
     {
       "name": "recovery-snapshot-window",
       "claim": "Retracted attendance cannot select a booking whose agreement, occupation and use ended before the snapshot window.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "UNION SELECT booking_id FROM visible_evidence",
       "replacement": "UNION SELECT booking_id FROM evidence",
       "test": {
@@ -598,7 +598,7 @@
     {
       "name": "usage-owner-permission",
       "claim": "The owner usage read and fence require the owner permission in the stored owner company.",
-      "file": "db/migrations/0325_several_units.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,owner_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {
@@ -615,7 +615,7 @@
     {
       "name": "usage-usage-permission",
       "claim": "The owner usage read and fence require the usage permission in the stored owner company.",
-      "file": "db/migrations/0325_several_units.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {

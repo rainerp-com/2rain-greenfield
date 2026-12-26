@@ -1160,6 +1160,7 @@ jobs:
             612,
             615,
             617,
+            620,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -119,7 +119,7 @@
     {
       "name": "hf2-marked-stock-said",
       "claim": "Once the clock marked the booking, what stock already says of its unit is still asked, so an earlier real time never leaves the unit out twice.",
-      "file": "db/migrations/0304_late_hand_over_stock.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "('confirmed','noShow','inUse','returned')",
       "replacement": "('confirmed','inUse','returned')",
       "test": {

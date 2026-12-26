@@ -73,6 +73,7 @@ import {
   billingPricingPlan,
   declaredPlan,
 } from '../../canonical-model/src/billing-normalization.js';
+import { settledPlan } from '../../canonical-model/src/settled-plan.js';
 import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
@@ -142,8 +143,21 @@ export function billingRoleBindingsIn(payload: unknown) {
 export function billingPlansIn(payload: unknown) {
   if (!payload || typeof payload !== 'object' || !('billingPlans' in payload))
     return [];
-  return BillingPlansSchema.parse(payload.billingPlans);
+  if (!Object.isFrozen(payload))
+    return BillingPlansSchema.parse(payload.billingPlans);
+  // CHARGE-FAST-1: a request view's payload is frozen through and through, so
+  // its plans are read once, not once for each record of a page.
+  const known = plansOfPayload.get(payload);
+  if (known) return known;
+  const plans = BillingPlansSchema.parse(payload.billingPlans);
+  plans.forEach(settledPlan);
+  plansOfPayload.set(payload, plans);
+  return plans;
 }
+const plansOfPayload = new WeakMap<
+  object,
+  ReturnType<typeof BillingPlansSchema.parse>
+>();
 /** A plan's compiled digest (s3b: a charge set records it). */
 export function billingPlanDigest(plan: BillingPlansItem) {
   // RHYTHM-CUSTOMER-1: whatever answer was put on it, it is one plan.
