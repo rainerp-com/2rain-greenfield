@@ -96,40 +96,51 @@ test('the papers of the one before', { timeout: 900_000 }, (t) =>
 
     await t.test('a new paper goes to the new one', async () => {
       const forTaylor = (await f.publish(card)).versionId;
-      assert.deepEqual(await offered(), [forTaylor]);
+      assert.deepEqual(
+        await offered(),
+        [forTaylor],
+        'the paper of before is offered',
+      );
       // Back again: neither the one of before nor this one.
       const back = pages.ask(f.local, 'recipient', card, f.morgan, company);
       const seen = await pages.look(back);
       assert.equal((seen as Preview).papers, 1);
       assert.equal(reasonOf(await pages.change(back)), 'changed');
       assert.deepEqual(await offered(), []);
+      // His link of then has the right contact again, and an old paper.
+      assert.equal(
+        (await f.read(reads)).rows.length,
+        0,
+        'an old link opens the paper of before',
+      );
     });
 
-    await t.test('a link of the page before is worth nothing', async () => {
-      const seen = (await pages.look(at)) as Preview;
-      assert.equal(
-        reasonOf(
-          await pages.yes(at, {
-            ...seen,
-            confirmation: {
-              ...seen.confirmation,
-              digest: seen.confirmation.digest.replace(/.$/u, (one) =>
-                one === 'A' ? 'B' : 'A',
-              ),
-            },
-          }),
-        ),
-        'moved',
+    await t.test('a yes that is not the one of the page', async () => {
+      const own = (
+        await f.world.create(
+          f.local,
+          { name: 'Another' },
+          { recipient: f.morgan },
+        )
+      ).recordId;
+      const other = pages.ask(f.local, 'recipient', own, f.taylor, company);
+      const seen = (await pages.look(other)) as Preview;
+      const { digest } = seen.confirmation;
+      const changed = {
+        ...seen,
+        confirmation: {
+          ...seen.confirmation,
+          digest: digest.replace(/.$/u, (one) => (one === 'A' ? 'Q' : 'A')),
+        },
+      };
+      assert.equal(reasonOf(await pages.yes(other, changed)), 'moved');
+      const { rowCount } = await f.pool.query(
+        `SELECT FROM platform.trust_business_change_documents
+          WHERE record_id=$1 AND action_id LIKE '%_set_recipient'`,
+        [own],
       );
-      assert.equal(
-        (
-          await f.pool.query(
-            `SELECT FROM platform.trust_business_change_documents WHERE record_id=$1 AND action_id LIKE '%_set_recipient'`,
-            [card],
-          )
-        ).rowCount,
-        2,
-      );
+      assert.equal(rowCount, 0);
+      assert.equal(reasonOf(await pages.yes(other, seen)), 'changed');
     });
   }),
 );

@@ -28,6 +28,7 @@ import {
   REPAIRS,
 } from './line-prices-fixture.js';
 import { linkLaterPages, mayChange } from './link-later-world.js';
+import * as follow from './record-follows-fixture.js';
 import type { ProofWorld } from './proof-world.js';
 import { typed } from './starting-values-world.js';
 import { composeSteps, type Step } from './three-in-one-setup.js';
@@ -163,6 +164,55 @@ export const CREDIT_STEPS: readonly Step[] = [
       },
       agreed: ['Open'],
     },
+  }),
+];
+/** A unit is checked on the day of its shop's round: a check follows it. */
+export const ROUND_STEPS: readonly Step[] = [
+  ...CREDIT_STEPS,
+  step(
+    'Rounds and checks',
+    changeSet([
+      {
+        kind: 'addField',
+        entity: entity(SHOPS),
+        field: { label: 'Round on', type: 'date' },
+      },
+      {
+        kind: 'addField',
+        entity: entity(UNITS),
+        field: { label: 'Checked on', type: 'date' },
+      },
+      follow.type('Check', [follow.date('On')]),
+      follow.link('check', 'Unit', 'units'),
+      follow.planned('check'),
+    ]),
+  ),
+  step(
+    'The day starts from the shop',
+    starts(
+      UNITS,
+      field(`${UNITS}_checked_on`),
+      `${relation(`${UNITS}_home_shop`)} ${field(`${SHOPS}_round_on`)}`,
+    ),
+  ),
+  step(
+    'Plan check',
+    follow.button(
+      'Plan check',
+      'units',
+      'check',
+      ['units_checked_on', 'check_on'],
+      {},
+      'unit',
+    ),
+  ),
+  step('A check follows the unit', {
+    kind: 'declareFollower',
+    entity: entity(UNITS),
+    madeBy: follow.generate('units', 'check'),
+    dateFrom: field(`${UNITS}_checked_on`),
+    dateTo: field('custom_check_on'),
+    callOff: [follow.act('check', 'call_off')],
   }),
 ];
 export const MAY_CHANGE: readonly Step[] = [

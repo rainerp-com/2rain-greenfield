@@ -252,6 +252,11 @@
           "file": "test/postgres/link-later-papers.test.ts",
           "name": "after it neither is offered nor opened",
           "expected": "the paper of before is offered"
+        },
+        {
+          "file": "test/postgres/link-later-papers.test.ts",
+          "name": "a new paper goes to the new one",
+          "expected": "the paper of before is offered"
         }
       ]
     },
@@ -267,8 +272,8 @@
       "kills": [
         {
           "file": "test/postgres/link-later-papers.test.ts",
-          "name": "after it neither is offered nor opened",
-          "expected": "the paper of before is opened"
+          "name": "a new paper goes to the new one",
+          "expected": "an old link opens the paper of before"
         }
       ]
     }

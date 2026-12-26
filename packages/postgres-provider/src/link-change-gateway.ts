@@ -19,7 +19,10 @@ import {
   suggestedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { RecordFollowsReview } from '../../runtime/src/record-follows.js';
+import {
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+} from '../../runtime/src/record-follows.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -203,9 +206,13 @@ const within = <T>(
 class LinkChangeMoved extends Error {}
 /** One link of the press, and its operation. */
 interface Press {
+  /** Set when its operation went through whole. */
+  through?: true;
   readonly action: RegisteredRecordOperationDefinition;
   readonly change: LinkChange;
 }
+/** Of the records that follow nothing was read yet. */
+const UNREAD = 'unread';
 /** What a read may be asked of at once. */
 const LINKS_AT_ONCE = MAXIMUM_RELATION_TARGETS;
 const words = (error: ModuleRuntimeInterpreterError) =>
@@ -388,6 +395,9 @@ export function createLinkChangeGateway(options: {
     const base = { kind: 'refused', about, to } as const;
     if (within(error, LinkChangeMoved) || within(error, RecordFollowsReview))
       return { ...base, reason: 'moved' };
+    const follower = within(error, RecordFollowsRefusal);
+    if (follower)
+      return { ...base, reason: 'said', sentence: follower.sentence };
     const refusal = within(error, ModuleRuntimeInterpreterError);
     if (!refusal) throw error;
     const { code } = refusal;
@@ -497,6 +507,7 @@ export function createLinkChangeGateway(options: {
             if (!change.done || !done.readBack)
               throw new Error('a change of a link did not say what it did');
             revision = done.readBack.revision;
+            presses[at]!.through = true;
           }
           after();
         },
@@ -566,6 +577,8 @@ export function createLinkChangeGateway(options: {
     }
     let presses: readonly Press[] = [];
     const followers: RecordFollowsReview[] = [];
+    /** By press: what is said to have been read of the records that follow. */
+    const asks: string[] = [];
     // Once more for each thing that is only found by trying: a suggested link
     // that may not change here, and records that follow.
     for (let tries = 0; ; tries++) {
@@ -590,16 +603,23 @@ export function createLinkChangeGateway(options: {
             revision: record.revision,
             token: null,
             key: crypto.randomUUID(),
-            follows: followers.map((one) => one?.digest ?? ''),
+            follows: asks,
           },
           () => undefined,
         );
         break;
       } catch (error) {
-        const at = presses.findIndex(({ change }) => !change.done);
+        const at = presses.findIndex((one) => !one.through);
         const following = within(error, RecordFollowsReview);
-        if (following && tries < 8) {
-          followers[Math.max(at, 0)] = following;
+        if (at >= 0 && following && tries < 8) {
+          followers[at] = following;
+          asks[at] = following.digest;
+          continue;
+        }
+        // Followers do nothing in a commit whose page did not show them: this
+        // one will, so they are asked what they would do.
+        if (at >= 0 && !asks[at] && within(error, RecordFollowsRefusal)) {
+          asks[at] = UNREAD;
           continue;
         }
         const refused = presses[at];

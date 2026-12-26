@@ -529,7 +529,42 @@ export async function pressWithFollowers<V, R extends FollowResult>(
   yes: FollowYes,
 ): Promise<{ readonly result: R; readonly lines: readonly FollowLine[] }> {
   const { host } = doors;
+  /** The locks, the press, its followers, held against what was read. */
+  const whole = async () => {
+    const run: Run = { lines: [] };
+    const { records, named, steps, units } = doors.reach(view, request);
+    const opened = await host.open(view, {
+      operationId: request.operationId,
+      idempotencyKey: request.idempotencyKey,
+      company,
+      records,
+      named,
+      steps,
+      ...(units ? { units } : {}),
+      entries: reachedEntries,
+    });
+    if (opened === 'done')
+      return { result: await doors.press(view), lines: [] };
+    const result = await pressed(doors, view, request, run, () =>
+      doors.press(view),
+    );
+    const lines = read(run);
+    if (result.outcome !== 'succeeded' || yes.ask) return { result, lines };
+    const changed = lines.some(changes);
+    if (changed && yes.channel !== 'UI')
+      throw new RecordFollowsRefusal(readItWords(lines, yes.channel));
+    // What is only left alone needs no yes; it is said with the result.
+    if (
+      yes.read === undefined
+        ? changed
+        : !lines.length || yes.read !== followDigest(lines)
+    )
+      throw new RecordFollowsReview(lines, yes.read !== undefined);
+    return { result, lines };
+  };
   if (host.inside(view)) {
+    // LINK-SET-LATER S3: unless that page did, and says what was read there.
+    if (yes.read !== undefined) return whole();
     const run: Run = { lines: [] };
     // A part of a larger commit: its own page did not show this.
     const result = await pressed(
@@ -544,39 +579,7 @@ export async function pressWithFollowers<V, R extends FollowResult>(
       throw new RecordFollowsRefusal(readItWords(run.lines, yes.channel));
     return { result, lines: read(run) };
   }
-  const once = () =>
-    host.together(view, attemptId, yes.ask === true, async () => {
-      const run: Run = { lines: [] };
-      const { records, named, steps, units } = doors.reach(view, request);
-      const opened = await host.open(view, {
-        operationId: request.operationId,
-        idempotencyKey: request.idempotencyKey,
-        company,
-        records,
-        named,
-        steps,
-        ...(units ? { units } : {}),
-        entries: reachedEntries,
-      });
-      if (opened === 'done')
-        return { result: await doors.press(view), lines: [] };
-      const result = await pressed(doors, view, request, run, () =>
-        doors.press(view),
-      );
-      const lines = read(run);
-      if (result.outcome !== 'succeeded' || yes.ask) return { result, lines };
-      const changed = lines.some(changes);
-      if (changed && yes.channel !== 'UI')
-        throw new RecordFollowsRefusal(readItWords(lines, yes.channel));
-      // What is only left alone needs no yes; it is said with the result.
-      if (
-        yes.read === undefined
-          ? changed
-          : !lines.length || yes.read !== followDigest(lines)
-      )
-        throw new RecordFollowsReview(lines, yes.read !== undefined);
-      return { result, lines };
-    });
+  const once = () => host.together(view, attemptId, yes.ask === true, whole);
   // Another person's lock won: it is tried once more, as a save alone is.
   try {
     return await once();

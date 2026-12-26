@@ -11,11 +11,13 @@ import test from 'node:test';
 import { NS } from '../agent/agent-world.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
-  CREDIT_STEPS,
+  ROUND_STEPS,
   LINES,
   openLinkLaterShop,
   ORDERS,
   PEOPLE,
+  SHOPS,
+  UNITS,
 } from '../helpers/link-later-shop.js';
 import {
   effects,
@@ -24,7 +26,7 @@ import {
 } from '../helpers/link-later-world.js';
 
 test('what goes with another customer', async (t) => {
-  const s = await openLinkLaterShop('link-later-follows', CREDIT_STEPS);
+  const s = await openLinkLaterShop('link-later-follows', ROUND_STEPS);
   const { prices: p, pages } = s;
   const [ann, bob] = [
     await s.create(PEOPLE, { name: 'Ann' }),
@@ -176,6 +178,44 @@ test('what goes with another customer', async (t) => {
     assert.equal(other.page, same.page, 'the page tells that a price differs');
     // Nor can two looks at the same be told to be the same.
     assert.notEqual((await told(elm)).digest, same.digest);
+  });
+
+  await t.test('a record that follows goes along, and is told', async () => {
+    const [north, south] = [
+      await s.create(SHOPS, { name: 'North', round_on: '2026-08-03' }),
+      await s.create(SHOPS, { name: 'South', round_on: '2026-08-10' }),
+    ];
+    const unit = await s.create(UNITS, { name: 'P-7' });
+    const checks = async () =>
+      (
+        await s.w.admin.query<{ on: string }>(
+          `SELECT c.on::text AS on FROM (
+             SELECT to_jsonb(r)->>k AS on FROM north_star_module."${await tableOf('custom_check')}" r
+              CROSS JOIN LATERAL (SELECT key FROM jsonb_each_text(to_jsonb(r)) WHERE value ~ '^2026-08-') x(k)
+              WHERE r.archived_at IS NULL) c ORDER BY 1`,
+        )
+      ).rows.map((row) => row.on);
+    const tableOf = async (local: string) =>
+      (
+        await s.w.admin.query<{ name: string }>(
+          `SELECT DISTINCT e->>'physicalTableName' AS name FROM platform.active_release_pointers p,
+             jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') e
+            WHERE e->>'entityId'=$1`,
+          [`${NS}:entity.${local}`],
+        )
+      ).rows[0]!.name;
+    assert.deepEqual(await checks(), []);
+    for (const [shop, day] of [
+      [north, '2026-08-03'],
+      [south, '2026-08-10'],
+    ] as const) {
+      const at = pages.ask(UNITS, 'home_shop', unit, shop);
+      const seen = await pages.look(at);
+      assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+      assert.match(seen.followers.join(' '), /Check/u);
+      assert.equal(reasonOf(await pages.yes(at, seen)), 'changed');
+      assert.deepEqual(await checks(), [day]);
+    }
   });
 
   await t.test('looked at ten times, nothing is written', async () => {
