@@ -1,29 +1,55 @@
-# SMALL-GAPS-275 — A second number at a move, a list to bill, two links compared, a customer still there
+# SMALL-GAPS-275 — A second number at an action, a list to bill, two links compared, a customer still there
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/SMALL-GAPS-275` from `packet/BATCH-274` 2d55460ef. PROOF-2 list: HIRE S41, MAKE 29, REPAIR S5 and S7. No question for the owner so far. No new right, role, ledger role, account or tax rule. All names and amounts are invented.
+Branch `packet/SMALL-GAPS-275` from `packet/BATCH-274` 2d55460ef. PROOF-2 list: HIRE S41 and S43, MAKE 29, REPAIR S5 and S7. No question for the owner. No new right, role, ledger role, account or tax rule. All names and amounts are invented.
 
-## 1. A second number, given by a move (HIRE S41)
-- **Exists, reused:** the number engine of NUMBER-OWN-1 (one lock for each series, above the highest there is, archived records too, a series per company) and its form "Number by itself".
-- **New:** the same form asks when: at the first save, or at one named action. A record can have one of each. The action gives the next number and writes it in its own save, with its history line. Going back keeps it; the action pressed again gives the next one.
-- **Refused in words at the draft:** an action the database itself does (a customer's answer on a link, a posting), because it would skip the number; two numbers with the same letters on one type.
-- **Doors:** page, assistant, a step of another record's action, a made record's first move, an approved request: all end in the one writer of moves.
+## What a company can do now
+**1. A second number, given by an action (S41).** The form "Number by itself" also asks: at the first save, or at the actions you tick. A hire is Q-1 when it is made and C-1 when it is agreed; back to a quote it keeps C-1; agreed again it gets C-2. Twelve people at once get twelve numbers. A workshop's job gets its approval number at "Approve" or "Approve by phone", also when a visit's own action approves it. Nobody types it, an archived record keeps it, each company counts for itself.
+Refused in words: an action the system or a customer's answer on a link makes, two numbers with the same letters, a field that must be filled in, and "get one in order" for old records.
+**2. Ready to bill (MAKE 29).** For a button that bills lines, whole or in shares, the owner ticks the stages that mean done. The list gets a page "Ready to bill": customer, the amount still to bill, done since when, the first one done on top. A draft invoice counts as billed. Billed in full or opened again: off the page.
+**Hours ahead of the plan** needed no new part: the forms for totals work out "percent of hours less percent of tasks", and a colour rule of the list carries the company's own share. One thing was missing and is added: a colour rule may read a total that the list shows. At 20 points: 40 % of the hours with 20 % of the tasks is not marked, 50 % is.
+**3. Two links agree (S5, S7).** A rule on an action: "the Customer of its Machine is its own Customer", and with one tick also at every save. A job for ourselves (no customer) and a job without a machine pass.
+**4. The linked record is still active (S43).** A rule on an action, asked through the link: not archived and not merged away, and if the owner wants it a line with given answers (the customer still has an active Customer role).
 
-## 2. Ready to bill (MAKE 29)
-- **Exists, reused:** "Ready to bill" for price rules; what is left to bill of a record, as its bill button and the warning at a move read it (`unbilled-lines-read`), under the person's own rights.
-- **New:** the owner names a bill button and the stages that mean done. The list then shows the records in those stages with something left to bill, the amount, the oldest first. Without the right to see prices: nothing is told.
-- **Hours ahead of the plan:** first tried with what exists (a percent of two totals and a colour rule with the owner's own share). If it can be set up it is proved and nothing is built.
+## Doors of part 3
+Every writer of a record passes one place (`requireStays`), so page, assistant, file and another record's button are refused alike; the page's operation and the button are run on PostgreSQL. A file for own types brings fields only and no links yet, and a saved record's link cannot be changed by an edit: neither can bring a difference today. Merging two customers is refused while anything open names the duplicate; afterwards the old name counts as the one that stays. **Not refused, on purpose:** a machine that is sold (its customer changes) keeps its old jobs; they can still be corrected, and their next guarded action says who is who. Bringing an archived record back is not refused either: it would leave no way out.
 
-## 3. Two links of one record agree (REPAIR S5, S7)
-- **Exists, reused:** the table of facts a move can wait for (FACTS-1) and "it stays so" of EVERY-LINKED-1, asked by every writer of a record.
-- **New fact:** what this record links to over A links over B to the same record as this record does over C. Asked at the named action, and, where the owner ticks it, at every save that sets or changes one of the two links. A record without C (work for ourselves) or without A passes.
-- **Old records** that differ already can still be edited; only a save that brings a difference is refused.
-- **Doors:** page, file, assistant, another record's button, a link set later, a restored record. A merge of customers moves both links together.
+## Who sees what
+- Ready to bill: who may read the record, its lines and that kind of invoice. Otherwise one sentence, with no amount and no number of records. Customize already refuses to hide a price that a button bills, and to keep a role to its own records of such a type.
+- A refused save names no record; a refused action names the linked records only to who may read them.
+- Real sign-in: all four stay closed until their own review, in the worker and in SQL (0327 states `staff_member_closed_part` and `staff_part_waits` whole from 0325). Without the second one a set with only the ready list would have been let in as "a document".
+- Undo: tick no stage, take the number off (numbers stay), or remove the rule. Stored records do not depend on them.
 
-## 4. The linked record is still active (REPAIR S7, HIRE S43)
-- **Exists:** a rule on a yes/no of the customer (`proof2-hire-rhythm`), and a wait for a stage of a linked record. Neither sees that the linked record was archived or merged away.
-- **New fact:** the linked record is not archived, asked through the link at the named action.
+## What stages mean (rule J)
+No stage is read by its place or mark. The number is given by the named actions, not by reaching a stage: "Reopen" leads to Agreed too and gives none. Ready is only what the owner ticked. All test designs have stages without marks.
 
-## Everything new
-Closed in the real sign-in until its own review (`staff_member_closed_part`, one last text with all rows; the only migration expected, 0327). Company B: the same release bytes; only offers are added. Locks follow ADR-0094 point 9: the linked record is read FOR SHARE after the record's own row; the series lock is the last one taken.
+## Locks
+The linked record is read FOR SHARE after the record's own row. The series of a number is taken before any row, also for steps of other records (`step-locks.ts`), as ADR-0094 point 9 asks.
+
+## Customer B
+CUSTOMER_B
+
+## Gates
+GATES
+
+## Not verified, and limits
+- The full CI.
+- Part 3 at every save comes with a rule on an action, so a type without stages cannot have it. A rule that only warns cannot ask at a save.
+- An opened record's own first action takes its series after the row; two such at once could in rare cases be tried again by the database.
+- "Ready to bill" looks at 25 records a page and works each out; speed is not measured. Clocked time has no amount there and is not offered.
+- A colour rule does not read a total in a currency that each record stores.
+- The assistant drafts each part by its listed choices; that is proved on its draft functions, not by a model.
+
+## Filed
+- `declare-result-mark-customize.test.ts` (base) reaches a database helper while its unit suite takes the shared lock: `test-lock-observability` names it, red on the base too.
+
+## Test it yourself
+1. Customize, "Number by itself" on a type with stages: letters C, first number 0001, a new field "Contract number", tick the action Agree. Agree a record: C-0001. Take it back and agree again: C-0002.
+2. Customize, "Ready to bill": tick Done. Finish a job with a priced line, open the list, press "Ready to bill": the job, its customer and the amount. Bill it: it is gone.
+3. Customize, rules on an action, "the Customer of its Machine is its own Customer", tick the save. Make a job for another customer with that machine: refused, nothing saved.
+4. The rule "its Customer is still active" with Customer and Active. Set the role to Inactive and press Agree: refused, with the reason.
+
+## For the joiner
+- Migration 0327, readers 240, 241, 242, shards: provisional. Fourteen older controls on the two SQL functions point to 0327 now.
+- `surface-presentation.ts`, `step-locks.ts` and `module-runtime-interpreter.ts` are shared with other lanes.
