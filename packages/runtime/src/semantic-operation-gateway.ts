@@ -935,7 +935,7 @@ export interface SemanticOperationExecutor {
   }): Promise<number | null>;
   /**
    * LOST-UNIT-1B: what a step without a button of its own sends, worked out
-   * when its turn comes, in the list's transaction; null when this very press
+   * when its turn comes, in the list's own commit; null when this very press
    * was carried out before.
    */
   pressStep?(request: {

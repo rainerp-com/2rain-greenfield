@@ -12776,6 +12776,19 @@ async function submitSurfaceRuntimeIntentInContext(
           ? { ...line, notes: await Promise.all(line.notes.map(names)) }
           : line;
       };
+      /** LOST-UNIT-2: the roles that may do the whole of this press. */
+      const whoMay = (needs: readonly string[] = []) =>
+        company
+          ? gateways.pressTold
+              ?.rolesFor(view, company, [
+                operation.operationId,
+                ...ownSteps.flatMap(({ acts, operationId }) =>
+                  acts === 'takeBack' ? [] : [operationId],
+                ),
+                ...needs,
+              ])
+              .catch(() => undefined)
+          : undefined;
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
@@ -12818,18 +12831,7 @@ async function submitSurfaceRuntimeIntentInContext(
           const forRight =
             line.outcome === 'permission' ||
             plainRefusalSentence(line.refusal) === COSTS_NOT_SEEN;
-          const roles =
-            forRight && company
-              ? await gateways.pressTold
-                  ?.rolesFor(view, company, [
-                    operation.operationId,
-                    ...ownSteps.flatMap(({ acts, operationId }) =>
-                      acts === 'takeBack' ? [] : [operationId],
-                    ),
-                    ...(line.needs ?? []),
-                  ])
-                  .catch(() => undefined)
-              : undefined;
+          const roles = forRight ? await whoMay(line.needs) : undefined;
           const said = stepActionLine(await withNames(line), {
             ...(refused
               ? {
@@ -12955,6 +12957,13 @@ async function submitSurfaceRuntimeIntentInContext(
           raised,
         ),
         summary.text,
+        [...prepared.review.lines, ...(prepared.review.moveLines ?? [])].some(
+          ({ outcome }) => outcome === 'permission',
+        )
+          ? await whoMay()?.then(
+              (roles) => roles && rolesWords(roles, operation.label),
+            )
+          : '',
         opens && summary.confirmable ? opens : '',
       ]
         .filter(Boolean)
