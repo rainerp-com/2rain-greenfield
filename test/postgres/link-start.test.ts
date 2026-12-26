@@ -128,8 +128,8 @@ const LIMIT = [
       label: 'Stops',
       fields: [
         { label: 'What', type: 'text' },
-        // Three digits, so a larger amount does not fit.
-        { label: 'Load', type: 'exactDecimal', precision: 3, scale: 0 },
+        // Six decimal places leave less room before them than a share has.
+        { label: 'Load', type: 'decimal', scale: 6 },
       ],
     },
   ]),
@@ -553,7 +553,7 @@ test('an empty amount whose places hold one that does not fit stops no edit of s
   const stop = (number: string) =>
     s.create(STOPS, { line_number: number }, { parent: tour });
   const line = await stop('1');
-  await s.edit(TOURS, tour, { share: '5000' });
+  await s.edit(TOURS, tour, { share: '5000000000000' });
   await s.edit(STOPS, line, { what: 'Ring first' });
   const { values } = await s.read(STOPS, line);
   assert.equal(values[field(`${STOPS}_what`)], 'Ring first');
