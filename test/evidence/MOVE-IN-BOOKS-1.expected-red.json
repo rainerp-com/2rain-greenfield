@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/transfer-in-books.test.ts",
           "name": "closed until it is opened by name",
-          "expected": "."
+          "expected": "\"kind\":\"preview\""
         }
       ]
     },
@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/transfer-in-books.test.ts",
           "name": "a closed day is refused in words, both kinds",
-          "expected": "."
+          "expected": "\"kind\":\"preview\""
         }
       ]
     },
@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "transferred first, then put right: [1, 2] of 3, and it goes out from there",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "held, booked, out, its own out place, no place: refused in words",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "units that are out do not count at the yard they are kept at",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "by number: a serial is asked for itself, a lot is counted",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "held, booked, out, its own out place, no place: refused in words",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -134,7 +134,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "moved and not put right yet: the hand-over is refused, and nothing leaves the wrong yard",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -151,7 +151,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "a return is not taken back once it is kept elsewhere",
-          "expected": "."
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -168,7 +168,7 @@
         {
           "file": "test/unit/unit-stock-customize.test.ts",
           "name": "MOVE-IN-BOOKS-1: one choice for a record that two roles hand over, and no other required link",
-          "expected": "."
+          "expected": "Missing expected exception"
         }
       ]
     },
@@ -202,7 +202,7 @@
         {
           "file": "test/unit/unit-stock-customize.test.ts",
           "name": "MOVE-IN-BOOKS-1: a place that a booking rule chooses by gets no such operation",
-          "expected": "."
+          "expected": "The input did not match the regular expression /because a booking rule chooses by it/u"
         }
       ]
     },

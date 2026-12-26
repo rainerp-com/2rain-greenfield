@@ -1029,7 +1029,6 @@ export function paymentUnapplyFor(
   const found = catalog.flatMap((value) => {
     const item = 'openItem' in value ? value.openItem : undefined;
     if (item?.bindingVersion !== 'openItem.unapply/v1') return [];
-    if (changesOneLink(value)) continue;
     const operation = operationBinding(value);
     return operation.lifecycle === 'active' &&
       ends(item) === expected &&
