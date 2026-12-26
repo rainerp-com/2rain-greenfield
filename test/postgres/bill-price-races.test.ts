@@ -157,8 +157,6 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
         const bill = await w.drafted(lot, '6', '13');
         const seen = await w.review(bill, op.issueBill);
         for (const billFirst of [true, false]) {
-          const rest = await w.arrive(lot, '2', '12');
-          const receipt = await w.review(rest, op.receive);
           const issue = billFirst
             ? seen
             : await w.review(
@@ -169,6 +167,9 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
                 ),
                 op.issueBill,
               );
+          // Received last: stock takes no arrival dated before another one.
+          const rest = await w.arrive(lot, '2', '12');
+          const receipt = await w.review(rest, op.receive);
           const acts = [
             () => w.post(issue, op.issueBill),
             () => w.post(receipt, op.receive),
