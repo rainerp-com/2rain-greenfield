@@ -58,14 +58,31 @@ export interface FinishPlan {
   readonly other: FinishOthers;
   readonly date: string;
   readonly accounts: readonly FinishAccount[];
+  /** NUMBERS-MANY-1: the cents each line takes, in the order of its numbers. */
+  readonly parts: readonly FinishPart[];
 }
+
+/** One line of a finish, by its ID, and its cents. */
+export interface FinishPart {
+  readonly id: string;
+  readonly amount: string;
+}
+
+/** Most lines one finish holds: each is one number, or one lot. */
+export const MAXIMUM_FINISH_LINES = 200;
 
 export interface FinishUndoPlan {
   readonly act: 'undo';
   readonly digest: string;
   readonly quantity: string;
-  /** Null when the finish took no cost. */
-  readonly addition: string | null;
+  /** The cost each received line gives back; none when they took none. */
+  readonly additions: readonly {
+    readonly addition: string;
+    readonly movement: string;
+    readonly amount: string;
+  }[];
+  /** The entry these goods went in with, when they are all of it. */
+  readonly whole: string | null;
   readonly currency: string | null;
   readonly scale: number | null;
   readonly amount: string;
@@ -99,6 +116,16 @@ export const finishOther = (other: FinishOthers): string =>
           ', ',
         )}. It is no part taken for these goods and no supplier bill, or it is goods this record itself made, sold or used on it. It stays where it is booked.`;
 
+/** "96.90 each", or "2 at 33.34 and 1 at 33.33" from the largest on. */
+function finishEach(plan: FinishPlan, lots: boolean): string {
+  if (plan.parts.length < 2) return '';
+  const money = (minor: string) => finishMoney(minor, plan);
+  const alike = Map.groupBy(plan.parts, (part) => part.amount);
+  if (lots) return ' The lines below say what each lot takes of it.';
+  if (alike.size === 1) return ` That is ${money(plan.parts[0]!.amount)} each.`;
+  return ` That is ${[...alike].map(([minor, parts]) => `${String(parts.length)} at ${money(minor)}`).join(' and ')}.`;
+}
+
 /** What a person reads before finished goods go into stock. */
 export function finishSentence(
   plan: FinishPlan,
@@ -106,13 +133,15 @@ export function finishSentence(
     readonly item: string;
     readonly place: string;
     readonly record: string;
+    /** The lines are lots, or quantities of their own: not one piece each. */
+    readonly lots?: boolean;
   },
 ): string {
   const money = (minor: string) => finishMoney(minor, plan);
   const last = plan.quantity === plan.usedFor;
   const several = plan.remaining !== plan.quantity;
   return [
-    `${plan.quantity} ${words.item} into ${words.place} at ${money(plan.amount)}.`,
+    `${plan.quantity} ${words.item} into ${words.place} at ${money(plan.amount)}.${finishEach(plan, words.lots === true)}`,
     `${words.record} holds ${money(plan.held)} of cost.`,
     ...(!several
       ? []
@@ -178,10 +207,10 @@ export function finishUndoSentence(
   plan: FinishUndoPlan,
   record: string,
 ): string {
-  if (plan.addition === null)
+  if (!plan.additions.length)
     return `${plan.quantity} taken out of stock again. They carried no cost, so there is no journal entry.`;
   const money = (minor: string) => finishMoney(minor, plan);
-  return `${plan.quantity} taken out of stock again, with the ${money(plan.amount)} they went in at. Credit inventory ${money(plan.amount)}; debit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}`).join(', ')}, on ${record} again. The exact mirror of the finish.`;
+  return `${plan.quantity} taken out of stock again, with the ${money(plan.amount)} ${plan.whole === null ? 'they took of it' : 'they went in at'}. Credit inventory ${money(plan.amount)}; debit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}`).join(', ')}, on ${record} again. ${plan.whole === null ? 'The other goods of that finish stay in stock with their own cost.' : 'The exact mirror of the finish.'}`;
 }
 
 const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
@@ -196,7 +225,10 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   quantityMissing:
     'The record these goods were made on does not say how many it makes. Fill that in first, with a number above zero.',
   oneLine:
-    'Put finished goods into stock one line at a time: one item, one quantity. Take the other lines off.',
+    'All lines of finished goods are of the one item their record makes, in its own unit. Take the other lines off.',
+  tooManyLines: `Put at most ${String(MAXIMUM_FINISH_LINES)} lines into stock at once. Take some off and finish them on another document.`,
+  noShare:
+    'The cost of these goods is too small to be shared out to every line. Put fewer lines into stock at once.',
   partsWait:
     'Parts were taken for this record, and their cost is not in the books yet. Release the waiting postings first, then finish.',
   partsUnnamed:
@@ -247,7 +279,7 @@ export function stockFinishSentence(message: string): string | null {
     case 'beforeCost':
       return `A cost of this record is dated ${detail}. Date the finish ${detail} or later.`;
     case 'undoWhole':
-      return `Take all ${detail} of this finish out again, not a part of them.`;
+      return `Take all ${detail} of a line out again, not a part of them.`;
     case 'undoEarlier':
       return `These goods can be taken out on ${detail} at the earliest. Date it ${detail} or later.`;
     case 'closed': {

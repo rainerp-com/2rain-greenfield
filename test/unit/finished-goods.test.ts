@@ -276,6 +276,7 @@ const plan = (over: Partial<FinishPlan> = {}): FinishPlan => ({
     { code: '5000', label: 'Cost of sales', held: '8000', share: '8000' },
     { code: '6000', label: 'Expense', held: '4500', share: '4500' },
   ],
+  parts: [{ id: 'one', amount: '12500' }],
   ...over,
 });
 const words = { item: 'frame', place: 'Main store', record: 'Job 1' };
@@ -310,10 +311,47 @@ test('MAKE-STOCK-1: a person reads the amount, where it comes from and what is n
   assert.ok(!/entry \d|60\.00/u.test(without), without);
   assert.match(
     finishUndoSentence(
-      { ...plan(), act: 'undo', addition: 'a' } as never,
+      {
+        ...plan(),
+        act: 'undo',
+        additions: [{ addition: 'a', movement: 'm', amount: '12500' }],
+        whole: 'e',
+      } as never,
       'Job 1',
     ),
     /^1 taken out of stock again, with the CAD 125\.00 they went in at\./u,
+  );
+});
+
+test('NUMBERS-MANY-1: what each of several takes stands in the sentence', () => {
+  const said = (amounts: readonly string[], lots = false) =>
+    finishSentence(
+      plan({
+        quantity: String(amounts.length),
+        planned: String(amounts.length),
+        remaining: String(amounts.length),
+        usedFor: String(amounts.length),
+        parts: amounts.map((amount, n) => ({ id: String(n), amount })),
+      }),
+      { ...words, lots },
+    );
+  assert.match(said(['2500', '2500']), /That is CAD 25\.00 each\. Job 1/u);
+  assert.match(
+    said(['3334', '3333', '3333']),
+    /That is 1 at CAD 33\.34 and 2 at CAD 33\.33\./u,
+  );
+  assert.match(said(['4000', '6000'], true), /what each lot takes of it/u);
+  assert.match(
+    finishUndoSentence(
+      {
+        ...plan(),
+        act: 'undo',
+        additions: [{ addition: 'a', movement: 'm', amount: '12500' }],
+        whole: null,
+      } as never,
+      'Job 1',
+    ),
+    /they took of it\..* The other goods of that finish stay in stock with their own cost\.$/u,
   );
 });
 

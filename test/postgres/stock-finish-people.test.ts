@@ -74,7 +74,7 @@ test(
                     [finish, from, to],
                   );
                 const { rows } = await db.query<{ amount: string }>(
-                  `SELECT north_star_internal.stock_finish_undo_plan($1,transaction_id,1,business_day,NULL)->>'amount' AS amount
+                  `SELECT north_star_internal.stock_finish_undo_plan($1,transaction_id,jsonb_build_array(jsonb_build_object('movement',movement_id,'quantity','1')),business_day,NULL)->>'amount' AS amount
                      FROM platform.inventory_movement_facts WHERE source_record_id=$2`,
                   [w.scope[2], finish],
                 );

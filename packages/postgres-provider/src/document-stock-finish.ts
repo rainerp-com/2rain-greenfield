@@ -5,6 +5,7 @@
  */
 import { escapeIdentifier, type PoolClient } from 'pg';
 import {
+  MAXIMUM_FINISH_LINES,
   stockFinishSentence,
   type FinishPlan,
   type FinishUndoPlan,
@@ -29,7 +30,7 @@ const refused = (message: string, piece?: string): never => {
   );
 };
 
-/** The one line of a finish, or the reason there is not one. */
+/** The lines of a finish as one cost, or the reason they are not. */
 export async function readGatheredCost(
   client: PoolClient,
   binding: DocumentStockBinding,
@@ -43,8 +44,16 @@ export async function readGatheredCost(
 ): Promise<GatheredCost> {
   const [line] = lines;
   const [movement] = proposed;
-  if (!line || !movement || lines.length !== 1)
+  if (
+    !line ||
+    !movement ||
+    lines.some(
+      (one) => one.itemId !== line.itemId || one.unitId !== line.unitId,
+    )
+  )
     return refused('stockFinish.oneLine');
+  if (lines.length > MAXIMUM_FINISH_LINES)
+    return refused('stockFinish.tooManyLines');
   if (binding.gathered === 'undo' && !original) return unavailable();
   // A refusal inside a confirmed list, or a review, must leave the
   // transaction usable: the read stands in a savepoint of its own.
@@ -60,7 +69,18 @@ export async function readGatheredCost(
         document,
         line.costId,
         line.itemId,
-        line.quantity,
+        JSON.stringify(
+          lines.map((one) => ({
+            id: one.id,
+            quantity: one.quantity,
+            ...(one.trackingNumber !== undefined && {
+              trackingNumber: one.trackingNumber,
+            }),
+            ...(one.originalMovementId !== undefined && {
+              movement: one.originalMovementId,
+            }),
+          })),
+        ),
         movement.effectiveAt,
       ],
     );
@@ -74,7 +94,9 @@ export async function readGatheredCost(
     // MADE-UNIT-1: the piece whose finish is not undone, by its number.
     return refused(
       message,
-      binding.gathered === 'undo' ? line.trackingNumber : undefined,
+      binding.gathered === 'undo' && lines.length === 1
+        ? line.trackingNumber
+        : undefined,
     );
   }
 }

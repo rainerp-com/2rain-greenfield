@@ -214,7 +214,7 @@ export function documentStockBinding(
   };
 }
 /** Where the release's movements keep their lot or serial number, if they do. */
-function movementNumber(storage: StorageTargetPayloadV1) {
+export function movementNumber(storage: StorageTargetPayloadV1) {
   const movement = storage.entities.find((e) => e.factStorage);
   const number = movement?.columns.find((c) =>
     c.canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
