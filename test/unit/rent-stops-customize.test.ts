@@ -106,13 +106,6 @@ const remove = (chain: readonly unknown[]) => [
     slotId: SLOT,
   }),
 ];
-const stoppable = (chain: readonly unknown[]) => [
-  ...chain,
-  draftSlotStop(slotStopTargets(apply(chain)), {
-    action: 'allowChargeStop',
-    slotId: SLOT,
-  }),
-];
 const rule = (chain: readonly unknown[], by: 'use' | 'dates' | 'agreedEnd') => [
   ...chain,
   ...members(

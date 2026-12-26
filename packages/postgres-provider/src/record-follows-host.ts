@@ -109,7 +109,7 @@ const sourceDay = (
   alias: string,
   entry: BoundFollower,
 ): string => {
-  const { date, moment } = entry;
+  const { date } = entry;
   const own = dayCell(entity, alias, date?.from, entry);
   if (date?.stopOf === undefined) return own;
   return `COALESCE((${stopOf(alias, entry, own)}).day, ${own})`;

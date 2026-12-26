@@ -49,6 +49,10 @@ import {
   slotPauseRevision,
 } from '../../packages/customization/src/booking-slot-pause.js';
 import {
+  slotMomentsIds,
+  slotMomentsRevision,
+} from '../../packages/customization/src/booking-slot-moments.js';
+import {
   slotStopIds,
   slotStopRevision,
 } from '../../packages/customization/src/booking-slot-stop.js';
@@ -1106,6 +1110,22 @@ test('every refusal cause has a plain sentence with its ID', () => {
         slotId: s.slotId,
         revision: slotStopRevision(s.slotId, stopped),
         choices: stopped,
+      },
+    ]),
+    s.slotId,
+  );
+  const moments = { moments: slotMomentsIds(s.slotId) };
+  check(
+    'slotMoments',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotMomentsRevision(s.slotId, moments),
+        choices: moments,
       },
     ]),
     s.slotId,

@@ -431,6 +431,7 @@ const suiteDefinitions = [
       'test/unit/regen-shared.test.ts',
       'test/unit/remerge-packet.test.ts',
       'test/unit/reminder-deadline.test.ts',
+      'test/unit/rent-stops-customize.test.ts',
       'test/unit/report-authorization.test.ts',
       'test/unit/report-chart.test.ts',
       'test/unit/report-field-bindings.test.ts',
