@@ -1,35 +1,10 @@
 -- STOCK-SPEED-1: every stock step is fast. The same answers, refusals, locks and
 -- rights as before; nothing is kept between two statements, so nothing can go
 -- stale. What was slow, with its numbers: docs/execution/packets/STOCK-SPEED-1.md.
+-- The largest cause, a guard that asked a function again for each right in the
+-- store, is repaired in 0311 (stock_read_held).
 --
--- 1. The guard of a stock action's reads compared every right in the store with
---    `staff_record_mark(...)`, which was called again for each right: a thousand
---    calls a question, a dozen questions an action. It hangs on the question
---    alone, so it is asked once (a scalar subselect runs once), and the rights are
---    found by their key. The key comes only from the three names the old text
---    compares below it, so no row is left out. Written so that a new company,
---    whose tables PostgreSQL has not counted yet, does not get the slow plan.
-CREATE OR REPLACE FUNCTION north_star_internal.stock_read_held(c uuid,need jsonb,effect text) RETURNS boolean
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM platform.current_policy_memberships member
-    JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
-    WHERE (member.tenant_id,member.environment_id,member.principal_id)=(north_star_internal.trusted_tenant_id(),
-        north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid)
-      AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL
-      AND EXISTS (SELECT FROM platform.current_policy_permission_grants g
-        WHERE (g.tenant_id,g.environment_id,g.role_id)=(member.tenant_id,member.environment_id,member.role_id)
-          AND g.permission_id=ANY(ARRAY[need->>'permissionId',(SELECT north_star_internal.staff_record_mark(need->>'resourceId')),
-            'northstar.roles:permission.stock_cost_unseen'])
-          AND g.revoked_at IS NULL AND ((g.permission_id,g.resource_id)=(need->>'permissionId',need->>'resourceId')
-            OR (need->>'permissionId' IS NOT NULL AND (g.permission_id,g.resource_id)=
-              ((SELECT north_star_internal.staff_record_mark(need->>'resourceId')),need->>'resourceId'))
-            OR (effect IN ('issue','return') AND need->>'permissionId' IS NOT NULL
-              AND split_part(need->>'resourceId',':entity.',2) IN ('inventory_movement','goods_receipt','goods_receipt_line',
-                'vendor_bill','vendor_bill_line','purchase_order','purchase_order_line')
-              AND (g.permission_id,g.resource_id)=('northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost')))))
-$$;
-
--- 2. The design was unpacked twice for each reading, once to see which piece it is
+-- 1. The design was unpacked twice for each reading, once to see which piece it is
 --    and once to answer. OFFSET 0 keeps the text from being unpacked again.
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_stock_plan(t uuid,e uuid,r uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -41,7 +16,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     WHERE plan ? 'documentStock'
 $$;
 
--- 3. The routes below need only the stock actions, a fiftieth of the design. They
+-- 2. The routes below need only the stock actions, a fiftieth of the design. They
 --    are cut out of the text, and only they are unpacked.
 CREATE FUNCTION north_star_internal.inventory_stock_operations(t uuid,e uuid,r uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -140,7 +115,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     THEN RETURN NULL; END IF;
   RETURN basis; END $function$;
 
--- 4. 0299 whole, its three excuses in another order. It is asked for every
+-- 3. 0299 whole, its three excuses in another order. It is asked for every
 --    movement of a document, and each excuse unpacks the design. The document's own
 --    evidence is asked first, since that is what nearly every movement has; "it
 --    moves nothing" is asked last. None of them writes or refuses by itself, and
