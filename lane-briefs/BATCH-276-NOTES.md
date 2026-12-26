@@ -61,4 +61,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - PRICES-HOME-1: BUILT, take `4fa16250d` (the last three lines read by the orchestrator).
 - MOVE-IN-BOOKS-1: BUILT, take `cdf2db538`. With it 16 of 17; only LOST-UNIT-2 is left.
 - ORDERED-PARTS-1's record is final at `153491063` (only its record moved): merge it.
-- Merge `packet/BATCH-275` at `307a7a577` or later: two tests repaired after its first full run (price-difference-account lists `ledger_result_page`; result-report-speed has 2 GB). If a piece of 276 makes a function that names `purchase_price_variance`, it stands on that list too: say there whether it reads or posts.
+- Merge `packet/BATCH-275` at `907cee3cb` or later (step-field crossed 12:00 UTC): two tests repaired after its first full run (price-difference-account lists `ledger_result_page`; result-report-speed has 2 GB). If a piece of 276 makes a function that names `purchase_price_variance`, it stands on that list too: say there whether it reads or posts.
