@@ -595,7 +595,19 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           };
           await lines('transaction_timestamp()');
           const unseen = await company.customerPage(customer);
+          // Nor in the sentence that stops an action.
+          const over = await draft('Page 2', customer, ['6']);
+          const stopped = await move(over.id);
           await lines('NULL');
+          assert.match(
+            stopped,
+            /goes over the credit limit of its customer\. You cannot see the figures\./u,
+          );
+          assert.doesNotMatch(stopped, /CAD/u);
+          assert.match(
+            await move(over.id),
+            /agreed and not billed CAD 95\.00/u,
+          );
           assert.deepEqual(unseen, {
             limit: '100.00',
             open: null,

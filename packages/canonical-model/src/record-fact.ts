@@ -3,7 +3,11 @@ import type {
   MoveConditionDefinition,
 } from './move-condition.js';
 
-import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
+import {
+  builtInCreditReads,
+  compileCreditLimit,
+  creditLimitProblem,
+} from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
@@ -779,7 +783,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     problem: creditLimitProblem,
     compile: compileCreditLimit,
     // The customer's name comes from the get of the customer type itself.
-    reads: (c) => [
+    reads: (c, _entityId, { queries }) => [
       { of: c.customerEntityId, queryId: c.customerReadQueryId },
       ...c.works.flatMap(({ entityId, readQueryIds: [own, lines] }) => [
         { of: entityId, queryId: own! },
@@ -787,7 +791,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       ]),
       ...[
         ...c.charges.flatMap((one) => one.readQueryId ?? []),
-        ...(c.builtIn?.readQueryIds ?? []),
+        ...builtInCreditReads(c, queries),
       ].map((queryId) => ({ of: queryId, queryId })),
     ],
   },

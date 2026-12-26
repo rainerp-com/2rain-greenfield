@@ -122,6 +122,28 @@
           "expected": "\\+\\s+agreed: '95\\.00'"
         }
       ]
+    },
+    {
+      "name": "ph1-sentence-built-in-lines-unasked",
+      "claim": "The sentence that stops an action tells what built-in orders are worth only to a person who may read their lines.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "      ...builtInCreditReads(rule, factCatalogs(given.view).queries),\n",
+      "replacement": "      ...(rule.builtIn ? builtInCreditReads(rule, []) : []),\n",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the page of a customer states what the rule adds up, own and built-in",
+          "expected": "You cannot see the figures[\\s\\S]*CAD 95\\.00"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "who may not read one of them, or another company counts, reads no figure",
+          "expected": "commercial_lines"
+        }
+      ]
     }
   ]
 }
