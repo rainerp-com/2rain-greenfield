@@ -188,6 +188,71 @@ test('own rights, one company, and nothing behind a door without a press', async
     );
 
     await t.test(
+      'an item that a stock paper names by its stored ID stays',
+      async () => {
+        const items =
+          'SKU,Item name,Base unit,Price (CAD)\nIT-1,Hose,EA,4.50\nIT-2,Clamp,EA,1.25\n';
+        const unsaid = await w.press('item', 'check', items);
+        assert.match(said(unsaid.html), /Say in which currency/u);
+        const made = await w.bring(
+          'item',
+          items,
+          { 'currency-4': 'CAD' },
+          { name: 'items.csv' },
+        );
+        assert.match(said(made.html), /Added 2 records/u, said(made.html));
+        const hose = (await w.live(`${NS}:entity.item`)).find((row) =>
+          Object.values(row).includes('IT-1'),
+        )!;
+        const paper = randomUUID();
+        const now = new Date().toISOString();
+        await w.f.create(
+          'inventory_transaction',
+          {
+            effective_at: now,
+            reason_code: 'SETUP',
+            reason_narrative: 'Hoses found',
+            type: `${NS}:option.inventory_transaction_type_adjustment`,
+            actor_id: 'file-import',
+            recorded_at: now,
+            source_id: paper,
+            source_type: 'inventoryTransaction',
+            state: `${NS}:option.inventory_transaction_state_draft`,
+          },
+          {},
+          true,
+          paper,
+        );
+        await w.f.create(
+          'inventory_transaction_line',
+          {
+            from_location_id: null,
+            to_location_id: w.f.location,
+            item_id: String(hose.record_id),
+            line_number: '1',
+            quantity: '3',
+            unit_id: 'EA',
+          },
+          { transaction: paper },
+        );
+        const words = said(
+          (
+            await w.post('item', {
+              importAction: 'takeBack',
+              importId: made.importId!,
+            })
+          ).html,
+        );
+        assert.match(
+          words,
+          /1 record stays.*Hose \(IT-1\) Used by Inventory transactions?/u,
+          words,
+        );
+        assert.match(words, /Taken back: 1 record archived/u);
+      },
+    );
+
+    await t.test(
       'the doors refuse what no press of this person made',
       async () => {
         const [pump] = await w.live(PUMP);

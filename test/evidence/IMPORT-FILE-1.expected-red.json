@@ -72,10 +72,10 @@
     },
     {
       "name": "import-rows-twice",
-      "claim": "A file brought again, or its rows corrected in the file given back, adds nothing twice.",
-      "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "        content,\n        same,\n        ...(taken",
-      "replacement": "        view.requestId,\n        content,\n        same,\n        ...(taken",
+      "claim": "A row corrected in the file that was given back is the same row in the first file: it is never added twice.",
+      "file": "packages/postgres-provider/src/record-file-read.ts",
+      "original": "  if (at < 0 || csv.headers.length === 1) return csv;",
+      "replacement": "  if (at < 99 || csv.headers.length === 1) return csv;",
       "test": {
         "files": ["test/postgres/file-import.test.ts"]
       },
@@ -88,11 +88,11 @@
       ]
     },
     {
-      "name": "import-press-in-company",
-      "claim": "What was checked for one company adds nothing to another.",
+      "name": "import-unchecked-confirm",
+      "claim": "Confirm adds only what this person was shown for this file, company and matching.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "          t.input.company,\n          t.input.entityId,\n          terms,",
-      "replacement": "          t.input.entityId,\n          terms,",
+      "original": "                  token(view, t, now.terms),\n                )\n              )",
+      "replacement": "                  token(view, t, now.terms),\n                ) &&\n                supplied === ''\n              )",
       "test": {
         "files": ["test/postgres/file-import-rights.test.ts"]
       },
@@ -100,32 +100,24 @@
         {
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "a file for one company makes nothing in another",
-          "expected": "200 !== 409|went into another company|409"
+          "expected": "409|went into another company"
         }
       ]
     },
     {
       "name": "import-return-uses",
-      "claim": "A record that something uses is never archived with its import, in whatever company it is used.",
+      "claim": "A record that anything names, also by a stored ID that no link declares, is never archived with its import.",
       "file": "packages/postgres-provider/src/file-import-return.ts",
       "original": "                const use = uses.get(one.recordId);",
-      "replacement": "                const use = uses.get('');",
+      "replacement": "                const use = undefined as Use | undefined;",
       "test": {
-        "files": [
-          "test/postgres/file-import-rights.test.ts",
-          "test/postgres/file-import.test.ts"
-        ]
+        "files": ["test/postgres/file-import-rights.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/file-import.test.ts",
-          "name": "taking it back archives what nothing uses and names what stays",
-          "expected": "1 record stays|did not match"
-        },
-        {
           "file": "test/postgres/file-import-rights.test.ts",
-          "name": "what another company uses stays, and is not told by name",
-          "expected": "a record you cannot open|did not match"
+          "name": "an item that a stock paper names by its stored ID stays",
+          "expected": "1 record stays|IT-1|unavailable|stopped"
         }
       ]
     },
@@ -167,8 +159,8 @@
       "name": "import-door-without-press",
       "claim": "The database keeps no import whose records this person did not make in this very transaction.",
       "file": "db/migrations/0353_file_imports.sql",
-      "original": "WHERE m.transaction_id=pg_current_xact_id() AND m.mode='commit'\n      AND (m.tenant_id",
-      "replacement": "WHERE m.mode='commit'\n      AND (m.tenant_id",
+      "original": "  IF kept<>jsonb_array_length(records) THEN",
+      "replacement": "  IF kept>jsonb_array_length(records) THEN",
       "test": {
         "files": ["test/postgres/file-import-rights.test.ts"]
       },
@@ -176,7 +168,7 @@
         {
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "the doors refuse what no press of this person made",
-          "expected": "Missing expected rejection|0 !== |1 !== |2 !== |reviewChanged|told to another company"
+          "expected": "Missing expected rejection"
         }
       ]
     }
