@@ -208,7 +208,8 @@ test(
           'February voided and billed again: the line says February',
           async () => {
             const on = await hire(MONTHLY, '2026-01-01T00:00', 100);
-            await on.out(90 * DAY);
+            // To midnight of 1 April: the clocks went forward in March.
+            await on.out(90 * DAY - HOUR);
             assert.deepEqual(await billed(on, 90 * DAY), [93000, 93000, 93000]);
             await on.voidInvoice((await on.lines())[1]!.invoice);
             assert.deepEqual(await cents(on), [93000, 93000]);

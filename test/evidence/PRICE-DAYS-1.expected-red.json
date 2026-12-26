@@ -42,7 +42,7 @@
         {
           "file": "test/unit/price-days.test.ts",
           "name": "a month voided and billed again names its own days",
-          "expected": "31 of 30 days"
+          "expected": "1 of 30 days"
         },
         {
           "file": "test/unit/price-days.test.ts",
