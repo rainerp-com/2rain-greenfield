@@ -16,7 +16,7 @@ import {
 
 export const DOCUMENT_BRAND_COMPANY_ENTITY =
   'northstar.app:entity.legal_entity';
-const companyQueryId = 'northstar.app:query.legal_entity_get';
+export const companyQueryId = 'northstar.app:query.legal_entity_get';
 export const companyNameFieldId = 'northstar.app:field.legal_entity_name';
 
 export const COMPANY_NAME_NOT_READ =
@@ -33,11 +33,19 @@ export interface CompanyDocumentBrand {
   readonly companySource: DocumentQuerySource | null;
 }
 
+/** ROLE-PDF-1: the printed name alone, as the database gives it for the tick. */
+export type PrintedCompanyRead = () => Promise<{
+  readonly name: string;
+  readonly revision: number;
+} | null>;
+
 export interface CompanyDocumentBrandResolver {
   resolve(
     view: RequestRuntimeView,
     companyId: string | null,
     context: DocumentSourceContext,
+    /** Given only for who makes papers by the tick of a role. */
+    byTick?: PrintedCompanyRead,
   ): Promise<CompanyDocumentBrand>;
 }
 
@@ -48,6 +56,7 @@ export class LedgerDocumentBrandResolver implements CompanyDocumentBrandResolver
     view: RequestRuntimeView,
     companyId: string | null,
     context: DocumentSourceContext,
+    byTick?: PrintedCompanyRead,
   ): Promise<CompanyDocumentBrand> {
     const defaults = {
       ...ledgerPrintPalette,
@@ -73,6 +82,22 @@ export class LedgerDocumentBrandResolver implements CompanyDocumentBrandResolver
       entity,
       companyNameFieldId,
     );
+    const brandOf = (displayName: string, revision: number) => ({
+      ...defaults,
+      displayName,
+      companySource: {
+        ...binding,
+        entityId: entity.entityId,
+        queryDigest: documentQueryDigest(query),
+        fields: [field],
+        rows: [{ recordId: companyId, revision }],
+      },
+    });
+    if (byTick) {
+      const printed = await byTick();
+      if (!printed?.name.trim()) throw unavailableBinding();
+      return brandOf(printed.name, printed.revision);
+    }
     const result = await this.queries
       .invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -97,16 +122,6 @@ export class LedgerDocumentBrandResolver implements CompanyDocumentBrandResolver
       !displayName.trim()
     )
       throw unavailableBinding();
-    return {
-      ...defaults,
-      displayName,
-      companySource: {
-        ...binding,
-        entityId: entity.entityId,
-        queryDigest: documentQueryDigest(query),
-        fields: [field],
-        rows: [{ recordId: companyId, revision: record.revision }],
-      },
-    };
+    return brandOf(displayName, record.revision);
   }
 }

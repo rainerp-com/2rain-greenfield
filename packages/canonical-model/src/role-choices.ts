@@ -14,6 +14,7 @@
  * added itself, which could hold a bank account.
  */
 import { compareCodeUnits } from './diagnostics.js';
+import { documentPaperPermission } from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
@@ -24,6 +25,7 @@ export const ROLE_CHOICES = [
   'customers',
   'items',
   'locations',
+  'makePapers',
   'openFiles',
   'reportFigures',
   'takeStock',
@@ -32,6 +34,8 @@ export type RoleChoice = (typeof ROLE_CHOICES)[number];
 
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
+/** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
+export const ROLE_PAPERS_OPERATION_READER = 261;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
@@ -198,6 +202,14 @@ export function declaresRoleChoices(definition: Json): boolean {
   );
 }
 
+/** ROLE-PDF-1: true when any staff role may make and open papers by a tick. */
+export function declaresRolePapers(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('makePapers'),
+  );
+}
+
 /** The record types whose own read permission is among `permissionIds`. */
 function typesRead(definition: Json, permissionIds: readonly string[]) {
   const chosen = new Set(permissionIds);
@@ -283,6 +295,9 @@ export function roleChoiceGrants(
         entityId,
       ]);
   }
+  if (has('makePapers'))
+    for (const entityId of reads)
+      grants.push([documentPaperPermission(entityId), entityId]);
   if (has('reportFigures')) {
     const shown = new Set(
       opened.flatMap((entityId) => [...sharedRecordFieldIds(entityId)]),

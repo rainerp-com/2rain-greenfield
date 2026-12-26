@@ -12,6 +12,7 @@ import {
   documentAttachPermission,
   documentAttachOperation,
   documentGenerateOperation,
+  documentPaperPermission,
   staysOpenForDays,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
@@ -61,6 +62,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   withReadSnapshot,
   setTransactionDeadline,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import {
@@ -72,6 +74,7 @@ import {
 import type { PostgresDocumentPublication } from './document-publication.js';
 
 import {
+  companyQueryId,
   DOCUMENT_BRAND_COMPANY_ENTITY,
   type CompanyDocumentBrandResolver,
 } from './document-company-brand.js';
@@ -99,6 +102,7 @@ import {
   linkedRecordReads,
   mayReadLinkedNames,
 } from './document-linked-names.js';
+import { isOwnPlace } from '../../canonical-model/src/linked-names.js';
 import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
@@ -137,6 +141,11 @@ interface PaperShows {
   readonly from?: string;
 }
 
+interface TickedPaper {
+  readonly metadata: DocumentMetadata;
+  readonly shown: readonly PaperShows[];
+}
+
 interface GoverningRecord {
   readonly entity: Entity;
   readonly record: SemanticRecordDto;
@@ -163,7 +172,25 @@ export function documentPermissionBindings(
   ];
 }
 
+/** ROLE-PDF-1: the right that the tick for papers brings, for each type. */
+export function documentPaperBindings(
+  entities: readonly { readonly entityId: string }[],
+): CurrentPolicyPermissionBinding[] {
+  return entities.map(({ entityId }) => ({
+    action: 'paper',
+    permissionId: documentPaperPermission(entityId),
+    resourceId: entityId,
+  }));
+}
+
 const PARTS_LEFT_OUT = ' (parts left out)';
+/** Said to who makes papers by the tick; none of these tells a value. */
+export const PAPER_NOT_WHOLE =
+  'This paper prints something you may not see, so nothing was made. Ask somebody who may see all of it to make it.';
+export const PAPER_NOT_PREVIEWED =
+  'Your role makes papers but does not preview them. Press Generate PDF: the paper is kept with this record.';
+export const PAPER_NOT_EMAILED =
+  'Your role makes papers for use here, so this one cannot be sent by email. Ask the owner to send it.';
 
 export class PostgresDocumentGateway implements DocumentGateway {
   readonly statements: PostgresCustomerStatements;
@@ -648,12 +675,24 @@ export class PostgresDocumentGateway implements DocumentGateway {
       page.limit > DOCUMENT_PAGE_SIZE + 1
     )
       throw new DocumentRequestError(400, 'Invalid file page.');
-    return this.withRecord(
+    const { files, papers } = await this.withRecord(
       view,
       target,
-      [DOCUMENT_PERMISSIONS.view],
+      [],
       deadline,
       async (client, record) => {
+        const papers = await this.papersAfter(client, view, record, page);
+        // Without the tick, what is asked and refused is what it was before.
+        if (!papers)
+          await this.authorizeFor(client, view, record.scope, [
+            DOCUMENT_PERMISSIONS.view,
+          ]);
+        else if (
+          !(await this.holds(client, view, record.scope, [
+            DOCUMENT_PERMISSIONS.view,
+          ]))
+        )
+          return { files: [], papers };
         const result = await client.query<{ metadata: DocumentMetadata }>(
           'SELECT metadata FROM platform.list_document_versions($1,$2,$3,$4,$5)',
           [
@@ -664,9 +703,73 @@ export class PostgresDocumentGateway implements DocumentGateway {
             page.limit,
           ],
         );
-        return result.rows.map((row) => row.metadata);
+        return { files: result.rows.map((row) => row.metadata), papers };
       },
     );
+    if (!papers) return files;
+    // ROLE-PDF-1: a paper that shows something this person may not see is not
+    // named to them either, so the page is filled with the next ones.
+    const opened: DocumentMetadata[] = [];
+    const asked = new Map<string, boolean>();
+    for (let next: readonly TickedPaper[] = papers; next.length;) {
+      for (const { metadata, shown } of next) {
+        const key = JSON.stringify(shown);
+        if (!asked.has(key))
+          asked.set(key, await this.maySee(view, target, shown, deadline));
+        if (asked.get(key)) opened.push(metadata);
+      }
+      if (next.length < page.limit || opened.length >= page.limit) break;
+      const after = next.at(-1)!.metadata.linkId;
+      next = await this.withRecord(
+        view,
+        target,
+        [],
+        deadline,
+        async (client, record) =>
+          (await this.papersAfter(client, view, record, { ...page, after })) ??
+          [],
+      );
+    }
+    return [...files, ...opened]
+      .sort((a, b) => (a.linkId < b.linkId ? -1 : a.linkId > b.linkId ? 1 : 0))
+      .slice(0, page.limit);
+  }
+
+  /** The papers that open for this person by the tick alone; null: no tick. */
+  private async papersAfter(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    record: GoverningRecord,
+    page: { readonly after: string | null; readonly limit: number },
+  ): Promise<readonly TickedPaper[] | null> {
+    if (!(await this.holdsPapers(client, view, record))) return null;
+    const { rows } = await client.query<TickedPaper>(
+      'SELECT metadata, shown FROM platform.list_document_papers($1,$2,$3,$4,$5)',
+      [
+        record.scope,
+        record.entity.entityId,
+        record.recordId,
+        page.after,
+        page.limit,
+      ],
+    );
+    return rows;
+  }
+
+  private async maySee(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    shown: readonly PaperShows[],
+    deadline: DocumentDeadline,
+  ): Promise<boolean> {
+    try {
+      await this.mayOpen(view, target, shown, deadline, true);
+      return true;
+    } catch (error) {
+      if (error instanceof DocumentRequestError && error.status === 404)
+        return false;
+      throw error;
+    }
   }
 
   async read(
@@ -678,34 +781,53 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
-    await this.mayOpen(
+    const { shown, byTick } = await this.withRecord(
       view,
       target,
-      await this.withRecord(
-        view,
-        target,
-        [DOCUMENT_PERMISSIONS.view],
-        deadline,
-        (client, record) => this.paperShows(client, record, versionId),
-      ),
+      [],
       deadline,
+      async (client, record) => {
+        if (await this.holdsPapers(client, view, record)) {
+          const { rows } = await client.query<{ shown: PaperShows[] | null }>(
+            'SELECT platform.document_paper_shown($1,$2,$3,$4) AS shown',
+            [record.scope, record.entity.entityId, record.recordId, versionId],
+          );
+          if (rows[0]?.shown) return { shown: rows[0].shown, byTick: true };
+        }
+        await this.authorizeFor(client, view, record.scope, [
+          DOCUMENT_PERMISSIONS.view,
+        ]);
+        return {
+          shown: await this.paperShows(client, record, versionId),
+          byTick: false,
+        };
+      },
     );
+    await this.mayOpen(view, target, shown, deadline, byTick);
     await this.withRecord(
       view,
       target,
-      [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
+      byTick ? [] : [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
       deadline,
       async (client, record) => {
-        const result = await client.query<{
-          metadata: DocumentMetadata;
-          bytes: Buffer;
-        }>('SELECT * FROM platform.read_document_version($1,$2,$3,$4,$5)', [
+        const args = [
           record.scope,
           record.entity.entityId,
           record.recordId,
           linkId,
           versionId,
-        ]);
+        ];
+        type Row = { metadata: DocumentMetadata; bytes: Buffer };
+        // The function asks for the tick itself, and for the paper again.
+        const result = byTick
+          ? await client.query<Row>(
+              'SELECT * FROM platform.read_document_paper($1,$2,$3,$4,$5)',
+              args,
+            )
+          : await client.query<Row>(
+              'SELECT * FROM platform.read_document_version($1,$2,$3,$4,$5)',
+              args,
+            );
         const row = result.rows[0];
         if (!row) throw notFound();
         deadline.remainingMilliseconds();
@@ -736,12 +858,26 @@ export class PostgresDocumentGateway implements DocumentGateway {
   ): Promise<DocumentMetadata> {
     if (!uuid.test(retryKey))
       throw new DocumentRequestError(400, 'Invalid PDF retry key.');
-    const receipt = await this.withRecord(
+    const { receipt, byTick } = await this.withRecord(
       view,
       target,
-      [DOCUMENT_PERMISSIONS.view],
+      [],
       deadline,
       async (client, record) => {
+        const byTick = await this.onlyByTick(client, view, record, [
+          DOCUMENT_PERMISSIONS.view,
+          DOCUMENT_PERMISSIONS.upload,
+          OPERATION_BOUNDARY_PERMISSION_ID,
+          documentAttachPermission(record.entity.entityId),
+        ]);
+        if (!byTick)
+          await this.authorizeFor(client, view, record.scope, [
+            DOCUMENT_PERMISSIONS.view,
+          ]);
+        // ROLE-PDF-1: the tick makes papers for use here. An email is the one
+        // caller that has nobody to answer for a part left out.
+        else if (agreedWithout === undefined)
+          throw new DocumentRequestError(403, PAPER_NOT_EMAILED);
         const { rows } = await client.query<{
           metadata: DocumentMetadata | null;
         }>(
@@ -754,7 +890,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             templateId,
           ],
         );
-        return rows[0]!.metadata;
+        return { receipt: rows[0]!.metadata, byTick };
       },
     );
     if (receipt) return receipt;
@@ -771,6 +907,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       false,
       deadline,
       agreedWithout,
+      byTick,
     );
     const generated: GeneratedDocumentSource = {
       templateId,
@@ -827,6 +964,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       async () => rendered.bytes,
       deadline,
       generated,
+      byTick,
     );
   }
 
@@ -883,6 +1021,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline: DocumentDeadline,
     /** Undefined where nobody can answer: an email sends a whole paper only. */
     agreedWithout?: string | null,
+    /** ROLE-PDF-1: by the tick of a role a paper is whole, or not made. */
+    byTick = false,
   ) {
     const { storage, documentFields, openItems } = await this.release(
       view.release.releaseId,
@@ -890,18 +1030,28 @@ export class PostgresDocumentGateway implements DocumentGateway {
     if (!storage || !documentFields) throw unavailableBinding();
     const permissions = preview
       ? [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download]
-      : [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.upload];
+      : byTick
+        ? [documentPaperPermission(template.entityId)]
+        : [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.upload];
     const initial = await this.withRecord(
       view,
       target,
-      permissions,
+      preview ? [] : permissions,
       deadline,
       async (client, record) => {
-        if (!preview) await this.authorizeAttach(client, view, record);
+        if (!preview) await this.authorizeAttach(client, view, record, byTick);
+        else if (await this.onlyByTick(client, view, record, permissions))
+          throw new DocumentRequestError(403, PAPER_NOT_PREVIEWED);
+        else await this.authorizeFor(client, view, record.scope, permissions);
         return record;
       },
     );
     if (!preview) requireSigningStage(view, template, initial.record);
+    if (
+      byTick &&
+      !(await this.maySee(view, target, ownPartsOf(template), deadline))
+    )
+      throw new DocumentRequestError(403, PAPER_NOT_WHOLE);
     const context = { storage, fields: documentFields };
     const { inputs, brand } = await withReadSnapshot(
       this.pool,
@@ -925,7 +1075,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
             ),
           () => asIssuedReader(this.pool, view, target, template.entityId),
         ),
-        brand: await this.companyBrand.resolve(view, target.companyId, context),
+        brand: await this.companyBrand.resolve(
+          view,
+          target.companyId,
+          context,
+          byTick
+            ? () => this.printedCompany(view, initial.scope, template.entityId)
+            : undefined,
+        ),
       }),
       { retry: false, deadline },
     ).catch((error) => documentDatabaseError(error, deadline));
@@ -934,6 +1091,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     // PAPERS-LINKED-1: said before the yes. Nothing is made until the person
     // presses again for exactly this list; the preview shows the words.
     const { leftOut } = inputs;
+    if (byTick && leftOut.length)
+      throw new DocumentRequestError(403, PAPER_NOT_WHOLE);
     const leftOutDigest = leftOut.length
       ? documentDigest(Buffer.from(canonicalize(leftOut)))
       : null;
@@ -996,8 +1155,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
       deadline,
       async (client, record) => {
         checkSameRecord(initial, record);
-        if (!preview) await this.authorizeAttach(client, view, record);
-        return this.authorizeGenerated(client, view, record, sources);
+        if (!preview) await this.authorizeAttach(client, view, record, byTick);
+        return this.authorizeGenerated(client, view, record, sources, byTick);
       },
       { lockSources: true },
     );
@@ -1017,6 +1176,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     view: RequestRuntimeView,
     governing: GoverningRecord,
     generated: Pick<GeneratedDocumentSource, 'queries' | 'companyBrandSource'>,
+    byTick: boolean,
   ): Promise<readonly DocumentQuerySource[]> {
     const { storage, documentFields, policy } = await this.release(
       view.release.releaseId,
@@ -1049,11 +1209,22 @@ export class PostgresDocumentGateway implements DocumentGateway {
         )
           throw unavailableBinding();
       }
-      await this.authorize(client, policy, view, source.companyId ?? 'shared', [
-        QUERY_BOUNDARY_PERMISSION_ID,
-        query.permissionId,
-        ...(source.companyId ? [LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID] : []),
-      ]);
+      // By the tick the company was not read: the database gave its name, and
+      // asks again for the tick when the paper is stored.
+      if (!byTick || entityId !== DOCUMENT_BRAND_COMPANY_ENTITY)
+        await this.authorize(
+          client,
+          policy,
+          view,
+          source.companyId ?? 'shared',
+          [
+            QUERY_BOUNDARY_PERMISSION_ID,
+            query.permissionId,
+            ...(source.companyId
+              ? [LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID]
+              : []),
+          ],
+        );
       if (source.path && relation)
         return {
           ...source,
@@ -1230,6 +1401,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
     target: DocumentTarget,
     shown: readonly PaperShows[] | null,
     deadline: DocumentDeadline,
+    /** ROLE-PDF-1: every paper is asked so, not only one of linked records,
+     * and of the record itself and its lines as much as of the others. */
+    byTick = false,
   ): Promise<void> {
     if (!shown) return;
     const refuse = () =>
@@ -1250,7 +1424,10 @@ export class PostgresDocumentGateway implements DocumentGateway {
       ))
     )
       throw refuse();
-    for (const { queryId, path, fieldIds, worked = [], recordIds } of shown) {
+    for (const [
+      index,
+      { queryId, path, fieldIds, worked = [], recordIds },
+    ] of shown.entries()) {
       if (recordIds) continue;
       if (
         path &&
@@ -1261,6 +1438,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
         ))
       )
         throw refuse();
+      // Lines of which this person sees only their own; the lines of a record
+      // that is theirs as a whole are all theirs.
+      if (
+        byTick &&
+        index > 0 &&
+        (await this.queryGateway.previewOwnStart(view, queryId, companies))
+      )
+        throw refuse();
       const hidden = await this.queryGateway.previewWithheldFields(
         view,
         queryId,
@@ -1268,7 +1453,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       );
       if ([...fieldIds, ...worked].some((fieldId) => hidden.has(fieldId)))
         throw refuse();
-      if (!worked.length) continue;
+      // What the page keeps back of this very record, a total for instance.
+      const asked = byTick && index === 0 ? [...worked, ...fieldIds] : worked;
+      if (!asked.length) continue;
       // The page itself answers which figures it keeps from this person.
       const query = registeredQueryFromPinnedView(view, queryId);
       const scope = query?.legalEntityScope;
@@ -1292,7 +1479,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       const record = page?.records[0];
       if (
         record?.recordId !== target.recordId ||
-        worked.some((fieldId) => record.withheldFieldIds?.includes(fieldId))
+        asked.some((fieldId) => record.withheldFieldIds?.includes(fieldId))
       )
         throw refuse();
     }
@@ -1340,6 +1527,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     receive: (maximumBytes: number) => Promise<Buffer>,
     deadline: DocumentDeadline,
     generated: GeneratedDocumentSource | null,
+    byTick = false,
   ): Promise<DocumentMetadata> {
     if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))
       throw new DocumentRequestError(
@@ -1365,10 +1553,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
     const category = projection?.categories.find(
       (entry) => entry.categoryId === upload.categoryId,
     );
-    const permissions = [
-      DOCUMENT_PERMISSIONS.view,
-      DOCUMENT_PERMISSIONS.upload,
-    ];
+    const permissions = byTick
+      ? []
+      : [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.upload];
     const checkField = (record: GoverningRecord) => {
       if (
         (upload.fieldId && field?.entityId !== record.entity.entityId) ||
@@ -1390,7 +1577,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       deadline,
       async (client, record) => {
         checkField(record);
-        await this.authorizeAttach(client, view, record);
+        await this.authorizeAttach(client, view, record, byTick);
         return record;
       },
     );
@@ -1420,7 +1607,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       deadline,
       async (client, record) => {
         checkSameRecord(targetRecord, record);
-        await this.authorizeAttach(client, view, record);
+        await this.authorizeAttach(client, view, record, byTick);
         await setTransactionDeadline(client, deadline.remainingMilliseconds);
         const result = await client.query<{
           metadata: DocumentMetadata | null;
@@ -1479,6 +1666,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         query: targetRecord.query,
         companyId: target.companyId,
         ...(generated ? { generated: true as const } : {}),
+        ...(byTick ? { byTick: true as const } : {}),
         uploadId,
         commit: () =>
           this.withRecord(
@@ -1488,7 +1676,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             deadline,
             async (client, record) => {
               checkSameRecord(targetRecord, record);
-              await this.authorizeAttach(client, view, record);
+              await this.authorizeAttach(client, view, record, byTick);
               await setTransactionDeadline(
                 client,
                 deadline.remainingMilliseconds,
@@ -1524,12 +1712,94 @@ export class PostgresDocumentGateway implements DocumentGateway {
     client: PoolClient,
     view: RequestRuntimeView,
     record: GoverningRecord,
+    byTick = false,
+  ) {
+    const { entityId } = record.entity;
+    await this.authorizeFor(client, view, record.scope, [
+      OPERATION_BOUNDARY_PERMISSION_ID,
+      byTick
+        ? documentPaperPermission(entityId)
+        : documentAttachPermission(entityId),
+    ]);
+  }
+
+  private async authorizeFor(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    scope: string,
+    permissions: readonly string[],
   ) {
     const { policy } = await this.release(view.release.releaseId);
-    await this.authorize(client, policy, view, record.scope, [
-      OPERATION_BOUNDARY_PERMISSION_ID,
-      documentAttachPermission(record.entity.entityId),
-    ]);
+    await this.authorize(client, policy, view, scope, permissions);
+  }
+
+  private async holds(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    scope: string,
+    permissions: readonly string[],
+  ): Promise<boolean> {
+    try {
+      await this.authorizeFor(client, view, scope, permissions);
+      return true;
+    } catch (error) {
+      if (error instanceof DocumentRequestError && error.status === 404)
+        return false;
+      throw error;
+    }
+  }
+
+  /** ROLE-PDF-1: the tick for papers, on a record of one company. */
+  private async holdsPapers(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    { scope, entity }: GoverningRecord,
+  ): Promise<boolean> {
+    return (
+      scope !== 'shared' &&
+      (await this.holds(client, view, scope, [
+        documentPaperPermission(entity.entityId),
+      ]))
+    );
+  }
+
+  /**
+   * Whether a paper is this person's to make by the tick and by nothing else.
+   * Who holds these permissions and reads the company keeps what they had.
+   */
+  private async onlyByTick(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    record: GoverningRecord,
+    permissions: readonly string[],
+  ): Promise<boolean> {
+    if (!(await this.holdsPapers(client, view, record))) return false;
+    const company = registeredQueryFromPinnedView(view, companyQueryId);
+    return !(
+      company &&
+      (await this.holds(client, view, record.scope, permissions)) &&
+      (await this.holds(client, view, 'shared', [company.permissionId]))
+    );
+  }
+
+  /** The name of the company as a paper prints it, given for the tick alone. */
+  private async printedCompany(
+    view: RequestRuntimeView,
+    scope: string,
+    entityId: string,
+  ) {
+    return withTrustedRequestRead(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const { rows } = await client.query<{ name: string; revision: string }>(
+          'SELECT name, revision::text FROM platform.document_paper_company($1,$2)',
+          [scope, entityId],
+        );
+        const [row] = rows;
+        return row ? { name: row.name, revision: Number(row.revision) } : null;
+      },
+    );
   }
 
   private async authorize(
@@ -1741,6 +2011,40 @@ export class PostgresDocumentGateway implements DocumentGateway {
       options.onCommitStart,
     ).catch((error) => documentDatabaseError(error, deadline));
   }
+}
+
+/**
+ * ROLE-PDF-1: what a design prints of its record and of the record's own
+ * lines. What it prints of linked records names itself as left out.
+ */
+function ownPartsOf(template: DocumentTemplateRevision): readonly PaperShows[] {
+  const fields = (ids: readonly (string | null | undefined)[]) =>
+    ids.filter((id) => id !== null && id !== undefined);
+  return [
+    {
+      queryId: template.headerQueryId,
+      fieldIds: fields([
+        template.identityFieldId,
+        template.currencyFieldId,
+        ...template.layout.flatMap((block) =>
+          block.kind === 'field' && isOwnPlace(block) ? [block.fieldId] : [],
+        ),
+      ]),
+    },
+    ...template.layout.flatMap((block) =>
+      block.kind === 'table'
+        ? [
+            {
+              queryId: block.queryId,
+              fieldIds: fields([
+                block.currencyFieldId,
+                ...block.columns.filter(isOwnPlace).map((one) => one.fieldId),
+              ]),
+            },
+          ]
+        : [],
+    ),
+  ];
 }
 
 interface SignatureOutcomeRow {

@@ -4068,10 +4068,14 @@ function roleTicks(role: StaffRoleScreen): string {
   return (
     '<fieldset><legend>What this role may see and do beside its permissions</legend>' +
     (role.ticksOpen
-      ? ROLE_CHOICE_ORDER.map(
-          (tick) =>
-            `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
-        ).join('') +
+      ? ROLE_CHOICE_ORDER.filter(
+          (tick) => tick !== 'makePapers' || role.papersOpen,
+        )
+          .map(
+            (tick) =>
+              `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
+          )
+          .join('') +
         `<p>${escapeHtml(ROLE_CHOICES_BESIDE)}</p>` +
         (role.ownFields ? `<p>${escapeHtml(role.ownFields)}</p>` : '')
       : `<p>${escapeHtml(ROLE_CHOICES_CLOSED)}</p>`) +
