@@ -1,8 +1,8 @@
 # STOCK-SPEED-1 — every stock step fast: why it was slow, repaired at the cause
 
-Status: BUILDING (code complete; the last test files are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/STOCK-SPEED-1` from `2d55460ef` (batch 274), `packet/BATCH-272` merged first, now at `35006ded9`. Migration 0327, shards 595 to 597 (provisional). No reader rung, no grant, no new right.
+Branch `packet/STOCK-SPEED-1` from `2d55460ef` (batch 274), `packet/BATCH-272` merged first, now at `9a9f48aad`. Migration 0327, shards 595 to 597 (provisional). No reader rung, no grant, no new right. Code review: ACCEPT at `6974a2b84`, no blocking point; after it only a shard tag and this record.
 
 ## What was found (measured before any change)
 Sandbox, the project's own PostgreSQL image; five presses each of the direct delivery of `batch-272-direct`. Small: that design (57 record types, 1,266 rights in the store). Large: the same steps on the hire proof company (`RULE_STEPS`, 66 record types, 1,565 rights). Nested statements by `pg_stat_statements`, functions by `track_functions`, plans by nested `auto_explain`.
@@ -54,15 +54,21 @@ Ten lines in one delivery, small company: preview 5,078 ms with the old text, 2,
 - The stock book reads every movement of the company for one press: now about 0.1 ms each, so 10,000 movements cost about a second. A book of the pressed items alone is a new design.
 
 ## Proof
-- `stock-speed-answers`, `stock-speed-direct`, `stock-speed-plain` (new), and inside `stock-tracking-take` (serials, a lot) and `stock-dimensions-selling-unit` (cases and pieces): each stock statement of a press is answered twice in the same transaction, by the old text (`test/helpers/stock-speed-before.ts`) and the live one. Compared: rows or refusal word for word; for a statement that writes also all stock facts, costs, outcomes, journal lines with their marks, and the locks held. Receive, ship, put back, send back, count, scrap, paired deliveries, with and without stock books; then 32 random sets of rights over every route.
+- `stock-speed-answers`, `stock-speed-direct`, `stock-speed-plain` (new), and inside `stock-tracking-take` (serials, a lot) and `stock-dimensions-selling-unit` (cases and pieces): each stock statement of a press is answered twice in the same transaction, by the old text (`test/helpers/stock-speed-before.ts`) and the live one. Compared: rows or refusal word for word; for a statement that writes also all stock facts, costs, outcomes, journal lines with their marks, and the locks held. Receive, ship, move, put back, send back, count, scrap, paired deliveries, with and without stock books; then 32 random sets of rights over every route.
 - The comparison itself was tried: one word more in the book's answer turns it red.
 - A cost nobody knows is refused by these companies before the database is asked; `count-books` covers a held one, compared too.
 
 ## Controls
-None new: no new rule. Fifteen? moved to the live text.
+None new: no new rule. Thirteen older ones point at the live text in 0327; three of them have new words for the same harm. Nine were run red and restored here: `x22-movement-anchor`, `-outcome`, `x22-transfer-fact-values`, `role-choices-reading-is-not-pressing`, `job-part-comes-back`, `job-chosen-is-still-asked`, `unit-stock-book-history`, `unit-stock-history-proof`, `x9-return-scope`. NOT run, for the orchestrator: `bs1-booked-unit-shipped`, `document-books-setup`, `stock-setup-release-key`, `receipt-books-route`.
 
 ## Gates
-TODO
+- Types, lint, `regen-shared --check`, database snapshot check (327 migrations): green.
+- PostgreSQL, 15 files green on the last code: the three new ones, `stock-tracking-take`, `stock-dimensions-selling-unit`, `count-books`, `document-stock-return`, `part-for-record-hold`, `-races`, `waiting-stock`, `line-stock-hold`, `holds-equal-figures`, `batch-271-waiting`, `result-marks-same`, `direct-delivery-freight`.
+- 14 more ran green with the comparison switched on from outside, no answer changed: `batch-272-direct`, `stock-accounting-rails`, `document-stock-issue`, `-valued`, `-part-return`, `-part-return-books`, `stock-books-receive`, `supplier-return-books`, `unit-stock-costs`, `role-choices-stock`, `merge-stock`, `stock-cost-back`, `direct-delivery-money`, `waiting-stock-back`.
+- Unit 6,606 passed, walkthroughs 511, compile time 5, compiler 238, integration 480, architecture 404 and 44.
+- Red here, not from this packet: three of `zone-data-entries` and one of `determinism` want Node 22.22.2 (here 22.24.0); `new-change-kind` is red at the base `2d55460ef` too and needs an owner. `pack-postgres-shards` was red after the merge and is green since the tag was packed.
+- For the orchestrator to run: `test/architecture/test-lock-observability.test.ts`. One of its tests cannot be refused as root, and the run was stopped inside this file.
+- Not run: the click-through tests, the full run.
 
 ## Test it yourself
 1. Open a company whose supplier delivers to the customer, and an arrival marked for a job's line.
