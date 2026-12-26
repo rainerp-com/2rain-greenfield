@@ -1,4 +1,5 @@
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
+import { stockPlaceRelations } from '../../canonical-model/src/link-set.js';
 import {
   LANGUAGE_VERSION,
   canonicalizeAndHash,
@@ -2632,7 +2633,11 @@ export function validateModuleConformance(
         operation.tier !== 'o0' ||
         !relation ||
         relation.lifecycle !== 'active' ||
-        relation.required ||
+        // MOVE-IN-BOOKS-1: where a booked record sits may be put right though
+        // it is required; the writer never leaves it empty.
+        (relation.required &&
+          operation.lifecycle !== 'retired' &&
+          !stockPlaceRelations(packageRevision).has(relation.relationId)) ||
         relation.ownership !== 'reference' ||
         relation.sourceEntity.targetId !== effect.entity.targetId ||
         sourceIsLine

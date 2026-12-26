@@ -257,6 +257,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     (code === 'MODULE_BOOKED_DATE_KEPT' || code === 'MODULE_ARCHIVE_BOOKED')
   )
     return message;
+  // MOVE-IN-BOOKS-1: why a link of a saved record cannot change. Fixed
+  // sentences, naming no record (`LINK_SET_REFUSALS`).
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code.startsWith('MODULE_LINK_SET_')
+  )
+    return message;
   // JOB-RIGHT-1: a record that stays as it was agreed; the sentence names the
   // rule and no record.
   if (

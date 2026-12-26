@@ -4,6 +4,10 @@ import { z } from 'zod';
 
 import { STOCK_TRANSFER_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  classifyLinkDependents,
+  linkSetMayBeEmitted,
+} from '../../canonical-model/src/link-set-dependents.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -28,6 +32,8 @@ const link = z.strictObject({
   outLocation: id,
   /** LOT-SERIAL-2: the text field that is the booked record's own number. */
   trackingNumber: id.optional(),
+  /** MOVE-IN-BOOKS-1: the place it sits at may be put right on a saved record. */
+  placeChanges: z.literal(true).optional(),
 });
 export const slotStockChoices = z.strictObject({ stock: link.nullable() });
 export type SlotStockChoices = z.infer<typeof slotStockChoices>;
@@ -42,6 +48,8 @@ export const slotStockDraft = [
     outLocation: id,
     /** Listed text field; left out, it is the record's name. */
     trackingNumber: id.optional(),
+    /** Whether the place may be changed on a record that is saved already. */
+    placeChanges: z.literal(true).optional(),
   }),
   z.strictObject({
     action: z.literal('unlinkStock'),
@@ -219,6 +227,10 @@ export const SLOT_STOCK_SENTENCES = Object.freeze({
     `“${role}” already moves this stock between these places.`,
   notLinked: (role: string) =>
     `“${role}” moves no stock, so there is nothing to remove.`,
+  noEdit: (resource: string) =>
+    `A saved ${resource} cannot be edited, so its place cannot be changed either.`,
+  placeRests: (resource: string, link: string, eligibility: boolean) =>
+    `“${link}” of a saved ${resource} cannot be changed later, because ${eligibility ? 'a booking rule chooses by it' : 'another rule of this app reads it'}. Take that rule off first, or leave the place as it is.`,
   engine:
     'This app declares stock in a way this change cannot reuse, so a role cannot move it.',
   taken: (id: string) => `${id} already exists.`,
@@ -292,6 +304,7 @@ export interface SlotStockTarget {
     readonly location: string;
     readonly outLocation: string;
     readonly trackingNumber?: string;
+    readonly placeChanges?: true;
   };
   /** Why it cannot be linked as the app is now, in words. */
   readonly problem?: string;
@@ -304,6 +317,72 @@ const stockOf = (source: unknown, role: TrackedRole): Row | undefined => {
     (op) => active(op) && op.operationId === operationId,
   );
 };
+
+/** MOVE-IN-BOOKS-1: the operation that changes this link on a saved record. */
+const placeChangeId = (link: string) =>
+  link.replace(':relation.', ':operation.') + '_change_place';
+export const placeChange = (source: unknown, link: string): Row | undefined =>
+  rows(source, 'operations').find(
+    (op) => active(op) && op.operationId === placeChangeId(link),
+  );
+
+/**
+ * One operation for the one link that says where the record sits, under the
+ * type's own right to edit it; none when the owner did not choose it, or when
+ * the link is not that place any more. The engine is LINK-SET-LATER's: always a
+ * person's yes, with its line in the history; the writer asks the stock.
+ */
+function settlePlaceChange(
+  authored: Row,
+  resource: string,
+  place: string | null,
+): string | null {
+  const operations = authored.operations as Row[];
+  for (const { id: link } of stockLinks(authored, resource, 'location')) {
+    const held = placeChange(authored, link);
+    if (held && link !== place) held.lifecycle = 'retired';
+  }
+  if (!place || placeChange(authored, place)) return null;
+  // The closed list of what may rest on a link (link-set-dependents.ts): what
+  // it does not know, or names as never, gets no such operation.
+  const resting = classifyLinkDependents(authored, place);
+  if (!linkSetMayBeEmitted(resting))
+    return SLOT_STOCK_SENTENCES.placeRests(
+      labelOf(authored, resource),
+      relationLabels(authored)(place),
+      resting.references.some(({ path }) =>
+        path.includes('.booking.resourceEligibility.'),
+      ),
+    );
+  const update = operations.find(
+    (op) =>
+      active(op) &&
+      (op.effect as Row | undefined)?.kind === 'updateRecordEffect' &&
+      target((op.effect as Row).entity) === resource,
+  );
+  if (!update) return SLOT_STOCK_SENTENCES.noEdit(labelOf(authored, resource));
+  const operationId = placeChangeId(place);
+  const retired = operations.findIndex((op) => op.operationId === operationId);
+  if (retired >= 0) operations.splice(retired, 1);
+  operations.push({
+    kind: 'operationDefinition',
+    schemaVersion: 'v6',
+    tier: 'o0',
+    operationId,
+    label: `Change ${relationLabels(authored)(place)}`,
+    module: structuredClone(update.module),
+    permission: structuredClone(update.permission),
+    readBack: structuredClone(update.readBack),
+    confirmation: 'humanRequired',
+    effect: {
+      kind: 'setRelationEffect',
+      schemaVersion: 'v6',
+      entity: ref('entityReference', resource),
+      relationId: place,
+    },
+  });
+  return null;
+}
 
 /** The catalog the Customize form and the AI drafter share. */
 export function slotStockTargets(source: unknown): SlotStockTarget[] {
@@ -318,8 +397,15 @@ export function slotStockTargets(source: unknown): SlotStockTarget[] {
       const others = roles.filter(
         (r) => r.resource === role.resource && r.slotId !== role.slotId,
       );
-      const linked = (stockOf(source, role)?.documentPosting as Row | undefined)
-        ?.roles as SlotStockTarget['linked'] | undefined;
+      const roleLinks = (
+        stockOf(source, role)?.documentPosting as Row | undefined
+      )?.roles as SlotStockTarget['linked'] | undefined;
+      const linked = roleLinks && {
+        ...roleLinks,
+        ...(placeChange(source, roleLinks.location) && {
+          placeChanges: true as const,
+        }),
+      };
       const problem = [role, ...others]
         .map((r) => roleProblem(source, r))
         .find((p) => p !== null);
@@ -349,12 +435,15 @@ export const emptyStockLinks = (
     ? ` A ${resource} with an empty ${labels.map((l) => `“${l}”`).join(' or ')} cannot be handed over until it is filled in. Records of ${resource} that exist already and have one empty cannot be handed over at all for now: no page can fill it in on them yet.`
     : '';
 
+export const PLACE_CHANGES_SENTENCE =
+  'If you let the place be changed later, whoever may edit the record can put it right, with a yes: only while it is not booked or out, and only after its stock was moved there.';
+
 /** The sentence the form shows: what the owner turns on, in full. */
 export function slotStockSentence(t: SlotStockTarget): string {
   const also = t.together.length
     ? ` ${t.together.map((r) => `“${r.role}” on ${r.ownerLabel}`).join(' and ')} also ${t.together.length === 1 ? 'hands' : 'hand'} a ${t.resourceLabel} over, so ${t.together.length === 1 ? 'it is' : 'they are'} changed with it.`
     : '';
-  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change. An item followed by lot or serial number moves under the ${t.resourceLabel}'s own number, so nobody types it twice.${emptyStockLinks(
+  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change. An item followed by lot or serial number moves under the ${t.resourceLabel}'s own number, so nobody types it twice. ${PLACE_CHANGES_SENTENCE}${emptyStockLinks(
     t.resourceLabel,
     [...t.items, ...t.locations]
       .filter((l) => l.mayBeEmpty)
@@ -410,10 +499,22 @@ export function draftSlotStock(
         ),
       );
   }
-  const slots = [t, ...t.together].filter(
-    ({ slotId }) =>
-      choice.action === 'linkStock' ||
-      targets.find((x) => x.slotId === slotId)?.linked,
+  // MOVE-IN-BOOKS-1: the place belongs to the record, so a choice about it alone
+  // is one member, not one for each role that hands the record over.
+  const movesAlready = (slotId: string) => {
+    const linked = targets.find((x) => x.slotId === slotId)?.linked;
+    return (
+      choice.action === 'linkStock' &&
+      linked?.item === choice.item &&
+      linked.location === choice.location &&
+      linked.outLocation === choice.outLocation &&
+      linked.trackingNumber === (choice.trackingNumber ?? t.numbers[0]?.id)
+    );
+  };
+  const slots = [t, ...t.together].filter(({ slotId }) =>
+    choice.action === 'linkStock'
+      ? slotId === t.slotId || !movesAlready(slotId)
+      : targets.find((x) => x.slotId === slotId)?.linked,
   );
   return slots.map(({ slotId }) => {
     const choices = slotStockChoices.parse({
@@ -428,6 +529,7 @@ export function draftSlotStock(
               ...((choice.trackingNumber ?? t.numbers[0]?.id) && {
                 trackingNumber: choice.trackingNumber ?? t.numbers[0]!.id,
               }),
+              ...(choice.placeChanges && { placeChanges: true as const }),
             },
     });
     return {
@@ -461,6 +563,7 @@ export function applySlotStock(
     if (!held) return refuse(SLOT_STOCK_SENTENCES.notLinked(name));
     held.lifecycle = 'retired';
     for (const op of movers(role)) delete bookingOf(op)!.stock;
+    settlePlaceChange(authored, role.resource, null);
     return null;
   }
   const ids = slotStockIds(slotId);
@@ -520,9 +623,18 @@ export function applySlotStock(
       trackingNumber: stock.trackingNumber,
     }),
   };
+  const changed =
+    (placeChange(authored, stock.location) !== undefined) !==
+    (stock.placeChanges === true);
+  const unsettled = settlePlaceChange(
+    authored,
+    role.resource,
+    stock.placeChanges ? stock.location : null,
+  );
+  if (unsettled) return refuse(unsettled, stock.location);
   if (held) {
     const block = held.documentPosting as Row;
-    if (canonicalize(block.roles) === canonicalize(linked))
+    if (canonicalize(block.roles) === canonicalize(linked) && !changed)
       return refuse(SLOT_STOCK_SENTENCES.unchanged(name));
     held.documentPosting = { ...block, roles: linked };
     return null;

@@ -69,7 +69,7 @@ import {
   takenAmountWords,
   takenLineTotals,
 } from './priced-bill-copies.js';
-import { emptyStockLinks } from './booking-slot-stock.js';
+import { emptyStockLinks, placeChange } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
 import {
   goesOnSentence,
@@ -4426,6 +4426,29 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
     };
   };
   const out: string[] = [];
+  // MOVE-IN-BOOKS-1: said once for each link, whatever roles read it.
+  const places = (def: DiffDefinition, blocks: typeof after) =>
+    new Map(
+      [...blocks.values()].flatMap((block) => {
+        const { location } = block.roles as Record<string, string>;
+        return placeChange(def, location!) ? [[location!, block] as const] : [];
+      }),
+    );
+  const [fixed, open] = [places(from, before), places(to, after)];
+  for (const [link, block] of open)
+    if (!fixed.has(link)) {
+      const s = said(to, block);
+      out.push(
+        `Whoever may edit a ${s.unit} may change its ${s.link('location')} after it was saved, each time with a yes and a line in its history. It is refused while the ${s.unit} is booked or out, while its stock still stands at the old place, and while none stands free at the new one. It moves no stock by itself.`,
+      );
+    }
+  for (const [link, block] of fixed)
+    if (!open.has(link)) {
+      const s = said(from, block);
+      out.push(
+        `The ${s.link('location')} of a saved ${s.unit} can no longer be changed.`,
+      );
+    }
   for (const [id, block] of after) {
     const old = before.get(id);
     if (old && JSON.stringify(old.roles) === JSON.stringify(block.roles))

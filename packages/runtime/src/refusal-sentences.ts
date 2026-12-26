@@ -333,6 +333,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
       returnsToEntry: false,
     },
+    // MOVE-IN-BOOKS-1: the place a unit names and its stock do not agree.
+    'booking.stockMovedElsewhere': {
+      sentence: () =>
+        'Stock of this item was moved to another place, and no record says yet that it is kept there. Nothing was changed. Change the place of the one that was moved first, or move the stock back.',
+      returnsToEntry: false,
+    },
+    'booking.stockKeptElsewhere': {
+      sentence: (w) =>
+        `${sentenceCase(w.unit)} is kept at another place since it came back, so its return cannot be taken back. Nothing was changed. Move its stock back and put its place back first.`,
+      returnsToEntry: false,
+    },
     // LOT-SERIAL-2: its item is followed by number, and the unit has none.
     'booking.stockNumberNotLinked': {
       sentence: (w) =>

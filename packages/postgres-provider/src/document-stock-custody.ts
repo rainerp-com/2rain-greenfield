@@ -327,6 +327,14 @@ async function currentUnit(
     return unavailable();
   if (row.location === row.out)
     throw new CustodyBookingRefused('booking.stockSameLocation');
+  // MOVE-IN-BOOKS-1: moved by a transfer, and its place not put right yet. It
+  // would leave from the old place, and take the piece of another unit there.
+  const { rows: told } = await client.query<{ moved: boolean }>(
+    'SELECT north_star_internal.unit_place_moved($1,$2,$3) AS moved',
+    [b.block.roles.location, subject.company, subject.unitId],
+  );
+  if (told[0]!.moved)
+    throw new CustodyBookingRefused('booking.stockMovedElsewhere');
   // LOT-SERIAL-2: the item is followed by number, so its unit leaves under its
   // own number. Never "not tracked" without a word, never typed a second time.
   const followed =
@@ -350,6 +358,28 @@ async function currentUnit(
   };
 }
 
+async function requireStillKept(
+  client: PoolClient,
+  ctx: TrustedRequestContext,
+  b: CustodyBinding,
+  subject: CustodySubject,
+  line: CustodyLine,
+): Promise<void> {
+  const { rows } = await client.query<{ kept: boolean }>(
+    `SELECT u.${q(b.location.column)} IS NULL OR u.${q(b.location.column)}=$5 AS kept FROM ${table(b.header)} u
+      WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($1,$2,$3,$4)`,
+    [
+      ctx.tenantId,
+      ctx.environmentId,
+      subject.company,
+      subject.unitId,
+      line.fromLocationId,
+    ],
+  );
+  if (rows[0]?.kept === false)
+    throw new CustodyBookingRefused('booking.stockKeptElsewhere');
+}
+
 /**
  * What this press moves, read under the module role. A phase that is already
  * posted reads back its own movements, so a retry signs the same bytes even
@@ -370,11 +400,16 @@ export async function readCustodyImage(
     subject,
     subject.transactions[subject.phase],
   );
-  if (!image && subject.phase === 'out')
+  if (!image && subject.phase === 'out') {
     image =
       subject.repeats === undefined
         ? await currentUnit(client, ctx, b, subject)
         : await storedTransfer(client, ctx, b, subject, subject.repeats);
+    // MOVE-IN-BOOKS-1: a return that is taken back sends the unit out from
+    // where it left. Kept elsewhere since, its piece is not there any more.
+    if (image && subject.corrects === 'return')
+      await requireStillKept(client, ctx, b, subject, image.line);
+  }
   if (!image) {
     const sent = await storedTransfer(
       client,
