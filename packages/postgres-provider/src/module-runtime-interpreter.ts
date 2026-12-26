@@ -18211,10 +18211,11 @@ async function readWorkPlan(
   for (const w of dated) {
     const key = w.entityId + ' ' + w.storedId;
     const seconds = clocked.get(key);
-    if (w.phase === 'started' || (seconds ?? 0) > 0 || clocking.has(key))
-      begunOf.set(w.recordId, 'yes');
-    else if (timed.has(w.entityId) && seconds === undefined)
+    // Asked first: without its hours the end is not known, in whatever stage.
+    if (timed.has(w.entityId) && seconds === undefined)
       begunOf.set(w.recordId, 'unseen');
+    else if (w.phase === 'started' || (seconds ?? 0) > 0 || clocking.has(key))
+      begunOf.set(w.recordId, 'yes');
   }
   const waiting = dated.filter((w) => !begunOf.has(w.recordId));
   if (waiting.length) {

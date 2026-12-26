@@ -127,6 +127,42 @@
           "expected": "90"
         }
       ]
+    },
+    {
+      "name": "sp2-fee-behind-follower",
+      "claim": "A date handed on to one by which a fee goes is never written by the plan. Red: one press makes the pickup and its fee.",
+      "file": "packages/canonical-model/src/work-plan-binding.ts",
+      "original": "if (held.has(to)) held.add(from);",
+      "replacement": "if (held.has(to) && to === '') held.add(from);",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^a date handed on to one that decides a fee is never written, and says so$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "a date handed on to one that decides a fee is never written, and says so",
+          "expected": "the press made a fee"
+        }
+      ]
+    },
+    {
+      "name": "sp2-unseen-first",
+      "claim": "Who may not see the time of begun work writes no end for it. Red: the hours used count as none and a right end is replaced.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (timed.has(w.entityId) && seconds === undefined)\n",
+      "replacement": "    if (w.phase !== 'started' && timed.has(w.entityId) && seconds === undefined)\n",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^work that has begun keeps its start; only its end is compared and written$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "work that has begun keeps its start; only its end is compared and written",
+          "expected": "unseen"
+        }
+      ]
     }
   ]
 }

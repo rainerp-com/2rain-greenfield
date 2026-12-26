@@ -83,8 +83,8 @@ export interface WorkPlanLine {
     readonly closed?: true;
     /** It has begun, so its start is neither compared nor written: `yes` by its
      * stage or its own clock; `below`: time stands on what belongs to it, or
-     * this reader may not see whether; `unseen`: this reader may not see its
-     * time, so its end is not known here either. */
+     * this reader may not see whether; `unseen`, in any stage: this reader may
+     * not see its time, so its end is not known here either. */
     readonly begun?: 'yes' | 'below' | 'unseen';
     /** All its hours are used: there is no date to compare or to write. */
     readonly used?: true;

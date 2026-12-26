@@ -48,6 +48,7 @@ const ONLY_SHOWN = [
   'impactAnalyses',
   'queries.fieldIds',
   'queries.filter',
+  'queries.groupedReports',
   'queries.selections',
   'surfaces.board',
   'surfaces.calendar',
@@ -65,30 +66,38 @@ const ONLY_SHOWN = [
   'surfaces.list.sort',
   'surfaces.list.views',
   'surfaces.map',
+  'surfaces.presentation',
+  'surfaces.recordImport',
+  'surfaces.report',
   'operations.inputContract.fields',
   'operations.inputContract.writableFieldIds',
   'documentTemplateRevisions.layout',
   'customerLinks.purpose.disclosedFieldIds',
-  'documentGenerations.target.header.from',
-  'documentGenerations.target.moments.from',
-  'recordFollowers.date.from',
   'stepDeadlines',
   'calculatedDisplayFields',
   'formulaRules',
 ];
+/** Where a design writes one date from another. */
+const HANDED_ON = ['documentGenerations.target.header', 'recordFollowers.date'];
 /**
  * Every other place decides something by it: a booking, a price or billing
  * rule, an invoice that collects what was earned by a date, a stored
- * calculation or total, an automation, a rule by which this record follows
- * another. A date named in any of them is held: a new kind of rule holds its
- * dates until somebody finds here that it only shows them.
+ * calculation or total, an automation that starts by it. A date named in any
+ * of them is held: a new kind of rule holds its dates until somebody finds
+ * here that it only shows them. A date that a rule writes from another one is
+ * that rule's, and held. The other is held too where a follow rule (its date,
+ * or the button it presses) hands it on to one that decides something, however
+ * many records follow each other: who says yes reads the day that moves, never
+ * the amount. A button a person presses shows them the new record first.
  */
 export function datesHeldElsewhere(
   ...models: readonly unknown[]
 ): ReadonlySet<string> {
   const held = new Set<string>();
   const shown = (path: string) =>
-    ONLY_SHOWN.some((one) => path === one || path.startsWith(one + '.'));
+    [...ONLY_SHOWN, ...HANDED_ON].some(
+      (one) => path === one || path.startsWith(one + '.'),
+    );
   const look = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
       if (value.includes(':field.')) held.add(value);
@@ -101,6 +110,27 @@ export function datesHeldElsewhere(
       }
   };
   for (const model of models) look(model, '');
+  type Pair = { readonly from: string; readonly to: string };
+  const all = (key: string) =>
+    models.flatMap((m) => ((m as Row | null)?.[key] ?? []) as Row[]);
+  const followers = all('recordFollowers');
+  const dates = followers.flatMap(({ date }) => (date ? [date as Pair] : []));
+  const copies = all('documentGenerations').flatMap(({ operationId, target }) =>
+    (((target as Row).header ?? []) as Pair[]).map((pair) => ({
+      pair,
+      follows: followers.some((f) => f.operationId === operationId),
+    })),
+  );
+  const along = [
+    ...dates,
+    ...copies.flatMap(({ pair, follows }) => (follows ? [pair] : [])),
+  ];
+  for (let size = -1; size !== held.size;) {
+    size = held.size;
+    for (const { from, to } of along) if (held.has(to)) held.add(from);
+  }
+  for (const { to } of [...dates, ...copies.map(({ pair }) => pair)])
+    held.add(to);
   return held;
 }
 

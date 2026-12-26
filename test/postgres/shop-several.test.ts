@@ -28,9 +28,10 @@ import { COMPANY, type DemoActor } from '../agent/agent-world.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { patch } from '../helpers/line-host-fixture.js';
 import {
-  BAYS,
+  BAYS_WITH_END,
   FABRICATION,
   handovers,
+  pickups,
   severalShop,
   withVisits,
 } from '../helpers/several-shop.js';
@@ -49,7 +50,7 @@ const base = JSON.parse(
 ) as Row;
 const shop = severalShop(base, FABRICATION, { clock: true });
 const visits = withVisits(base, shop.chain);
-const repairs = severalShop(base, BAYS);
+const repairs = severalShop(base, BAYS_WITH_END);
 /** Two weeks ahead, a Monday in any zone. */
 const MONDAY = (() => {
   const today = new Date().toISOString().slice(0, 10);
@@ -65,7 +66,7 @@ const world = () =>
       applied(base, [
         ...visits.chain,
         ...repairs.chain,
-        ...handovers().map((one) => patch(one)),
+        ...[...handovers(), ...pickups()].map((one) => patch(one)),
       ]),
     );
     authored.package = base.package;
@@ -1026,6 +1027,65 @@ test('work that has begun keeps its start; only its end is compared and written'
   } finally {
     await right(true);
   }
+
+  // Skid is started and has 8 of its 12 hours: who sees them reads that 4 are
+  // left. Who does not would plan 12, so no end is compared or written.
+  const skid = await press12('Skid');
+  await press(w, 'job', 'start', skid);
+  open.delete(skid);
+  await w.clock('2031-05-06T08:00:00Z');
+  await w.clockIn(w.ana, 'custom_job', skid);
+  await w.clock('2031-05-06T16:00:00Z');
+  await w.settle();
+  await w.clock(null);
+  const clocked = await use(w, [skid]);
+  assert.equal(read(clocked).rows[0]!.end!.stays, null);
+  assert.equal((await use(w, [skid], yesTo(clocked))).status, 'written');
+  const right4 = await dates(w, 'job', skid);
+  assert.ok((await right(false)).rowCount);
+  try {
+    line = lineOf(await plan(w), skid);
+    assert.ok(line.end! > right4[1]!, 'all 12 hours are planned again');
+    assert.deepEqual(
+      [line.written!.begun, line.written!.fits],
+      ['unseen', true],
+    );
+    const answer = await use(w, [skid]);
+    assert.equal(read(answer).changes, 0, 'an end that is right was replaced');
+    assert.deepEqual(
+      [read(answer).rows[0]!.start!.stays, read(answer).rows[0]!.end!.stays],
+      ['begun', 'timeUnseen'],
+    );
+    await use(w, [skid], yesTo(answer));
+    assert.deepEqual(await dates(w, 'job', skid), right4);
+  } finally {
+    await right(true);
+    await press(w, 'job', 'finish', skid);
+  }
+});
+
+test('a date handed on to one that decides a fee is never written, and says so', async () => {
+  const w = await world();
+  const tech = await thing(w, 'technician', 'Kim');
+  const fan = await work(
+    w,
+    'repair',
+    'Fan',
+    { hours_needed: '8' },
+    { technician: tech },
+  );
+  const shown = await use(w, [fan], null, repairs.revision);
+  const written = await use(w, [fan], yesTo(shown), repairs.revision);
+  assert.equal(written.status, 'written', JSON.stringify(written));
+  const made = async (type: string) =>
+    (await w.world.list(`${NS}:query.custom_${type}_list`)).filter(
+      (r) => r.values[field(type, 'name')] === 'Fan',
+    ).length;
+  assert.equal(await made('pickup'), 0, 'the press made a fee');
+  // Its start is handed on too, to a handover whose day decides nothing.
+  assert.equal(await made('handover'), 1);
+  const { start, end } = read(shown).rows[0]!;
+  assert.deepEqual([start!.stays, end!.stays], [null, 'held']);
 });
 
 test('a date that decides an amount is never written, and says so; nor one in a closed stage', async () => {

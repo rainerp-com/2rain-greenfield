@@ -99,6 +99,13 @@ export const BAYS: SeveralShop = {
   },
 };
 
+/** The repair shop whose plan writes the end too, by which `pickups` go. */
+export const BAYS_WITH_END: SeveralShop = {
+  ...BAYS,
+  fields: [...BAYS.fields, { label: 'Planned end', type: 'date' }],
+  choices: { ...BAYS.choices, endFieldId: field('repair', 'planned_end') },
+};
+
 /** All but the plan itself. */
 export function severalChain(
   base: Row,
@@ -309,6 +316,78 @@ export const handovers = (): Row[] => [
     callOff: [id('operation', 'handover_action_call_off')],
   },
 ];
+
+/** A second record that follows a repair, by its planned end. By its Day goes a
+ * fee: 15.00 for each day after it was free to fetch. */
+export const pickups = (): Row[] => {
+  const of = (name: string) => field('pickup', name);
+  const day = (name: string) => ({ kind: 'field', fieldId: of(name) });
+  const value = (name: string, expression: Row) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: id('entity', 'pickup'),
+    value: { kind: 'derived', fieldId: of(name), expression },
+  });
+  return [
+    {
+      kind: 'addRecordType',
+      label: 'Pickup',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Free until', type: 'date' },
+        { label: 'Day', type: 'date' },
+        { label: 'Days', type: 'decimal', scale: 0 },
+        { label: 'Fee', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      label: 'Repair',
+      entity: id('entity', 'pickup'),
+      target: id('entity', 'repair'),
+    },
+    value('days', {
+      kind: 'duration',
+      unit: 'days',
+      from: day('free_until'),
+      to: day('day'),
+      scale: 0,
+      rounding: 'ceiling',
+    }),
+    value('fee', {
+      kind: 'arithmetic',
+      operator: 'multiply',
+      left: day('days'),
+      right: { kind: 'decimalLiteral', value: '15' },
+    }),
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Plan pickup',
+      source: id('entity', 'repair'),
+      target: {
+        kind: 'create',
+        entity: id('entity', 'pickup'),
+        backLink: id('relation', 'pickup_repair'),
+        header: [
+          { from: field('repair', 'name'), to: of('name') },
+          { from: field('repair', 'not_before'), to: of('free_until') },
+          { from: field('repair', 'planned_end'), to: of('day') },
+        ],
+        repeat: 'once',
+      },
+    },
+    {
+      kind: 'declareFollower',
+      entity: id('entity', 'repair'),
+      madeBy: id('operation', 'repair_pickup_generate'),
+      dateFrom: field('repair', 'planned_end'),
+      dateTo: of('day'),
+      stages: [id('state', 'repair_approved')],
+    },
+  ];
+};
 
 /** A second kind of work of the fabrication shop, on its people alone: a Visit
  * with a plan of its own, which never names a machine. It has stops of its own,

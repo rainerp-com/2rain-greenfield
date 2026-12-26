@@ -138,15 +138,26 @@ const PLANS_OF_ONE_READ = 16;
  * hours that cost nearly a day takes most of a second for one record. */
 const PAGE_MS = 2_000;
 
-/** The storage plan of a release, by content hash: it never changes. */
-const storagePlans = new Map<string, Promise<StorageTargetPayloadV1>>();
+/** What a release holds of one kind, by content hash: it never changes. */
+const payloads = new Map<string, Promise<unknown>>();
 
-export function storageOf(
+export async function storageOf(
   pool: Pool,
   view: RequestRuntimeView,
 ): Promise<StorageTargetPayloadV1> {
-  const key = view.release.contentHash;
-  const known = storagePlans.get(key);
+  const plan = await payloadOf(pool, view, PROJECTION_FAMILY_IDS.storageTarget);
+  if (!plan) throw new Error('The release has no single storage plan');
+  return plan as StorageTargetPayloadV1;
+}
+
+/** One payload that a request does not carry; null: the release has none. */
+export function payloadOf(
+  pool: Pool,
+  view: RequestRuntimeView,
+  familyId: string,
+): Promise<unknown> {
+  const key = `${view.release.contentHash} ${familyId}`;
+  const known = payloads.get(key);
   if (known) return known;
   const load = withTrustedRequestRead(
     pool,
@@ -159,22 +170,16 @@ export function storageOf(
            JOIN platform.read_tenant_release_artifacts($1) blob
              ON blob.content_hash=l.chunk_hash AND blob.artifact_kind='projectionChunk'
           WHERE (p.tenant_id,p.environment_id,p.release_id,p.projection_family_id)=($2,$3,$1,$4)`,
-        [
-          view.release.releaseId,
-          view.tenantId,
-          view.environmentId,
-          PROJECTION_FAMILY_IDS.storageTarget,
-        ],
+        [view.release.releaseId, view.tenantId, view.environmentId, familyId],
       );
-      if (found.rows.length !== 1)
-        throw new Error('The release has no single storage plan');
-      return JSON.parse(found.rows[0]!.body) as StorageTargetPayloadV1;
+      if (found.rows.length > 1)
+        throw new Error('The release has more than one ' + familyId);
+      return found.rows[0] ? (JSON.parse(found.rows[0].body) as unknown) : null;
     },
   );
-  if (storagePlans.size >= 8)
-    storagePlans.delete(storagePlans.keys().next().value!);
-  storagePlans.set(key, load);
-  load.catch(() => storagePlans.delete(key));
+  if (payloads.size >= 16) payloads.delete(payloads.keys().next().value!);
+  payloads.set(key, load);
+  load.catch(() => payloads.delete(key));
   return load;
 }
 

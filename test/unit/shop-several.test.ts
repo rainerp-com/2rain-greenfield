@@ -35,7 +35,9 @@ import { workPlanBody } from '../../apps/web/src/work-plan.js';
 import {
   BAYS,
   FABRICATION,
+  BAYS_WITH_END,
   handovers,
+  pickups,
   severalChain,
   severalPlan,
 } from '../helpers/several-shop.js';
@@ -209,12 +211,20 @@ test('a date by which money, a booking or another rule goes is held; one that is
     assert.ok(datesHeldElsewhere(rule).has(end), what);
   const shown: Row = {
     fields: [{ fieldId: end }],
-    queries: [{ selections: [{ field: { targetId: end } }] }],
+    queries: [
+      {
+        selections: [{ field: { targetId: end } }],
+        groupedReports: [{ groupBy: [{ fieldId: end }] }],
+      },
+    ],
     surfaces: [
       {
         form: { fields: [{ fieldId: end }] },
         list: { columns: [{ field: end }], filters: [{ field: end }] },
         composition: { fields: [{ field: end }] },
+        report: { groupBy: [{ fieldId: end }] },
+        recordImport: { fields: [{ fieldId: end }] },
+        presentation: { fields: [{ fieldId: end }] },
       },
     ],
     recordFollowers: [{ date: { from: end } }],
@@ -222,6 +232,42 @@ test('a date by which money, a booking or another rule goes is held; one that is
   };
   assert.equal(datesHeldElsewhere(shown).has(end), false);
   assert.equal(datesHeldElsewhere(fab.after).has(end), false);
+  // Handed on by a rule, as far as three followers: held where the last one
+  // decides something, and by nothing else.
+  const [one, two, three] = [1, 2, 3].map((n) => id('field', `later_${n}`));
+  const chain: Row = {
+    recordFollowers: [
+      { operationId: 'b', date: { from: one, to: two } },
+      { operationId: 'c' },
+      { operationId: 'a', date: { from: end, to: one } },
+    ],
+    documentGenerations: [
+      { operationId: 'c', target: { header: [{ from: two, to: three }] } },
+      { operationId: 'z', target: { header: [{ from: start, to: three }] } },
+    ],
+  };
+  assert.deepEqual(
+    [end, start].map((date) => datesHeldElsewhere(chain).has(date)),
+    [false, false],
+  );
+  const fee = { derivedDecimals: [{ expression: { fieldId: three } }] };
+  assert.equal(datesHeldElsewhere(chain, fee).has(end), true);
+  // A button somebody presses shows them the new record before anything goes.
+  assert.equal(datesHeldElsewhere(chain, fee).has(start), false);
+  // The two shops, whole: the handover's day decides nothing, the pickup's a fee.
+  const shop = severalChain(base, BAYS_WITH_END);
+  const both = datesHeldElsewhere(
+    applied(base, [
+      ...shop,
+      ...[...handovers(), ...pickups()].map((change) => patch(change)),
+    ]),
+  );
+  assert.deepEqual(
+    ['planned_start', 'planned_end'].map((name) =>
+      both.has(id('field', 'repair_' + name)),
+    ),
+    [false, true],
+  );
   // In Customize such a date is not offered, and a draft that names it anyway
   // is refused by its name.
   const billed = structuredClone(fab.before);

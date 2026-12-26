@@ -37,6 +37,8 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { PROJECTION_FAMILY_IDS } from '@north-star/compiler';
+import { payloadOf } from './charge-so-far.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { withTrustedRequestRead } from './request-context.js';
 
@@ -244,6 +246,8 @@ export function workPlanDates(
       projections.surface.payload,
       projections.operation.payload,
       projections.query.payload,
+      // An automation is served by itself; the request does not carry it.
+      await payloadOf(pool, view, PROJECTION_FAMILY_IDS.workflow),
     );
     /** Why a date stays; null: it is written. */
     const why = (
@@ -254,6 +258,7 @@ export function workPlanDates(
       to: string,
     ): PlanDateStays | null => {
       const { begun, closed, used } = line.written!;
+      if (which === 'start' && line.phase === 'started') return 'begun';
       if (begun === 'unseen') return 'timeUnseen';
       if (which === 'start' && begun)
         return begun === 'yes' ? 'begun' : 'maybeBegun';
