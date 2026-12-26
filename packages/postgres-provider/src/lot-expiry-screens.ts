@@ -540,7 +540,18 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         task.operationIds.includes(id),
       );
       if (!posts.length) return [];
-      const { items } = await screens.parts(view, company);
+      // The page's snapshot carries this for its menu: no question of its own
+      // (BATCH-276; the page budget counts four statements for one).
+      const { added } = await screens.shown(view);
+      const items = new Set(
+        added.flatMap((one) =>
+          one.part === 'lotExpiry' &&
+          one.item &&
+          one.company === company.toLowerCase()
+            ? [one.item]
+            : [],
+        ),
+      );
       if (!items.size) return [];
       const storage = await storageOf(pool, view);
       const headers = new Set(posts.map((id) => postedEntity(view, id)));

@@ -48,6 +48,7 @@ export async function withShopSwitched(
       readonly back: () => Promise<void>;
     },
   ) => Promise<void>,
+  options?: Parameters<typeof withJobMonths>[5],
 ) {
   const compiled = applicationFromFixture(markedDesign(papers, true) as never);
   await withJobMonths(
@@ -86,6 +87,7 @@ export async function withShopSwitched(
     },
     undefined,
     compiled,
+    options,
   );
 }
 

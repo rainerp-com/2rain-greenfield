@@ -1,7 +1,7 @@
 # PROOF-3 — one company, one database, one long run: what the scenarios of PROOF-2 left untried
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/PROOF-3` from `packet/BATCH-274` 2d55460ef. Tests and records only: no product file, migration, reader, role, permission, account or tax rule. No question for the owner. Code review ACCEPT at `fed57069a`; joined in BATCH-275.
 
 ## What was run

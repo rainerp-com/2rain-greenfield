@@ -332,10 +332,10 @@
     },
     {
       "name": "role-choices-paper-asks-every-source",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "claim": "A signed paper, its name and its signer are given only to who may read every record type it was made from: were it not asked, \"Opens files\" would show the prices in a contract.",
-      "original": "  SELECT source IS NULL OR coalesce((\n",
-      "replacement": "  SELECT true OR coalesce((\n",
+      "original": "  SELECT source IS NULL OR (coalesce((\n",
+      "replacement": "  SELECT true OR (coalesce((\n",
       "test": {
         "files": ["test/postgres/role-choices-files.test.ts"],
         "namePattern": "the ticks for files open"

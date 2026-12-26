@@ -74,6 +74,8 @@ export interface LostOptions {
   readonly undoLeft?: true;
   /** BATCH-276: a company of these steps, with stock in its books. */
   readonly steps?: readonly Step[];
+  /** With them: what a day and a week cost, where the rule has no more. */
+  readonly daily?: true;
 }
 export function lostRelease(options: LostOptions = {}) {
   const company = composeLost(
@@ -272,7 +274,8 @@ export async function lostOver(
                 : {
                     day: '100.00',
                     week: '400.00',
-                    ...(!options.bare && { hour: '25.00', month: '1000.00' }),
+                    ...(!options.bare &&
+                      !options.daily && { hour: '25.00', month: '1000.00' }),
                   }
               : { price: plan.id === 'Rent ahead' ? '900.00' : '25.00' },
           }),

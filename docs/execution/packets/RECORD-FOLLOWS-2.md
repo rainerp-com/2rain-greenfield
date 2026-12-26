@@ -1,7 +1,7 @@
 # RECORD-FOLLOWS-2 — One list of jobs for delivery and collection: two rules on one record type
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/RECORD-FOLLOWS-2` from 2d55460ef (batches 271 to 274 joined). Critical by content: records, bookings. No permission, grant, role, account or tax rule. Migration 0328 (0327 in the lane), operation reader 240, shards 595 and 596 (provisional). No question to the owner. Code review ACCEPT at `eade228d1`; joined in BATCH-275.
 
 ## Looked first

@@ -1,8 +1,8 @@
 # BATCH-276 — accepted pieces joined, and their crossings with batch 275
 
-Status: BUILDING (sixteen pieces joined; LOST-UNIT-2 to come)
+Status: BUILDING (all seventeen pieces joined; the gates are running)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to its last commit `0a7b663fd` (BUILT). Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green). Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -23,9 +23,10 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | ASSET-VOID-GUARD-1 | `e78757cb8` | 0344, none | The bill of a machine that was sold or scrapped can no longer be voided, so its cost cannot leave the books twice. The page says how to put it right. |
 | PRICES-HOME-1 | `4fa16250d` | none | The price finder, the customer's page and what a customer owes work without the ready-made orders. |
 | MOVE-IN-BOOKS-1 | `cdf2db538` | 0346, operation 253 | A transfer by hand works in a company with stock in its books, and moves no value. “Kept at” can be put right on a saved record, after its stock has moved. |
+| LOST-UNIT-2 | `b7f5b1c13` | 0347, operations 254 and 255 | “Report lost” ends the rental, takes the unit out of stock at cost and bills it in one yes, also for one unit of several. One more yes takes all of it back. |
 
 ## Where they meet
-1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0346 (MOVE-IN-BOOKS-1's `placeChanges`; the ruling's `eachAccount` in 0345). The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
+1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0347 (LOST-UNIT-2's parts; `placeChanges` came with 0346, the ruling's `eachAccount` with 0345). The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
 2. **“Bill it again?” (CREDIT-FREES-1) is asked of our own bills alone.** CREDIT-LINE-ACCOUNT-1 gives suppliers a credit line by line; its Issue does not ask and sets nothing free (`open-item-capability-executor.ts`, `billedByUs`). Test: a supplier's bill credited whole in `credit-line-accounts`.
 3. **`ledger_mark_copied`:** 0338 renames and wraps 0331's text, so the proofs of SHOP-RESULT-2 and STOCK-SPEED-1 stay whole. A later piece must not state it again in full.
 4. **PROOF-3 turned over:** more than 55 record types (APP-SIZE-1); shares onto a bill of two accounts, and 30.00 and 15.00 credited off 4000 and 4500 (CREDIT-LINE-ACCOUNT-1). JOB-GAPS-276 leaves its refusals as they are.
@@ -39,6 +40,7 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 12. **A press opens records of two kinds:** the finished piece (MADE-UNIT-1) and the exchange that is written down (EXCHANGE-ASKS-1) go through one door, each with a key of its own.
 13. **The ruling on “New credit note”** (join review, 0345): in the real sign-in a supplier's bill, and an invoice whose lines choose their account, are not credited line by line until a ruling names them. The change says it by a word of its own (`creditsLines.eachAccount`), refused in one sentence at the page, at the press and in SQL. Against one account, and line by line where all went to one account, the form does what it did on main. Test `credit-accounts-closed`, control `b276-credit-accounts-wait`.
 14. **Two faults of 275 found here too:** PROOF-3's company lost its own cost list when MARKUP-1 renamed two steps, and `line_cost_places.principal_id` had no answer in `standing-authority`. 275 cured both itself (`f45dafed8`); its words are taken.
+15. **LOST-UNIT-2, pair by pair.** `booking_fulfil` and `booking_linked_state` start from EXCHANGE-ASKS-1's 0343; the live answer is that one text for a record and for a page (CHARGE-FAST-1), with the lost mark; `booking_owner_corrections` keeps 0336's argument. Both closed-part functions start from 0346, and `losses` waits in both walls. MOVE-IN-BOOKS-1's `unit_place_counts` leaves a lost unit out, or honest hand-overs at its yard are refused (control `b276-lost-stands-nowhere`, red and restored). START-UNDO-1: an action that adds a line to its own record has no undo, and the compiler refuses to give one that has an undo such a step (unit `batch-276-undo-line`); its plan is `PressUndoPlan` now, because both pieces had a `TakeBackPlan` in one file and TypeScript joined them silently. SELL-HOME-1's `booking_move_open` is not touched: a lost unit is not free, and neither is one that is out again. PRICE-DAYS-1: `floorOf` stood twice in `quote.ts` and is one again.
 
 ## The crossings the join owed (PostgreSQL, figures by hand)
 | Test | Result |
@@ -49,12 +51,27 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | `batch-276-undo-choice`: two buttons of one type, told apart by a choice | the delivery is undone and the collection stays, and the other way round |
 | `batch-276-finish-rollback`: a unit made of parts of two arrival types, one rolled back | the undo of the finish takes the unit and its 60.00 together; the books agree to the cent |
 | `batch-276-exchange-scrap`: written off after an exchange, then the exchange back | refused, 1/1 stays, the Swap and its two trips stay open; a third pump takes the place |
+| `batch-276-lost-beside`: a unit that came by an exchange is lost, no exchange back until the loss is taken back; and its yard | 8,800.00 + 300.00 + 25.00 = 9,125.00, then void; stock 9/1, 9/0, 9/1; the others go out while loose pieces lie at the second yard |
+| `batch-276-lost-money`: a loss between two bills of a 7-day rhythm, by shop, then the unit sold | 400.00 twice, 11,525.00, void; at the end the same as a twin that was never lost; 9,400.00 cost with its shop, and 0.00 after the undo; sold only once it is home |
+| `lost-of-several` (the piece's own, on the joined tree): one of three lost on its line | one bill of 180.00 + 270.00 + 9,400.00; the third goes on, 360.00 |
 
 ## The general rule: does a compile check become stricter for something that could be live?
-No, for all sixteen. Each new refusal needs the piece's own new choice; APP-SIZE-1 widens limits, CREDIT-LINE-ACCOUNT-1 allows what was refused, CHARGE-FAST-1, LOT-EXPIRY-1, SCAN-CLEAN-2 and ASSET-VOID-GUARD-1 change no check. COST-HOME-1 refuses a take at cost only where no record brings goods in at one and the built-in ones are gone, which no shipped design is.
+No, for all seventeen. Each new refusal needs the piece's own new choice; APP-SIZE-1 widens limits, CREDIT-LINE-ACCOUNT-1 allows what was refused, CHARGE-FAST-1, LOT-EXPIRY-1, SCAN-CLEAN-2 and ASSET-VOID-GUARD-1 change no check. COST-HOME-1 refuses a take at cost only where no record brings goods in at one and the built-in ones are gone, which no shipped design is.
 
 ## Migrations, readers, shards
-0335 to 0346; operation readers 246 to 253, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 662 of their own.
+0335 to 0347; operation readers 246 to 255, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 673 of their own.
 
-## Still to come
-LOST-UNIT-2 (last).
+## Older controls
+95 controls in money, stock, bookings and rights only name a later file now, because their function is stated again: `BATCH-276-older-controls.md`, run by the orchestrator on GitHub, with 18 more that got a new text and the 144 new ones.
+
+## Filed by the second join read (ACCEPT at `eaf393fb8`), for LOST-SAYS-1
+The lock order of a list of steps with followers; the place of a lost unit is refused with a reason that is not the real one.
+
+## Gates on the joined tree
+- Types; the real production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries); `git diff --check origin/main...HEAD`: green.
+- Node 22.22.2, 0 failed: integration 483 (2 skipped), agent 110, compiler 241 (1 skipped), walkthroughs 511, `test:contracts` 93, compile-perf 5. Unit, all 522 files: 311 on the rehearsed join (`27b771d09`, the same program code: 1,146, 1,327 and 1,219 pass, one red that LOST-UNIT-2's last commit cures), the other 216 on `5db7fbba5` (1,107, 1,336 and 1,277). Seven parts of 1,756 to 1,958 s, no file twice, none lost.
+- **Found by the page budget and cured:** the review of a task asked 49 statements where 46 are allowed (batch 275: 45). LOT-EXPIRY-1 asked which items have dates by a read of its own; it now takes the answer the page's snapshot carries for its menu. 45 again; `lot-expiry-arrival` 13, `-finish` 4, `-paper` 3.
+- Alone on an idle machine: performance-budget 7; the densest design 7,655,771 of 7,667,712 bytes, its output 16,392,750 of 16,777,216; `charge-so-far-periods` 3 (934, 887 and 885 ms for 25 records, longest wait of another request 19 ms, limit 250); `result-report-speed` 3.
+- Browser, on the installed Chromium: `message-catalog` 19; the composed journeys 28 (`assistant-panel` twice red by a time limit beside other work, each of its two tests green once).
+- PostgreSQL: @@PG@@ `migrations` and the snapshot are right on a `C.utf8` cluster; in this sandbox's own en_US six `attest_booking_approval` rows change places.
+- By the orchestrator on GitHub: the 46 architecture files, all controls named above, the schema picture. Not run: the full matrix.

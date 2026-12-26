@@ -1,7 +1,7 @@
 # STOCK-SPEED-1 — every stock step fast: why it was slow, repaired at the cause
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/STOCK-SPEED-1` from `2d55460ef` (batch 274), `packet/BATCH-272` merged first, now at `9a9f48aad`. Migration 0331 (0327 in the lane), shards 595 to 597 (provisional). No reader rung, no grant, no new right. Code review: ACCEPT at `6974a2b84`, no blocking point; after it only a shard tag and this record. Joined in BATCH-275 at `c7ae8942d`; there 0331 states `ledger_mark_copied` with what SHOP-RESULT-2 (0330) added, and three controls of SHOP-RESULT-2 name 0331.
 
 ## What was found (measured before any change)

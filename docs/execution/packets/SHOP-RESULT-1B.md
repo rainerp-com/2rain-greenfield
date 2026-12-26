@@ -1,7 +1,7 @@
 # SHOP-RESULT-1B — The report: the result of each shop, department or place
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/SHOP-RESULT-1B` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: money, company separation, permissions; one migration (0327; 0326 in the lane), reads only. Design: SHOP-RESULT-1, slice 1b, whole. "Shop" is only an example: the company names its own kind. No question is open here, and no role, permission, account, ledger role, table or tax rule is new. Code review ACCEPT at `4cd59cf47`; joined in BATCH-275.
 
 **Page budget: not this packet's.** `test/performance/page-budget.test.ts` is red on this base (nine pages, 2 to 4 statements over their ceiling), the same with and without this packet: it came with the base. packet/BATCH-272 cured it after this base was cut and names the cause (the menu asked `stock_parts_shown` on every page). It is not merged here; no ceiling was moved.
