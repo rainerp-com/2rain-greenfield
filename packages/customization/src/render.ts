@@ -84,6 +84,7 @@ import {
 } from './booking-slot-corrections.js';
 import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
+  slotExchangeAsksSentence,
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
@@ -4489,6 +4490,13 @@ function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
     ...[...after]
       .filter(([slotId]) => !before.has(slotId))
       .map(([, t]) => slotExchangeSentence(t)),
+    // EXCHANGE-ASKS-1: one that is there asks something else from now on.
+    ...[...after].flatMap(([slotId, t]) => {
+      const was = before.get(slotId);
+      return was && JSON.stringify(was.asked) !== JSON.stringify(t.asked)
+        ? [slotExchangeAsksSentence(t)]
+        : [];
+    }),
     ...[...before]
       .filter(([slotId]) => !after.has(slotId))
       .map(

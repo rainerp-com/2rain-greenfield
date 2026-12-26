@@ -220,6 +220,8 @@ function copiesProblem(
 export function openedRecordProblem(
   revision: VersionedNormalizedApplicationPackage,
   operation: Json,
+  /** What something else fills: it is neither copied nor missing. */
+  filled: ReadonlySet<string> = new Set(),
 ): string | null {
   const opens = opensOf(operation);
   if (!opens) return null;
@@ -277,7 +279,7 @@ export function openedRecordProblem(
     opens.header ?? [],
     step.booked ? [step.record, step.booked] : [step.record],
     opens.entityId,
-    links,
+    new Set([...links, ...filled]),
   );
   if (header) return header;
   if (opens.lines) {

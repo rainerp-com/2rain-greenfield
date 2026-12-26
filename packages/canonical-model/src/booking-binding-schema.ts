@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { ExchangeAsks } from './exchange-asks-schema.js';
+
 const id = z
   .string()
   .max(180)
@@ -170,6 +172,9 @@ const fulfilment = commitment.extend({
    * `pause` and `resume` only: the charge stops although the unit is still
    * out, now or on a planned day, until its return or until it goes on. */
   records: z.enum(['pauses', 'chargeStops']).optional(),
+  /** EXCHANGE-ASKS-1: on a unit role's `swap` only: what the company wants to
+   * know of an exchange, and the record it is written down as. */
+  asks: ExchangeAsks.optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),

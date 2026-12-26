@@ -910,6 +910,8 @@ export function bookingDeclarationProblem(
             ...(b.records === 'pauses' ? ['correctActuals'] : []),
           ].includes(b.operation)) ||
         (b.operation === 'swap' && b.kind !== 'unit') ||
+        // EXCHANGE-ASKS-1: `exchangeAsksProblem` says the rest in words.
+        (b.asks !== undefined && b.operation !== 'swap') ||
         (b.operation === 'changeQuantity' && b.kind === 'unit') ||
         (b.kind === 'class' &&
           ['correctActuals', 'recordExisting'].includes(b.operation))
