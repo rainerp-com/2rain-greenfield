@@ -9,6 +9,7 @@ import {
   lineMark,
   withPercent,
 } from '../../packages/canonical-model/src/bill-rules.js';
+import { billKeyOrder } from '../../packages/postgres-provider/src/bill-rules-read.js';
 
 const line = (id: string, agreed: bigint, fixed: bigint | null = null) => ({
   id,
@@ -140,4 +141,18 @@ test('the line on the bill has the owner’s words, and never a cost', () => {
   const short = differenceText('A very long name of outside work', 30);
   assert.ok(short.length <= 30);
   assert.match(short, /…, difference$/u);
+});
+
+test('every door takes the keys that bill in one order, whatever they are called', () => {
+  const keys = [
+    'northstar.docgen.covers:z',
+    'northstar.docgen.bill:y',
+    'northstar.docgen.time:x',
+    'northstar.docgen.draft:b',
+    'northstar.docgen.shares:a',
+    'northstar.due:0',
+  ];
+  assert.deepEqual([...keys].reverse().sort(billKeyOrder), keys);
+  // By its text alone the draft would stand between the others.
+  assert.notDeepEqual([...keys].sort(), keys);
 });

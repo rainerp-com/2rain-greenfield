@@ -396,7 +396,7 @@
       "name": "bst-agreed-price-only-typed",
       "claim": "Money: a price that was only typed covers nothing. Without it a job closes with 150.00 agreed and nothing billed, against the rule of its owner.",
       "file": "packages/postgres-provider/src/parts-out.ts",
-      "original": "    ).some((line) => line.share);\n",
+      "original": "    ).some((line) => line.share ?? (agreed.total && line.stands));\n",
       "replacement": "    ).every((line) => line.lineId);\n",
       "test": {
         "files": ["test/postgres/parts-settled.test.ts"]

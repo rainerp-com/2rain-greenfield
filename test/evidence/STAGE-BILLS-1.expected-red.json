@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "packet": "STAGE-BILLS-1",
+  "entries": [
+    {
+      "name": "sb-total-stands-for-its-work",
+      "claim": "An agreed total of 150.00 stands for 214.00 of work; the mutant bills the travel beside it.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "    const covered = totals.length > 0 && mark.kind === 'ordinary';\n",
+      "replacement": "    const covered = totals.length > 99 && mark.kind === 'ordinary';\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "150.00 agreed for 214.00 of work is 150.00",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a covered draft is not issued beside the total",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-total-stands-for-the-rent",
+      "claim": "No door that generates charges, nor the daily run, bills rent beside an agreed total.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": ") => Promise<string | null>)[] = [stageStop, agreedStop];\n",
+      "replacement": ") => Promise<string | null>)[] = [stageStop];\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-rent.test.ts"],
+        "namePattern": "^the daily run"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-rent.test.ts",
+          "name": "the daily run prepares no rent beside an agreed total",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sb-covered-draft-not-issued",
+      "claim": "A draft of work that a total covers is never issued beside the total.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        if (coveredBy.has(of) || bills.length)\n",
+      "replacement": "        if (bills.length)\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a covered draft is not issued beside the total",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-billed-before-the-total",
+      "claim": "Work billed before the total was agreed is not billed a second time by it: the bill is named first.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        if (before.length)\n",
+      "replacement": "        if (before.length > 99)\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "billed before it was agreed is named by number",
+          "expected": "Expected values|did not match"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-one-total",
+      "claim": "A second agreed total of a record is refused when it is written.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "    if (!rows[0]) continue;\n",
+      "replacement": "    if (rows.length < 99) continue;\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "two totals on one job are refused, both named",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-mark-held",
+      "claim": "What a billed line is stays: a total that is billed cannot be made an ordinary line, and its work billed beside it.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    ...(rules?.marks ? [rules.marks.fieldId] : []),\n    ...(rules?.difference",
+      "replacement": "    ...(rules?.difference",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a mark is held once its line is billed",
+          "expected": "strictly unequal"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-never-billed",
+      "claim": "A line marked as never billed is on no bill.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          is.mark === 'never'\n",
+      "replacement": "          is.name === ''\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "an extra on top: 150.00 and 32.00",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-difference-once",
+      "claim": "What a cost came in higher is billed once: less what issued bills charge for it.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            owed === null ? 0n : owed - (done.get(line.record_id) ?? 0n);\n",
+      "replacement": "            owed === null ? 0n : owed;\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "135.00 instead of 120.00, plus 20 %: 18.00 more",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-own-price-no-difference",
+      "claim": "A price that is not that of its expected cost is somebody’s own, and nothing is charged on.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            price === withPercent(expected, difference.percent);\n",
+      "replacement": "            price > 0n;\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a price of somebody’s own makes no difference",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-waits",
+      "claim": "What waits until the unit is back is not on a bill before.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "      mark.until && !covered\n",
+      "replacement": "      mark.until && covered\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-hire.test.ts"],
+        "namePattern": "^60\\.00 of freight waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-hire.test.ts",
+          "name": "60.00 of freight waits, and comes with the 270.00 of rent",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "sb-several-units",
+      "claim": "What waits for the units of an order is billed when none is planned or out any more, not when the first is back.",
+      "file": "db/migrations/0348_stage_bills.sql",
+      "original": "WHEN bool_or(f.state IN (",
+      "replacement": "WHEN bool_and(f.state IN (",
+      "test": {
+        "files": ["test/postgres/stage-bills-rent.test.ts"],
+        "namePattern": "^several units"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-rent.test.ts",
+          "name": "several units: billed when none is planned or out any more",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "sb-deposit-only-taken-up",
+      "claim": "Work that is only offered takes no part of a deposit.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "          of === record.recordId || fixed.has(id) || takenUp(state),\n",
+      "replacement": "          of === record.recordId || fixed.has(id) || id !== state,\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-sections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-sections.test.ts",
+          "name": "one that is only offered takes no part",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-sections.test.ts",
+          "name": "a deposit follows its sections",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-deposit-never-over",
+      "claim": "The parts of a deposit are together never more than the deposit: a part on a bill stays, the others share what is left.",
+      "file": "packages/canonical-model/src/bill-rules.ts",
+      "original": "      left -= fixedMinor;\n",
+      "replacement": "      left -= 0n;\n",
+      "test": {
+        "files": ["test/unit/bill-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-rules.test.ts",
+          "name": "a part on a bill stays; the open ones share what is left",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sb-one-order-of-keys",
+      "claim": "Every door that bills takes its keys in one order, so two people never wait for each other.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "  return one < other ? -1 : one > other ? 1 : 0;\n",
+      "replacement": "  return a < b ? -1 : one === other ? 0 : 1;\n",
+      "test": {
+        "files": ["test/unit/bill-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-rules.test.ts",
+          "name": "every door takes the keys that bill in one order, whatever they are called",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sb-undo-of-an-issued-bill",
+      "claim": "An action is not taken back while the bill it made is issued.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "      if (row.issued) of.add('issued');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "150.00 agreed for 214.00 of work is 150.00",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "a job that is completed prepares its bill",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-undo-keeps-the-others",
+      "claim": "An undo takes off its own lines alone: a draft with a line of somebody else stays.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "      const whole = mine.length === rows.length;\n",
+      "replacement": "      const whole = mine.length > 0;\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "a line of somebody else stays on the draft",
+          "expected": "."
+        },
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "drafted anew by a button since: said, and stays",
+          "expected": "."
+        },
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "the limit, the closing and the undo",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-limit-counts-the-total",
+      "claim": "The credit limit counts 150.00 agreed, and not the 314.00 it stands for.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "      record.notOwed.add(part);\n    else if (part !== null) record.parts",
+      "replacement": "      record.parts.push({ id: part, amount });\n    else if (part !== null) record.parts",
+      "test": {
+        "files": ["test/postgres/stage-bills-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "150.00 agreed is within a limit of 300.00",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "the limit, the closing and the undo",
+          "expected": "subtests? failed"
+        }
+      ]
+    },
+    {
+      "name": "sb-closed-in-sign-in",
+      "claim": "The rules of a bill button are not taken from a signed-in owner before their own review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "            // STAGE-BILLS-1: what the lines of a bill button are.\n            'kind=rules',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a button of the kind rules is taken"
+        }
+      ]
+    },
+    {
+      "name": "sb-closed-in-sql",
+      "claim": "Nor by the database, through a worker that does not ask.",
+      "file": "db/migrations/0348_stage_bills.sql",
+      "original": "('declareDocumentGeneration','$.**.kind ? (@ == \"rules\")')",
+      "replacement": "('declareDocumentGeneration','$.**.kind ? (@ == \"rules_\")')",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "rules"
+        }
+      ]
+    }
+  ]
+}

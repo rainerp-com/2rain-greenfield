@@ -95,7 +95,7 @@
     {
       "name": "b271-waiting-lines-open-for-staff",
       "claim": "A signed-in owner cannot say from which step lines get free stock by themselves before that has had its own review; the database closes it as the worker does.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0348_stage_bills.sql",
       "original": "      ('extendLifecycle','$.**.waitsFrom'),\n",
       "replacement": "",
       "test": {
