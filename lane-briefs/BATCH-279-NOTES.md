@@ -31,3 +31,5 @@ RENT-STOPS-1 (review bde0d959d, section join): its closed-part texts are 0347's:
 FACTS-OF-DATES-1 ACCEPT fcf5f4564 (2fbd464f0): included hours until the charge ended: `back_at` in its 0348 uses `north_star_internal.booking_charge_ended` in a migration AFTER RENT-STOPS-1's. MY ruling: a stop still to come does not count before its moment. The words "to the last return" change. Test: out 3 June, stopped 13 July, back 20 July: 224, not 264.
 
 RENT-STOPS-1 ACCEPT 212e007a6 (3505825bb). To cure AT THE JOIN: (a) `momentReview`: "counts again" for a collection only where no stop stands; (b) an undo after five or more corrections on one booking is never refused: bring back only the stop taken off last, never one before the current hand-over. `booking_charge_ended(booking)` goes into `booking_moments_for_records` (FACTS-OF-DATES-1).
+
+LINES-MOVE-1 ACCEPT dcb424926 (e112a282f); take its head once it says BUILT (one small correction comes with its gates). MONEY at the join: `still` in lines-moved.ts knows only prices billed in shares: it must also ask STAGE-BILLS-1's agreed total (150.00 / 214.00 / 80.00), or a covered line is billed twice.
