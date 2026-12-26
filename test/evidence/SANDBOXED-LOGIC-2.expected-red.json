@@ -470,8 +470,8 @@
       "name": "logic-block-site-rederive",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Review S1 / scenario C: header-driven line re-derivation runs the line's blocks and guard through the shared site; with blocks switched off for that writer alone, a re-derived line keeps a stale calculated value.",
-      "original": "      derived.input,\n      prior,\n      request.view,\n    ),\n    verifying,\n    new Set(),\n    writeInvariants,\n  );\n  const keepPartsOut",
-      "replacement": "      derived.input,\n      prior,\n      request.view,\n    ),\n    true,\n    new Set(),\n    writeInvariants,\n  );\n  const keepPartsOut",
+      "original": "      prior,\n      { view: request.view, verifying },\n    ),\n    verifying,\n    new Set(),\n    writeInvariants,\n  );\n  const keepPartsOut",
+      "replacement": "      prior,\n      { view: request.view, verifying },\n    ),\n    true,\n    new Set(),\n    writeInvariants,\n  );\n  const keepPartsOut",
       "test": {
         "files": ["test/postgres/logic-block-rederive.test.ts"]
       },
