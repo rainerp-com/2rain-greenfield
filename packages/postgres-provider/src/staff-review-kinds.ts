@@ -381,9 +381,14 @@ const onNoForm = (change: unknown): boolean => {
             'kind=takeBack',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
-          ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
-            carries(one, part),
-          )) ||
+          [
+            'downTime',
+            'chargeStop',
+            'corrections',
+            'dates',
+            // EXCHANGE-ASKS-1: what an exchange asks, as the database says too.
+            'asks',
+          ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
