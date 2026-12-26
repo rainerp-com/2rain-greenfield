@@ -22,6 +22,7 @@ Migration 0294 is **0327**: its seven booking functions stood unchanged since 02
 - **B2.** A credit counts from its issue, not from its last change: one given before the loss and used afterwards stops no undo.
 - Filed points done: the 0.00 line beside any other line; history and the refusal of an unknown cost hold for every list with the new steps. Not widened to the older lists: they go on today with a cost that is not final, and would stop.
 - **After the second read.** (1) An undo takes the stock and customer keys of the press it takes back before its first row (`keysOfTakeBack`), as a report does; before, undoing unit 1 beside a report of unit 2 of one order could end in a deadlock. One that is new since is never waited for with rows in hand: "try again". (2) `lu2-coverage-before-the-rows` no longer depends on a race: another connection holds the charges, and the report may hold no row while it waits. (3) A unit booked in a set: the report says before the yes that it cannot be taken back in one press; the undo says why, before the engine refuses. Tests: `lost-of-several-locks`, and in `lost-of-several` a set, a unit exchanged on its line and then lost, a line with a price of its own.
+- Older tests that knew neither: `shop-stock` (a closed time now has words) and `several-units-twice` (the list of steps; a step that generates charges takes their coverage with the keys, as that test asks).
 - `loser-at-the-invoice` (LEDGER-ENTRIES-1) guarded a wording and is deleted; its test stays.
 
 ## Step 3: one unit of several, and what follows it
