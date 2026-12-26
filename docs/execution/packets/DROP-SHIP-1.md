@@ -1,7 +1,7 @@
 # DROP-SHIP-1 — The supplier delivers straight to the customer: cost and delivery in one confirmed act
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/DROP-SHIP-1` from `packet/BATCH-270` b07ff7aaa. Critical: stock, cost, books. Migration 0311 and reader 229 (0304 and 227 on its branch), both provisional. No new role, permission, ledger role, account or tax rule.
 
 ## What it does

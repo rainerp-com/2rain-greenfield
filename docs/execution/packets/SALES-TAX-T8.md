@@ -1,7 +1,7 @@
 # SALES-TAX-T8 — the tax report, and its tie to the books, by bill date
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SALES-TAX-T8` from `packet/BATCH-270` `50bda0f31`. Critical: money and rights. Reviewed once (REVISE at `8ed13c885`); round 2 answered it; the reread at `ccbf54d42` found every sum right and one sentence that blocked. Round 3 answers that (see Round 3); the orchestrator reads its difference. Every rate, name and number in the tests is invented (tax A 10 %, tax B 4 %). No new role, permission, ledger role, account or tax rule. Nothing is posted, filed or sent.
 
 ## What there is now

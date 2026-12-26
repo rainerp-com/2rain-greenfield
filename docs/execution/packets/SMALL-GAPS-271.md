@@ -1,7 +1,7 @@
 # SMALL-GAPS-271 — Five small gaps of general blocks
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SMALL-GAPS-271` from `origin/packet/BATCH-270` b07ff7aaa. PROOF-2 list: REPAIR S20, S3, S33 and MAKE 22, 41, 12. No question for the owner. No new right, role, ledger role, account or tax rule. All names and amounts are invented.
 
 ## What a company can do now

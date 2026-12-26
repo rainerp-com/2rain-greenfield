@@ -1,7 +1,7 @@
 # SALES-TAX-T4A — the rule table: which tax code a line gets, and why
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SALES-TAX-T4A` from `packet/BATCH-270` `50bda0f31` (T1, T2, T3A are in it). Critical: money. Every rate, place, kind and rule in the tests is invented (tax A 10 %, tax B 4 %). No new role, permission, ledger role, account or tax rule of ours; the table starts empty.
 
 ## What there is now
