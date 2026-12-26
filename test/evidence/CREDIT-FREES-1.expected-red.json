@@ -94,6 +94,28 @@
       ]
     },
     {
+      "name": "newer-rule-bills-the-days-twice",
+      "claim": "Days credited and billed again under a newer version of the price rule, or by a rule moved to the order's lines, are the same days: the void of the credit is refused.",
+      "file": "db/migrations/0327_credit_frees.sql",
+      "original": "      HAVING NOT north_star_internal.billing_part_drafted(i.release_id,c.plan_id,c.component_id))",
+      "replacement": "      HAVING false)",
+      "test": {
+        "files": ["test/postgres/credit-frees-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees-rules.test.ts",
+          "name": "a newer version names its part otherwise: 510.00 never stands for three days",
+          "expected": "three days stand on two invoices"
+        },
+        {
+          "file": "test/postgres/credit-frees-rules.test.ts",
+          "name": "the rule moved from the order to its lines: the same days, both ways round",
+          "expected": "days of the order and of its line stand on two invoices"
+        }
+      ]
+    },
+    {
       "name": "earlier-share-freed-under-a-later-one",
       "claim": "Shares of an agreed price are freed last first, by a credit as by a void.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
