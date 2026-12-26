@@ -276,9 +276,10 @@ test(
         );
 
         await t.test(
-          'a record of another company, and one that is not there, are refused alone; the others are answered',
+          'a record of another company, an archived one, and one that is not there, are refused alone; the others are answered',
           async () => {
             const elsewhere = (await w.service('Elsewhere')).hire.recordId;
+            const archived = (await w.service('Archived')).hire.recordId;
             const nowhere = '00000000-0000-4000-8000-00000000dead';
             await undone(async (db) => {
               const { table, company } = w.physical(AGREEMENT);
@@ -287,13 +288,22 @@ test(
                 `UPDATE ${table} SET ${company} = $1 WHERE record_id = $2`,
                 ['74000000-0000-4000-8000-0000000000bb', elsewhere],
               );
+              await db.query(
+                `UPDATE ${table} SET archived_at = statement_timestamp() WHERE record_id = $1`,
+                [archived],
+              );
               const { rowCount } = await db.query(
                 'UPDATE platform.current_policy_memberships SET legal_entity_id = $1 WHERE principal_id = $2 AND revoked_at IS NULL',
                 [COMPANY, person],
               );
               assert.ok(rowCount);
               await db.query('SET LOCAL ROLE north_star_runtime');
-              const records = [returned.hire.recordId, elsewhere, nowhere];
+              const records = [
+                returned.hire.recordId,
+                elsewhere,
+                archived,
+                nowhere,
+              ];
               for (const period of [window, [null, null]]) {
                 const rows = await page(db, records, period);
                 assert.deepEqual(
@@ -303,6 +313,7 @@ test(
                   }),
                   [
                     [true, null],
+                    [false, REFUSED],
                     [false, REFUSED],
                     [false, REFUSED],
                   ],
