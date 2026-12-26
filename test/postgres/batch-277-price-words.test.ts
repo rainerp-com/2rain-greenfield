@@ -3,8 +3,8 @@
  * BATCH-277: LINK-START-1 beside PRICE-LIST-ANY-1. The words a price list
  * leaves on a line, "The price is 0.125, more decimal places than this field
  * keeps", tell the price itself. A role without cost and price reads none of
- * them: not on the record, not in a list, not in the answer of its own save,
- * and not in a refusal. Orders and buying are a test case only.
+ * them: not on the record, in a list, by a search or in the answer of its own
+ * save. Orders and buying are a test case only.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -22,10 +22,10 @@ import {
   entity,
   field,
   PRICE_SETUP,
-  pricesWorld,
   relation,
   SUPPLIER_PRICES,
 } from '../helpers/line-prices-fixture.js';
+import { pricesWorld } from '../helpers/line-prices-world.js';
 import { N, withProofWorld } from '../helpers/proof-world.js';
 import {
   hide,
@@ -36,7 +36,7 @@ import { BEN, technicianOf } from '../helpers/shown-prices-world.js';
 import { typed } from '../helpers/starting-values-world.js';
 
 type Json = Record<string, unknown>;
-/** Bought besides, where a price must be filled in. */
+/** Bought besides, where a price had to be filled in until it started so. */
 const MORE = `${BUYS}_extras`;
 const EXTRAS = [
   {
@@ -210,33 +210,28 @@ test(
         assert.equal((await listed('0.125')).records.length, 0);
       });
 
-      await t.test(
-        'nor in the refusal of a price to be filled in',
-        async () => {
-          const input = (recordId: string) => ({
-            recordId,
-            legalEntityId: COMPANY,
-            values: Object.fromEntries(
-              Object.entries(typed({ line_number: '1', quantity: '10' })).map(
-                ([key, value]) => [field(`${MORE}_${key}`), value],
-              ),
+      await t.test('nor on a line they make themselves', async () => {
+        const input = (recordId: string) => ({
+          recordId,
+          legalEntityId: COMPANY,
+          values: Object.fromEntries(
+            Object.entries(typed({ line_number: '1', quantity: '10' })).map(
+              ([key, value]) => [field(`${MORE}_${key}`), value],
             ),
-            relations: {
-              [relation(`${MORE}_parent`)]: buy,
-              [relation(`${MORE}_item`)]: washer,
-            },
-          });
-          assert.match(
-            await w.tried(`${MORE}_create`, input(randomUUID())),
-            /0\.125/u,
-            'the owner is told',
-          );
-          const said = await outcome(
-            save(`${MORE}_create`, input(randomUUID())),
-          );
-          assert.notEqual(said, 'succeeded');
-          assert.doesNotMatch(said, TOLD);
-        },
-      );
+          ),
+          relations: {
+            [relation(`${MORE}_parent`)]: buy,
+            [relation(`${MORE}_item`)]: washer,
+          },
+        });
+        // With the rule the price may stay empty, and the line says why.
+        assert.equal(
+          await w.tried(`${MORE}_create`, input(randomUUID())),
+          'succeeded',
+        );
+        const { readBack } = await save(`${MORE}_create`, input(randomUUID()));
+        assert.equal(readBack!.values[field(`${MORE}_line_number`)], '1');
+        assert.doesNotMatch(JSON.stringify(readBack), TOLD);
+      });
     }),
 );

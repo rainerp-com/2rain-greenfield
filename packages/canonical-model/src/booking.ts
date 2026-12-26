@@ -103,7 +103,7 @@ export const BOOKING_PAUSE_OPERATION_READER = 195;
  * migration 0347; an older runtime would refuse the key unnamed. */
 export const BOOKING_LOSS_OPERATION_READER = 254;
 /** KIND-COUNT-1: a kind whose picked member is booked by name (`chooseUnit`)
- * needs migration 0345; an older runtime would refuse the command unnamed, and
+ * needs migration 0352; an older runtime would refuse the command unnamed, and
  * would count things that have not arrived. */
 export const BOOKING_KIND_OPERATION_READER = 260;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
