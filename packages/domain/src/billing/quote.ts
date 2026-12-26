@@ -3,6 +3,7 @@ import {
   BILLING_CYCLE_CALCULATION,
   BILLING_RULES_CALCULATION,
   BILLING_TIMING_CALCULATION,
+  billedWithTime,
   hasBillingPriceReached,
   hasBillingRules,
   hasBillingV5Keys,
@@ -649,9 +650,14 @@ function calculate(
     );
   const coverageThrough = e.coverageThrough ? instant(e.coverageThrough) : asOf;
   // A period owed because its price is reached is rated to its own end.
-  const ahead = e.owed === 'priceReached';
-  if (ahead && (!hasBillingPriceReached(plan) || coverageThrough <= asOf))
+  const reaching = e.owed === 'priceReached';
+  if (reaching && (!hasBillingPriceReached(plan) || coverageThrough <= asOf))
     throw new Error('Billing before the end requires a reached price');
+  // FEE-AT-28-1: and a fee is on the bill of a period that may still run.
+  const withTime = billedWithTime(plan);
+  if (e.owed === 'withTime' && !withTime)
+    throw new Error('Billing with the time requires a fee that goes with it');
+  const ahead = e.owed !== undefined;
   if (coverageThrough > asOf && !ahead)
     throw new Error('Billing coverage is not delivered');
   const through = Math.min(
@@ -1943,7 +1949,19 @@ function calculate(
     }
   }
   if (waiting.length) throw new PriceNotReached(waiting.sort().at(-1)!);
-  const cycles = occurrences(calendar, plan.schedule, through, serviceEnd);
+  // FEE-AT-28-1: what is charged once at the start is owed from then on; the
+  // review alone says on which bill it stands.
+  const cycles = withTime
+    ? [
+        {
+          start: anchor,
+          end: through,
+          fullStart: anchor,
+          fullEnd: through,
+          closed: true,
+        },
+      ]
+    : occurrences(calendar, plan.schedule, through, serviceEnd);
   // Readings are attributed by possession: each use leg minus pauses, never
   // a held interval after the last return (nothing is used while held), kept
   // apart where legs adjoin. A usage-only service is one leg.

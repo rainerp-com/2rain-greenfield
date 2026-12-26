@@ -1,4 +1,5 @@
 import {
+  billedWithTime,
   hasBillingPriceReached,
   hasBillingUnusedTimeCredit,
   hasBillingRules,
@@ -62,6 +63,13 @@ import {
   withIssuedStart,
 } from '../../../canonical-model/src/billing-refusals.js';
 import { movedPeriodStart, movedTermPins } from './moved-start.js';
+
+/**
+ * FEE-AT-28-1: what the bills of the time a fee belongs to say of it: the end
+ * of the period it is billed with, or that it waits for the first of them.
+ * Absent, a fee that goes with them is owed when its own service has ended.
+ */
+export type FeeTurn = { readonly end: string } | 'waits';
 
 type ServiceSpan = Pick<
   BillingQuoteEvidence,
@@ -394,6 +402,8 @@ export function reviewArrearsCharges(
     waived?: WaivedAsk | undefined;
     /** LOST-UNIT-1B: it was lost before a minimum of the rule was reached. */
     minimumDropped?: true | undefined;
+    /** FEE-AT-28-1, only of a plan that is `billedWithTime`. */
+    readonly withTime?: FeeTurn | undefined;
   },
 ) {
   if (options && !options.whole && droppedMinimum(plan, evidence, input))
@@ -712,7 +722,12 @@ function reviewCharges(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
-  options: ({ readonly checkpoint?: boolean } & LeftOwed) | undefined,
+  options:
+    | ({
+        readonly checkpoint?: boolean;
+        readonly withTime?: FeeTurn | undefined;
+      } & LeftOwed)
+    | undefined,
   said: Said,
 ) {
   // The service end is current here (actual use moved it above).
@@ -738,6 +753,8 @@ function reviewCharges(
   const next = reached && { next: reached.next };
   let cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
   if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);
+  const turn = billedWithTime(plan) ? options?.withTime : undefined;
+  if (turn) cycle = withTimeCycle(evidence, turn);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
@@ -760,7 +777,10 @@ function reviewCharges(
       serviceUseCoverage(
         use,
         plan.serviceUnit,
-        advance.length ? evidence.asOf : cycle!.end,
+        // What is known of the use ends now, also on a bill that ends later.
+        advance.length || instant(cycle!.end) > instant(evidence.asOf)
+          ? evidence.asOf
+          : cycle!.end,
         evidence.serviceEnd,
       ),
     );
@@ -889,6 +909,16 @@ function reviewCharges(
     evidence.periodStart = iso(first.start);
     return { start: evidence.periodStart, end: iso(first.end) };
   }
+}
+
+/** FEE-AT-28-1: from the start of the service to the end of the bill the fee
+ * stands on. A bill for days before that start is not one of its own. */
+function withTimeCycle(evidence: BillingQuoteEvidence, turn: FeeTurn) {
+  if (turn === 'waits' || instant(turn.end) <= instant(evidence.anchor))
+    return null;
+  evidence.owed = 'withTime';
+  evidence.periodStart = evidence.anchor;
+  return { start: evidence.anchor, end: turn.end };
 }
 
 type Said = (error: unknown) => unknown;

@@ -81,7 +81,9 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // BILL-AT-CAP-1: why this period is owed. Absent: it has ended by `asOf`.
   // Present: it has not, and the time until `asOf` already costs what the
   // whole period costs, which the calculation proves again on every replay.
-  owed: z.literal('priceReached').optional(),
+  // FEE-AT-28-1, `withTime`: a fee charged once is on the bill of this period of
+  // the time it belongs to, which may end after `asOf`.
+  owed: z.enum(['priceReached', 'withTime']).optional(),
   serviceEnd: time.nullable(),
   // LOST-UNIT-1B: the service ended because what was out is lost. What it cost
   // until then is charged: no minimum term, time or amount of the rule binds.

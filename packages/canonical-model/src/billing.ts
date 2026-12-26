@@ -127,6 +127,10 @@ export const BILLING_RHYTHM_SURFACE_READER = 240;
  * (`pricingWindow: 'calendarMonth'`). An older reader would refuse either
  * unnamed. Provisional: renumbered at merge. */
 export const BILLING_STARTED_DAYS_SURFACE_READER = 241;
+/** FEE-AT-28-1: a fee charged once is billed with the first bill of the time
+ * it belongs to (`schedule.orWith: 'firstTimeBill'`). An older reader refuses
+ * the key unnamed. Provisional: renumbered at merge. */
+export const BILLING_WITH_TIME_SURFACE_READER = 261;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -213,7 +217,11 @@ const schedule = z.discriminatedUnion('kind', [
     // its last one. Absent: the last day of every month.
     closingDay: z.int().min(1).max(30).optional(),
   }),
-  z.strictObject({ kind: z.literal('onServiceEnd') }),
+  z.strictObject({
+    kind: z.literal('onServiceEnd'),
+    // FEE-AT-28-1: or sooner, with the first bill of the time it belongs to.
+    orWith: z.literal('firstTimeBill').optional(),
+  }),
 ]);
 const component = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -657,6 +665,8 @@ export const BillingPlanSchema = z
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
     if (hasBillingPriceReached(plan))
       for (const reason of priceReachedRefusals(plan)) issue(reason);
+    if (billedWithTime(plan))
+      for (const reason of withTimeRefusals(plan)) issue(reason);
     if (plan.bindings?.rhythm)
       for (const reason of rhythmRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
@@ -971,6 +981,48 @@ function priceReachedRefusals(plan: {
   if (c.discount)
     refuse(
       'does not go with a discount: the bill could not say which price was reached',
+    );
+  return out;
+}
+
+/**
+ * FEE-AT-28-1: why a plan may not be billed with the first bill of its time.
+ * What is charged once at the start is known from the start, so it can stand on
+ * any bill; every other charge grows, or is known only when something is over.
+ */
+function withTimeRefusals(plan: {
+  readonly components: readonly z.infer<typeof component>[];
+  readonly bindings?:
+    | {
+        readonly arrearsSource?: { readonly kind: string } | undefined;
+        readonly rhythm?: object | undefined;
+      }
+    | undefined;
+}): string[] {
+  const start = 'Billing with the first bill of the time ';
+  const out: string[] = [];
+  if (
+    plan.components.some(
+      (c) =>
+        c.kind !== 'fixed' ||
+        c.occurrence.kind !== 'oneOff' ||
+        c.occurrence.at !== 'serviceStart',
+    )
+  )
+    out.push(
+      start +
+        'is for a rule of amounts charged once, at the start: time, metered use, a percentage or an amount that repeats has bills of its own, and what is charged at the end is not known before it',
+    );
+  if (
+    plan.bindings &&
+    (!plan.bindings.arrearsSource ||
+      plan.bindings.arrearsSource.kind === 'periodMeter')
+  )
+    out.push(start + 'needs a rule that follows the agreed or the actual time');
+  if (plan.bindings?.rhythm)
+    out.push(
+      start +
+        'follows the rules of that time, so how often it is billed is said there',
     );
   return out;
 }
@@ -1410,6 +1462,16 @@ export function hasBillingPriceReached(plan: unknown): boolean {
   );
 }
 
+/** FEE-AT-28-1: whether a plan's fee goes with the first bill of the time it
+ * belongs to (the with-time reader). It reads the stored JSON shape. */
+export function billedWithTime(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.schedule) &&
+    plan.schedule.orWith !== undefined
+  );
+}
+
 /** FEE-28-1: the percentages charged beside the time price of a plan that also
  * bills a period as soon as its price is reached, by their component IDs in
  * order; none for any other plan. It reads the stored JSON shape. */
@@ -1502,6 +1564,7 @@ export function billingReleaseTerms(
       list.some(hasBillingWithin) ? BILLING_WITHIN_SURFACE_READER : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingRhythm) ? BILLING_RHYTHM_SURFACE_READER : 0,
+      list.some(billedWithTime) ? BILLING_WITH_TIME_SURFACE_READER : 0,
       list.some(mayGiveTimeBack) ? BILLING_UNUSED_TIME_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
@@ -1605,6 +1668,7 @@ export function billingReleaseMismatch(
         BILLING_WITHIN_SURFACE_READER,
         BILLING_RHYTHM_SURFACE_READER,
         BILLING_STARTED_DAYS_SURFACE_READER,
+        BILLING_WITH_TIME_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }
