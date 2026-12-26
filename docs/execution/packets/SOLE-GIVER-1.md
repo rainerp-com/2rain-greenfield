@@ -28,7 +28,7 @@ Six new, each red with the repository's runner on the committed tree and restore
 
 ## Gates (PostgreSQL 16, Node 22.22.2, the machine's Chromium; passed/failed)
 - **PostgreSQL:** `sole-giver` 9/0, `sole-giver-clicks` 1/0 (real browser and passkeys), `staff-company-memberships` 18/0, `staff-owner-seat-boundaries` 2/0, `staff-published-assignment-part-1` 1/0, `staff-sole-owner-approval` 2/0, `staff-owner-seat-journey` 1/0, `named-approver-lapse` 5/0, `clock-corrections` 16/0, `clock-fix-clicks` 1/0.
-- **Unit:** the 76 files that name what changed, the migrations or the evidence: 1160/0. **Architecture** 451/6: the six call Docker, which is not here (matrix guards and leases: "docker ps failed").
+- **Unit:** the 76 files that name what changed, the migrations or the evidence: 1160/0. **Architecture** 451/6: not a change of this packet: four need a real Docker ("matrix pre-lock guard sweeps", "does not touch a concurrent lane", "matrix refuses to start", "matrix lock and legacy-process waits"), two a user who is not root ("cannot record its lease", "cannot record its own lease").
 - typecheck, eslint and prettier on touched files, `check:schema` (353 applied), `regen-shared --check`, expected-red `validate` (8081 entries): green.
 
 ## Not verified
