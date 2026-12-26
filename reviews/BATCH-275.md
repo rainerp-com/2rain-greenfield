@@ -1,4 +1,40 @@
 Verdict: ACCEPT
+3042aa2e404525e5ce45298f4455132b74343ecc
+Third, short read: only what came after `4ada79e3f`. Git texts only, nothing was run. The second and the first read stand below.
+
+## Two corrections of the second read
+1. **Two moments I asked for cannot happen.** An invoice for time billed ahead can be issued only once that time has passed (CREDIT-AHEAD-1, `credit-ahead-issue`). So July, billed ahead, cannot be issued and credited before 1 August, and on 8 July it is at most a draft, which comes off when the hire is no longer billed ahead (`billing-rhythm-ahead`). "240.00 on 8 July, then 690.00" after a freed July, and "nothing on 8 July" after a freed June, are therefore no cases. The totals were right. The lane tested the form that can happen; nothing more is owed there.
+2. **Point 5 of "Still owed"** is done: 273 and 274 are merged in.
+
+## Blocking
+None.
+
+## Checked
+1. **No product code.** Outside `docs` and `test` not one file differs from `4ada79e3f`: no migration, no package, no app, no workflow. The four final heads bring, after their accepted commits, only records, manifests and one test (`credit-frees-rules`, already in at the last read).
+2. **The merge of main loses nothing.** Its tree is exactly what git makes of both sides, no hand edit. It brings records **and two test files**, not records only: `test/helpers/postgres.ts` and `dependency-boundaries.test.ts` (`2b9e9fda4`). A test database is fetched from the mirror also when the registry cannot be reached: the same digest, never once the image has arrived, never for an error of the database; the test proves both sides. A failed `docker run` now says its last line. Not a loosening.
+3. **The joined cases** (`batch-275-rhythm.test.ts`), against figures by hand:
+   - July freed, back after nine days of it: exactly 620.00 and 270.00, in all **890.00: asserted**.
+   - July freed, then every 28 days: 620.00 stands and all together is **1,550.00: asserted**. How the other 930.00 is split is not asserted. By reading it is one bill, since the review starts at the last period that has ended (`arrears.ts:149`).
+   - June freed, then every 28 days: 930.00 stands and all together is **1,550.00**, so 620.00 more: asserted as a sum. A line below zero cannot be drafted (`billing-charge-set.ts:559`), so the sum hides none.
+   - **860.00 + 690.00** after a freed June bill, and the void of that credit refused: asserted, pressed twice.
+   - By the day: 840.00 + 180.00 + 990.00 = 2,010.00, and 840.00 + 510.00 = 1,350.00 after 37 days (840.00 + 330.00 + 2 x 90.00): asserted, pressed twice.
+   - The cases that stood there before are all kept, with the same figures.
+4. **Controls.** `clock-fix-credit-waits-in-sql` names `0332_linked_facts_closed.sql`, and its text stands there once. `pbs-margin-without-parts` names one more test it stops; that test exists and holds the figure 578.25. All 127 controls of the five manifests looked at find their text exactly once.
+5. **Nothing loosened.** No test, case or control deleted or skipped, no expected figure changed.
+
+## Filed
+- The comment in the rhythm test, "240.00, then 690.00", describes bills that are not made there (see correction 1). Wording only.
+- PARTS-BY-SECTION-1's record says "migration 0327" again under "How" and "Filed"; its head rightly says 0334. The join took the lane's text back.
+- BATCH-275's record still says BUILDING, and does not give the result of the new cases. The suite's estimate (400 s) is older than the third database and the five new cases.
+
+## Still owed before the pull request
+1. The announced change of `result-report.test.ts` (ids taken out before the search for 777 and 333), and `result-unmarked-stays` again at the final SHA. It is not in this read.
+2. `batch-275-rhythm` green on the final tree, written in the record: this read cannot say that it ran.
+3. The runs and controls of the second read's list that are not done yet (points 2 to 4 below), and the record's status.
+
+---
+# Below: the second read, as it stood
+Verdict then: ACCEPT
 4ada79e3f273ff5d2a6d60dff8626f3125c140b9
 Second read: all eleven pieces are in, PARTS-BY-SECTION-1 with them (`f17525114`). Only what came after `a1630cc48` was read; git texts only, nothing was run. The first read stands below.
 
