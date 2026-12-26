@@ -1,7 +1,7 @@
 # SHOP-STOCK-1 — Daily stock: a pick list, stock typed in late, and an expiry date on a lot
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel, one migration (`0306_shop_stock.sql`, 0304 on its branch). No permission, role, ledger role, account, tax rule, change kind or reader rung. No STOP. No pin of customer B moved. Fits any trade that keeps stock: repair, food, building supplies, hire.
 
 ## What a person sees

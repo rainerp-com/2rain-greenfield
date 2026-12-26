@@ -1,7 +1,7 @@
 # BATCH-271 — thirteen accepted pieces joined, and the crossings between them
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`. Integrator lane: no new feature. The batch closed at thirteen pieces (orchestrator, 25 December 07:35Z); MONEY-ASKS-1, PAPERS-LINKED-1 and TAKEN-LINE-1 go into BATCH-273. It lands inside `packet/BATCH-272`, which holds all of it, the last records of the pieces too. Join review: part A REVISE at 081c3616a, part B ACCEPT at 3be53e63a; the repairs ACCEPT at b675e11f1 (FIX-271).
 
 ## Pieces

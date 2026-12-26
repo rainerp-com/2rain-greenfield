@@ -1,7 +1,7 @@
 # FIRST-PAGE-1 — a first page for each role, and what is late
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/FIRST-PAGE-1` from `packet/BATCH-270` b07ff7aaa. Critical by content: rights. No migration, permission, grant, role, account, tax rule, dependency or AI exception. Surface readers 227 and 228 and shards 488, 489 and 490 are its branch's: in the batch the readers are 233 and 234, and the shards were packed again.
 
 ## What a company gets
