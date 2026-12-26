@@ -551,12 +551,13 @@ test('a plan of the same people alone counts the work on the machines, and names
     '0: HIDDEN-JOB 4, other 2',
     '1: other 1',
   ]);
-  // Nobody chosen: the plan gives it to one who can, Bob, who is free first.
+  // Nobody chosen: the plan gives it to one who can. Ann is at the booth and
+  // Bob is booked until 11 since the case before, so it is Cem.
   await press(w, 'visit', 'give_up', call);
   open.delete(call);
   const given = await work(w, 'visit', 'Any welder', { hours_needed: '2' }, {});
   const chosen = await plan(w, visits.revision);
-  assert.equal(table(chosen)['Any welder'], '0 08:00 to 0 10:00: Bob');
+  assert.equal(table(chosen)['Any welder'], '0 08:00 to 0 10:00: Cem');
   assert.equal(lineOf(chosen, given).places!.chosen, true);
 });
 
