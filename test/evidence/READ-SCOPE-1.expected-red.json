@@ -42,7 +42,7 @@
       "name": "read-scope-every-change-asked",
       "claim": "What would show it is asked for every change, whichever came last, and a refused one is not saved.",
       "file": "packages/customization/src/apply.ts",
-      "original": "    const shown = recorded ? null : roleReadsProblem(authored);",
+      "original": "    const shown = recorded ? null : roleReadsProblem(authored, toldBefore);",
       "replacement": "    const shown = recorded ? roleReadsProblem(authored) : null;",
       "test": {
         "files": ["test/unit/role-reads.test.ts"],
