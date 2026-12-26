@@ -1,4 +1,41 @@
 Verdict: REVISE
+dda891fb9c91481cffcab74ee3b3d194dd2a8a61
+Third read of LOST-SAYS-1: only the lane's own difference since 526b0d449 (dda891fb9; the merge of batch 276 left out). By reading (git show, diff, grep); no test was run. The earlier reads stand below.
+
+## In short
+The refusal is right for the list as it is designed today. Two holes are left, both in press-steps.ts and both small. B2 comes from my own advice, which said to refuse every list with an ordinary move step; for a list that reports a loss that was too much.
+
+## The five questions
+1. **Every case, every door: yes, but for B1.** Two links with one action, another machine picked, J1 and J2 on one truck: all refused, because the design decides and nothing is searched. `takeBackPlan` runs in the review and again at the yes, in the one gateway that the page, the assistant and every other door use, before anything is written.
+2. **Too much:** "Report lost" and its undo go through, also for one of several: its steps are on the booked one (`acts` moveBooked), not ordinary moves. Lists that only post go through. Too much is B2.
+3. **The way out by hand:** for a job, each step named is possible and in the right order (void first, then put back). For a loss it is not possible: B2.
+4. **No guess is left in the undo.** `movedBy` is gone. `movedWith` (press-told.ts) still goes by `xmin`, for one sentence only, under the reader's right and only while the stage stands; filed by the lane, right so.
+5. **The wiring is held:** `lock-order.test.ts` turns red when `#lockStepList` takes a diary outside `lockStepKeys`, or the company before the diaries. It catches trap 1 of the join with 277.
+
+## Blocks
+**B1. A step taken off the list since the press brings the first fault back.** press-steps.ts `refuseOtherSteps` (1576-1625) and `refuseWhatStays` (1061).
+- *Scenario.* Monday "Finish job": "Back in service" makes Truck 7 "Available", the invoice of 250.00 is issued. Tuesday the owner takes the step "Back in service" off "Finish job" and publishes. Then "Take back the job".
+- *Result.* `refuseWhatStays` reads the steps of today: no move there. `refuseOtherSteps` does see the missing step, but asks whether it left a receipt, and an ordinary move never leaves one (postgres-trust-service.ts writes one receipt, for the action itself; a linked move gets only its change document). So the undo goes through: 250.00 void, parts back, the job "Unit in repair", and Truck 7 "Available" and free to hire, without a word.
+- *Cure.* In `refuseOtherSteps` a step that is gone also counts as done where the press's own change document has an entry for it under `auditFieldId(stepId)` (moves, hand-overs and actions all write one), except one a rule did not ask for. No migration.
+- *Test.* The case above, as the old one in lost-unit-cases.ts does it for a receipt; one control (bookings).
+
+**B2. A loss whose list also moves a linked record can no longer be taken back at all, and the way out it names leads into a dead end.** press-steps.ts `refuseWhatStays` 1073-1106: the refusal comes before the line that lets lists with `endLost` go on.
+- *Scenario.* "Report lost" has one more step, "Cancel" on the linked delivery visit; the compiler allows it. The loader turns up again and somebody presses "Undo report lost".
+- *Result.* At bc0f5b7e2 the booking, the unit, stock and invoice came back and only the visit stayed cancelled. Now it is refused: "Do it by hand: press ... on that record, then make the invoice void, then put back what was taken out of stock." Nothing says the loss itself stays, and it cannot be undone by hand: the platform says so (refusal-sentences.ts `booking.lossNeedsAction`: "only by the action on the record that does it with its steps"; `booking.lossFirst` stops every correction). Whoever follows the sentence has 11,300.00 void and the loader in the books again, while its booking stays lost.
+- *Cure.* Where the list ends a booking (`endLost`), let the undo go on as before and say before the yes what stays: "“Cancel” moved another record with it; that one stays as it is. Press “...” on it if it has to go back." It belongs in what the yes is bound to. The refusal stays for all other lists.
+- *Test.* "Report lost" with one ordinary move: the undo gives back booking, unit, stock and invoice, the note is read before the yes, the linked record stays. One control (bookings).
+
+## Filed, no round
+1. The sentence says "moved another record" also where the step moved nothing: J1 and J2 on one truck (it stayed for J2), a machine that was there already, a step that was allowed to stay undone. "Press “Send to repair”" is then not possible, and does no harm. The entry of B1 (`outcome`) tells the two apart.
+2. The sentence does not say how the job itself goes back: "Take back the job" stays refused. Where the design has another action ("Reopen") that one does it; add "then move this record back by another action, if it has one".
+
+## The join
+As in the second read below. Trap 1 now has a red test. For trap 2 (the rows of all things of a list in one statement, for the kinds of 277) `lock-order.test.ts` names the present call and has to follow the new one. Trap 4 falls away for lists without a loss; for a loss the linked record is only named, never moved.
+
+---
+# Second read, at 526b0d449
+
+Verdict: REVISE
 526b0d44925a8d16561faeef99bcf091c31e79b5
 Reread of LOST-SAYS-1, only the difference since bc0f5b7e2. By reading (git show, diff, grep, merge-tree); no test was run. The first read stands below.
 
