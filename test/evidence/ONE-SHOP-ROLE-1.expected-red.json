@@ -85,6 +85,11 @@
           "file": "test/postgres/own-result.test.ts",
           "name": "another company: its shop is not his, and a right in one is none in the other",
           "expected": "a shop of another company counts here"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the wages of a month in one journal are one sum: 4,500.00, and no person’s pay",
+          "expected": "CAD 4,580"
         }
       ]
     },

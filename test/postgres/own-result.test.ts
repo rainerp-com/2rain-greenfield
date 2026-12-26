@@ -348,18 +348,18 @@ test(
             await o.named(South);
             const at = { ...YEAR, company: owner, kind: 'shop' };
             const south = await o.page(at);
-            assert.match(
-              words(south.html),
-              /My result: South [\s\S]*Total income \| 777\.00[\s\S]*Total costs \| 433\.00[\s\S]*Result \| 344\.00/u,
-              'he still reads the shop he left',
-            );
-            assert.ok(!south.html.includes('North'));
             await o.named(North);
             const both = words((await o.page(at)).html);
             await o.named(South, null);
             await o.named(North, null);
             const none = words((await o.page(at)).html);
             await o.named(North);
+            assert.match(
+              words(south.html),
+              /My result: South [\s\S]*Total income \| 777\.00[\s\S]*Total costs \| 433\.00[\s\S]*Result \| 344\.00/u,
+              'he still reads the shop he left',
+            );
+            assert.ok(!south.html.includes('North'));
             assert.doesNotMatch(
               both,
               /\d\.\d\d|North|South/u,

@@ -251,7 +251,7 @@
     {
       "name": "batch-268-price-kind-open-in-sql",
       "claim": "The database asks for the same name.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0353_own_result.sql",
       "original": "      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),\n",
       "replacement": "",
       "test": {
