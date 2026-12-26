@@ -121,6 +121,23 @@
           "expected": "0 !== 1"
         }
       ]
+    },
+    {
+      "name": "pd1-hours-cut-at-midnight",
+      "claim": "The use of a charged day counts in the month whose rent holds that day (silent harm: 40.00 for 8 hours on 1 July that June's rent had paid for).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      if (!w.month) return [{ ...w, window: w }];",
+      "replacement": "      if (!w.month || w) return [{ ...w, window: w }];",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "the hours of a charged day count in the month whose rent holds that day",
+          "expected": "perBilledPeriod"
+        }
+      ]
     }
   ]
 }

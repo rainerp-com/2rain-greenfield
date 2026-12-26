@@ -22,6 +22,7 @@ import {
   replayBillingQuote,
   type BillingQuote,
 } from '../../packages/domain/src/billing/quote.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { owedThrough } from '../../packages/domain/src/billing/running-total.js';
 import {
   DAY,
@@ -282,6 +283,115 @@ test('two units with their own days, and new prices from the next month on', () 
     }),
     62000 + 124000,
   );
+});
+
+/** 930.00 a month with 200 hours, 5.00 for each hour over. */
+const metered = (
+  basis: 'perBilledPeriod' | 'perPricingWindow',
+  use: Use,
+  hours: readonly (readonly [string, number])[],
+  through = use.back,
+) => {
+  const { evidence } = atOnce({
+    ...use,
+    back: Math.max(through, use.back),
+  }).inputs;
+  const drafted = planFor(MONTH, 'end').plan;
+  const { plan, digest } = compileRatePlan({
+    ...drafted,
+    slots: [
+      ...drafted.slots,
+      { id: 'hours', kind: 'quantity', unit: 'h', scale: 0 },
+      { id: 'over', kind: 'money', currency: 'CAD', scale: 2 },
+    ],
+    components: [
+      ...drafted.components,
+      {
+        id: 'machine',
+        kind: 'meter',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'standard',
+        streamId: 'm',
+        unit: 'h',
+        overageRate: 'over',
+        allowanceBasis:
+          basis === 'perBilledPeriod'
+            ? {
+                kind: basis,
+                timeComponent: 'time_rates',
+                quantities: { month: 'hours' },
+              }
+            : { kind: basis, quantity: 'hours' },
+      },
+    ],
+  });
+  delete evidence.termPins;
+  const quote = quoteBillingCycle(
+    plan,
+    {
+      ...evidence,
+      tables: evidence.tables.map((t) => ({
+        ...t,
+        planDigest: digest,
+        values: { ...t.values, hours: '200', over: '5' },
+      })),
+      usage: hours.map(([when, quantity], k) => ({
+        id: `u${String(k)}`,
+        revision: '1',
+        streamId: 'm',
+        unit: 'h',
+        at: new Date(at(when)).toISOString(),
+        quantity: String(quantity),
+      })),
+    },
+    new Date(through).toISOString(),
+  );
+  replayBillingQuote(quote);
+  return quote.lines
+    .filter((line) => line.componentId === 'machine')
+    .map((line) => Number(line.entitlementCents));
+};
+
+test('the hours of a charged day count in the month whose rent holds that day', () => {
+  const out = hire('2027-06-11T17:00', '2027-07-01T16:00');
+  const used = [
+    ['2027-06-20T10:00', 100],
+    ['2027-07-01T10:00', 8],
+  ] as const;
+  for (const basis of ['perBilledPeriod', 'perPricingWindow'] as const) {
+    // 20 days of June include 133.33 hours; 108 are used until 1 July.
+    assert.equal(total(out), 62000);
+    assert.deepEqual(metered(basis, out, used), [0], basis);
+    // 141 of them are 7.67 too many: 38.33, once, in June.
+    assert.deepEqual(
+      metered(basis, out, [
+        ['2027-06-20T10:00', 133],
+        ['2027-07-01T10:00', 8],
+      ]),
+      [3833],
+      basis,
+    );
+    // Nothing of June is settled at midnight, when its last day still runs.
+    assert.deepEqual(
+      metered(
+        basis,
+        { ...out, back: at('2027-07-20T17:00') },
+        used,
+        at('2027-07-01T00:00'),
+      ),
+      [],
+      basis,
+    );
+    // Back on 10 July: 9 days of July include 58.06 hours.
+    assert.deepEqual(
+      metered(basis, hire('2027-06-11T17:00', '2027-07-10T09:00'), [
+        ...used,
+        ['2027-07-01T18:00', 60],
+      ]),
+      [0, 968],
+      basis,
+    );
+  }
 });
 
 test('an earlier rule replays by bytes and to the cent', () => {

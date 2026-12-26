@@ -23,7 +23,7 @@ export const CALENDAR_PRICE_WORDS = {
 } as const;
 /** PRICE-DAYS-1: a share of a longer price, for the approver and the drafter. */
 export const STARTED_DAYS_WORDS =
-  'A share of a price counts started days, never the time to the minute: 8 days and 12 hours are 9 days, which at 350.00 a week cost 450.00, a week and two sevenths. A rule approved before, which counted the time used, goes on as it is, and what it billed never changes.';
+  'A share of a price counts started days, never the time to the minute: 8 days and 12 hours are 9 days, which at 350.00 a week cost 450.00, a week and two sevenths. A rule approved before, which counted the time used, goes on as it is; made again it counts started days for new records, and what it billed before never changes: such a record is billed on only after its invoices are voided, or by hand.';
 /** The other choice of the price form, beside the words of its window. */
 export const EACH_PERIOD_WORDS =
   'New prices then count from the next month, or the next 4 weeks, on; the total can be higher than the cheapest combination of the whole time.';

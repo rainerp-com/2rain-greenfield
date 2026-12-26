@@ -19,18 +19,23 @@ interface Segment {
   end: Fraction;
   dayLength: Fraction;
 }
-/** PRICE-DAYS-1: the time in whole started days, as a day price counts it: the
- * last day that has begun is added to its end. A day of 23 or 25 hours is one
- * day, because each segment is measured in days of its own length. */
-function startedDays(segments: readonly Segment[]): readonly Segment[] {
-  const last = segments.at(-1);
-  if (!last) return segments;
+/** How many days the time is, each measured by its own length. */
+export function daysIn(segments: readonly Segment[]) {
   let days = zero,
     from = zero;
   for (const { end, dayLength } of segments) {
     days = days.plus(end.minus(from).over(dayLength));
     from = end;
   }
+  return days;
+}
+/** PRICE-DAYS-1: the time in whole started days, as a day price counts it: the
+ * last day that has begun is added to its end. A day of 23 or 25 hours is one
+ * day, because each segment is measured in days of its own length. */
+function startedDays(segments: readonly Segment[]): readonly Segment[] {
+  const last = segments.at(-1);
+  if (!last) return segments;
+  const days = daysIn(segments);
   const rest = days.ceil().minus(days);
   return rest.n
     ? [

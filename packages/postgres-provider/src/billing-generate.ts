@@ -446,11 +446,16 @@ export function withVoidingSaid(sentence: string): string {
 
 /** Issued time of a rule made again under its own name: in the other form, or
  * counting from the other kind of start. */
-const formUnknown = (planId: string, how: string) =>
+const formUnknown = (
+  planId: string,
+  how: string,
+  /** PRICE-DAYS-1: false where the earlier rule can no longer be saved. */
+  putBack = true,
+) =>
   new BillingReviewRefusal(
     'billing.coverageUnknown',
     'Issued time under another form of the rule',
-    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or ${putBack ? 'put the earlier billing rules back, or ' : ''}bill the rest by hand.`,
   );
 
 /** Its time has not begun: nothing can be due, and nothing is wrong. */
@@ -1099,6 +1104,7 @@ export async function reviewChargeBinding(
       otherStart.some((line) => line.issued)
         ? 'counted it from another start'
         : 'priced it another way',
+      !hasBillingStartedDays(plan),
     );
   // FEE-28-1: with a draft's time its percentages are drafted again too: one
   // left standing would hold the earlier rule's price list.

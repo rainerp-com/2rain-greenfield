@@ -27,6 +27,7 @@ import {
 } from './calendar.js';
 import {
   capValue,
+  daysIn,
   continuousCover,
   continuousMonths,
   durationFloor,
@@ -773,6 +774,30 @@ function calculate(
     const { rating, day, next } = daysOf(w, spans);
     return timeline(rating, day, next, spans);
   };
+  /**
+   * PRICE-DAYS-1: the periods a meter counts its use in under a price per
+   * window. For a calendar month they run from its first charged day to the end
+   * of its last one, over midnight, so the use of a day counts in the month
+   * whose rent holds that day. `active` is the time the rent charges.
+   */
+  const meterWindows = (active: readonly Span[]) =>
+    windows.flatMap((w) => {
+      if (!w.month) return [{ ...w, window: w }];
+      const { rating, day, next } = daysOf(w, active);
+      if (day >= next || rating.day(day) >= through) return [];
+      const fullEnd = rating.day(next),
+        end = Math.min(fullEnd, through);
+      return [
+        {
+          ...w,
+          start: rating.day(day),
+          end,
+          fullEnd,
+          closed: end === fullEnd || end === serviceEnd,
+          window: w,
+        },
+      ];
+    });
   const lengthsOf = (w: PricedWindow, spans: readonly Span[]): MonthDays =>
     term ? continuousMonths(term, w.next, spans) : w.monthDays;
   /** The least amount of a window; a calendar month has no least time. */
@@ -1190,6 +1215,8 @@ function calculate(
   // the allowance follows billed time, including an opened cycle's floor and
   // held time, never beyond it). Arrears time bills its actual coverage.
   const billedTime: Span[] = [];
+  /** The time each unit's rent charges: its days begin where that begins. */
+  const rentOf = new Map<string, readonly Span[]>();
   // Beside the result, never in its digest: the reasons change no amount.
   const ratedWindows: RatedWindow[] = [];
   const ratedShares: RatedShare[] = [];
@@ -1450,16 +1477,10 @@ function calculate(
     const charged: number[] = [];
     for (let i = day; i < next; i++)
       if (covered(own, rating.day(i), rating.day(i + 1))) charged.push(i);
-    let days = zero,
-      from = zero;
-    for (const { end, dayLength } of segments) {
-      days = days.plus(end.minus(from).over(dayLength));
-      from = end;
-    }
     return {
       from: date(charged[0]!),
       to: date(charged.at(-1)!),
-      days: Number(days.ceil().n),
+      days: Number(daysIn(segments).ceil().n),
       blocks: blocks.map(({ period, covered: part, size }) => ({
         period,
         rate: values[c.rates[period]!]!,
@@ -1612,6 +1633,7 @@ function calculate(
           : band.active;
       timeRated = true;
       billedTime.push(...active);
+      rentOf.set(band.id, active);
       // Gross and net run side by side: the net discounts each window's
       // capped amount at that window's rate, and the enrollment floor at the
       // first positive window's rate (B13: after the minimum and the cap).
@@ -2084,8 +2106,40 @@ function calculate(
         );
       }
     } else if (c.kind === 'meter') {
-      const basis = c.allowanceBasis,
-        periods = basis.kind === 'perCycle' ? cycles : windows;
+      const basis = c.allowanceBasis;
+      const charged = timeRated ? union(billedTime) : coverage.active;
+      // By the calendar each unit has days of its own, and so its own edges.
+      const units = new Map(
+        byMonth && basis.kind !== 'perCycle'
+          ? coverage.bands.map((b) => [
+              b.id,
+              meterWindows(rentOf.get(b.id) ?? b.active),
+            ])
+          : [],
+      );
+      if (units.size > 1 && e.meterReadings)
+        throw new Error('Billing meter readings require one commercial unit');
+      const periods =
+        basis.kind === 'perCycle'
+          ? cycles.map((o) => ({ ...o, window: null }))
+          : units.size
+            ? windows.flatMap((w) => {
+                const own = [...units.values()].flatMap((all) =>
+                  all.filter((o) => o.window === w),
+                );
+                return own.length
+                  ? [
+                      {
+                        ...own[0]!,
+                        start: Math.min(...own.map((o) => o.start)),
+                        end: Math.max(...own.map((o) => o.end)),
+                        fullEnd: Math.max(...own.map((o) => o.fullEnd)),
+                        closed: own.every((o) => o.closed),
+                      },
+                    ]
+                  : [];
+              })
+            : meterWindows(charged);
       // A declared stream with no reading yet pends; it never rates as zero
       // use on the usage-entry path (build review finding 2).
       const points =
@@ -2116,6 +2170,7 @@ function calculate(
           return {
             ...u,
             at,
+            unit: u.bandId ?? matching[0]?.id,
             active: active.some((s) => s.start <= at && at < s.end),
           };
         });
@@ -2132,24 +2187,33 @@ function calculate(
           });
           continue;
         }
+        // The prices, and the rent that grants an allowance, are the window's.
+        const opened = o.window ?? o;
         const t = (basis.kind === 'perCycle' ? terms : windowTerms)(
-          o.start,
+          opened.start,
         ).table;
         // Beside readings, the allowance accrues with billed time over the
         // whole period (ruling 2026-11-28): a cycle clipped at the return
         // keeps the floor billed past it, and held time earns its hours. The
         // usage-entry path keeps actual coverage, byte for byte (finding 5).
-        const fraction = prorate(
-          timeRated && points
-            ? covered(union(billedTime), o.start, o.fullEnd)
-            : covered(coverage.active, o.start, o.end),
-          o,
-          c.allowanceProration,
-        );
+        const fraction = o.window?.month
+          ? // By the days of the month, as its rent.
+            monthShare(
+              timeOf(o.window, timeRated && points ? charged : coverage.active),
+              o.window.monthDays,
+              c.allowanceProration,
+            )
+          : prorate(
+              timeRated && points
+                ? covered(union(billedTime), o.start, o.fullEnd)
+                : covered(coverage.active, o.start, o.end),
+              o,
+              c.allowanceProration,
+            );
         let allowance = zero;
         if (basis.kind === 'perBilledPeriod') {
           for (const { quantity, blocks } of winning.get(
-            occurrenceId(basis.timeComponent, iso(o.start)),
+            occurrenceId(basis.timeComponent, iso(opened.start)),
           ) ?? [])
             for (const b of blocks)
               allowance = allowance.plus(
@@ -2158,9 +2222,11 @@ function calculate(
                   .times(c.allowanceProration === 'none' ? one : b.covered),
               );
         } else allowance = decimal(t.values[basis.quantity]!).times(fraction);
-        const used = events.filter(
-          (u) => u.active && o.start <= u.at && u.at < o.end,
-        );
+        const used = events.filter((u) => {
+          const all = u.unit === undefined ? undefined : units.get(u.unit);
+          const own = all ? all.find(({ window }) => window === o.window) : o;
+          return u.active && !!own && own.start <= u.at && u.at < own.end;
+        });
         let usage =
           read ?? used.reduce((v, u) => v.plus(decimal(u.quantity)), zero);
         if (e.periodMeter) {
@@ -2193,7 +2259,7 @@ function calculate(
               rate: rate.toString(),
             },
           ],
-          { opening: o.start, table: t },
+          { opening: opened.start, table: t },
         );
       }
     }
@@ -2304,6 +2370,15 @@ function calculate(
     ...(thing && { priceSources: sources }),
     ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
+}
+/** The started days of a calendar month as a part of it. */
+function monthShare(
+  segments: ReturnType<typeof timeline>,
+  monthDays: number,
+  policy: 'none' | 'activeCoverage',
+) {
+  if (policy === 'none') return segments.length ? one : zero;
+  return daysIn(segments).ceil().over(integer(monthDays));
 }
 function prorate(ms: number, o: Occurrence, policy: 'none' | 'activeCoverage') {
   return policy === 'none'

@@ -788,7 +788,7 @@ export function renderReleaseDiff(input: {
             : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
-            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
+            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}${plan.pricingWindow === 'calendarMonth' && c.minimumScope === 'perPricingWindow' ? ', for each calendar month, also one that is only touched' : ''}.`
             : '') +
           (c.minimumDuration
             ? ` Minimum duration ${c.minimumDuration.count} ${c.minimumDuration.period} ${c.minimumScope}.`

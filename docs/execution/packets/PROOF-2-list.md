@@ -4,11 +4,11 @@ Status: BUILT, round 2 (all 126 scenarios; what was not run is named in its row)
 
 | Each scenario once | HIRE 44 | MAKE 41 | REPAIR 41 | All 126 |
 |---|---|---|---|---|
-| **Passes whole** | 16: S1 to S4, S8, S9, S12 to S14, S16, S21, S24, S26, S30, S35, S44 | 13: 3 to 9, 11, 18, 26, 27, 33, 36 | 20: S1, S4, S6, S8 to S12, S16, S17, S21 to S25, S28, S29, S31, S39, S40 | 49 |
+| **Passes whole** | 18: S1 to S4, S8 to S14, S16, S21, S24, S26, S30, S35, S44 | 13: 3 to 9, 11, 18, 26, 27, 33, 36 | 20: S1, S4, S6, S8 to S12, S16, S17, S21 to S25, S28, S29, S31, S39, S40 | 51 |
 | **Passes with a gap** | 21: S5 to S7, S15, S18 to S20, S22, S23, S25, S27, S28, S31 to S34, S37 to S39, S42, S43 | 13: 1, 12 to 16, 19, 20, 25, 28, 29, 35, 40 | 10: S2, S5, S7, S14, S15, S18, S27, S34, S37, S41 | 44 |
-| **Wrong today** | 2: S11, S29 | 12: 2, 21 to 24, 30 to 32, 37 to 39, 41 | 9: S13, S20, S26, S30, S32, S33, S35, S36, S38 | 23 |
+| **Wrong today** | 1: S29 | 12: 2, 21 to 24, 30 to 32, 37 to 39, 41 | 9: S13, S20, S26, S30, S32, S33, S35, S36, S38 | 22 |
 | **Cannot be set up** | 4: S17, S36, S40, S41 | 3: 10, 17, 34 | 2: S3, S19 | 9 |
-| **Differs by design, the owner has not been asked yet** | 1: S10 | 0 | 0 | 1 |
+| **Differs by design, the owner has not been asked yet** | 0 | 0 | 0 | 0 |
 
 At the join of batch 271 five rows moved up: HIRE S23 by HIRE-FAULTS-2, and MAKE 11, 27, 28 and 33 by SECTIONS-ONE-BILL-1.
 
@@ -33,8 +33,8 @@ A row's "passes" means: run on PostgreSQL, set up only by the drafts of Customiz
 | S7 a price for each kind | passes since PRICE-KIND-1, but for the name of the missing price | 600.00, 920.00, 700.00; 3 days of a barge 700.00, never 0.00; Birk's own 360.00, Alder 420.00; a kind without a price makes no bill; expected that the page says which price is missing, got "no price is published for it yet", which names the price rule and not the kind. `proof2-hire-money`. That a customer's own price ends: `proof-hire-plans`, on a price that is not by kind (day 80.00 against 90.00) |
 | S8 later price change | passes | 840.00 and 270.00 stay, new hire 300.00, back to 270.00. `proof-hire-price` |
 | S9 discount for one hire | passes since PRICE-KIND-1 | 510.00 and 600.00, Birk 600.00; taken off again 600.00. `proof2-hire-money`. A discount written in the price rule still belongs to the customer (`proof-hire-plans`) |
-| S10 part of a period | **differs by design, the owner has not been asked yet**; counted apart | 350.00, 450.00 (9 days) and 1,080.00 pass. 8 days and 12 hours: the scenario says 450.00, as 9 days; the program charges 425.00, and 425.00 is the reasoning of HIRE-RIGHT-1: this price charges a part week by the time used (`prorate`), 350.00 x 8.5 / 7. The test asserts 425.00. `proof-hire-plans` |
-| S11 month by calendar days | passes as a monthly amount; **wrong today** as a price for time | 620.00 and 930.00. Set up as a price per month for the time used: expected 930.00 for July, got 940.00, without a word. `proof-hire-plans` |
+| S10 part of a period | passes since PRICE-DAYS-1 | 350.00, 450.00 (9 days, and 8 days and 12 hours) and 1,080.00. The owner decided it on 25 December 2026: a share of a longer price goes by started days. `proof-hire-plans` |
+| S11 month by calendar days | passes since PRICE-DAYS-1, as a monthly amount and as a price for time | 620.00 and 930.00 both ways. The owner decided it on 25 December 2026: a price per month goes by the days of the calendar month. `proof-hire-plans`, `price-days` |
 | S12 percentages | passes | 666.00 on three lines; 30.00; none; void and again. `proof-hire-plans` |
 | S13 at the reached price | passes since FEE-28-1 | nothing after 15 days; an hour later 840.00 + 67.20 + 25.20 = 932.40, once; back on day 20 nothing; 180.00 + 14.40 + 5.40 = 199.80; void and again once. `proof2-hire-rhythm` |
 | S14 no two hires at once | passes | the page names who has it. `proof-hire-stock` |
