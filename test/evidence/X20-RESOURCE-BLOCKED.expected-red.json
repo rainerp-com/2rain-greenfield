@@ -113,9 +113,9 @@
     {
       "name": "booking-blocked-class-witness",
       "claim": "Every class witness, including the speculative pick, uses eligible members.",
-      "file": "db/migrations/0091_booking_resource_eligibility.sql",
-      "original": "AND NOT (m.unit_key=ANY(blocked_units));",
-      "replacement": ";",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "AND NOT (m.unit_key=ANY(blocked_units)) ORDER BY m.unit_key);",
+      "replacement": " ORDER BY m.unit_key);",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^class admission and auto-pick exclude blocked members$"
@@ -131,7 +131,7 @@
     {
       "name": "booking-blocked-confirm",
       "claim": "An anonymous hold cannot confirm when it contributes to the class deficiency.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0345_kind_count.sql",
       "original": "IF served.deficiency>others.deficiency THEN",
       "replacement": "IF false THEN",
       "test": {

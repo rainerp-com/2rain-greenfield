@@ -78,6 +78,13 @@ test('a line asks for stock by kind and books it by name', () => {
       (o.booking as Json).operation === 'start',
   )!;
   assert.ok((start.booking as Json).stock, 'the hand-over still moves stock');
+  // How many are free is a right of its own, which nobody has by itself.
+  assert.deepEqual(
+    (authored.permissions as Json[])
+      .filter((p) => p.permissionId === `${N}permission.${KIND}_availability`)
+      .map((p) => [p.label, p.byNameOnly]),
+    [['See Kinds availability', true]],
+  );
 });
 
 test('the same for things that are no stock, in another trade', () => {

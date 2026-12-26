@@ -20,6 +20,8 @@ import {
   atOnce,
   kindYard,
 } from '../helpers/kind-count-world.js';
+import { salesOrder, ship } from '../agent/arrange.js';
+import { outcome } from '../helpers/billing-drafts-world.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 import { KIND, PUMP, SLOT, UNIT } from '../helpers/several-units.js';
 
@@ -174,6 +176,33 @@ test('the sums of a kind', { timeout: 900_000 }, (t) =>
         assert.equal(await y.free(), 1);
       },
     );
+
+    await t.test('nor is it sold or promised to an order', async () => {
+      const y = await kindYard(w, '-V');
+      const line = await y.lineOf('Vale');
+      assert.equal(await line.asks.hold('2'), 'succeeded');
+      const buyer = await w.party('Buyer');
+      const sale = async (quantity: string) => {
+        const order = await salesOrder(w.world, buyer, [
+          { item: y.item, quantity, price: '25.00' },
+        ]);
+        return outcome(
+          ship(w.world, order, y.item, quantity, y.depot).then(() => ({
+            outcome: 'succeeded',
+          })),
+        );
+      };
+      assert.match(
+        await sale('2'),
+        /asks for things of this kind without saying which ones/u,
+      );
+      assert.equal(await y.pieces(), '3/0');
+      assert.equal(await y.free(), 1);
+      assert.equal(await sale('1'), 'succeeded');
+      assert.equal(await y.pieces(), '2/0');
+      assert.equal(await y.free(), 0);
+      assert.equal(await y.short(y.kind), null);
+    });
 
     await t.test('longer, larger and smaller', async () => {
       const y = await kindYard(w, '-C');

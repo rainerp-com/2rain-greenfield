@@ -240,8 +240,8 @@
       "name": "ue1-cancelled-record-exchanged",
       "claim": "A cancelled record is given no other unit, and says so. Without the check the person reads about the booking and not that the record was cancelled.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)",
-      "replacement": "!BOOKING_LIMITED_COMMANDS.includes(booking.operation)",
+      "original": "      'swap',\n      'chooseUnit',",
+      "replacement": "      'chooseUnit',",
       "test": {
         "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ cancelled\\ record\\ is\\ given\\ no\\ other\\ unit)$"

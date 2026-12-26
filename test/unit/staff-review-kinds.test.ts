@@ -178,7 +178,7 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     true,
     'the list of what is ready to bill is taken',
   );
-  for (const choice of ['corrections', 'dates', 'asks'])
+  for (const choice of ['corrections', 'dates', 'asks', 'byKind'])
     assert.equal(
       waits(
         {

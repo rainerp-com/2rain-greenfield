@@ -518,9 +518,12 @@ async function refuseCancelledOwner(
     !booking ||
     !object(input) ||
     typeof input.recordId !== 'string' ||
-    ![...BOOKING_LIMITED_COMMANDS, 'swap', 'chooseUnit'].includes(
-      booking.operation,
-    )
+    ![
+      ...BOOKING_LIMITED_COMMANDS,
+      'swap',
+      'chooseUnit',
+      'changeCount',
+    ].includes(booking.operation)
   )
     return;
   const catalog = request.view.projections.operation.payload;

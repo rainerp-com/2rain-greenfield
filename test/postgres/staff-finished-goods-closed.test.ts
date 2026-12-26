@@ -171,6 +171,7 @@ test('finished goods are refused in words until the installer opens them by name
           choices: { stock: {}, corrections: {} },
         },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, dates: {} } },
+        { kind: 'addBookingSlotTasks', choices: { stock: {}, byKind: {} } },
         {
           kind: 'addRatePlanVersion',
           ratePlan: { bindings: { drafts: { prepared: 'whenDue' } } },
