@@ -33,9 +33,14 @@ test(
     const w = await fileOffWorld('file-off');
     try {
       const { owner, ilse, pool } = w;
-      await w.hold(['addFiles', 'openFiles']);
+      // Each part gives Ben his role itself, so that none leans on another.
+      const part = (name: string, run: () => Promise<void>) =>
+        t.test(name, async () => {
+          await w.hold(['addFiles', 'openFiles']);
+          await run();
+        });
 
-      await t.test('closed, nothing is told and nothing is done', async () => {
+      await part('closed, nothing is told and nothing is done', async () => {
         const at = await w.record('Repairs');
         const file = await ilse.at(at).add('front.png');
         assert.equal(await ilse.at(at).changes(), null);
@@ -47,13 +52,10 @@ test(
           'a closed part took a file off',
         );
         assert.deepEqual(await ilse.at(at).list(), ['front.png']);
-        await w.openTakeOff();
-        assert.deepEqual((await ilse.at(at).changes())!.mayTakeOff, [
-          file.linkId,
-        ]);
       });
+      await w.openTakeOff();
 
-      await t.test(
+      await part(
         'two photos, one taken off for “wrong machine”: one is left, the history says it; put back: two',
         async () => {
           for (const trade of TRADES) {
@@ -90,7 +92,7 @@ test(
         },
       );
 
-      await t.test('a reason is asked, and it is a sentence', async () => {
+      await part('a reason is asked, and it is a sentence', async () => {
         const at = await w.record('Repairs');
         const { linkId } = await ilse.at(at).add('front.png');
         for (const reason of ['', '   ', 'x'.repeat(501)])
@@ -102,7 +104,7 @@ test(
         assert.deepEqual(await ilse.at(at).list(), ['front.png']);
       });
 
-      await t.test(
+      await part(
         'the one who added it, while they may add files; who holds all rights; nobody else',
         async () => {
           const at = await w.record('Loads');
@@ -132,11 +134,10 @@ test(
           assert.equal((await ilse.at(at).changes())!.files[0]!.may, false);
           await owner.at(at).back(own.linkId);
           assert.deepEqual(await owner.at(at).list(), ['hers.png', 'his.png']);
-          await w.hold(['addFiles', 'openFiles']);
         },
       );
 
-      await t.test('a stage that demands a photo asks again', async () => {
+      await part('a stage that demands a photo asks again', async () => {
         const at = await w.record('Repairs', 'J-7');
         const { linkId } = await ilse.at(at).add('front.png');
         await ilse.at(at).off(linkId);
@@ -154,7 +155,7 @@ test(
         assert.deepEqual(await ilse.at(at).list(), []);
       });
 
-      await t.test('a full field has room again, and then none', async () => {
+      await part('a full field has room again, and then none', async () => {
         const at = await w.record('Loads');
         const mine = ilse.at(at);
         const first = await mine.add('1.png');
@@ -175,7 +176,7 @@ test(
         assert.deepEqual(await mine.list(), ['2.png', '3.png']);
       });
 
-      await t.test('an approval that waits sees the change', async () => {
+      await part('an approval that waits sees the change', async () => {
         const at = await w.record('Repairs');
         const { linkId } = await ilse.at(at).add('front.png');
         const image = () =>
@@ -195,7 +196,7 @@ test(
         assert.equal(await image(), before);
       });
 
-      await t.test('two people at one moment', async () => {
+      await part('two people at one moment', async () => {
         const at = await w.record('Loads');
         const { linkId } = await ilse.at(at).add('front.png');
         const done = await Promise.allSettled([
@@ -224,7 +225,7 @@ test(
         await refusedWith(ilse.at(at).off(linkId, 'late'), 409, CHANGED);
       });
 
-      await t.test('a move that is under way goes first', async () => {
+      await part('a move that is under way goes first', async () => {
         const at = await w.record('Loads');
         const { linkId } = await ilse.at(at).add('front.png');
         const table = (
@@ -261,7 +262,7 @@ test(
         assert.deepEqual(await ilse.at(at).list(), []);
       });
 
-      await t.test('another company and another business', async () => {
+      await part('another company and another business', async () => {
         const at = await w.record('Repairs');
         const { linkId, versionId } = await ilse.at(at).add('front.png');
         // The same role, held in another company only.
@@ -349,7 +350,7 @@ test(
         );
       });
 
-      await t.test('what rests on a file holds it, by name', async () => {
+      await part('what rests on a file holds it, by name', async () => {
         const held = (
           at: Parameters<typeof owner.at>[0],
           linkId: string,
@@ -450,9 +451,9 @@ test(
           );
       });
 
-      await t.test('on the pages, by clicking', () => clickedPages(w));
+      await part('on the pages, by clicking', () => clickedPages(w));
 
-      await t.test('what was written down is never changed', async () => {
+      await part('what was written down is never changed', async () => {
         for (const sql of [
           "UPDATE platform.document_link_events SET reason='other'",
           'DELETE FROM platform.document_link_events',

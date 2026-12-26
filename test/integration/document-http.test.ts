@@ -87,6 +87,106 @@ test(
   },
 );
 
+test('FILE-OFF-1: a file is taken off by a press of the same site only, with the reason in the body', async () => {
+  const entry = {
+    run(_request: unknown, handler: (view: unknown) => Promise<void>) {
+      return handler({});
+    },
+  } as AuthenticatedRequestRuntimeEntryAdapter;
+  const turns: unknown[] = [];
+  let open = true;
+  const gateway: DocumentGateway = {
+    scannerLabel: null,
+    list: () => Promise.resolve([]),
+    read: () => Promise.reject(new Error('unused')),
+    upload: () => Promise.reject(new Error('unused')),
+    fileChanges: () =>
+      Promise.resolve(
+        open
+          ? {
+              mayTakeOff: [],
+              older: false,
+              zone: 'America/Edmonton',
+              files: [
+                {
+                  linkId: 'link',
+                  versionId: 'version',
+                  fileName: 'plate.png',
+                  contentType: 'image/png',
+                  off: true,
+                  may: false,
+                  seen: 1,
+                  turns: [
+                    {
+                      off: true,
+                      at: '2026-12-15T20:05:00.000Z',
+                      by: null,
+                      elsewhere: true,
+                      reason: 'wrong machine',
+                    },
+                  ],
+                },
+              ],
+            }
+          : null,
+      ),
+    turnFile: (_view, _target, turn) => {
+      turns.push(turn);
+      return Promise.resolve();
+    },
+  };
+  let same = true;
+  const handle = mountDocumentHttp(entry, gateway);
+  const server = createServer((request, response) => {
+    void handle(
+      request,
+      response,
+      new URL(request.url!, 'http://localhost'),
+      same,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const press = (mode: string, body: string) =>
+    fetch(`${origin}/?mode=${mode}&link=link&seen=1`, { method: 'POST', body });
+  try {
+    assert.equal((await press('take-off', 'wrong “machine”')).status, 200);
+    assert.equal((await press('put-back', '')).status, 200);
+    const wanted = [
+      { linkId: 'link', off: true, seen: 1, reason: 'wrong “machine”' },
+      { linkId: 'link', off: false, seen: 1, reason: '' },
+    ];
+    assert.deepEqual(turns, wanted);
+    assert.equal((await press('take-off', 'x'.repeat(8_001))).status, 422);
+    assert.equal(
+      (await fetch(`${origin}/?mode=take-off&link=link&seen=1`)).status,
+      405,
+    );
+    same = false;
+    assert.equal((await press('take-off', 'from elsewhere')).status, 403);
+    assert.deepEqual(turns, wanted, 'a refused press reached the record');
+    const told = await fetch(`${origin}/?mode=changes`);
+    const [file] = (
+      (await told.json()) as { files: { turns: Record<string, unknown>[] }[] }
+    ).files;
+    assert.deepEqual(file!.turns, [
+      {
+        off: true,
+        reason: 'wrong machine',
+        when: file!.turns[0]!.when,
+        who: 'somebody at another company',
+      },
+    ]);
+    assert.match(String(file!.turns[0]!.when), /Dec 15, 2026/u);
+    open = false;
+    assert.equal((await fetch(`${origin}/?mode=changes`)).status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 function pdfWithPageTree(depth: number, nesting = 0) {
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>'];
   for (let index = 0; index < depth; index++)
