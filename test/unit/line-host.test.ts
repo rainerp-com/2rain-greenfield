@@ -336,13 +336,14 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     MOVE_NUMBERING_OPERATION_READER,
     // PARTS-BY-SECTION-1.
     LINE_COST_OPERATION_READER,
+    // ORDERED-PARTS-1, in the family of pages; the next two of operations.
+    ORDERED_PARTS_SURFACE_READER,
     HAS_LINE_OPERATION_READER,
     LINE_FILL_AMOUNT_OPERATION_READER,
     FINISHED_PIECE_OPERATION_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
-    ORDERED_PARTS_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
