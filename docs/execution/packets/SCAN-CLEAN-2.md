@@ -1,6 +1,6 @@
 # SCAN-CLEAN-2: the rest of code scanning's open findings on main
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pending full
 
 Base `packet/BATCH-274` (610cd3762), with SCAN-CLEAN-1 in it. No migration, grant, message or product id changes.
@@ -21,8 +21,9 @@ and `validateMutationInput` (`enteredDecimal`, BATCH-273, with its timed test).
 | `bill-stages`, `document-numbering` patterns built from a value | test only | compared as text |
 | `workflow-host` | test only | a constant quoted plainly |
 | `visible-text.test.ts` comparison | no: it is the old rule, kept to compare with | same result with `split` |
+| After the review: `canonicalDecimal` (`control-semantics`, a posted decimal field), `plainDecimal` (`stock-numbers`, a typed lot quantity), `literal` (`formula-text`), `canonicalDecimal` (inventory posting, a line quantity) | yes for the first: 65,000 zeros held the server 1.7 to 3.5 s; the others have the same shape (a formula is also capped at 2,000 characters) | `withoutTrailing`, the same result for every text; one timed test each, red at about 1.6 s |
 
-Bounded text, left: the other `/0+$/u` trims read stored decimals (column type) or computed digits.
+Bounded text, left: the other `/0+$/u` trims were not swept here; the four the review found bounded only by the 64 KiB request cap are cured above.
 
 ## Left as they are
 - Cookies (4, `contact-http`, `staff-erp-transport`, `staff-identity-http`): the browser must send back the value as stored; `__Host-`, Secure, HttpOnly, SameSite=Lax. Any change would change sessions.
@@ -38,11 +39,15 @@ Smallest cure: in `select-controls`, `snapshot-dispatch` and `select-files`, ref
 Whether the scan then stops reporting it is not verified.
 
 ## Gates
-- Code final; waits for the independent review.
-- `tsc --noEmit` 0 errors; eslint and prettier on touched files clean; `regen-shared --check` current; `expected-red validate` OK.
-- Unit and integration (`linear-text`, `visible-text`, `tax-report-page`, `invoice-words`, `workflow-host`): 68 pass, 0 fail or skip.
-- PostgreSQL 16, Node 22.22.2: the 34 files that are changed or use a changed helper, 268 pass, 0 fail or skip.
-- `repository-hygiene`: 12 of 13; the other needs a real Docker (`matrix lock and legacy-process waits fail busy at their bounded deadline`).
+- Review: ACCEPT at 25f983030 (`claude/review-SCAN-CLEAN-2`). The four places it filed were cured after it and are not reviewed.
+- After them, Node 22.22.2: `tsc --noEmit` 0 errors; `eslint .` clean; `regen-shared --check` current; `expected-red validate` OK.
+- Unit: 7,135 tests, all pass (`record-import-task` wants a clean tree, so it was run again after the commit). Integration: 480 pass, 2 skipped.
+- Architecture: 449 of 455. Not runnable here: the fake Docker has no `ps` (`matrix pre-lock guard sweeps a planted stale PostgreSQL container`,
+  `matrix pre-lock guard does not touch a concurrent lane container`, `matrix refuses to start when a recent planted container remains after lock acquisition`,
+  `matrix lock and legacy-process waits fail busy at their bounded deadline`) and the sandbox runs as root (`the matrix refuses to run when it cannot record its lease`,
+  `the wrapper refuses when it cannot record its own lease`).
+- PostgreSQL 16, around the four files: 20 files (inventory, posting, stock tracking, formulas, calculations, request view), 150 pass, 0 fail or skip.
+- Before the review (25f983030): the 34 PostgreSQL files that were changed or use a changed helper, 268 pass.
 - No expected-red control: nothing here is in the five areas (owner's rules of 25 December). No older control changed.
 
 ## Not verified
