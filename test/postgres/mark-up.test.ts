@@ -266,6 +266,11 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
           '“Markups” is not in the currency of this record',
         );
         assert.equal(await amount(typedIn, 'travel_price'), null);
+        // Nor is the lowest price alone, with nothing to start from.
+        const least = await line(COSTS, dollars, { lowest: '45' });
+        assert.equal(await amount(least, 'travel_price'), null);
+        const here = await line(COSTS, job, { rate: '0.65', lowest: '45' });
+        assert.equal(await amount(here, 'travel_price'), '45.00');
         // Both in dollars: copied as it is.
         const abroad = await line(ORDERED, await record(ORDERS, 'USD'), {
           amount: '60',
@@ -305,6 +310,17 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
         const ticked = await seen();
         assert.equal(ticked.price, '144.00');
         assert.doesNotMatch(ticked.told, /(?<!\d)(?:120|150)(?!\d)|plus/u);
+      });
+
+      await t.test('a table that answers twice stops no save', async () => {
+        const work = await line(COSTS, job, { cost: '120' });
+        await w.create(BANDS, typed({ name: 'Again', percent: '21' }));
+        await edit(work, { cost: '135' });
+        assert.equal(await amount(work, 'banded_price'), '144.00');
+        assert.match(
+          await note(work, 'banded_price'),
+          /^Cost 120\.00 plus 20 %\. Since then: Two records of “Markups” have the same “Cost up to”/u,
+        );
       });
     },
   ),

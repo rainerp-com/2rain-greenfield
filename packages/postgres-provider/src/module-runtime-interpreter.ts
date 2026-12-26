@@ -7169,7 +7169,8 @@ async function resolveStartingValues(
 /**
  * MARKUP-1: the evidence of a price whose cost on the same record changed: the
  * price stays, and what it would be now is said with it, or that it is what
- * the cost makes again. An answer the owner's table cannot give says nothing.
+ * the cost makes again. Where the owner's table gives no answer, its sentence
+ * is said, which names no amount; it stops no save here.
  */
 async function sinceSaid(
   client: PoolClient,
@@ -7191,28 +7192,27 @@ async function sinceSaid(
     true,
     false,
     own,
-  ).catch((error: unknown) => {
-    if (error instanceof StartingValueRefusal) return null;
+  ).catch((error: unknown): StartingValue => {
+    if (error instanceof StartingValueRefusal)
+      return { value: null, basis: error.message };
     throw error;
   });
-  if (now?.value != null && sameStartingValue(now.value, current))
+  if (now.value !== null && sameStartingValue(now.value, current))
     return {
       [rule.basisFieldId]: now.basis,
       [rule.referenceValueFieldId]: now.value,
     };
   return {
-    [rule.basisFieldId]: now
-      ? sinceThen(
-          basis,
-          now,
-          current as StartingValue['value'],
-          staged
-            ? 'agreed'
-            : (await standsOnIssued(client, entity.entityId, input.recordId))
-              ? 'issued'
-              : null,
-        )
-      : basis,
+    [rule.basisFieldId]: sinceThen(
+      basis,
+      now,
+      current as StartingValue['value'],
+      staged
+        ? 'agreed'
+        : (await standsOnIssued(client, entity.entityId, input.recordId))
+          ? 'issued'
+          : null,
+    ),
   };
 }
 
@@ -7500,7 +7500,12 @@ async function readStartingValue(
       string | number | boolean | null;
   const source = otherwiseOnly ? null : at(rule.relationId, rule.sourceFieldId);
   const { currencies } = rule;
-  if (currencies && source !== null) {
+  // The lowest value alone is an amount in that currency too.
+  const atLeast =
+    rule.atLeastFieldId && !otherwiseOnly
+      ? at(rule.relationId, rule.atLeastFieldId)
+      : null;
+  if (currencies && (source !== null || atLeast !== null)) {
     const of = (one: StartingCurrency) =>
       currencyAt(client, storage, entity, one, input, update);
     const mine = await of(currencies.own);
@@ -7513,9 +7518,7 @@ async function readStartingValue(
   }
   return startingValueOf(rule, {
     source,
-    ...(rule.atLeastFieldId && !otherwiseOnly
-      ? { atLeast: at(rule.relationId, rule.atLeastFieldId) }
-      : {}),
+    ...(rule.atLeastFieldId && !otherwiseOnly ? { atLeast } : {}),
     ...(otherwise
       ? {
           otherwise:

@@ -59,6 +59,7 @@ const TYPES = [
     lines(JOBS, 'Other costs', [
       cad('Rate'),
       cad('Worked out'),
+      cad('Lowest'),
       money('Cost', JOBS),
       money('Price', JOBS),
       money('Banded price', JOBS),
@@ -149,7 +150,7 @@ export const travel = starts(
   COSTS,
   'travel_price',
   beside(COSTS, 'worked_out'),
-  { percent: '30' },
+  { percent: '30', atLeast: beside(COSTS, 'lowest') },
 );
 export const delivery = starts(
   DELIVERIES,
