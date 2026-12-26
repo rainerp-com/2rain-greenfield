@@ -4,7 +4,13 @@ Status: BUILDING
 CI tier: pending full
 Branch `packet/SHOP-RESULT-1B` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: money, company separation, permissions; one migration (0326, provisional), reads only. Design: SHOP-RESULT-1, slice 1b, whole. "Shop" is only an example: the company names its own kind. No question is open here, and no role, permission, account, ledger role, table or tax rule is new.
 
-**For the orchestrator: `test/performance/page-budget.test.ts` is red on this base, and not by this packet.** Nine pages read 2 to 4 statements more than their ceiling (home 45 of 43, purchase order detail 40 of 38, sales order detail 60 of 56). The list is the same with and without this packet. It is green on main 96d3ec037 and red at c0bfd889f (BATCH-273), so it came with batches 271 to 273, whose records do not name it. No ceiling was moved here; the full run will stop on it.
+**Page budget: not this packet's.** `test/performance/page-budget.test.ts` is red on this base (nine pages, 2 to 4 statements over their ceiling), the same with and without this packet: it came with the base. packet/BATCH-272 cured it after this base was cut and names the cause (the menu asked `stock_parts_shown` on every page). It is not merged here; no ceiling was moved.
+
+## Round 2: the code review (REVISE at 967968150, `origin/claude/review-SHOP-RESULT-1B`)
+- **B1, cured in 0326, in place.** The page ranked the shops over all currencies, an opened amount again over its own. So "Others" could open other shops with another sum (6.00 behind 39.00), or nothing. The ranking now reads every currency of the period; the currency asked for limits the rows and the notes only. A shop without an amount in that currency shows 0.00.
+- Test: fourteen shops in CAD and USD, the order turned round, and EUR for one shop among the others: every amount is opened, from the page of all currencies and from each one alone. Red before the cure. One control.
+- **Filed, taken along:** the sentence for a period before the first mark says "in this period or before it"; the browser test's title no longer claims a count of reads; the page budget, above.
+- **Filed, needs no change:** a journal by hand or a posting rule on the price difference account called goods. Neither can book there (`ledger.originClaimRequired`, 0251); the comment says so now and a test tries the journal.
 
 ## What a person gets
 1. On the **income statement** a link "By Shop", one for each kind the company named, and only where it named one. It opens the same period with a column for each shop, "Not marked" and "Whole company". One kind at a time. More than 12: the 11 largest and "Others (n)".
@@ -42,19 +48,20 @@ Branch `packet/SHOP-RESULT-1B` from `packet/SHOP-RESULT-1A` 4305e5548. Critical:
 The first text took 1,149 ms, and once ran into the limit of two seconds; the joins are now written so that a wrong guess of the planner cannot bring that back. The lines are put into the tables directly, because writing them one by one would take an hour.
 
 ## Controls
-`test/evidence/SHOP-RESULT-1B.expected-red.json`, seven, each run red for its declared reason and restored with the project's runner: `result-unmarked-stays`, `result-of-this-company`, `result-list-right`, `result-books-right`, `result-entries-of-their-column`, `result-own-records-only`, `result-adds-up-or-not-shown`. No older control names a changed text; the static check of all is green.
+`test/evidence/SHOP-RESULT-1B.expected-red.json`, eight, each run red for its declared reason and restored with the project's runner: `result-unmarked-stays`, `result-of-this-company`, `result-list-right`, `result-books-right`, `result-entries-of-their-column`, `result-own-records-only`, `result-adds-up-or-not-shown`, and of round 2 `result-same-columns-in-every-currency`. Run again in round 2: that one, `result-entries-of-their-column` (the new test is one more it kills) and `result-unmarked-stays`. No older control names a changed text; the static check of all is green.
 
 ## Join
 Migration 0326 and the PostgreSQL shards are provisional; no reader number is taken. Make `db/schema.snapshot.json` and the fresh-tenant picture again after the join (the second was not made here, as in 1A). Slices 2 and 3: when a door gets marks, its amounts leave the sentence by themselves; "Marked so far" becomes "Result" in `ledger-result-read.ts`.
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16, en_US.UTF-8.
-- New: `result-report` 12, `-bill` 4, `-clicks` 2 (a real browser, 1280 and 390 wide, and a company without a kind), `-speed` 3, unit `ledger-result-read` 5 (with the tests that hold them); `result-marks-goods` 1 now asks the report for a real price difference of 2.00. In the mixed run the whole equals the income statement after every step.
+- New: `result-report` 13, `-bill` 4, `-clicks` 2 (a real browser, 1280 and 390 wide, and a company without a kind), `-speed` 3, unit `ledger-result-read` 5 (with the tests that hold them); `result-marks-goods` 1 now asks the report for a real price difference of 2.00. In the mixed run the whole equals the income statement after every step.
 - In the brief's table a delivery and the bank fee are booked by calling the one writer with the provenance their own functions give it; invoices, credits, bills, months and journals are confirmed as a person does it.
 - Around it, all green: `ledger-statements`, `ledger-report-reads`, `ledger-dimensions`, `company-budget` (3 files), `open-accounts`, `migrations`, `result-marks-*` (4), `job-months-*` (2).
 - Unit, compiler, web and integration files, run in parts because the first run met my limit of an hour. Red, and red on the base too: `surface-runtime-contract` 1, `customization-two-stage-draft` 1, `declare-held-money-customize` 1, `link-set-later` 1, `new-change-kind` 1, `part-pairs` 1. The two compile time tests failed on the busy machine and are green alone (12 of 12).
 - Architecture: 447 of 455; the 8 are the same on the base and need a real Docker or a user who is not root (`dependency-boundaries`, `repository-hygiene`, `test-lock-observability`).
 - Typecheck, eslint, prettier, boundaries, app release, schema check, `regen-shared --check`, static check of all 7,742 controls: green.
+- **Round 2, run again:** `result-report` 13, `-bill` 4, `-clicks` 2, `-speed` 3 (by shop 332 and 458 ms, its last month 244 and 582, entries 146 and 138), `result-marks-goods` 1, unit `ledger-result-read` 5, `expected-red-live-target`; typecheck, production build, eslint whole, prettier on touched files, schema check, `regen-shared --check`, static check of all controls: green. Not run again: the other lines of this list.
 
 **Not verified:** full CI; `check:language-coverage` (it needs a CI run); the fresh-tenant picture; speed on GitHub's machines.
 
