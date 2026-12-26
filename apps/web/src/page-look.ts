@@ -374,8 +374,12 @@ export function lineTableLook(
   };
 }
 
-/** How many buttons a row shows before the others wait in its menu. */
+/**
+ * What a row has room for before the others wait in its menu: two buttons of
+ * short names. A long name would push the row off the page.
+ */
 const ROW_ROOM = 2;
+const ROW_LETTERS = 22;
 
 /** Buttons of these records that a list or a line table shows on every row. */
 export interface RowButton {
@@ -511,7 +515,8 @@ export function rowButtonsHtml(
   const folded: string[] = [];
   const drawn = buttons
     .map(({ buttonId, label, as, refusedBy }) => {
-      if (refusedBy(record)) return { as, html: '' };
+      const letters = label.length;
+      if (refusedBy(record)) return { as, letters, html: '' };
       const name = ` aria-label="${h(`${label}, ${title}`)}"`;
       const html =
         buttonId === 'edit'
@@ -519,12 +524,21 @@ export function rowButtonsHtml(
             ? `<a class="secondary-action" href="${h(editHref)}"${name}>${h(label)}</a>`
             : ''
           : `<form method="post" action="${h(href)}"><input type="hidden" name="compositionAction" value="${h(buttonId)}"><button class="secondary-action" data-action-id="${h(buttonId)}"${name}>${h(label)}</button></form>`;
-      return { as, html: look ? look.dress(buttonId, html) : html };
+      return {
+        as,
+        letters,
+        html: look ? look.dress(buttonId, html) : html,
+      };
     })
     .filter(({ html }) => html);
-  let used = 0;
-  for (const { as, html } of drawn) {
-    const fits = as === 'button' || (!as && (used += 1) <= ROW_ROOM);
+  let room = ROW_ROOM;
+  let space = ROW_LETTERS;
+  for (const { as, letters, html } of drawn) {
+    const fits = as === 'button' || (!as && room > 0 && letters <= space);
+    if (fits && !as) {
+      room -= 1;
+      space -= letters;
+    }
     (fits ? shown : folded).push(html);
   }
   return (

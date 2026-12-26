@@ -1483,6 +1483,15 @@ td .button-menu,.placed-buttons .button-menu{display:inline-block;vertical-align
 :is(td,.placed-buttons,.command-bar) .button-menu .action-overflow__menu :is(button,a){width:100%;justify-content:flex-start}
 td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-top:4px;gap:6px;padding:6px}
 .field-opens form{margin:0}
+/* A row's own buttons stay in sight at its end, however wide the list is. */
+@container ledger (min-width:801px){
+.data-table-wrap td[data-row-buttons]{position:sticky;right:0;z-index:1;white-space:nowrap;box-shadow:-10px 0 8px -10px var(--rule-2)}
+.data-table-wrap td:where([data-row-buttons]){background:var(--sheet)}
+.data-table-wrap table:has(td[data-row-buttons]) thead th:last-child{position:sticky;right:0;z-index:1}
+.data-table-wrap td[data-row-buttons]>form{display:inline-block;margin:0}
+.data-table-wrap td[data-row-buttons]>:is(a,form){margin-inline-end:6px}
+.data-table-wrap td[data-row-buttons] .action-overflow__menu form{margin:0}
+}
 .field-opens :is(button,a){display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;height:auto;min-height:32px;max-width:100%;padding:5px 10px;white-space:normal;text-align:start}
 .field-opens__value{white-space:nowrap}
 .field-opens__does{display:inline-flex;align-items:center;gap:4px;color:var(--accent-text);font-size:var(--t-caption);font-weight:500}

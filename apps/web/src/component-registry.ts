@@ -10792,7 +10792,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       input.rowActionHref(record, declared) === input.detailHref(record)
     )
       return '<td data-column-label="Actions" data-cell-role="actions"></td>';
-    return `<td data-column-label="Actions" data-cell-role="actions">${
+    return `<td data-column-label="Actions" data-cell-role="actions"${own ? ' data-row-buttons' : ''}>${
       action && href
         ? `<a class="secondary-action" href="${escapeHtml(href)}" data-row-action="${escapeHtml(action.actionId)}" aria-label="${escapeHtml(`${action.label} ${title}`)}">${escapeHtml(action.label)}</a>`
         : own

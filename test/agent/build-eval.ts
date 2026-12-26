@@ -1902,11 +1902,11 @@ export async function runBuildCase(
           current?.buttons?.find((one) => localOf(one.buttonId) === button);
         const buttonsOk =
           (expect.tucked ?? []).every(
-            (button) => placed(button)?.place?.kind === 'menu',
+            (button) => placed(button)?.place?.at === 'menu',
           ) &&
           (expect.inSight ?? []).every((button) => {
             const one = placed(button);
-            return !!one && one.place?.kind !== 'menu';
+            return !!one && one.place?.at !== 'menu';
           });
         const found = !!current && tonesOk && columnsOk && buttonsOk;
         result.e2e = found;

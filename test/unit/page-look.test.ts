@@ -152,6 +152,14 @@ test('a row shows two buttons and folds the others, unless the company says whic
   assert.match(after!, /aria-label="More for SO-1".*Invoice/su);
   assert.doesNotMatch(draw(buttons('button')), /<details/u);
   assert.match(draw(buttons('menu')), /^<details/u);
+  // A long name waits in the menu, and a short one after it still shows.
+  const long = draw(
+    buttons().map((one, at) =>
+      at === 0 ? { ...one, label: 'Counter sale: take payment' } : one,
+    ),
+  );
+  assert.match(long.split('<details')[1]!, /Counter sale: take payment/u);
+  assert.equal(long.split('<details')[0]!.match(/<form/gu)?.length, 2);
   assert.equal(draw(buttons(), true), '');
   assert.equal(
     draw(buttons().map((one) => ({ ...one, refusedBy: () => true }))),
@@ -226,25 +234,23 @@ test('what cannot stand is refused in plain words', () => {
 
 test('a drop-down leaves with its last button, and the rules stay when only sizes are drafted', () => {
   const field = order.operands.find((one) => one.type.kind === 'text')!;
-  const first = bare(
-    draft({
-      menus: [{ name: 'Money' }],
-      buttons: [{ button: pay, at: 'menu', menu: 'Money' }],
-      rules: [
-        {
-          effect: 'hide',
-          target: 'button',
-          part: pay,
-          fieldId: field.fieldId,
-          operator: 'empty',
-          reason: 'Later',
-        },
-      ],
-    }),
-  );
+  const first = draft({
+    menus: [{ name: 'Money' }],
+    buttons: [{ button: pay, at: 'menu', menu: 'Money' }],
+    rules: [
+      {
+        effect: 'hide',
+        target: 'button',
+        part: pay,
+        fieldId: field.fieldId,
+        operator: 'empty',
+        reason: 'Later',
+      },
+    ],
+  });
   const standing = targets.map((one) =>
     one === order
-      ? { ...one, current: first as never, revisionId: first.revisionId }
+      ? { ...one, current: bare(first), revisionId: first.revisionId }
       : one,
   );
   const next = presentationMember(standing, {
