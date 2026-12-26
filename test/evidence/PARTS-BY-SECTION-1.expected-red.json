@@ -251,7 +251,7 @@
         {
           "file": "test/postgres/parts-by-section-button.test.ts",
           "name": "where an edit of the line is refused, so is this",
-          "expected": "{\"kind\":\"moved\""
+          "expected": "\"kind\":\"moved\""
         }
       ]
     }

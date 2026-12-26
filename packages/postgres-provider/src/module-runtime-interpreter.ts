@@ -13899,10 +13899,10 @@ async function prepareLinkSet(
       'MODULE_REVISION_CONFLICT',
       'module record revision does not match expectedRevision',
     );
-  await requireLineMoveAgreed(client, request, storage, entity, input);
   // A required link is create-only (note §3.4): never cleared, never moved.
   if (!relation.relationColumn.nullable)
     throw linkSetRefusal('required', relation.relationId);
+  await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
   // operations in the pinned release, read now, not a copy made when the set
   // operation was emitted. None means no edit, so no link change either.
