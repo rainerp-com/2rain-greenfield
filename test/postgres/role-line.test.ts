@@ -27,8 +27,10 @@ import {
   lineChanges,
   lineWorld,
   saidOf,
+  SHIPMENT,
   OFFER,
   ownJobRule,
+  PARCEL,
   PLACING,
   PLAN,
   QUOTE,
@@ -289,43 +291,49 @@ test('an edit is decided the same way, in the company of the record', async () =
   assert.equal(await edit(away, 2, 'no such'), notSeen('Item name', 'Product'));
 });
 
+test('the lines a button makes are judged as if the person had typed them', async () => {
+  const w = await world();
+  const shipment = async (said: string) => {
+    const id = await w.made(SHIPMENT, { name: `Shipment of ${said}` });
+    await w.made(
+      PARCEL,
+      { line_number: '1', item_said: said },
+      { parent: id, product: w.pump },
+    );
+    return id;
+  };
+  const right = await shipment('Fuel pump');
+  const wrong = await shipment('Oil pump');
+  const pack = (recordId: string, who = w.ben) =>
+    saidOf(
+      w.invokeAs(who, 'custom_shipments_packings_generate', {
+        recordId,
+        expectedRevision: 1,
+      }),
+    );
+  assert.equal(await pack(right, w.ana), 'succeeded', 'who may see everything');
+  await w.benHolds({ company: COMPANY, ticks: ['items'] });
+  assert.equal(await pack(right), 'succeeded');
+  assert.match(await pack(wrong), /That is not the name of this product\./u);
+  await w.benHolds({ company: COMPANY, ticks: ['customers'] });
+  const kept = await pack(right);
+  assert.match(
+    kept,
+    /This needs “Item name” of the linked “Product”, which you may not see\. Nothing was saved\./u,
+  );
+  assert.equal(await pack(wrong), kept);
+});
+
 test('the page says the sentence beside the field, and an assistant is decided as the person is', async () => {
   const w = await world();
-  const offer = (said: string) => ({
-    values: { name: 'Offer', item_said: said },
-    relations: { product: w.pump },
-  });
-  const byAssistant = async (said: string) => {
-    const session = new OperationsAgentSession({
-      immediateEdits: firstPartyImmediateEdits(),
-      runtime: w.world.runtime,
-      personHeaders: { cookie: 'northstar-demo-actor=buyer' },
-      companyId: COMPANY,
-      businessCalendar: {
-        timeZone: 'America/New_York',
-        businessDayBoundary: '00:00',
-      },
-      autoApproveReversible: true,
-      approve: async () => true,
-    });
-    const planned = (
-      await session.call('erp_plan', {
-        intents: [{ operationId: `${OFFER}_create`, ...offer(said) }],
-      })
-    ).content as { planId?: string };
-    assert.ok(planned.planId, JSON.stringify(planned));
-    return JSON.stringify(
-      (
-        await session.call('erp_execute', {
-          planId: planned.planId,
-          executionIdempotencyKey: randomUUID(),
-        })
-      ).content,
-    );
-  };
   await w.benHolds({ company: COMPANY });
   const error = await w
-    .made(OFFER, offer('Fuel pump').values, { product: w.pump }, w.ben)
+    .made(
+      OFFER,
+      { name: 'Offer', item_said: 'Fuel pump' },
+      { product: w.pump },
+      w.ben,
+    )
     .then(
       () => null,
       (caught: unknown) => caught,
@@ -342,11 +350,69 @@ test('the page says the sentence beside the field, and an assistant is decided a
       { fieldAnchors: [field(`${OFFER}_item_said`)], message: words },
     ),
   );
-  assert.ok((await byAssistant('Fuel pump')).includes('which you may not see'));
+
+  const byAssistant = async (
+    looked: string,
+    create: string,
+    values: Record<string, string>,
+    relations: Record<string, string>,
+  ) => {
+    const session = new OperationsAgentSession({
+      immediateEdits: firstPartyImmediateEdits(),
+      runtime: w.world.runtime,
+      personHeaders: { cookie: 'northstar-demo-actor=buyer' },
+      companyId: COMPANY,
+      businessCalendar: {
+        timeZone: 'America/New_York',
+        businessDayBoundary: '00:00',
+      },
+      autoApproveReversible: true,
+      approve: async () => true,
+    });
+    await session.call('erp_query', {
+      queryId: `${NS}:query.${looked}_get`,
+      arguments: { recordId: Object.values(relations)[0]! },
+    });
+    const planned = (
+      await session.call('erp_plan', {
+        intents: [{ operationId: `${create}_create`, values, relations }],
+      })
+    ).content as { planId?: string };
+    assert.ok(planned.planId, JSON.stringify(planned));
+    return JSON.stringify(
+      (
+        await session.call('erp_execute', {
+          planId: planned.planId,
+          executionIdempotencyKey: randomUUID(),
+        })
+      ).content,
+    );
+  };
   await w.benHolds({ company: COMPANY, ticks: ['items'] });
-  assert.match(await byAssistant('Fuel pump'), /succeeded|committed/u);
+  const offer = (said: string) =>
+    byAssistant(
+      'item',
+      OFFER,
+      { name: 'Offer', item_said: said },
+      { product: w.pump },
+    );
+  assert.match(await offer('Fuel pump'), /"outcome":"succeeded"/u);
   assert.match(
-    await byAssistant('no such'),
+    await offer('no such'),
     /That is not the name of this product\./u,
+  );
+  const priced = await w.made(OFFER, { name: 'Priced' }, { product: w.pump });
+  await w.benHolds({ company: COMPANY, ticks: ['items'], costs: false });
+  assert.ok(
+    (
+      await byAssistant(
+        OFFER,
+        QUOTE,
+        { name: 'Quote', at_least: '50' },
+        { offer: priced },
+      )
+    ).includes(
+      'This needs “Price” of the linked “Offer”, which you may not see.',
+    ),
   );
 });

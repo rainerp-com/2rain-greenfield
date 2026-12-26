@@ -601,6 +601,8 @@ export const role = (given: {
   readonly permissions: readonly string[];
   /** ROLE-CHOICES-1: the boxes ticked for it. */
   readonly ticks?: readonly RoleChoice[];
+  /** SHARED-NAMES-1: it sees the names of what every company shares. */
+  readonly sharedNames?: true;
 }): Step => ({
   name: `Staff role ${given.name}`,
   draft: (authored) => {
@@ -638,6 +640,7 @@ export const role = (given: {
       label: given.name,
       permissionIds,
       ...(given.ticks && { ticks: given.ticks }),
+      ...(given.sharedNames && { sharedNames: true }),
     });
     assert.equal(composed.status, 'proposed', JSON.stringify(composed));
     return (composed as { change: unknown }).change;

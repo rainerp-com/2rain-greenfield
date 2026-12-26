@@ -34,6 +34,10 @@ export const ARRIVAL = 'custom_arrivals';
 export const GOODS = `${ARRIVAL}_lines`;
 export const CALL = 'custom_calls';
 export const PLACING = 'custom_placings';
+export const SHIPMENT = 'custom_shipments';
+export const PARCEL = `${SHIPMENT}_lines`;
+export const PACKING = 'custom_packings';
+export const PACKED = `${PACKING}_lines`;
 export const OFFER = 'custom_offers';
 /** A field the company added to items itself. */
 export const GRADE = 'custom_item_grade';
@@ -62,6 +66,12 @@ const link = (from: string, label: string, to: string, required = false) => ({
   label,
   target: entity(to),
   required,
+});
+const lines = (local: string, label: string) => ({
+  kind: 'addLineTable',
+  entity: entity(local),
+  label,
+  fields: [text('Item said')],
 });
 const cad = (label: string) => ({
   label,
@@ -153,6 +163,14 @@ export const lineChanges: readonly unknown[] = [
       link(GRADING, 'Product', 'item'),
       type('Quotes', [cad('At least')]),
       link(QUOTE, 'Offer', OFFER),
+      // A button on a shipment packs its parcels: the lines are made by it.
+      type('Shipments'),
+      lines(SHIPMENT, 'Parcels'),
+      link(PARCEL, 'Product', 'item'),
+      type('Packings'),
+      link(PACKING, 'Shipment', SHIPMENT),
+      lines(PACKING, 'Packed'),
+      link(PACKED, 'Product', 'item'),
       // A field the company added to items itself: no tick shows it.
       { kind: 'addField', entity: entity('item'), field: text('Grade') },
       type('Price books', [text('Code')], 'tenantShared'),
@@ -206,6 +224,43 @@ export const lineChanges: readonly unknown[] = [
     `${BOOK}_code`,
     'That is not the code of this price book.',
   ),
+  against(
+    PACKED,
+    'item_said',
+    'equal',
+    'product',
+    'item_name',
+    'That is not the name of this product.',
+  ),
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Pack',
+    source: entity(SHIPMENT),
+    target: {
+      kind: 'create',
+      entity: entity(PACKING),
+      backLink: relation(`${PACKING}_shipment`),
+      header: [
+        { from: field(`${SHIPMENT}_name`), to: field(`${PACKING}_name`) },
+      ],
+      lines: {
+        from: relation(`${PARCEL}_parent`),
+        to: relation(`${PACKED}_parent`),
+        map: [
+          {
+            from: field(`${PARCEL}_item_said`),
+            to: field(`${PACKED}_item_said`),
+          },
+          {
+            from: relation(`${PARCEL}_product`),
+            to: relation(`${PACKED}_product`),
+          },
+        ],
+      },
+      repeat: 'eachPress',
+    },
+  },
   // The price of an offer starts from what the product costs, so who may not
   // read costs is not shown it (LOOKUP-KEEP-1).
   {

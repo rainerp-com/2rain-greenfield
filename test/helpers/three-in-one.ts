@@ -774,6 +774,8 @@ export async function buyTogether(
   name: string,
   items: readonly Bought[],
   receivedAt?: () => Promise<string>,
+  /** ROLE-LINE-1: the receipt stays a draft. */
+  draftOnly = false,
 ) {
   const lines = items.map((item, index) => ({
     ...item,
@@ -830,6 +832,7 @@ export async function buyTogether(
   }
   await o.press('Save draft');
   const receipt = o.record();
+  if (draftOnly) return receipt;
   await o.press('Mark ready');
   await o.press('Confirm Mark ready');
   await o.press('Receive stock');
