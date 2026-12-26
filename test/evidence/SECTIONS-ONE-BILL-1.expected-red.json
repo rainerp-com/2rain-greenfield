@@ -213,7 +213,7 @@
       "name": "sob-labour-not-in-margin",
       "claim": "The one margin is billed less all cost, labour included. The mutant leaves labour out.",
       "file": "apps/web/src/record-invoiced.ts",
-      "original": "      combined([billed, zero], [spent, time]),\n",
+      "original": "      combined([billed, zero], [spent, taken, time]),\n",
       "replacement": "      combined([billed, zero], [spent]),\n",
       "test": {
         "files": ["test/unit/record-invoiced-words.test.ts"],
