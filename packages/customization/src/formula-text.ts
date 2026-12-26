@@ -159,7 +159,7 @@ function tokenize(text: string): Token[] | string {
 }
 
 /** The canonical spelling of a literal (no trailing zeros). */
-function literal(text: string, negative: boolean): string {
+export function literal(text: string, negative: boolean): string {
   const [whole = '0', fraction = ''] = text.split('.');
   const trimmedWhole = whole.replace(/^0+(?=\d)/u, '');
   const trimmedFraction = fraction.replace(/0+$/u, '');

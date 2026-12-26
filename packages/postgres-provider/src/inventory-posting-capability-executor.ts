@@ -1527,7 +1527,7 @@ function requiredText(value: unknown, name: string): string {
   return value;
 }
 
-function canonicalDecimal(value: unknown, name: string): string {
+export function canonicalDecimal(value: unknown, name: string): string {
   const text = requiredText(value, name);
   const match = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/u.exec(text);
   if (!match) throw inputError(`${name} must be a decimal`);
