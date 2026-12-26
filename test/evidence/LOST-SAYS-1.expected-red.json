@@ -93,20 +93,20 @@
       ]
     },
     {
-      "name": "ls1-an-undo-moves-back-what-moved",
-      "claim": "Bookings: an undo brings a machine back to the stage it had before the press, so it cannot be hired out while it is in repair.",
+      "name": "ls1-an-undo-leaves-no-machine-out",
+      "claim": "Bookings: an undo that would put a job back without its machine is refused, so nobody else can free that machine meanwhile.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "        ? await movedBy(read, press, step, steps)\n",
-      "replacement": "        ? await movedBy(read, press, step, steps).then(() => undefined)\n",
+      "original": "  if (moved) {\n    const effect = catalog.find(",
+      "replacement": "  if (moved && !steps.length) {\n    const effect = catalog.find(",
       "test": {
         "files": ["test/postgres/lost-says.test.ts"],
-        "namePattern": "^(?:an undo belongs to the last press of the action: an older one that still stands is not called taken back)$"
+        "namePattern": "^(?:an undo that would leave a machine out of its job is refused before the yes, with what to do by hand)$"
       },
       "kills": [
         {
           "file": "test/postgres/lost-says.test.ts",
-          "name": "an undo belongs to the last press of the action: an older one that still stands is not called taken back",
-          "expected": "in_repair"
+          "name": "an undo that would leave a machine out of its job is refused before the yes, with what to do by hand",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     }

@@ -12,7 +12,7 @@ Branch `packet/LOST-SAYS-1` from `packet/BATCH-276` 45ab775a9 (all 17 pieces joi
 5. **Who comes second** reads who did what, and what became of the record by its name ("Loader U1 is “Lost” since then"), read under their own right; without it, today's sentence. A stage is told only while the record has it. If the first press was taken back meanwhile, that is said, and that the action can be done again; if the record moved on, that last move is told. The same where somebody changed a linked record between the review and the yes.
 6. **"A draft invoice exists"** where the lines go onto a draft, with the total of all that stands on it. Where all of them stand on a draft already, the page says that nothing is billed here and that this draft is not issued; before, it promised to issue it.
 7. **Locks:** the table below.
-8. **Generic:** 2, 3 and 5 stand in the shared list, and are proven with a repair shop's "Finish job" beside a hire's "Report lost". Its undo never worked for a list that ends no booking (an internal error, "a part of it was refused"). It does now: the invoice is void, the parts are back, and a record that an ordinary step moved goes back by its own action ("becomes “In repair” again"). A step with no way back (a slip left waiting, a clock, a new record) refuses the undo by its name, and nothing is undone.
+8. **Generic:** 2, 3 and 5 stand in the shared list, and are proven with a repair shop's "Finish job" beside a hire's "Report lost". The undo of a list that ends no booking never worked (an internal error, "a part of it was refused"). It does now for what is posted: the invoice is void, the parts are back. One that also **moved another record** ("Back in service") is refused before the yes, by the step's name and with what to do by hand; so is one with a step that has no way back (a slip left waiting, a clock, a new record).
 
 **From the orchestrator's note.** (a) A list with followers took the diary of a linked booking before the coverage of the charges, other lists the reverse; both have the order below now. (b) The place of a lost unit is refused with the true reason: "This was reported lost on 3 December 2026, so it lies nowhere and its place cannot change. Nothing was changed. Take that report back where it was made; its place can then be changed again." Migration 0348 adds one reader for that day, `north_star_internal.unit_lost_on`, for the module runtime alone; the day is the one of the booking it was lost on, in that booking's own zone.
 
@@ -42,20 +42,24 @@ Whoever needs something of an earlier row only later asks for it without waiting
 5. In a company with sales tax, "Report lost": each line of the invoice shows its tax code before you confirm.
 
 ## Controls (`test/evidence/LOST-SAYS-1.expected-red.json`, 6)
-`ls1-`: the-diary-before-the-unit, charged-drafts-first, charges-before-diaries, the-unit-before-the-company, stored-notes-for-their-readers, an-undo-moves-back-what-moved. Repaired, same claim, new text: `lu1b-repeated-press-called-changed` (now: a request sent again bills nothing that it did not bill the first time; proven with figures in `lost-says`), `lu2-who-was-first-under-own-read` and `taken-notes-in-refusal` (spacing).
+`ls1-`: the-diary-before-the-unit, charged-drafts-first, charges-before-diaries, the-unit-before-the-company, stored-notes-for-their-readers, an-undo-leaves-no-machine-out. Repaired, same claim, new text: `lu1b-repeated-press-called-changed` (now: a request sent again bills nothing that it did not bill the first time; proven with figures in `lost-says`), `lu2-who-was-first-under-own-read` and `taken-notes-in-refusal` (spacing).
 
 ## Review
 REVISE at bc0f5b7e2 (`origin/claude/review-LOST-SAYS-1`): B1 (a stage that is over) and B2 (an undo of another press), no money, stock, booking or right wrong. Both cured as asked, and its four filed points and the tests owed with them: `lost-says`, `lost-says-locks`, `lost-unit-bare`, `company-time`.
+REVISE at 526b0d449: all of that cured; two new points in the undo of a list that ends no booking (which record a step moved was found by a guess; the job did not have its machine again). The ruling's cheap way was taken: such an undo is refused in words, so nothing is guessed and no machine is left without its job. `lock-order.test.ts` holds that every list takes its units' diaries inside `lockStepKeys`.
 
 ## Gates
 RUNNING
 
 ## Decisions
+- Giving a machine back to its job in an undo needs which move had taken it, which `record_hold_write` neither tells nor takes; so it is refused, not half done.
 - The record itself comes first: who comes second reads what became of it before what became of a machine it is linked to.
 - A record's name comes from the reader's own read of it; the press itself hands over IDs and stages.
 - Where a company has no calendar, a time is shown with "UTC" behind it: nothing else is known.
 
 ## Filed
-- An undo of a list that ends a booking still leaves, without a word, what a step with no way back did (a clock, a new record). No design of today has one there.
+- An undo of a list without a loss that drafted charges and issued none leaves them on their draft invoice, without a word; nothing is billed twice.
+- What a press moved (`movedWith`, for one sentence) is found by its transaction; after a restore from a dump it could name another machine. The entry the press stored would tell it.
+- An undo of a list that ends a booking still leaves, without a word, a clock or a new record that a step of it started. No design of today has one there.
 - Times that stay UTC because no company is known there: the times of changes in Customize, and date-time fields in lists.
 - "for this jobs" in the sentence about the draft takes the record type's own plural label.

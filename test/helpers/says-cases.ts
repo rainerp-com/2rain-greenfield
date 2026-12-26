@@ -19,6 +19,8 @@ import { TYPES } from './three-in-one-setup.js';
 const { job: JOB, rental: RENTAL, unit: UNIT } = TYPES;
 export const FINISH_JOB = `${NS}:operation.${JOB}_action_finish_job`;
 const UNFINISH_JOB = `${NS}:operation.${JOB}_action_take_back_the_job`;
+const BILL_JOB = `${NS}:operation.${JOB}_action_bill_the_job`;
+const UNBILL_JOB = `${NS}:operation.${JOB}_action_take_back_the_bill`;
 const LONG = /This took too long, so nothing was done; try again\./u;
 const CHANGED = /Something changed|changed since|changed; check/u;
 
@@ -244,12 +246,12 @@ export const REPEAT_CASES: readonly LostCase[] = [
   {
     name: 'an undo belongs to the last press of the action: an older one that still stands is not called taken back',
     async run(w) {
-      const { job, unit } = await jobInRepair(w, 'T4');
+      const { job } = await jobInRepair(w, 'T4');
       const finish = async () => {
-        const reviewed = await w.review(FINISH_JOB, job);
+        const reviewed = await w.review(BILL_JOB, job);
         assert.ok(reviewed.grant, w.said(reviewed));
         const key = randomUUID();
-        return { again: () => w.confirm(FINISH_JOB, reviewed, key) };
+        return { again: () => w.confirm(BILL_JOB, reviewed, key) };
       };
       const known = new Set((await w.bills()).map(({ id }) => id));
       const one = await finish();
@@ -259,7 +261,7 @@ export const REPEAT_CASES: readonly LostCase[] = [
           recordId: job,
           expectedRevision: await w.revision(JOB, job),
         });
-      await press('reopen');
+      await press('open_up');
       await w.world.create(
         `${JOB}_lines`,
         {
@@ -275,27 +277,58 @@ export const REPEAT_CASES: readonly LostCase[] = [
       await w.confirm(taken, await w.review(taken, job));
       const two = await finish();
       await two.again();
-      const undone = await w.review(UNFINISH_JOB, job);
+      const undone = await w.review(UNBILL_JOB, job);
       assert.ok(undone.grant, w.said(undone));
-      await w.confirm(UNFINISH_JOB, undone);
-      // The machine is in repair again too, as before that press.
-      assert.equal(await w.state(UNIT, unit), 'in_repair');
+      await w.confirm(UNBILL_JOB, undone);
       const bills = await w.bills(known);
       const standing = bills.map(({ total, state }) => `${total} ${state}`);
       assert.deepEqual(
-        bills.map(({ total }) => Number(total)).sort((a, b) => a - b),
-        [60, 250],
+        bills
+          .map(({ total, state }) => [Number(total), state] as const)
+          .sort(([a], [b]) => a - b),
+        [
+          [60, 'void'],
+          [250, 'open'],
+        ],
       );
       // The 250.00 of the first press stands; the 60.00 of the second is void.
       assert.deepEqual(notesOf(await one.again()), first);
       assert.match(
         notesOf(await two.again())[0]!,
-        /^It was taken back since with “Take back the job”/u,
+        /^It was taken back since with “Take back the bill”/u,
       );
       assert.deepEqual(
         (await w.bills(known)).map(({ total, state }) => `${total} ${state}`),
         standing,
       );
+    },
+  },
+  {
+    name: 'an undo that would leave a machine out of its job is refused before the yes, with what to do by hand',
+    async run(w) {
+      const { job, unit } = await jobInRepair(w, 'T7');
+      const known = new Set((await w.bills()).map(({ id }) => id));
+      await w.confirm(FINISH_JOB, await w.review(FINISH_JOB, job));
+      const before = [await w.bills(known), await w.stock(), await w.journal()];
+      const undone = await w.review(UNFINISH_JOB, job);
+      assert.equal(undone.grant, undefined);
+      assert.match(
+        w.said(undone),
+        /“Back in service” moved another record with it, and that is not taken back in one press\. Nothing was undone\. Do it by hand: press “Send to repair” on that record, then make the invoice void, then put back what was taken out of stock\./u,
+      );
+      assert.deepEqual(
+        [await w.bills(known), await w.stock(), await w.journal()],
+        before,
+      );
+      assert.deepEqual(
+        (await w.bills(known)).map(({ total, state }) => [
+          Number(total),
+          state,
+        ]),
+        [[250, 'open']],
+      );
+      assert.equal(await w.state(JOB, job), 'finished');
+      assert.equal(await w.state(UNIT, unit), 'available');
     },
   },
   {
@@ -399,7 +432,7 @@ export const SECOND_CASES: readonly LostCase[] = [
     },
   },
   {
-    name: 'who comes second after the first took it back, or moved it on, reads that and no stage that is over: a loss and a finished job',
+    name: 'who comes second after the first took it back, or moved it on, reads that and no stage that is over: a loss and a billed job',
     async run(w) {
       const rental = await w.out('Back', await w.unit('Loader U5'), 10);
       const { job, unit } = await jobInRepair(w, 'U6');
@@ -418,9 +451,9 @@ export const SECOND_CASES: readonly LostCase[] = [
             JOB,
             job,
             'Truck U6',
-            'Finish job',
-            () => p.ask(JOB, job, 'take_back_the_job', {}, 'buyer'),
-            (actor: string) => p.ask(JOB, job, 'finish_job', {}, actor),
+            'Bill the job',
+            () => p.ask(JOB, job, 'take_back_the_bill', {}, 'buyer'),
+            (actor: string) => p.ask(JOB, job, 'bill_the_job', {}, actor),
           ],
         ] as const) {
           const [ann, ben] = [await ask('manager'), await ask('buyer')];

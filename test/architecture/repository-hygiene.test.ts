@@ -302,6 +302,7 @@ const suiteDefinitions = [
       'test/unit/linked-view-filter.test.ts',
       'test/unit/lists-meet-holds.test.ts',
       'test/unit/location-definition.test.ts',
+      'test/unit/lock-order.test.ts',
       'test/unit/locked-stages.test.ts',
       'test/unit/logic-block-review-fixes.test.ts',
       'test/unit/logic-block-use.test.ts',

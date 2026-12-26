@@ -993,8 +993,6 @@ interface EarlierPress {
   readonly principal: string;
   readonly release: string;
   readonly at: Date;
-  /** Its own change document: what its transaction wrote is found by it. */
-  readonly document: string;
 }
 
 /** The action `undone`, its steps of today and its last press on this record. */
@@ -1014,7 +1012,7 @@ async function lastPress(
       : undefined) ?? [];
   const press = (
     await client.query<EarlierPress>(
-      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at, d.change_document_id::text AS document
+      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at
          FROM platform.trust_business_change_documents d
          JOIN platform.semantic_operation_receipts r
            ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
@@ -1056,61 +1054,63 @@ async function madeBy(
   return rows[0]?.made;
 }
 
-/** LOST-SAYS-1: the linked record that an ordinary step of a press moved, and
- * by which action of its own; undefined when it moved none (it stood there
- * already, or was allowed to stay). */
-async function movedBy(
-  { client, scope, view }: PressStepRead,
-  press: Pick<EarlierPress, 'document'>,
-  step: CompiledLinkedStep,
-  steps: readonly CompiledLinkedStep[],
-): Promise<{ readonly recordId: string; readonly action: string } | undefined> {
-  const others = new Set(
-    steps.flatMap(({ operationId, stepId }) =>
-      stepId === step.stepId ? [] : [operationId],
-    ),
-  );
-  const { rows } = await client.query<{ recordId: string; action: string }>(
-    `SELECT m.record_id::text AS "recordId",m.action_id AS action
-       FROM platform.trust_business_change_documents d
-       JOIN platform.trust_business_change_documents m
-         ON (m.tenant_id,m.environment_id)=(d.tenant_id,d.environment_id) AND m.xmin=d.xmin
-        AND m.stored_order BETWEEN d.stored_order-500 AND d.stored_order+500
-      WHERE (d.tenant_id,d.environment_id,d.change_document_id)=($1,$2,$3)
-        AND m.record_type=$4 AND m.action_id=ANY($5::text[]) AND m.invocation_outcome='SUCCEEDED'
-      ORDER BY m.action_id<>$6,m.stored_order LIMIT 1`,
-    [
-      scope.tenantId,
-      scope.environmentId,
-      press.document,
-      step.targetEntityId,
-      catalogOf(view).flatMap(({ operationId, effect }) =>
-        effect.kind === 'transitionStateEffect' &&
-        effect.entity.targetId === step.targetEntityId &&
-        !others.has(operationId)
-          ? [operationId]
-          : [],
-      ),
-      step.operationId,
-    ],
-  );
-  return rows[0];
-}
-
-/** LOST-SAYS-1: a step of the press whose work has no way back here. Where a
- * list ends a booking that is as it was; any other list is not half undone. */
+/** LOST-SAYS-1: a step of the press whose work has no way back here: then
+ * nothing is undone, and the page says so before there is a yes. A step that
+ * moves another record is one: the record that let go of it would not have it
+ * again, so somebody else could free it. */
 async function refuseWhatStays(
-  { client, scope, view }: PressStepRead,
+  read: PressStepRead,
   press: EarlierPress,
   steps: readonly CompiledLinkedStep[],
 ): Promise<void> {
+  const { client, scope, view } = read;
+  const catalog = catalogOf(view);
+  const labelled = (operationId: string | undefined) => {
+    const label = catalog.find((op) => op.operationId === operationId)?.label;
+    return label ? `“${label}”` : undefined;
+  };
+  const moved = steps.find((step) => !step.acts && stepFamily(step) === 'move');
+  if (moved) {
+    const effect = catalog.find(
+      ({ operationId }) => operationId === moved.operationId,
+    )?.effect;
+    const back = catalog.find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'transitionStateEffect' &&
+        effect?.kind === 'transitionStateEffect' &&
+        op.effect.entity.targetId === effect.entity.targetId &&
+        op.effect.fromStateId === effect.toStateId &&
+        op.effect.toStateId === effect.fromStateId,
+    );
+    // Only what it posted, not what it found nothing for.
+    const posted: CompiledLinkedStep[] = [];
+    for (const step of steps.filter(postsItsRecord))
+      if ((await madeBy(read, press, step)) !== undefined) posted.push(step);
+    const issues = (step: CompiledLinkedStep) =>
+      issuedItem(
+        catalog.find(({ operationId }) => operationId === step.operationId),
+      ) !== undefined;
+    const byHand = [
+      back
+        ? `press ${labelled(back.operationId) ?? 'the action that leads back'} on that record`
+        : 'bring that record back',
+      ...(posted.some(issues) ? ['make the invoice void'] : []),
+      ...(posted.some((step) => !issues(step))
+        ? ['put back what was taken out of stock']
+        : []),
+    ];
+    stop(
+      `${labelled(moved.operationId) ?? 'A step'} moved another record with it, and that is not taken back in one press. Nothing was undone. Do it by hand: ${byHand.join(', then ')}.`,
+    );
+  }
+  // Where a list ends a booking, its other steps are as they were.
   if (steps.some(({ acts }) => acts === 'endLost')) return;
   const asked = steps.filter(
     (step) =>
       !step.acts &&
       !step.madeBy &&
       !postsItsRecord(step) &&
-      stepFamily(step) !== 'move' &&
       !steps.some(({ madeBy: maker }) => maker === step.stepId),
   );
   if (!asked.length) return;
@@ -1130,11 +1130,8 @@ async function refuseWhatStays(
       rows.some(({ key }) => key === stepRequestKey(press.key, step.stepId)),
   );
   if (!stays) return;
-  const label = catalogOf(view).find(
-    ({ operationId }) => operationId === stays.operationId,
-  )?.label;
   stop(
-    `${label ? `“${label}”` : 'A step'} was done with it, and that has no way back in one press. Nothing was undone. Undo each part by hand.`,
+    `${labelled(stays.operationId) ?? 'A step'} was done with it, and that has no way back in one press. Nothing was undone. Undo each part by hand.`,
   );
 }
 
@@ -1241,16 +1238,12 @@ export async function keysOfTakeBack(
         if (above)
           charges.push({ compiled: step, reviewed: { targetRecordId: above } });
       }
-      const plain = !step.acts && stepFamily(step) === 'move';
-      if (!plain && step.acts !== 'moveBooked' && step.acts !== 'addLine')
-        continue;
-      const recordId = plain
-        ? (await movedBy(read, press, step, done))?.recordId
-        : await madeBy(read, press, step);
+      if (step.acts !== 'moveBooked' && step.acts !== 'addLine') continue;
+      const recordId = await madeBy(read, press, step);
       if (!recordId) continue;
       const made = { entityId: step.targetEntityId, recordId };
       records.push(made);
-      if (step.acts !== 'addLine') units.set(recordId, made);
+      if (step.acts === 'moveBooked') units.set(recordId, made);
     }
     for (const step of done.filter(postsItsRecord)) {
       const maker = done.find(({ stepId }) => stepId === step.madeBy);
@@ -1458,15 +1451,10 @@ export async function takeBackPlan(
         },
       };
     }
-    const plain =
-      !step.acts && stepFamily(step) === 'move'
-        ? await movedBy(read, press, step, steps)
-        : undefined;
-    if (plain || step.acts === 'moveBooked') {
-      const recordId = plain ? plain.recordId : await made(step);
+    if (step.acts === 'moveBooked') {
+      const recordId = await made(step);
       const done = catalog.find(
-        ({ operationId }) =>
-          operationId === (plain?.action ?? step.operationId),
+        ({ operationId }) => operationId === step.operationId,
       )!.effect as unknown as {
         readonly entity: { readonly targetId: string };
         readonly stateFieldId: string;
@@ -1486,10 +1474,6 @@ export async function takeBackPlan(
       const state = (await cellsOf(read, unit, [done.stateFieldId]))[
         done.stateFieldId
       ];
-      if (state === done.toStateId && !back)
-        return stop(
-          `${namedRecord(unit)} cannot go back to ${labelOf(view, 'states', done.fromStateId)}: no action of its own leads there. Nothing was undone.`,
-        );
       if (state !== done.toStateId || !back)
         return stop(
           `${namedRecord(unit)} was moved since, so this cannot be taken back. Bring it back to ${labelOf(view, 'states', done.toStateId)} first.`,

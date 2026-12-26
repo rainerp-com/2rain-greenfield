@@ -582,6 +582,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-once.test.ts',
     'test/unit/job-gaps-276.test.ts',
     'test/unit/prices-home.test.ts',
+    'test/unit/lock-order.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
