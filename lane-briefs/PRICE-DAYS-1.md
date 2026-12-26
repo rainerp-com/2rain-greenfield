@@ -24,3 +24,12 @@ PROOF
 - RHYTHM-CUSTOMER-1 and CREDIT-FREES-1 change the same Generate at the same time: keep your change inside the price engine and the rule's form; touch billing-generate.ts only where you must and say where.
 
 This is money: one design read, then one code review. Push the design note and go on building; I start the read when I see it. Migration numbers are provisional (0328 if you need one). Report "code final" in the last commit's subject. Packet record at most 80 lines, plain words.
+
+## SECOND SESSION (26 Dec, 02:00 UTC): gates and the review's points
+Code review ACCEPT at 57ba35287: `git show origin/claude/review-PRICE-DAYS-1:lane-reviews/PRICE-DAYS-1.md` (find the path with `git ls-tree -r --name-only origin/claude/review-PRICE-DAYS-1 | grep PRICE-DAYS`). Do NOT rework what is accepted. In this order:
+1. Filed 1: a month voided and billed again names its own days (January, February, March billed; February voided; the line says February). Leave months out of the words only when live lines cover those very days; otherwise tell all and "… is billed already". One unit test, seen red first.
+2. Filed 2: "of" only for a price that was charged by its share; a long price charged whole is told as a whole one. One unit test, seen red first.
+3. Filed 3, orchestrator's ruling: a share of an HOUR alone stays possible as before (2.5 hours at 40.00 = 100.00 where the design says so). The owner's answer was about a share of a longer price; no choice is taken away beyond it. `newPlanShareProblem` lets it pass; one unit test. A part of a DAY alone: by started days, as written.
+4. Filed 5, 9, 10, 11: only the sentence of `pd1-share-by-time-used`, the comment's function name, and `pricing-opening.test.ts` with the new window. Filed 4 and 6: one sentence each in the record.
+5. Then the gates: types, lint, regen-shared --check, unit, compiler, integration, architecture, `test:agent`, web `test:contracts`; on PostgreSQL the files the review names under "Runs wanted"; the six new and four repaired controls.
+Record: line 3 Status "code final", "Gates" filled in. Push after every point. Then stop.
