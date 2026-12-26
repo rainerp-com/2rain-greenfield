@@ -600,8 +600,8 @@
       "name": "lu1b-changed-steps-unseen",
       "claim": "An undo is refused where the press did more than the steps of today.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "  if (!pressed || ran.length)",
-      "replacement": "  if (!pressed)",
+      "original": "    ran.length ||\n    [...ended.values()]",
+      "replacement": "    [...ended.values()]",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:an undo refuses when the press did more than the steps of today)$"

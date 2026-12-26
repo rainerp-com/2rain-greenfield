@@ -1373,7 +1373,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   const undone = source('step-notes');
   assert.deepEqual(
     undone.match(/\.changes\b[^\n]*/gu),
-    ['.changes) WITH ORDINALITY c(value, at)'],
+    ['.changes) WITH ORDINALITY c(value, at)', '.changes) c(value)'],
     'the notes of a step read a change document’s values elsewhere',
   );
   assert.match(
@@ -1382,6 +1382,14 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'the notes of a step return more than what stayed undone',
   );
   assert.match(undone, / AND c\.value->>'fieldId'=ANY\(\$4::text\[\]\)\n/u);
+  // LOST-SAYS-1: an undo asks how the steps of a press ended and on which
+  // record: those two members under the steps' own IDs, and no value beside.
+  assert.match(
+    undone,
+    /`SELECT c\.value->>'fieldId' AS field,c\.value#>>'\{newState,value,outcome\}' AS outcome,\n\s+c\.value#>>'\{newState,value,targetRecordId\}' AS record\n\s+FROM/u,
+    'an undo reads more than how a step ended and on which record',
+  );
+  assert.match(undone, / AND c\.value->>'fieldId'=ANY\(\$4::text\[\]\) AND c/u);
   const keys = new Set([
     'tenant_id',
     'environment_id',

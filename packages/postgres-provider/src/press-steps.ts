@@ -50,6 +50,7 @@ import { itemTrackingMode } from './inventory-write-invariants.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { uuidV5 } from './linked-step-runner.js';
+import { storedSteps } from './step-notes.js';
 import { slipStands } from './step-postings.js';
 import { documentStockCompanionId } from './inventory-posting-service.js';
 import { lockStepRecords, type Scope } from './step-locks.js';
@@ -993,6 +994,8 @@ interface EarlierPress {
   readonly principal: string;
   readonly release: string;
   readonly at: Date;
+  /** Its own change document, which says how each of its steps ended. */
+  readonly document: string;
 }
 
 /** The action `undone`, its steps of today and its last press on this record. */
@@ -1012,7 +1015,7 @@ async function lastPress(
       : undefined) ?? [];
   const press = (
     await client.query<EarlierPress>(
-      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at
+      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at, d.change_document_id::text AS document
          FROM platform.trust_business_change_documents d
          JOIN platform.semantic_operation_receipts r
            ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
@@ -1057,22 +1060,39 @@ async function madeBy(
 /** LOST-SAYS-1: a step of the press whose work has no way back here: then
  * nothing is undone, and the page says so before there is a yes. A step that
  * moves another record is one: the record that let go of it would not have it
- * again, so somebody else could free it. */
-async function refuseWhatStays(
+ * again, so somebody else could free it. Only a loss is taken back all the
+ * same, for nobody can do that by hand: which record stays as that press left
+ * it is answered, for the person to read before the yes. */
+async function whatStays(
   read: PressStepRead,
   press: EarlierPress,
   steps: readonly CompiledLinkedStep[],
-): Promise<void> {
+): Promise<readonly string[]> {
   const { client, scope, view } = read;
   const catalog = catalogOf(view);
   const labelled = (operationId: string | undefined) => {
     const label = catalog.find((op) => op.operationId === operationId)?.label;
     return label ? `“${label}”` : undefined;
   };
-  const moved = steps.find((step) => !step.acts && stepFamily(step) === 'move');
-  if (moved) {
+  const endsBooking = steps.some(({ acts }) => acts === 'endLost');
+  const others = steps.filter(
+    (step) => !step.acts && stepFamily(step) === 'move',
+  );
+  const ended = others.length
+    ? await storedSteps(
+        client,
+        scope,
+        press.document,
+        others.map(({ stepId }) => stepId),
+      )
+    : new Map<string, never>();
+  const stay: string[] = [];
+  for (const step of others) {
+    const end = ended.get(step.stepId);
+    const moved = end?.outcome === 'moved';
+    const name = labelled(step.operationId) ?? 'A step';
     const effect = catalog.find(
-      ({ operationId }) => operationId === moved.operationId,
+      ({ operationId }) => operationId === step.operationId,
     )?.effect;
     const back = catalog.find(
       (op) =>
@@ -1083,29 +1103,42 @@ async function refuseWhatStays(
         op.effect.fromStateId === effect.toStateId &&
         op.effect.toStateId === effect.fromStateId,
     );
+    const byPress = labelled(back?.operationId);
+    if (endsBooking) {
+      if (moved && end.recordId)
+        stay.push(
+          `${namedRecord({ entityId: step.targetEntityId, recordId: end.recordId })} stays as it is: ${name} moved it with that press, and this does not move it back.${byPress ? ` If it has to go back, press ${byPress} on it.` : ''}`,
+        );
+      continue;
+    }
     // Only what it posted, not what it found nothing for.
     const posted: CompiledLinkedStep[] = [];
-    for (const step of steps.filter(postsItsRecord))
-      if ((await madeBy(read, press, step)) !== undefined) posted.push(step);
-    const issues = (step: CompiledLinkedStep) =>
+    for (const one of steps.filter(postsItsRecord))
+      if ((await madeBy(read, press, one)) !== undefined) posted.push(one);
+    const issues = (one: CompiledLinkedStep) =>
       issuedItem(
-        catalog.find(({ operationId }) => operationId === step.operationId),
+        catalog.find(({ operationId }) => operationId === one.operationId),
       ) !== undefined;
     const byHand = [
-      back
-        ? `press ${labelled(back.operationId) ?? 'the action that leads back'} on that record`
-        : 'bring that record back',
+      ...(moved
+        ? [
+            byPress
+              ? `press ${byPress} on that record`
+              : 'bring that record back',
+          ]
+        : []),
       ...(posted.some(issues) ? ['make the invoice void'] : []),
-      ...(posted.some((step) => !issues(step))
+      ...(posted.some((one) => !issues(one))
         ? ['put back what was taken out of stock']
         : []),
+      'move this record back by another action, if it has one',
     ];
-    stop(
-      `${labelled(moved.operationId) ?? 'A step'} moved another record with it, and that is not taken back in one press. Nothing was undone. Do it by hand: ${byHand.join(', then ')}.`,
+    return stop(
+      `${name} ${moved ? 'moved another record with it' : 'was done with it for another record'}, and that is not taken back in one press. Nothing was undone. Do it by hand: ${byHand.join(', then ')}.`,
     );
   }
   // Where a list ends a booking, its other steps are as they were.
-  if (steps.some(({ acts }) => acts === 'endLost')) return;
+  if (endsBooking) return stay;
   const asked = steps.filter(
     (step) =>
       !step.acts &&
@@ -1113,7 +1146,7 @@ async function refuseWhatStays(
       !postsItsRecord(step) &&
       !steps.some(({ madeBy: maker }) => maker === step.stepId),
   );
-  if (!asked.length) return;
+  if (!asked.length) return stay;
   const { rows } = await client.query<{ key: string }>(
     `SELECT idempotency_key::text AS key FROM platform.semantic_operation_receipts
       WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND idempotency_key=ANY($4::uuid[])`,
@@ -1129,8 +1162,8 @@ async function refuseWhatStays(
       stepFamily(step) === 'booking' ||
       rows.some(({ key }) => key === stepRequestKey(press.key, step.stepId)),
   );
-  if (!stays) return;
-  stop(
+  if (!stays) return stay;
+  return stop(
     `${labelled(stays.operationId) ?? 'A step'} was done with it, and that has no way back in one press. Nothing was undone. Undo each part by hand.`,
   );
 }
@@ -1308,7 +1341,7 @@ export async function takeBackPlan(
       'There is nothing to take back: that action was not pressed here.',
     );
   await refuseOtherSteps(read, press, action.operationId, steps);
-  await refuseWhatStays(read, press, steps);
+  const stays = await whatStays(read, press, steps);
   const made = (step: CompiledLinkedStep) => madeBy(read, press, step);
   const invoices: TakeBackPlan['invoices'][number][] = [];
   const slips: (TakeBackPlan['slips'][number] & {
@@ -1561,12 +1594,14 @@ export async function takeBackPlan(
       removes,
       // LOST-SAYS-1: a list that ended no booking has none, and says so.
       ...(loss ? { loss } : {}),
+      ...(stays.length ? { stays } : {}),
     } as never),
     invoices,
     slips,
     moves,
     removes,
     ...(loss ? { loss } : {}),
+    ...(stays.length ? { stays } : {}),
     company,
   };
 }
@@ -1579,6 +1614,7 @@ async function refuseOtherSteps(
     readonly key: string;
     readonly principal: string;
     readonly release: string;
+    readonly document: string;
   },
   operationId: string,
   steps: readonly CompiledLinkedStep[],
@@ -1611,7 +1647,19 @@ async function refuseOtherSteps(
       others.map((step) => stepRequestKey(press.key, step.stepId)),
     ],
   );
-  if (!pressed || ran.length)
+  // LOST-SAYS-1: a hand-over or a move of another record leaves no receipt of
+  // its own: the press's own change document says that it was done.
+  const ended = await storedSteps(
+    client,
+    scope,
+    press.document,
+    others.map(({ stepId }) => stepId),
+  );
+  if (
+    !pressed ||
+    ran.length ||
+    [...ended.values()].some(({ outcome }) => outcome !== 'started')
+  )
     stop(
       'The steps of that action were changed in Customize since it was pressed, so it cannot be taken back in one press. Undo each part by hand.',
     );

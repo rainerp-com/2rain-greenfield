@@ -1455,6 +1455,8 @@ export interface TakeBackPlan {
     readonly unit: { readonly entityId: string; readonly recordId: string };
     readonly arguments: Readonly<Record<string, ImmutableJsonValue>>;
   };
+  /** LOST-SAYS-1: which records stay as that press left them, in words. */
+  readonly stays?: readonly string[];
 }
 
 /** COMPANY-RULES-1: a record that a rule's step made once, and that stands. */
@@ -6361,6 +6363,7 @@ export class SemanticOperationGateway {
         recordId: line.recordId,
         expectedRevision: line.expectedRevision,
       });
+    notes.push(...(plan.stays ?? []));
     return {
       draft: {
         stepId: step.stepId,

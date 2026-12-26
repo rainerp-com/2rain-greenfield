@@ -3,7 +3,7 @@
  * undone. It is stored with the action's own change document, so the record's
  * history has it and a repeated request says it again.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 
 import {
@@ -12,6 +12,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 import type { LinkedMoveRun } from './linked-step-runner.js';
+import { auditFieldId } from './module-runtime-interpreter.js';
 import { withRecordRead } from './record-writer-transaction.js';
 
 /** The part of the stored outcome that names what did not happen, and why. */
@@ -74,4 +75,49 @@ export async function undoneStepNotes(
       stored.rows.map(({ undone }) => undoneStepSentence(undone, operations)),
     ),
   };
+}
+
+/**
+ * LOST-SAYS-1: what the change document of a press says of these steps of it,
+ * by step ID: how each ended and on which record. A step that a rule did not
+ * ask for is not there; one that was only started tells the rest by its own
+ * receipt.
+ */
+export async function storedSteps(
+  client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  changeDocumentId: string,
+  stepIds: readonly string[],
+): Promise<
+  ReadonlyMap<
+    string,
+    { readonly outcome: string | null; readonly recordId: string | null }
+  >
+> {
+  const { rows } = await client.query<{
+    field: string;
+    outcome: string | null;
+    record: string | null;
+  }>(
+    `SELECT c.value->>'fieldId' AS field,c.value#>>'{newState,value,outcome}' AS outcome,
+            c.value#>>'{newState,value,targetRecordId}' AS record
+       FROM platform.trust_business_change_documents d,
+            jsonb_array_elements(d.changes) c(value)
+      WHERE (d.tenant_id,d.environment_id,d.change_document_id)=($1,$2,$3)
+        AND c.value->>'fieldId'=ANY($4::text[]) AND c.value#>'{newState,value,rule}' IS NULL`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      changeDocumentId,
+      stepIds.map(auditFieldId),
+    ],
+  );
+  return new Map(
+    stepIds.flatMap((stepId) => {
+      const found = rows.find(({ field }) => field === auditFieldId(stepId));
+      return found
+        ? [[stepId, { outcome: found.outcome, recordId: found.record }]]
+        : [];
+    }),
+  );
 }

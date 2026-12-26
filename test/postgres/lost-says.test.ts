@@ -12,6 +12,7 @@ import {
   REASON_CASES,
   REPEAT_CASES,
   SECOND_CASES,
+  UNDO_CASES,
 } from '../helpers/says-cases.js';
 
 let opened: Promise<LostWorld> | undefined;
@@ -30,6 +31,7 @@ for (const { name, run } of [
   ...REPEAT_CASES,
   ...SECOND_CASES,
   ...DRAFT_CASES,
+  ...UNDO_CASES,
   ...PLACE_CASES,
 ])
   test(name, async () => run(await world()));
