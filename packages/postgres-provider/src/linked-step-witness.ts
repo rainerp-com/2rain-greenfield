@@ -28,10 +28,11 @@ export interface WitnessedStep {
     readonly recordId: string;
     readonly revision: number;
   } | null;
-  /** A hand-over or a return: may the checking person read the linked type in
-   * the database? A type that is new in this change gets its rights only when
-   * it goes live, so the database refuses the read until then. */
-  readonly mayReadLinked?: boolean;
+  /** A hand-over or a return: what the database lets the checking person do
+   * with the linked type. The rights of a type, or of a booking role, that is
+   * new in this change are given only when it goes live, so the database
+   * refuses the read (`unavailable`) or the press (`permission`) until then. */
+  readonly rights?: { readonly read: boolean; readonly press: boolean };
   /** A move of the linked record. */
   readonly move?: {
     readonly fromStateId: string;
@@ -102,9 +103,14 @@ function rightAnswer(
       return stops('refused');
     case 'booking':
       // Nothing is ever booked on a record the check made.
-      return witnessed.mayReadLinked === undefined
-        ? null
-        : stops(witnessed.mayReadLinked ? 'noBooking' : 'unavailable');
+      if (!witnessed.rights) return null;
+      return stops(
+        !witnessed.rights.read
+          ? 'unavailable'
+          : witnessed.rights.press
+            ? 'noBooking'
+            : 'permission',
+      );
     case 'move':
       return moveAnswer(witnessed, ownApproval);
   }

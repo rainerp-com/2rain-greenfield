@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "STEP-REQUIRED-1",
+  "entries": [
+    {
+      "name": "step-required-silent-answer",
+      "claim": "The go-live check takes “unavailable” for an answer only when the checking person may not read the linked type; with the right in hand it stops the go-live.",
+      "file": "packages/postgres-provider/src/linked-step-witness.ts",
+      "original": "      if (!witnessed.rights) return null;\n",
+      "replacement": "      if (!witnessed.rights) return null;\n      if (witnessed.rights.press)\n        return { outcomes: ['noBooking', 'unavailable'], runs: false };\n",
+      "test": {
+        "files": ["test/unit/linked-step-witness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-witness.test.ts",
+          "name": "a hand-over behind a required link: “unavailable” is right only without the right to read, “no booking” only with it",
+          "expected": "an answer that says nothing was accepted"
+        }
+      ]
+    },
+    {
+      "name": "step-required-token",
+      "claim": "A token for a step that cannot run on a new record, or that nobody approved, stops the go-live.",
+      "file": "packages/postgres-provider/src/linked-step-witness.ts",
+      "original": "    return grant !== undefined || reviewed !== undefined\n",
+      "replacement": "    return grant === 'never'\n",
+      "test": {
+        "files": ["test/unit/linked-step-witness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-witness.test.ts",
+          "name": "a token nobody may be given stops the go-live",
+          "expected": "a token for a hand-over without a booking was accepted"
+        },
+        {
+          "file": "test/unit/linked-step-witness.test.ts",
+          "name": "each step of a list has its line, and one that stops keeps the whole list from a yes",
+          "expected": "nobody may give"
+        }
+      ]
+    },
+    {
+      "name": "step-required-token-names-record",
+      "claim": "A token the review rightly comes to names the linked record it told of, or the go-live stops.",
+      "file": "packages/postgres-provider/src/linked-step-witness.ts",
+      "original": "      entry.targetRecordId !== linked.recordId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/linked-step-witness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-witness.test.ts",
+          "name": "a move of a required linked record comes to a yes for exactly that record and stage",
+          "expected": "targetRecordId"
+        }
+      ]
+    },
+    {
+      "name": "step-required-ordinary-grant",
+      "claim": "With a required link too, a release in which such a move takes an ordinary grant does not go live.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (requiresIssueReview(view, operationId))\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n    return this.issueConfirmationGrant(view, operationId, input);",
+      "replacement": "    return requiresIssueReview(view, operationId)\n      ? 'an ordinary grant'\n      : this.issueConfirmationGrant(view, operationId, input);",
+      "test": {
+        "files": ["test/postgres/step-required.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-required.test.ts",
+          "name": "deliveries, repair visits and a rule on a loader go live with a required link, and each step works",
+          "expected": "must refuse an ordinary grant"
+        }
+      ]
+    },
+    {
+      "name": "step-required-wrong-answer-stops",
+      "claim": "A review that answers wrongly on a new record behind a required link does not go live.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (!live) return 'noBooking';",
+      "replacement": "  if (!live) return 'unavailable';",
+      "test": {
+        "files": ["test/postgres/step-required.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-required.test.ts",
+          "name": "deliveries, repair visits and a rule on a loader go live with a required link, and each step works",
+          "expected": "the review answered “unavailable”, and the right answer is “noBooking”"
+        }
+      ]
+    }
+  ]
+}

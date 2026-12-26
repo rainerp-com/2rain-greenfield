@@ -103,8 +103,8 @@ const asked = (
     ?.problem ?? 'right';
 
 test('a hand-over behind a required link: “unavailable” is right only without the right to read, “no booking” only with it', () => {
-  const held = { step: handOver, linked, mayReadLinked: true };
-  const without = { ...held, mayReadLinked: false };
+  const held = { step: handOver, linked, rights: { read: true, press: true } };
+  const without = { ...held, rights: { read: false, press: false } };
   assert.equal(
     asked([held], booked('noBooking', { latestState: null })),
     'right',
@@ -118,6 +118,13 @@ test('a hand-over behind a required link: “unavailable” is right only withou
   assert.match(
     asked([without], booked('noBooking')),
     /right answer is “unavailable”/u,
+  );
+  // A booking role that is new on a type people use already.
+  const press = { ...held, rights: { read: true, press: false } };
+  assert.equal(asked([press], booked('permission')), 'right');
+  assert.match(
+    asked([held], booked('permission')),
+    /the right answer is “noBooking”/u,
   );
   for (const outcome of [
     'handOver',
@@ -155,7 +162,7 @@ test('an empty link has one right answer, whatever the step', () => {
 });
 
 test('a token nobody may be given stops the go-live', () => {
-  const facts = { step: handOver, linked, mayReadLinked: true };
+  const facts = { step: handOver, linked, rights: { read: true, press: true } };
   const review = booked('noBooking');
   assert.match(
     asked([facts], review, 'token'),
@@ -270,7 +277,10 @@ test('a new record stands where it can be booked: a step that lets go leaves it,
 });
 
 test('each step of a list has its line, and one that stops keeps the whole list from a yes', () => {
-  const facts = [{ step: handOver, linked, mayReadLinked: true }, jobMove()];
+  const facts = [
+    { step: handOver, linked, rights: { read: true, press: true } },
+    jobMove(),
+  ];
   const both = { ...moved('move'), lines: booked('noBooking').lines };
   assert.equal(asked(facts, both), 'right');
   assert.match(

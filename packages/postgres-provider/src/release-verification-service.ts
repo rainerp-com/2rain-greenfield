@@ -1573,8 +1573,10 @@ interface DesignWords {
   }[];
 }
 
-/** The right the database asks for before it tells of a record's bookings. */
-interface BookingReadRight {
+/** The rights the database asks for before it tells of a record's bookings. */
+interface BookingRights {
+  readonly permissionId: string;
+  readonly excludedRoleKeys?: readonly string[];
   readonly booking?: {
     readonly ownerEntity: string;
     readonly ownerReadPermission: string;
@@ -3430,14 +3432,13 @@ class SemanticVerificationExecutor {
     switch (stepFamily(step)) {
       case 'action':
         return known;
-      case 'booking':
-        return {
-          ...known,
-          mayReadLinked: await this.#mayReadInDatabase(
-            operation as unknown as BookingReadRight | undefined,
-            linked.legalEntityId ?? record.legalEntityId,
-          ),
-        };
+      case 'booking': {
+        const rights = await this.#bookingRights(
+          operation as unknown as BookingRights | undefined,
+          linked.legalEntityId ?? record.legalEntityId,
+        );
+        return rights ? { ...known, rights } : known;
+      }
       case 'move': {
         if (operation?.effect.kind !== 'transitionStateEffect') return known;
         const effect = (operation as RegisteredTransitionOperationDefinition)
@@ -3485,38 +3486,54 @@ class SemanticVerificationExecutor {
   }
 
   /**
-   * The question `booking_require_permission` (0050) asks before it tells of a
-   * booking, asked of the same tables: does the checking person hold the right
-   * to read the type whose bookings the step is about, in this company?
+   * The two questions `booking_linked_state` puts to `booking_require_permission`
+   * (0050) before it tells of a booking, asked of the same tables: does the
+   * checking person hold the right to read the type whose bookings the step is
+   * about, and the right to press the step's own button, in this company?
    */
-  async #mayReadInDatabase(
-    operation: BookingReadRight | undefined,
+  async #bookingRights(
+    operation: BookingRights | undefined,
     company: string | null,
-  ): Promise<boolean> {
-    const right = operation?.booking;
-    if (!right) return false;
+  ): Promise<WitnessedStep['rights']> {
+    const booking = operation?.booking;
+    if (!booking) return undefined;
     return withTrustedRequestTransaction(
       this.pool,
       this.context,
       async (client) => {
-        const { rows } = await client.query<{ held: boolean }>(
-          `SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
-              JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-             WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
-               AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-               AND (m.legal_entity_id IS NULL OR m.legal_entity_id=$4)
-               AND (g.permission_id,g.resource_id)=($5,$6)) AS held`,
-          [
-            this.context.tenantId,
-            this.context.environmentId,
-            this.context.principalId,
-            company,
-            right.ownerReadPermission,
-            right.ownerEntity,
-          ],
-        );
-        return rows[0]?.held === true;
+        const held = async (
+          permissionId: string,
+          withoutRoles: readonly string[],
+        ) => {
+          const { rowCount } = await client.query(
+            `SELECT FROM platform.current_policy_memberships m
+               JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+               JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+              WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+                AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+                AND NOT (r.role_key = ANY($7::text[]))
+                AND (m.legal_entity_id IS NULL OR m.legal_entity_id=$4)
+                AND (g.permission_id,g.resource_id)=($5,$6)
+              LIMIT 1`,
+            [
+              this.context.tenantId,
+              this.context.environmentId,
+              this.context.principalId,
+              company,
+              permissionId,
+              booking.ownerEntity,
+              withoutRoles,
+            ],
+          );
+          return rowCount === 1;
+        };
+        return {
+          read: await held(booking.ownerReadPermission, []),
+          press: await held(
+            operation.permissionId,
+            operation.excludedRoleKeys ?? [],
+          ),
+        };
       },
     );
   }

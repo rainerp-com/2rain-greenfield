@@ -8,7 +8,10 @@
 import assert from 'node:assert/strict';
 
 import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
   draftBookedRecord,
+  draftBookingSlot,
   draftLinkedStep,
   linkedStepTargets,
 } from '../../packages/customization/src/index.js';
@@ -17,6 +20,12 @@ import {
   billWorkOrder,
   docgenBillTypes,
 } from './docgen-fixture.js';
+import {
+  HIRE as RULED,
+  cleaningRule,
+  hireDesign,
+  serviceStep,
+} from './company-rule-fixture.js';
 import { entity, field, relation, type Json } from './proof-names.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
@@ -25,6 +34,7 @@ export const YARD = 'custom_yards';
 export const DELIVERY = 'custom_deliveries';
 export const COLLECTION = 'custom_collections';
 export const LATER = 'custom_late_deliveries';
+export const LOAN = 'custom_loans';
 export const VISIT = 'custom_repair_visits';
 export const REPORT = 'custom_job_reports';
 export const JOB = 'custom_work_order';
@@ -64,13 +74,19 @@ const does = (
     });
   },
 });
-/** A type whose link to a hire has to be filled, and its action. */
-const run = (label: string, type: string, action: string): Step => ({
+/** A type whose link has to be filled, and its action. */
+const run = (
+  label: string,
+  type: string,
+  action: string,
+  linkLabel = 'Hire',
+  target = entity(HIRE),
+): Step => ({
   name: label,
   draft: () =>
     set([
       recordType(label, [NAME]),
-      link(entity(type), 'Hire', entity(HIRE)),
+      link(entity(type), linkLabel, target),
       stages(type, [action]),
     ]),
 });
@@ -164,8 +180,50 @@ export const REPAIRER: readonly Step[] = [
   does(VISIT, 'Bill', 'Job', 'Bill work order'),
 ];
 
+/** A company rule moves a loader its record must name: the check asks no rule. */
+export const RULED_HIRES: Step = {
+  name: 'Hires of a loader',
+  draft: () =>
+    set(
+      hireDesign().map((patch) =>
+        patch.kind === 'addLink' && patch.entity === RULED
+          ? { ...patch, required: true }
+          : patch,
+      ),
+    ),
+};
+export const LOADER_RULE: Step = {
+  name: 'A loader with many hours goes to service',
+  draft: () => cleaningRule({ steps: [serviceStep()] }),
+};
+
 /** A second change: hires are live by now, and may be read. */
 export const LATER_STEPS: readonly Step[] = [
   run('Late deliveries', LATER, 'Delivered late'),
   does(LATER, 'Delivered late', 'Hire', 'Hand over Machines'),
+  // Jobs are live too, and lend a machine from now on: the right to hand it
+  // over is new, the right to read jobs is not.
+  {
+    name: 'A job lends a machine',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: DOCGEN_BILL.order,
+            resourceEntityId: entity('custom_machines'),
+            role: 'loan',
+            roleLabel: 'Lent machine',
+            fulfilment: 'tracked',
+            maxBackdateDays: 1,
+          },
+        },
+        [],
+      ),
+  },
+  run('Loans', LOAN, 'Lent', 'Job', DOCGEN_BILL.order),
+  does(LOAN, 'Lent', 'Job', 'Hand over Lent machine'),
 ];
