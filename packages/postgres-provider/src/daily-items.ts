@@ -2,8 +2,8 @@
  * DAILY-STEP: the PostgreSQL side of `daily-work.ts` (migration
  * `0255_daily_items.sql`) and the host that would carry it.
  *
- * Switched off. One product file builds a `DailyWork` and calls `startDailyRun`:
- * `prepared-bills.ts`, for the local demo, and only when `NORTH_STAR_PREPARE_BILLS`
+ * Switched off. Two product files build a `DailyWork` (`prepared-bills.ts` and
+ * `repeating-journal-run.ts`) and one calls `startDailyRun`: `prepared-bills.ts`, for the local demo, and only when `NORTH_STAR_PREPARE_BILLS`
  * says so. Nothing sets `NORTH_STAR_DAILY_RUN`. The host refuses to start in
  * a store people sign in to until `NORTH_STAR_DAILY_RUN_SIGN_IN_ITEM_1` says that
  * ADR-0073's condition is closed. It is open (docs/execution/packets/DAILY-STEP.md).
@@ -11,6 +11,7 @@
 import {
   AuthenticatedRequestEntryAdapter,
   type StandingAuthorityClaim,
+  type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
   assertRequestRuntimeView,
@@ -33,24 +34,37 @@ import {
 } from '../../runtime/src/daily-work.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
-import type {
-  ClaimedOccurrence,
-  ScheduleRecurrence,
-  ScheduleScope,
+import {
+  scheduleRecurrenceFrom,
+  type ClaimedOccurrence,
+  type ScheduleRecurrence,
+  type ScheduleScope,
 } from '../../runtime/src/schedule-work.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { calendarRecurrence } from '../../canonical-model/src/calendar-recurrence.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
-import { scheduleWorkRegistration } from './schedules.js';
-import { standingRunIdentity } from './standing-authority.js';
+import { PostgresSchedules, scheduleWorkRegistration } from './schedules.js';
+import {
+  PostgresStandingAuthorities,
+  standingRunIdentity,
+  type StandingAuthorityEntry,
+} from './standing-authority.js';
 import {
   superviseWorkerPolls,
   type ScheduledWorker,
 } from './worker-scheduler.js';
 import { workerScopes, withWorkflowTransaction } from './workflow-consumer.js';
+
+/** SCHED-1's own dates, as the schedule store asks for them. */
+export const calendarDays: ScheduleRecurrence = scheduleRecurrenceFrom(
+  calendarRecurrence,
+  (date) => date.toISOString(),
+  (instant) => new Date(instant),
+);
 
 /** Well inside an item's lease of five minutes. */
 const ITEM_LIMIT_MS = 60_000;
@@ -314,6 +328,50 @@ export function dailyWorkRegistration(
       },
     ];
   };
+}
+
+/** One schedule a day in one company, and the permission it needs, prepared for
+ * its owner to sign (`STANDING_AUTHORITY_DECISION`). Until then nothing runs. */
+export async function setUpDailyRun(
+  pool: Pool,
+  owner: TrustedRequestContext,
+  input: {
+    readonly kind: string;
+    readonly payload: Readonly<Record<string, unknown>>;
+    readonly allowed: readonly StandingAuthorityEntry[];
+    readonly companyId: string;
+    readonly scheduleId: string;
+    /** The company's wall clock, `HH:MM`. */
+    readonly at: string;
+    /** The first day, `YYYY-MM-DD`. */
+    readonly start: string;
+  },
+): Promise<string> {
+  const { kind, payload, allowed, companyId, scheduleId, at, start } = input;
+  const scheduleRevision = await new PostgresSchedules(pool, calendarDays, [
+    kind,
+  ]).save(owner, {
+    companyId,
+    scheduleId,
+    kind,
+    rule: {
+      pattern: {
+        kind: 'weekly',
+        weekdays: [1, 2, 3, 4, 5, 6, 7],
+        everyWeeks: 1,
+      },
+      at,
+      start,
+    },
+    payload,
+    expectedRevision: 0,
+  });
+  return new PostgresStandingAuthorities(pool).prepare(owner, {
+    companyId,
+    scheduleId,
+    scheduleRevision,
+    allowed,
+  });
 }
 
 export interface DailyRunConfig {

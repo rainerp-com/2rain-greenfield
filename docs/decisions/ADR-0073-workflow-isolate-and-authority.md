@@ -402,6 +402,17 @@ live rights, cut to the signed list and the company. A run renews only drafts th
 made and nobody touched. This opens nothing in the signed-in application: sign-in item 1
 is still open, so the host refuses there, and only the local demo may start it.
 
+**A journal that repeats** (2026-12-26, JOURNAL-READY-1; the owner: "the daily run may
+prepare a repeating journal as a draft"). A run may also make the draft of one month of a
+journal that a person ticked for it, in its authority's one company, through the function
+a person's press uses. Two people stand behind it, both asked anew for every draft: the
+owner who signed the authority, and whoever ticked the journal, who must still be able to
+read and make such drafts. The item is that draft: the database takes its header under the
+item's key and its lines under keys it gave out with the month, and refuses every other
+write of the run, whatever the signed list says. Changing, marking ready, posting, voiding
+and archiving stay a person's. The row of the month names the person who ticked it, never
+the robot. Nothing opens in the signed-in application: the same host refuses there.
+
 ## WORKFLOW-2 amendments (2026-11-20, accepted with amendments (Fable 2026-11-20))
 
 **Status: accepted with amendments (Fable 2026-11-20).** Nothing here is code yet.

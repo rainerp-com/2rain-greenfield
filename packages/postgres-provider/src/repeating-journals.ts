@@ -1,7 +1,9 @@
 /**
  * BOOKS-MONTH-1, part 1: a journal that repeats. What a person set up is kept
  * by `platform.ledger_repeat_put` (0310) in versions that are never changed.
- * What is due is worked out when somebody looks; nothing is made by itself.
+ * What is due is worked out when somebody looks. A draft is made by a press, or,
+ * for a journal a person asked it for, by the daily run (JOURNAL-READY-1,
+ * repeating-journal-run.ts) through the same `make`.
  *
  * A press makes the draft through the journal draft's own create, line by line,
  * asked of the person's rights, in ONE transaction with the row that takes the
@@ -33,7 +35,17 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import { standingAuthorityOf } from '../../runtime/src/request-context.js';
 import { storageOf } from './charge-so-far.js';
+import { CURRENT_POLICY_RUNTIME_BINDINGS } from './current-policy.js';
+import {
+  scheduleRuns,
+  type ScheduleRow,
+  type ScheduleRun,
+} from './prepared-bills.js';
+import type { StandingAuthorityEntry } from './standing-authority.js';
 import { queryOf } from './line-stock-position-read.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import {
@@ -142,7 +154,30 @@ export interface RepeatingJournal {
   readonly months: readonly RepeatMonth[];
   /** The day of the next month after those, or null when it has ended. */
   readonly next: string | null;
+  /** What was said last of preparing it by itself; null while nobody said. */
+  readonly byRun: {
+    /** `changed`: the figures are others since; `right`: whoever said yes may
+     * not make the draft any more. Nothing is prepared in either. */
+    readonly state: 'on' | 'off' | 'changed' | 'right';
+    readonly by: string | null;
+    readonly since: string;
+  } | null;
+  /** The drafts the daily run prepared, and who had asked for it. */
+  readonly prepared: Readonly<Record<string, { readonly by: string | null }>>;
 }
+/** How the daily run stands, and the drafts it could not make. */
+export interface RepeatRuns {
+  readonly runs: readonly ScheduleRun[];
+  readonly left: readonly {
+    readonly repeatId: string;
+    readonly month: string;
+    readonly reason: string;
+    readonly day: string;
+  }[];
+}
+/** The record a month's draft is made as, whoever makes it. */
+export const repeatDraftId = (repeatId: string, month: string) =>
+  openedRecordKey(repeatId, `${month} record`);
 export interface RepeatingJournals {
   readonly today: string;
   readonly closedThrough: string | null;
@@ -150,6 +185,7 @@ export interface RepeatingJournals {
   /** All there are; at most 200 are listed, the newest first. */
   readonly total: number;
   readonly repeats: readonly RepeatingJournal[];
+  readonly run: RepeatRuns;
 }
 
 /** A journal a person wants to repeat: what is copied, and what is not. */
@@ -175,6 +211,9 @@ export interface RepeatWords {
   readonly until: string | null;
   readonly day: number;
   readonly journal: RepeatedJournal | null;
+  /** Whether its drafts are prepared by themselves; absent for a stop, which
+   * leaves what was said. */
+  readonly byRun?: boolean;
 }
 export interface MonthToMake {
   readonly repeatId: string;
@@ -220,12 +259,34 @@ export function repeatingJournals(
         [company],
       )
     ).length === 0;
+  const prepare = async (
+    client: PoolClient,
+    view: RequestRuntimeView,
+    company: string,
+    words: {
+      readonly repeatId: string;
+      readonly version: number;
+      readonly byRun: boolean;
+    },
+  ) =>
+    (
+      await client.query<{ said: boolean }>(
+        'SELECT platform.ledger_repeat_prepare($1,$2,$3,$4,$5) AS said',
+        [
+          view.release.releaseId,
+          company,
+          words.repeatId,
+          words.version,
+          words.byRun,
+        ],
+      )
+    ).rows[0]!.said;
   const shaped = async (view: RequestRuntimeView, company: string) => {
     const shape = shapeOf(view, await storageOf(pool, view));
     return shape && (await mayRead(view, company, shape)) ? shape : null;
   };
 
-  return {
+  const gateway = {
     /** The record type the part stands beside, or null: then nothing shows. */
     async beside(view: RequestRuntimeView): Promise<{
       readonly entityId: string;
@@ -257,11 +318,23 @@ export function repeatingJournals(
                 readonly closedThrough: string | null;
                 readonly booksStart: string | null;
                 readonly total: number;
+                readonly inactive: readonly string[];
+                readonly run: {
+                  readonly now: string;
+                  readonly schedules: readonly ScheduleRow[];
+                  readonly left: readonly {
+                    readonly recordId: string;
+                    readonly reason: string;
+                    readonly day: string;
+                  }[];
+                } | null;
                 readonly repeats: readonly {
                   readonly repeatId: string;
                   readonly source: string;
                   readonly versions: readonly RepeatVersion[];
                   readonly made: Readonly<Record<string, string>>;
+                  readonly byRun: RepeatingJournal['byRun'];
+                  readonly prepared: RepeatingJournal['prepared'];
                 }[];
               } | null;
             }>('SELECT platform.ledger_repeats($1,$2) AS found', [
@@ -278,8 +351,9 @@ export function repeatingJournals(
           booksStart: null,
           total: 0,
           repeats: [],
+          run: { runs: [], left: [] },
         };
-      const { today, closedThrough, booksStart, total } = found;
+      const { today, closedThrough, booksStart, total, inactive, run } = found;
       const drafts = found.repeats.flatMap((r) => Object.values(r.made));
       const removed = new Set<string>();
       if (drafts.length) {
@@ -297,18 +371,124 @@ export function repeatingJournals(
         );
         for (const { id } of rows) removed.add(id);
       }
+      const repeats = found.repeats.map(({ made, ...one }) => ({
+        ...one,
+        removed: Object.values(made).filter((id) => removed.has(id)),
+        ...repeatMonths({
+          versions: one.versions,
+          made,
+          today,
+          closedThrough,
+          booksStart,
+          inactive,
+        }),
+      }));
+      // What it could not make and nobody made since.
+      const left = (run?.left ?? []).flatMap(({ recordId, reason, day }) =>
+        repeats.flatMap(({ repeatId, months }) =>
+          months
+            .filter(
+              (m) =>
+                m.state === 'due' &&
+                repeatDraftId(repeatId, m.month) === recordId,
+            )
+            .map(({ month }) => ({ repeatId, month, reason, day })),
+        ),
+      );
       return {
         today,
         closedThrough,
         booksStart,
         total,
-        repeats: found.repeats.map(({ repeatId, source, versions, made }) => ({
-          repeatId,
-          source,
-          removed: Object.values(made).filter((id) => removed.has(id)),
-          versions,
-          ...repeatMonths({ versions, made, today, closedThrough, booksStart }),
+        repeats,
+        run: {
+          runs: run ? scheduleRuns(run.schedules, run.now) : [],
+          left,
+        },
+      };
+    },
+
+    /** The months the daily run may make now: asked for by a person, their day
+     * come, and nothing in the way. Read as the run; a person gets the same. */
+    async toPrepare(
+      view: RequestRuntimeView,
+      company: string,
+    ): Promise<
+      readonly (MonthToMake & { readonly draftId: string })[] | 'withheld'
+    > {
+      const all = await gateway.read(view, company);
+      return all === 'withheld'
+        ? all
+        : all.repeats.flatMap(({ repeatId, byRun, months }) =>
+            byRun?.state === 'on'
+              ? months
+                  .filter((m) => m.state === 'due' && m.waits === undefined)
+                  .map(({ month, version }) => ({
+                    repeatId,
+                    month,
+                    version,
+                    draftId: repeatDraftId(repeatId, month),
+                  }))
+              : [],
+          );
+    },
+
+    /** Everything the daily run may ask and do: read a journal draft and its
+     * lines, and create both. Null without the part. */
+    async runRights(view: RequestRuntimeView): Promise<{
+      readonly createOperationId: string;
+      readonly allowed: readonly StandingAuthorityEntry[];
+    } | null> {
+      const shape = shapeOf(view, await storageOf(pool, view));
+      if (!shape) return null;
+      const catalog = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      );
+      const entries = [
+        ...CURRENT_POLICY_RUNTIME_BINDINGS.map(
+          ({ permissionId, resourceId }): StandingAuthorityEntry => ({
+            operation: null,
+            permission: permissionId,
+            resource: resourceId,
+          }),
+        ),
+        ...[shape.entityId, shape.lineEntityId].flatMap((entityId) =>
+          [
+            pinnedRecordReadQuery(view, entityId)?.queryId,
+            queryOf(entityId),
+          ].flatMap((queryId): StandingAuthorityEntry[] => {
+            const read =
+              queryId && registeredSemanticQueryFromPinnedView(view, queryId);
+            return read
+              ? [
+                  {
+                    operation: null,
+                    permission: read.permissionId,
+                    resource: read.sourceEntityId,
+                  },
+                ]
+              : [];
+          }),
+        ),
+        ...(
+          [
+            [shape.create, shape.entityId],
+            [shape.createLine, shape.lineEntityId],
+          ] as const
+        ).map(([operationId, entityId]): StandingAuthorityEntry => ({
+          operation: operationId,
+          permission: catalog.find((op) => op.operationId === operationId)!
+            .permissionId,
+          resource: entityId,
         })),
+      ];
+      return {
+        createOperationId: shape.create,
+        allowed: [
+          ...new Map(
+            entries.map((entry) => [JSON.stringify(entry), entry]),
+          ).values(),
+        ],
       };
     },
 
@@ -414,8 +594,8 @@ export function repeatingJournals(
       return withRecordWrite(
         pool,
         trustedContextForRequestRuntimeView(view),
-        async (client) =>
-          (
+        async (client) => {
+          const { version } = (
             await client.query<{ version: number }>(
               'SELECT platform.ledger_repeat_put($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::jsonb,$10) AS version',
               [
@@ -431,25 +611,56 @@ export function repeatingJournals(
                 words.second === true,
               ],
             )
-          ).rows[0]!.version,
+          ).rows[0]!;
+          if (words.byRun !== undefined)
+            await prepare(client, view, company, {
+              ...words,
+              version,
+              byRun: words.byRun,
+            });
+          return version;
+        },
       );
     },
 
-    /** One month's draft, or why not. Another month is not touched by it. */
+    /** Says whether the drafts of one journal are prepared by themselves. */
+    async prepareByRun(
+      view: RequestRuntimeView,
+      company: string,
+      words: {
+        readonly repeatId: string;
+        /** The version the person read. */
+        readonly version: number;
+        readonly byRun: boolean;
+      },
+    ): Promise<boolean | 'withheld'> {
+      if (!(await shaped(view, company))) return 'withheld';
+      return withRecordWrite(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => prepare(client, view, company, words),
+      );
+    },
+
+    /** One month's draft, or why not. Another month is not touched by it. The
+     * press and the daily run both come here; `runKey` is the run's own request
+     * key, which its item keeps. */
     async make(
       view: RequestRuntimeView,
       company: string,
       wanted: MonthToMake,
+      runKey?: string,
     ): Promise<MonthMade | 'withheld'> {
       const shape = await shaped(view, company);
       if (!shape) return 'withheld';
       const context = trustedContextForRequestRuntimeView(view);
       const part = (name: string) =>
         openedRecordKey(wanted.repeatId, `${wanted.month} ${name}`);
-      const draftId = part('record');
+      const run = standingAuthorityOf(context) !== null;
+      const draftId = repeatDraftId(wanted.repeatId, wanted.month);
       const create = (
         operationId: string,
-        name: string,
+        idempotencyKey: string,
         input: ImmutableJsonValue,
       ) =>
         withRecordWriterChildRequest(view, async (child) => {
@@ -459,12 +670,12 @@ export function repeatingJournals(
               schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
               operationId,
               input,
-              idempotencyKey: part(name),
+              idempotencyKey,
               confirmationGrant: null,
             },
             mediation.issueInvocation(
               child as Parameters<typeof mediation.issueInvocation>[0],
-              'UI',
+              run ? 'SYSTEM' : 'UI',
               company,
             ),
           );
@@ -486,6 +697,8 @@ export function repeatingJournals(
                         readonly made?: undefined;
                         readonly day: string;
                         readonly journal: RepeatedJournal;
+                        /** For a run: the key of each line's request. */
+                        readonly lineKeys: readonly string[] | null;
                       };
                 }>(
                   'SELECT platform.ledger_repeat_take($1,$2,$3,$4::date,$5,$6) AS taken',
@@ -502,8 +715,8 @@ export function repeatingJournals(
           );
           if (taken.made !== undefined)
             return { status: 'before' as const, draftId: taken.made };
-          const { day, journal } = taken;
-          await create(shape.create, 'create', {
+          const { day, journal, lineKeys } = taken;
+          await create(shape.create, runKey ?? part('create'), {
             recordId: draftId,
             legalEntityId: company,
             values: {
@@ -515,18 +728,22 @@ export function repeatingJournals(
             relations: {},
           });
           for (const [at, line] of journal.lines.entries())
-            await create(shape.createLine, `line ${String(at)}`, {
-              recordId: part(`line ${String(at)} record`),
-              legalEntityId: company,
-              values: {
-                [roles.number]: String(at + 1),
-                [roles.account]: line.account,
-                [roles.side]:
-                  line.side === 'D' ? options.debit : options.credit,
-                [roles.amount]: line.amount,
+            await create(
+              shape.createLine,
+              lineKeys?.[at] ?? part(`line ${String(at)}`),
+              {
+                recordId: part(`line ${String(at)} record`),
+                legalEntityId: company,
+                values: {
+                  [roles.number]: String(at + 1),
+                  [roles.account]: line.account,
+                  [roles.side]:
+                    line.side === 'D' ? options.debit : options.credit,
+                  [roles.amount]: line.amount,
+                },
+                relations: { [shape.relationId]: draftId },
               },
-              relations: { [shape.relationId]: draftId },
-            });
+            );
           return { status: 'made' as const, draftId };
         });
       } catch (error) {
@@ -534,4 +751,5 @@ export function repeatingJournals(
       }
     },
   };
+  return gateway;
 }

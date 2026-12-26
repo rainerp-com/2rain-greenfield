@@ -13,6 +13,7 @@ import {
   AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
   type UntrustedRequestInput,
+  standingAuthorityOf,
 } from './request-context.js';
 import { DOCUMENTS_PROJECTION_FAMILY } from '../../canonical-model/src/documents.js';
 import {
@@ -1103,8 +1104,11 @@ export async function issueRecordWriterChildView(
   if (host !== recordWriterHost)
     throw new TypeError('Record writer host required');
   const identity = trustedContextForRequestRuntimeView(parent);
+  // JOURNAL-READY-1: a row of a run's own transaction is the run's too. Its
+  // authority is read anew for each, as for the request it belongs to.
+  const standing = standingAuthorityOf(identity);
   const context = await new AuthenticatedRequestEntryAdapter(
-    async () => identity,
+    async () => (standing ? { ...identity, standing } : identity),
     requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });
