@@ -1,3 +1,22 @@
+Verdict: ACCEPT
+4ea77774b53ecf804133bac4fb66411840c64dbe
+
+Second read: `git diff 1b506708a4 4ea77774b5` and the record. By reading only; no test was run. B1 of the first read (below) is cured, and nothing blocks.
+
+- A slip discarded by hand: `readMade` now also counts as over the stages that the type's own call-offs in the design lead to (`calledOffBy`, press-taken-back.ts). For a slip that is Discard alone: the line-stock check (`lineStock.handMove`, line-stock.ts:1643-1666) refuses any other action of a person on it, so a slip that waits or was taken is never over. For every other type these stages were called off by the design already. No name or label is read.
+- A follower cancelled by hand: `namedBy` leaves out all that the press made with its lines, standing or not, and 0327 leaves out a raised record only when its own `created` row carries this press's transaction. A record that another press made still stops the undo, dropped or not.
+- In use: standing records and all their lines are asked exactly as before (moved, changed, clocked, stock, booked, billed and the rest). Only what the press itself made is no longer held against its own source.
+- Customize: an action that also holds stock (`placeMoves`, `approvedMoves`) is refused in words and is not in the list. An action that lets a hold go still refuses at the press, as "did more than make records".
+- Page and locks: both go through the same `find` and `told`, so the answer is the same and the plan is still compared with what was read.
+- Tests: the new R3 case fails without the cure (the preview would be a refusal), and covers the stage going back, a new start, and "nothing still stands" after all is called off by hand. The R2 case and its new control `undo-other-press-counts` hold the other side. The unit test has the same action with and without a hold.
+- Nothing else changed: the snapshot is the one function, the rest is tests and counts.
+
+Filed: a record cancelled by hand and brought back in the moment between the second read and the commit stays standing, as if it were brought back just after. The join notes and the other filed points of the first read still hold; the restated `press_touched` is the text to carry when 0327 is renumbered.
+
+---
+
+# First read (04deecccb2, kept as it was; its verdict was REVISE)
+
 Verdict: REVISE
 04deecccb29d612b4e0b3c72d7b4eb4ce9d84329
 
