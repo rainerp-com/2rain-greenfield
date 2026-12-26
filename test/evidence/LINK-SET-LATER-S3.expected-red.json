@@ -252,6 +252,11 @@
           "file": "test/postgres/link-later-papers.test.ts",
           "name": "a new paper goes to the new one",
           "expected": "an old link opens the paper of before"
+        },
+        {
+          "file": "test/postgres/link-later-papers.test.ts",
+          "name": "another customer, the same contact: his links and papers stop",
+          "expected": "a link of the customer before goes on working"
         }
       ]
     },
