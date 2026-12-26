@@ -10423,6 +10423,13 @@ export function recordApprovalFacts(
             `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
             ' data-approval-amount',
           )) +
+      (request.amountNow
+        ? row(
+            'Changed since',
+            `Approved at ${groupedAmount(amountStep.amount ?? '')}, now ${request.amountNow.amount === null ? 'without an amount' : groupedAmount(request.amountNow.amount)}. Ask for the approval again before a bill or an order is made from this.`,
+            ' data-approval-amount-now',
+          )
+        : '') +
       (amountStep.of > 1
         ? row('Step', `${String(amountStep.step)} of ${String(amountStep.of)}`)
         : '')

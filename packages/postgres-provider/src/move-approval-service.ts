@@ -2,6 +2,7 @@ import {
   fieldsHiddenFromRoles,
   roleHiddenFieldIds,
 } from '../../runtime/src/role-reads.js';
+import { amountsChangedSince } from './approved-amount.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 /**
  * X30-APPROVAL-BLOCK: submit a move or a staged change for approval, decide
@@ -660,6 +661,7 @@ export class PostgresMoveApprovalService {
           : [],
       ),
     );
+    const changedSince = await this.#changedSince(view, context, record, rows);
     const requests: RecordApprovalRequest[] = [];
     // LABOUR-COST-1 (owner ruling 5): staged values are the record's own
     // values, so they are shown only to a person who may read that record.
@@ -699,7 +701,9 @@ export class PostgresMoveApprovalService {
               amountHidden: true as const,
               ...(amount === 'policy' ? {} : { amountUnread: amount }),
             }
-          : read;
+          : changedSince.has(read.approvalId)
+            ? { ...read, amountNow: changedSince.get(read.approvalId)! }
+            : read;
       if (!reviewedLine || row.valuesHidden) {
         // ONE-DOOR-1: the step the action also does, as this reader may know it.
         const definition = row.valuesHidden
@@ -770,6 +774,52 @@ export class PostgresMoveApprovalService {
       });
     }
     return requests;
+  }
+
+  /** APPROVED-AMOUNT-1: of one record's history, the approval it stands on whose
+   * amount was changed before that was refused. */
+  async #changedSince(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    record: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly companyId?: string | null;
+    } | null,
+    rows: readonly Pick<
+      RecordApprovalRequest,
+      'amountStep' | 'approvalId' | 'operationId' | 'status'
+    >[],
+  ): Promise<ReadonlyMap<string, { readonly amount: string | null }>> {
+    const used = rows.filter((one) => one.status === 'CONSUMED');
+    if (!record || !used.some((one) => one.amountStep)) return new Map();
+    const changed = await this.#begin(
+      view,
+      context,
+      false,
+      async (client, storage) => {
+        const entity = entityOf(storage, record.entityId);
+        return entity
+          ? amountsChangedSince(
+              client,
+              { view, storage },
+              entity,
+              record.recordId,
+              record.companyId,
+            )
+          : [];
+      },
+    );
+    return new Map(
+      changed.flatMap(({ move, now }) => {
+        const last = used.findLast(
+          (one) => one.operationId === move.operationId,
+        );
+        return last?.amountStep
+          ? [[last.approvalId, { amount: now.amount }] as const]
+          : [];
+      }),
+    );
   }
 
   /**

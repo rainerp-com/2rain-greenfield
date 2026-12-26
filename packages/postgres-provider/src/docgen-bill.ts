@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { requireAmountAsApproved } from './approved-amount.js';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
@@ -2310,6 +2311,13 @@ export async function executeBill(
           [...scope, sourceId, company, expectedRevision],
         );
         if (header.rowCount !== 1) refused(STALE);
+        await requireAmountAsApproved(
+          client,
+          { view: r.view, storage },
+          source,
+          sourceId,
+          company,
+        );
       });
       const pressDay = ctx.currentInstant();
       const hold: SuppliedHold | undefined =
