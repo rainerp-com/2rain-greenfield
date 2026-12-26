@@ -1,7 +1,7 @@
 # SMALL-GAPS-275 — A second number at an action, a list to bill, two links compared, a customer still there
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/SMALL-GAPS-275` from `packet/BATCH-274` 2d55460ef. PROOF-2 list: HIRE S41 and S43, MAKE 29, REPAIR S5 and S7. No question for the owner. No new right, role, ledger role, account or tax rule. All names and amounts are invented. Code review ACCEPT at `21006a67c`; joined in BATCH-275: migration 0332 (0327 in the lane), page reader 242, operation readers 243 and 244.
 
 ## What a company can do now

@@ -1,7 +1,7 @@
 # CREDIT-FREES-1 — a whole credit gives back what it credits
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/CREDIT-FREES-1` from `2d55460ef` (packet/BATCH-274). PROOF-2 row HIRE S38. Money: Critical (one migration, 0333; 0327 in the lane). Code review REVISE at 34cdc1b44 (B1, B2), ACCEPT at `45a17629f`; joined in BATCH-275.
 
 ## Claims

@@ -1,7 +1,7 @@
 # RHYTHM-CUSTOMER-1 — How often it is billed follows the order, the customer, then the company
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/RHYTHM-CUSTOMER-1` from `packet/BATCH-274` 2d55460ef. Slice 4 of SEVERAL-UNITS-1. Critical: money. No question for the owner: no new role, permission, account or tax rule. Migration 0329 (0327 in the lane), surface reader 240. Joined in BATCH-275, where 0329 also holds what RECORD-FOLLOWS-2 (0328) closed.
 Trades: hire of machines or vehicles; storage, rooms and service agreements without a booking. No trade word stands in the code.
 

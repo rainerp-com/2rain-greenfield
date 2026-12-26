@@ -1,7 +1,7 @@
 # MARKUP-1 — Cost plus a mark-up for more than parts, and outside work at the price of its order
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51950247267
 Branch `packet/MARKUP-1` from `packet/BATCH-274` 2d55460ef. Critical: money. All names and amounts are invented. No migration, role, permission, ledger role, account or tax rule; no new kind of change; no question for the owner. Closed in the real sign-in with its kind (`STAFF_KINDS_AFTER_OWN_REVIEW`), so `staff_member_closed_part` needs no new row. Code review ACCEPT at `dd2dc4ff5`; joined in BATCH-275.
 
 ## What a company can do now (Customize, "What a field starts as")
