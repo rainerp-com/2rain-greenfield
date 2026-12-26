@@ -11,10 +11,10 @@ Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: m
 ## What is new
 1. **Customize, `declareLinkLater`** ("May be changed later"): a record type he made, one or several of its links in one change, on or off, the stages (none chosen: wherever the record may be edited), and roles that may not. It writes one `setRelationEffect` for each link, with the edit's own right. Off retires it; on again brings the same one back.
 2. **A required link** may go to another record and is never cleared (ruling 2; it replaces §3.4 of the design). The design key `asks` on the effect says so; without it an operation keeps S1's meaning and bytes. A new operation reader rung: an older server refuses the release instead of changing a link it does not check.
-3. **What rests on it** (ruling 3). Each path of the closed list gets the KINDS of thing that rest there (`LINK_RESTS`): made, billed, posted, paid, sent, signed, booked, stock. `asks` is their union, written when the choice is made and worked out again by the compiler, so a later part that adds a kind is asked too, or, where it makes the link `never`, is refused by name. A link used only to show something asks nothing: the salesperson of a shipped order may change. A link to a customer asks all of them. Unknown stays never; links that a button or conversion writes, custody and posted papers stay never.
-4. **Asked of the record**, under its row lock, in the write's transaction (`link-rests.ts` and one read-only function in the next free migration, `north_star_internal.link_rests`, executable by the runtime role): is there one that stands now? Voided, cancelled (by its own mark), archived and given back do not count. The refusal names it with number or name only when this person may open it, else its kind, and the way out.
-5. **Preview by the same code.** The review runs the write itself and throws it away: the whole transaction is rolled back, always, before its commit. So what is shown is what the write does: fields that start from the link, line prices, totals, line fields that start from the record's link, credit limit. The yes is bound to a digest of every change, also those this person may not see, who reads "something else changes that you may not see". The confirmed write compares again under its locks and refuses "Something changed since you looked".
-6. **Record page**: a button for each such link ("Change customer", "Set home shop"), with the search box of the create form, old and new names, the list of changes, open customer links that stop (counted), approvals that fall away, and what is worked out only later (days to pay and tax, when it is billed).
+3. **What rests on it** (ruling 3). Each path of the closed list gets the KINDS of thing that rest there (`LINK_RESTS`), each kind has its reads in the table below, and a kind without a read does not compile. `asks` is their union, written when the choice is made and worked out again by the compiler. A link used only to show something asks nothing. A link to a customer asks all. Unknown, custody and posted papers stay never.
+4. **Asked of the record**, under its row lock, in the write's transaction (`link-rests.ts`, `north_star_internal.link_rests`). The refusal names it only when this person may open it, else its kind, and the way out.
+5. **Preview by the same code**: the review runs the write in `rehearseConfirmedSteps`, which no commit can follow. The comparison of the confirmed run stands at the end of the write, after lines and totals.
+6. **Record page**: a button for each such link, the search box, old and new, the list of changes by line, customer links and papers that stop (counted), approvals, the other links that stay, and what is worked out only at billing (days to pay, tax).
 7. **Doors**: only that page carries the yes. The assistant, an import, an automation, a company rule or a plain call of the operation is refused and told where a person does it.
 
 ## Doors and functions that change
@@ -23,8 +23,30 @@ Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: m
 ## Overtaken in the design note
 §3.4 (required links) by ruling 2. §4 "never" for a link a booking rule names: stays never. §3.5 "a drafted invoice must be drafted again": refused instead, a draft made out of the record stands there. S4's picker and history line are part of this slice. B3 (which doors) is answered by 7.
 
+## What stands: kind, read, what counts
+| Kind | Read | Counts |
+|---|---|---|
+| made | `docgen_raised_records` of the record and its lines; records a step opened; **every live record that names this one (or a line of it) by its own link and itself names the OLD target** | not archived, not in a stage its design calls off |
+| made (from) | this record as target of `docgen_raised_records`, or its filled back link of a button or step that writes THIS link | always (B4) |
+| billed | `open_item_supplied_lines` of record and lines, drafts too; papers that name it | not released, not void; one credited in full stands |
+| paid | money held for it, drafts too, through "Held for" | not void, not given back |
+| posted | `ledger_entries` | no reversal |
+| sent | emails handed over, sent or unknown | always |
+| signed | signatures that are complete, a customer's approval | not void |
+| booked | `booking_commitments`, `record_holds` | not cancelled, no hold past its deadline; one that was used counts while the company bills such a record |
+| stock | movements, slips that wait or went out, stock kept for a line | what is not back: 12 out and 5 back leaves 7 |
+
+## Answers to the design review (REVISE at b7b738962)
+- **B1** the table; 50.00 held for the order, issued or in draft: refused, "give it back or void it first".
+- **B2** the row "booked": 5 x 90.00 = 450.00 not billed: refused, "bill it first". Free is: nothing in the design bills this record type.
+- **B3** Raise takes its source `FOR SHARE` under its key and compares the revision there; the issue of held money takes the record it is held for before the hold and the payment. Tests in both orders, a control for each lock.
+- **B4** the row "made (from)": refused, named, "cancel this one and make it from the right one". One typed by hand of the same type changes.
+- **B5** a paper made before the last change of a link that names its reader is neither offered nor opened through a customer link (`contact_publications`, `contact_version_allowed`); the review tells how many. Inside the company it stays.
+- **B6** the page gets a mark keyed with a secret of the server, bound to person, record and time. "You may not see everything that follows" is said by what CAN follow in the design and by rights, never by the values.
+- **Build in**: 1 done in `link-later.ts`, first unit test; 2, 3 see 5; 4 the credit limit is asked once, at the end, with the new prices; 5 a link that is only suggested stands on the review with its box ticked, and the yes sets it by its own operation in the same commit; a line's own fields follow here (LINK-START-1 leaves them); 6 said on the review; 7 a used approval stays and the review says so, one not used falls away; 8 the other links are listed; 9 an emptied price is told by line above the button; 11 `stockPlaceRelations` keeps its own page; 12 stands.
+
 ## Lock order
-As ADR-0094 point 9: the lines and then the record for a line; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Issue, bill and ship hold the record before they write, so one of two wins and the other reads the result.
+As ADR-0094 point 9; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Whoever issues, bills, raises, books, signs or ships holds the record before it reads the customer or a price.
 
 ## Waits for
 PRICE-LIST-ANY-1 (prices on open lines follow the customer) and LINK-START-1 (a link that starts from a link: the salesperson). Merged when their records say code final.
