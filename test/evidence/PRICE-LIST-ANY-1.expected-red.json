@@ -256,6 +256,125 @@
           "expected": "false"
         }
       ]
+    },
+    {
+      "name": "pla-remark-fills-a-price",
+      "claim": "An edit of a remark fills no empty price, so a lump sum stays.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (prices && old && current === null && !moved && !cleared) continue;",
+      "replacement": "    if (prices && old && current === null && !moved && !cleared && !patch)\n      continue;",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a lump sum stays when a remark is edited",
+          "expected": "108.00"
+        }
+      ]
+    },
+    {
+      "name": "pla-proposal-in-another-currency",
+      "claim": "A price proposed in one currency is not ordered in another.",
+      "file": "apps/web/src/order-from-list.ts",
+      "original": "(exactUnits(before) !== exactUnits(quantity) || inCurrency !== currency)",
+      "replacement": "(exactUnits(before) !== exactUnits(quantity) || inCurrency === '')",
+      "test": {
+        "files": ["test/postgres/line-prices-buying.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-buying.test.ts",
+          "name": "made from the buying list: the same prices",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "pla-price-rounded",
+      "claim": "A price with more places than its field is never rounded in silence.",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "original": "  return sameStartingValue(value, found.value)",
+      "replacement": "  return value !== null || sameStartingValue(value, found.value)",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a price has more places than its field: empty and said, never rounded",
+          "expected": "0.13"
+        }
+      ]
+    },
+    {
+      "name": "pla-minus-finds-no-price",
+      "claim": "Goods that come back find the price of their number, without its sign.",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "original": "           AND ${minimum} <= abs(${quantity})",
+      "replacement": "           AND ${minimum} <= (${quantity})",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "goods that come back: -2 at the price of 2",
+          "expected": "8.50"
+        }
+      ]
+    },
+    {
+      "name": "pla-word-open-in-the-sign-in",
+      "claim": "The word that keeps typed amounts stays closed in the real sign-in.",
+      "file": "db/migrations/0347_saved_amounts_closed.sql",
+      "original": "      ('addDerivedValue','$.**.savedRecords'),",
+      "replacement": "      ('addDerivedValue','$.**.savedRecordsOpen'),",
+      "test": {
+        "files": ["test/postgres/line-prices-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-people.test.ts",
+          "name": "the word that keeps typed amounts stays closed in the real sign-in",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "pla-note-tells-how-many",
+      "claim": "The note names no quantity and no day that a role may not see.",
+      "file": "packages/canonical-model/src/starting-value-schema.ts",
+      "original": "        prices.source.minimumFieldId,\n        prices.source.range.fromFieldId,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/line-prices-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-roles.test.ts",
+          "name": "nor how many and since when, hidden by themselves",
+          "expected": "from 100"
+        }
+      ]
+    },
+    {
+      "name": "pla-equal-prices-pass-in-silence",
+      "claim": "Another customer with two equal prices is refused, never saved at the prices of before.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (fill) fill.refused = true;",
+      "replacement": "        if (fill) fill.refused = false;",
+      "test": {
+        "files": ["test/postgres/line-prices-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-people.test.ts",
+          "name": "another customer with two equal prices: refused, nothing half done",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
     }
   ]
 }
