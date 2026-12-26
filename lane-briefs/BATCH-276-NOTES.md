@@ -37,3 +37,4 @@ OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-U
 - CREDIT-LINE-ACCOUNT-1: BUILT, take `7bc4a1222` (what came after the acceptance was read: only the refusal's words, the number told to who may see the register).
 - ASSET-VOID-GUARD-1: ACCEPT at `a8643fb93`, small additions coming (short read), take the head when BUILT. Its migration's file name also stands in one unit test and nine controls: renumber there too. Keep all refusal branches in `#post` of open-item-capability-executor.ts beside CREDIT-LINE-ACCOUNT-1.
 - COST-HOME-1 (in repair, one point): **its migration must come AFTER 275's 0331_stock_speed.sql and be restated on 0331's texts**, otherwise 0331 overwrites the protection and costs show again; a test for that must be green on the joined tree. With PRICES-HOME-1: keep both packets' removals in built-in-orders-exit.test.ts. BILL-PRICE-1 (277) stands on it.
+- LOT-EXPIRY-1: BUILT, take `8f246eb71`.
