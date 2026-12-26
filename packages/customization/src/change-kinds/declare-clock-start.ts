@@ -29,7 +29,7 @@ export interface ClockStartOffer {
 export const ClockStartPatch = z.strictObject({
   kind: z.literal('declareClockStart'),
   entity: draftId,
-  field: draftId.optional(),
+  wordsField: draftId.optional(),
   jobAtEnd: z.enum(['ends', 'asks']).optional(),
 });
 
@@ -71,7 +71,7 @@ export const clockStartKind = defineChangeKind({
     code: 'CUSTOMIZE_CLOCK_START_INVALID',
     repairable: true,
     rules: [
-      'declareClockStart names a listed record type and one of its listed fields. With sort "day" jobAtEnd is stated too, "ends" or "asks"; with sort "work" it is left out. Without a field the choice is taken off again. It is refused when it changes nothing, and when another day type starts with the first job already.',
+      'declareClockStart names a listed record type and, as wordsField, one of its listed fields. With sort "day" jobAtEnd is stated too, "ends" or "asks"; with sort "work" it is left out. Without wordsField the choice is taken off again. It is refused when it changes nothing, and when another day type starts with the first job already.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -80,12 +80,12 @@ export const clockStartKind = defineChangeKind({
   drafter: {
     input: ClockStartPatch,
     guidance:
-      'Use declareClockStart for two wishes about how a clock starts. (1) "Clocking in on a job starts the day": the listed type with sort "day"; field takes the name of the person and the day; jobAtEnd says what End the day does with a clock that still runs on a job: "ends" ends it at the same moment, "asks" asks the person first. It needs the day clock (declareDayClock) first. (2) "People can clock in on a job and just say what they do": the listed type with sort "work", the one whose records belong to the job; field takes the words the person types. A record with that text is made on the job, without a price, and the clock starts on it; nothing charges it until somebody gives it a price. Leave field out to take a choice off. Publishing gives nobody a right: who has no right to add such a record cannot clock in that way.',
+      'Use declareClockStart for two wishes about how a clock starts. (1) "Clocking in on a job starts the day": the listed type with sort "day"; wordsField takes the name of the person and the day; jobAtEnd says what End the day does with a clock that still runs on a job: "ends" ends it at the same moment, "asks" asks the person first. It needs the day clock (declareDayClock) first. (2) "People can clock in on a job and just say what they do": the listed type with sort "work", the one whose records belong to the job; wordsField takes the words the person types. A record with that text is made on the job, without a price, and the clock starts on it; nothing charges it until somebody gives it a price. Leave wordsField out to take a choice off. Publishing gives nobody a right: who has no right to add such a record cannot clock in that way.',
     examples: [
       {
         kind: 'declareClockStart',
         entity: 'northstar.app:entity.custom_example',
-        field: 'northstar.app:field.custom_example_name',
+        wordsField: 'northstar.app:field.custom_example_name',
         jobAtEnd: 'asks',
       },
     ],
@@ -95,7 +95,7 @@ export const clockStartKind = defineChangeKind({
       label ? `How a clock starts on “${label}”` : 'How a clock starts',
     fields: [
       {
-        name: 'field',
+        name: 'wordsField',
         label:
           'The field that takes the words: the person and the day, or what the person says they do (none chosen: this is taken off)',
         control: 'select',

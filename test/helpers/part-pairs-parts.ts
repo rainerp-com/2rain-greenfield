@@ -1243,7 +1243,7 @@ part(
   {
     kind: 'declareClockStart',
     entity: entity('custom_work_days'),
-    field: field('custom_work_days_name'),
+    wordsField: field('custom_work_days_name'),
     jobAtEnd: 'asks',
   },
   { needs: ['time.day'] },
@@ -1257,7 +1257,7 @@ part(
   {
     kind: 'declareClockStart',
     entity: entity(TASKS),
-    field: field(`${TASKS}_what`),
+    wordsField: field(`${TASKS}_what`),
   },
   { needs: ['time.task'] },
 );

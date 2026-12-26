@@ -80,7 +80,7 @@ test('refused in words: nothing to change, no field, no answer for the end, a pr
     refusal(before, {
       kind: 'declareClockStart',
       entity: JOB_ID,
-      field: `${NS}:field.custom_job_name`,
+      wordsField: `${NS}:field.custom_job_name`,
     }),
     /only where its records belong to one other record/u,
   );
@@ -176,7 +176,7 @@ test('declareClockStart: the form and the assistant propose the same member', as
   const offers = customization.changeKindOffers(clockStartKind, targets);
   const offer = offers.find((one) => (one as { sort: string }).sort === 'day');
   const input = customization.changeKindFormInput(clockStartKind, offer, {
-    field: `${NS}:field.${DAY}_name`,
+    wordsField: `${NS}:field.${DAY}_name`,
     jobAtEnd: 'asks',
   });
   assert.deepEqual(input, REPAIR_CHOICES[0]);

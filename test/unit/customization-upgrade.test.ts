@@ -2089,7 +2089,7 @@ const cases = {
     change: {
       kind: 'declareClockStart',
       entity: id('entity.custom_work_day'),
-      field: id('field.custom_work_day_name'),
+      wordsField: id('field.custom_work_day_name'),
       jobAtEnd: 'ends',
     },
     code: 'RETIRED_TARGET',

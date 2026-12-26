@@ -50,7 +50,7 @@ export function applyClockStart(
   const { named, startsWithJob, ...start } = clockIn.timeClock as Json;
   const { jobAtEnd, ...end } = clockOut.timeClock as Json;
   const was = JSON.stringify([named, startsWithJob, jobAtEnd]);
-  if (patch.field === undefined) {
+  if (patch.wordsField === undefined) {
     if (patch.jobAtEnd !== undefined)
       return refuse('Choose the field that takes the person and the day.');
     if (!named && !startsWithJob)
@@ -66,7 +66,7 @@ export function applyClockStart(
     return refuse(
       start.day ? CLOCK_START_SENTENCES.day : CLOCK_START_SENTENCES.work(type),
     );
-  if (!host.fields.some((field) => field.id === patch.field))
+  if (!host.fields.some((field) => field.id === patch.wordsField))
     return refuse(
       `Choose one text field of ${type}: ${host.fields.map((f) => f.label).join(', ')}.`,
     );
@@ -85,11 +85,11 @@ export function applyClockStart(
         named: {
           relationId: host.parent.relationId,
           parentEntityId: host.parent.entityId,
-          textFieldId: patch.field,
+          textFieldId: patch.wordsField,
           createOperationId,
         },
       }
-    : { startsWithJob: { nameFieldId: patch.field, createOperationId } };
+    : { startsWithJob: { nameFieldId: patch.wordsField, createOperationId } };
   const now = next as Json;
   if (JSON.stringify([now.named, now.startsWithJob, patch.jobAtEnd]) === was)
     return refuse(`${type} has this choice already.`);

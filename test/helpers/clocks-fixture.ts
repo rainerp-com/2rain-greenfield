@@ -47,7 +47,7 @@ export const start = (
   patch({
     kind: 'declareClockStart',
     entity: entity(local),
-    ...(name && { field: field(local, name) }),
+    ...(name && { wordsField: field(local, name) }),
     ...(jobAtEnd && { jobAtEnd }),
   });
 const day = (local: string) => [
