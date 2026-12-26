@@ -4,9 +4,13 @@ import test from 'node:test';
 
 import {
   lineAccountBench,
+  EXPENSE,
   lineAccountInitial,
+  OTHER_EXPENSE,
   OTHER_INCOME,
   REVENUE,
+  SUPPLIER_BILL,
+  SUPPLIER_CREDIT,
 } from '../helpers/line-account-world.js';
 import { PHASE, PROJECT } from '../helpers/shares-setup.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -24,7 +28,7 @@ test('a credit lowers the account each of its lines was billed to', async () => 
       const model = await session.active();
       const c = await creditBench(f, session, model.permissions);
       const { b, scope, accounts, credit, customer } = c;
-      const w = await lineAccountBench(f.pool, c);
+      const w = await lineAccountBench(f, model.permissions, c);
 
       // ---- PROOF-3 (12): 30.00 on 4000 and 15.00 on 4500, credited whole
       const whole = await w.billed(['30', REVENUE], ['15', OTHER_INCOME]);
@@ -78,7 +82,7 @@ test('a credit lowers the account each of its lines was billed to', async () => 
       );
 
       // ---- the account of new bills changes: the old bill's entry decides
-      await w.account('4600', 'Hall income, new', true);
+      await w.account('4600', OTHER_INCOME, 'Hall income, new', true);
       const later = await w.billed(['9', OTHER_INCOME]);
       assert.deepEqual(await accounts(later.id), ['1100 D 900', '4600 C 900']);
       const old = await credit(bill, [[hall, '3']]);
@@ -190,6 +194,48 @@ test('a credit lowers the account each of its lines was billed to', async () => 
       const share = await credit({ id: documentId }, [[line!.id, '25']]);
       await b.issue(CREDIT, share);
       assert.deepEqual(await accounts(share), ['1100 C 2500', '4600 D 2500']);
+
+      // ---- a supplier's bill on two cost accounts, credited line by line
+      const cost = await w.supplied(['30', EXPENSE], ['15', OTHER_EXPENSE]);
+      assert.deepEqual(await accounts(cost.id), [
+        '2000 C 4500',
+        '6000 D 3000',
+        '6900 D 1500',
+      ]);
+      const [rent, fee] = cost.lines as [string, string];
+      const less = await w.supplierCredit(cost, [[fee, '4']]);
+      await b.issue(SUPPLIER_CREDIT, less);
+      assert.deepEqual(
+        await accounts(less),
+        ['2000 D 400', '6900 C 400'],
+        'a supplier credit lowered another account than its line’s',
+      );
+      await w.supplierRefused(
+        await w.supplierCredit(cost, [[fee, '11.01']]),
+        /Only CAD 11\.00 of a bill line is left to credit/u,
+        'more was credited than the supplier billed',
+      );
+      const all = await w.supplierCredit(cost, [
+        [rent, '30'],
+        [fee, '11'],
+      ]);
+      await b.issue(SUPPLIER_CREDIT, all, (words) =>
+        assert.doesNotMatch(words, /invoice|customer/iu),
+      );
+      assert.deepEqual(await accounts(all), [
+        '2000 D 4100',
+        '6000 C 3000',
+        '6900 C 1100',
+      ]);
+      assert.equal(
+        (await b.header(SUPPLIER_BILL, cost.id)).state.length > 0,
+        true,
+      );
+      await assert.rejects(
+        c.voided(SUPPLIER_BILL, cost.id),
+        /takes back lines of this bill|openItem\.(?:notOpen|applied)/u,
+        'a credited supplier bill was voided',
+      );
     },
     { drafts: true, initial: lineAccountInitial('plain') },
   );

@@ -1523,14 +1523,14 @@ export function openDocument(
           {
             kind: 'addLink',
             entity,
-            label: 'Invoice',
+            label: supplier ? 'Bill' : 'Invoice',
             target: credited.invoice,
             required: true,
           },
           {
             kind: 'addLink',
             entity: credited.from,
-            label: 'Invoice line',
+            label: supplier ? 'Bill line' : 'Invoice line',
             target: credited.lines,
             required: true,
           },
@@ -1577,8 +1577,11 @@ export function openDocument(
         : { amountField: field('amount') }),
       ...(credited && {
         creditsLines: {
-          invoice: id('relation', 'invoice'),
-          line: id('relation', 'lines_invoice_line'),
+          invoice: id('relation', supplier ? 'bill' : 'invoice'),
+          line: id(
+            'relation',
+            supplier ? 'lines_bill_line' : 'lines_invoice_line',
+          ),
           ...(credited.quantity && { quantity: field('lines_quantity') }),
         },
       }),
@@ -1620,7 +1623,7 @@ function lineCreditOf(
 ) {
   const { direction, lines, posting } = op.item;
   const role = posting?.counterRole;
-  return direction === 'receivable' &&
+  return (direction === 'receivable' || direction === 'payable') &&
     lines &&
     role &&
     !role.stockLineFieldId &&
@@ -1631,13 +1634,18 @@ function lineCreditOf(
         role: role.defaultRoleId,
         lines: lines.entityId,
         ...(op.tax && { taxed: true as const }),
+        ...(role.lineRoleFieldId && { chosen: true as const }),
       }
     : undefined;
 }
 
 /** PAIRS-FIX-1: why a credit of an invoice's own lines is not offered. */
 export const LINE_CREDIT_LEFT_OUT =
-  'Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice whose lines name a job or are recognized over months. Credit such an invoice against one account instead, where it is offered.';
+  'Line by line, a credit takes back chosen lines of one invoice or bill, never more than was billed, and each lowers the account its own line was billed to. It is not possible where lines name a job, bill goods that arrived or are spread over months. Credit such a document against one account instead, where it is offered.';
+
+/** CREDIT-LINE-ACCOUNT-1: said where one account is chosen for many. */
+export const ONE_ACCOUNT_FOR_ALL =
+  'Its lines choose their account, and this credit lowers only the one chosen here, whatever its lines were billed to. To lower the account of each line, choose “line by line”.';
 
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
@@ -1658,7 +1666,13 @@ export function staffSettlementTargets(
     stock: boolean;
     recognized: boolean;
     /** CREDIT-PART-1: what a credit of its own lines would reverse. */
-    lineCredit?: { role: string; lines: string; taxed?: true };
+    lineCredit?: {
+      role: string;
+      lines: string;
+      taxed?: true;
+      /** CREDIT-LINE-ACCOUNT-1: each of its lines chooses its account. */
+      chosen?: true;
+    };
     /** SUPPLIER-CREDIT-1: the return whose goods this bill type billed. */
     goods?: { entity: string; lines: string };
     /** SALES-TAX-T7A: that bill bears tax, so its credit gives it back. */
@@ -1843,7 +1857,8 @@ export function draftSettlement(
               invoice: target.target,
               lines: target.lineCredit!.lines,
               from: lineTableEntityId(entity),
-              quantity: receipt.creditQuantity !== false,
+              // What a supplier billed is not claimed by quantity.
+              quantity: receipt.creditQuantity !== false && !outgoing,
             }
           : undefined,
         goods,

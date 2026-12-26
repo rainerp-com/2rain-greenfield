@@ -6,14 +6,18 @@
  */
 import assert from 'node:assert/strict';
 
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   draftLineBilling,
+  draftSettlement,
   lineBillingKey,
   shareBillingTargets,
 } from '../../packages/customization/src/index.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { billInitialWith, type creditBench } from './staff-credit-lines.js';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { BILL } from './staff-held-money.js';
+import { planGrant } from './staff-planning-session.js';
 import { PHASE, PROJECT, projects } from './shares-setup.js';
 import {
   type composeSteps,
@@ -26,32 +30,62 @@ import {
 export const REVENUE = 'northstar.ledger:role.revenue';
 export const OTHER_INCOME = 'northstar.ledger:role.other_income';
 
-const choosing: Step = {
-  name: 'A bill whose lines choose between two accounts',
+export const EXPENSE = 'northstar.ledger:role.expense';
+export const OTHER_EXPENSE = 'northstar.ledger:role.other_expense';
+export const SUPPLIER_BILL = 'custom_supplier_bill';
+export const SUPPLIER_CREDIT = 'custom_supplier_credit';
+
+const choosing = (
+  type: string,
+  label: string,
+  prefix: string,
+  direction: 'receivable' | 'payable',
+  roles: readonly string[],
+): Step => ({
+  name: `${label}: its lines choose between two accounts`,
   draft: () => {
     const patches = openDocument(
-      entity(BILL),
-      'Customer bill',
+      entity(type),
+      label,
       entity('party'),
-      'CB',
+      prefix,
+      'debit',
+      direction,
     ) as unknown as Record<string, unknown>[];
     return set([
       ...patches.slice(0, -1),
-      {
-        ...patches.at(-1),
-        allowedRoleIds: [OTHER_INCOME, REVENUE],
-        lineChoosesAccount: true,
-      },
+      { ...patches.at(-1), allowedRoleIds: roles, lineChoosesAccount: true },
     ]);
   },
-};
-const withTax: Step = {
-  name: 'Sales tax on that bill',
+});
+const sold = choosing(BILL, 'Customer bill', 'CB', 'receivable', [
+  OTHER_INCOME,
+  REVENUE,
+]);
+const bought = choosing(SUPPLIER_BILL, 'Supplier bill', 'SB', 'payable', [
+  EXPENSE,
+  OTHER_EXPENSE,
+]);
+const withTax = (type: string): Step => ({
+  name: `Sales tax on ${type}`,
   draft: () => ({
     kind: 'declareDocumentTax',
     schemaVersion: 'v6',
-    entity: entity(BILL),
+    entity: entity(type),
   }),
+});
+const supplierCredit: Step = {
+  name: 'A credit of that supplier bill, line by line',
+  draft: (authored) => {
+    const made = draftSettlement(authored, 'Supplier credit', {
+      target: entity(SUPPLIER_BILL),
+      applicationLabel: 'Supplier credit use',
+      prefix: 'SC',
+      creditRole: CREDIT_INVOICE_LINES,
+    });
+    assert.ok(made, 'no credit line by line is offered for a supplier bill');
+    return made;
+  },
 };
 /** Row (11): the account is asked beside the choice, as for a whole line. */
 const inShares: Step = {
@@ -90,8 +124,14 @@ export const lineAccountInitial = (
 ): ReturnType<typeof billInitialWith> =>
   billInitialWith(
     {
-      bill: kind === 'taxed' ? [choosing, withTax] : [choosing],
-      after: kind === 'taxed' ? [] : [projects, inShares],
+      bill:
+        kind === 'taxed'
+          ? [sold, withTax(BILL), bought, withTax(SUPPLIER_BILL)]
+          : [sold, bought],
+      after: [
+        supplierCredit,
+        ...(kind === 'taxed' ? [] : [projects, inShares]),
+      ],
     } satisfies {
       bill: Parameters<typeof composeSteps>[0];
       after: Parameters<typeof composeSteps>[0];
@@ -101,17 +141,36 @@ export const lineAccountInitial = (
   );
 
 type Row = readonly [amount: string, account: string, code?: string];
-/** Bills with an account on each line, and the accounts they go to. */
+/** Bills with an account on each line, the accounts they go to, and a
+ * supplier whose bills and credits do the same on the other side. */
 export async function lineAccountBench(
-  pool: { query: (sql: string, values: unknown[]) => Promise<unknown> },
+  f: BrowserStaffFixture,
+  permissions: Parameters<typeof planGrant>[1],
   c: Awaited<ReturnType<typeof creditBench>>,
 ) {
   const { b, scope, customer } = c;
-  const account = async (code: string, label: string, chosen = false) => {
+  const { pool } = f;
+  const grant = planGrant(f, permissions);
+  for (const type of [SUPPLIER_BILL, SUPPLIER_CREDIT])
+    for (const what of [
+      'read',
+      'create',
+      'action_issue',
+      'action_void',
+      'lines_read',
+      'lines_create',
+    ])
+      await grant(`northstar.app:permission.${type}_${what}`);
+  const account = async (
+    code: string,
+    kind: string,
+    label: string,
+    chosen = false,
+  ) => {
     await pool.query(
       `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label)
        VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,$6)`,
-      [...scope, code, OTHER_INCOME, label],
+      [...scope, code, kind, label],
     );
     if (chosen)
       await pool.query(
@@ -121,29 +180,70 @@ export async function lineAccountBench(
         [...scope, code],
       );
   };
-  await account('4500', 'Hall income');
-  const draft = async (...rows: readonly Row[]) => {
+  await account('4500', OTHER_INCOME, 'Hall income');
+  await account('2000', 'northstar.ledger:role.payable', 'Payables');
+  await account('6000', EXPENSE, 'Running costs');
+  await account('6900', OTHER_EXPENSE, 'Other costs');
+  const issued = async (type: string, party: string, rows: readonly Row[]) => {
     const id = await b.create(
-      BILL,
+      type,
       { name: 'Mixed', ...b.terms },
-      { customer },
+      { [party]: customer },
     );
     const lines: string[] = [];
     for (const [at, [amount, role, code]] of rows.entries())
       lines.push(
-        await c.line(BILL, id, amount, {}, at + 1, {
+        await c.line(type, id, amount, {}, at + 1, {
           posting_role: role,
           ...(code && { tax_code: code }),
         }),
       );
+    await b.issue(type, id);
     return { id, lines };
   };
   return {
     account,
-    billed: async (...rows: readonly Row[]) => {
-      const made = await draft(...rows);
-      await b.issue(BILL, made.id);
-      return made;
+    billed: (...rows: readonly Row[]) => issued(BILL, 'customer', rows),
+    supplied: (...rows: readonly Row[]) =>
+      issued(SUPPLIER_BILL, 'supplier', rows),
+    /** A draft credit of a supplier's bill, line by line. */
+    supplierCredit: async (
+      bill: { readonly id: string },
+      taken: readonly (readonly [line: string, amount: string])[],
+    ) => {
+      const id = await b.create(
+        SUPPLIER_CREDIT,
+        { name: 'Less', ...b.terms },
+        { supplier: customer, bill: bill.id },
+      );
+      for (const [at, [line, amount]] of taken.entries())
+        await c.line(
+          SUPPLIER_CREDIT,
+          id,
+          amount,
+          {
+            [`northstar.app:relation.${SUPPLIER_CREDIT}_lines_bill_line`]: line,
+          },
+          at + 1,
+        );
+      return id;
+    },
+    /** Why the review of a supplier's credit is refused. */
+    supplierRefused: async (id: string, words: RegExp, what: string) => {
+      const before = await b.ledger();
+      await assert.rejects(
+        b.entry.run({}, (view) =>
+          b.operationGateway.prepareIssueConfirmation(
+            view,
+            `northstar.app:operation.${SUPPLIER_CREDIT}_action_issue`,
+            id,
+            f.company,
+          ),
+        ),
+        words,
+        what,
+      );
+      assert.deepEqual(await b.ledger(), before, 'a refusal posted');
     },
   };
 }

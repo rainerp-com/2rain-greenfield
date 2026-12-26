@@ -1,6 +1,6 @@
 -- CREDIT-LINE-ACCOUNT-1: a credit that takes back invoice lines (0241) lowers the
 -- account EACH of those lines was billed to, also where the lines of one invoice
--- went to several accounts.
+-- went to several accounts, and for a supplier's bill as for a customer's invoice.
 --
 -- Why a migration: only the owner role reads the invoice's entry and the grant it
 -- was issued with. The review and the post run the same functions, so what a
@@ -18,7 +18,8 @@ CREATE FUNCTION north_star_internal.open_item_credited_roles(binding jsonb, stor
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   item jsonb := binding->'item'; credits jsonb := item->'credits'; invoice jsonb := credits->'invoice'; names jsonb; billed uuid; entry uuid;
-  issued record; rule jsonb; chosen text; col text; lines jsonb; taken jsonb; ours jsonb; books jsonb; minor smallint; BEGIN
+  payable boolean := item->>'direction' = 'payable'; issued record; rule jsonb; chosen text; col text; lines jsonb; taken jsonb; ours jsonb; books jsonb; minor smallint;
+  assessed uuid; BEGIN
   IF credits IS NULL THEN RETURN facts; END IF;
   names := north_star_internal.open_item_credit_names(storage, item->>'entityId');
   EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
@@ -45,15 +46,20 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (l.tenant_id,l.environment_id,l.%I,l.legal_entity_id)=($1,$2,$3,$4) AND l.archived_at IS NULL',
     names#>>ARRAY['at', invoice#>>'{lines,amountFieldId}'], names->>'table', names#>>ARRAY['at', invoice#>>'{lines,relationId}'])
     INTO lines USING t, e, billed, company, col, rule->>'defaultRoleId';
+  assessed := north_star_internal.tax_live_assessment(company, invoice->>'entityId', billed);
   SELECT c.minor_unit INTO STRICT minor FROM platform.ledger_entries x JOIN platform.ledger_currencies c USING (currency_code)
     WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, entry);
+  -- Tax nobody claims back is part of what a supplier's line cost.
   SELECT jsonb_object_agg(role, amount) INTO ours FROM (
-    SELECT coalesce(l.value->>'role', '') AS role, north_star_internal.ledger_minor_units(sum((l.value->>'amount')::numeric), minor) AS amount
+    SELECT coalesce(l.value->>'role', '') AS role, north_star_internal.ledger_minor_units(sum((l.value->>'amount')::numeric
+        + CASE WHEN payable THEN coalesce((SELECT sum(p.non_recoverable) FROM platform.document_tax_line_components p
+            WHERE (p.tenant_id, p.environment_id, p.assessment_id, p.line_id) = (t, e, assessed, l.key::uuid)), 0) ELSE 0 END), minor) AS amount
       FROM jsonb_each(lines) l GROUP BY 1) s WHERE amount <> 0;
   SELECT jsonb_object_agg(role_id, amount) INTO books FROM (
-    SELECT l.role_id, sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::bigint AS amount FROM platform.ledger_lines l
+    SELECT l.role_id, sum(CASE l.side WHEN CASE WHEN payable THEN 'D' ELSE 'C' END THEN l.amount ELSE -l.amount END)::bigint AS amount FROM platform.ledger_lines l
       WHERE (l.tenant_id, l.environment_id, l.entry_id) = (t, e, entry)
-        AND l.role_id NOT IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.tax_payable') GROUP BY 1) s;
+        AND l.role_id NOT IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.tax_payable',
+          'northstar.ledger:role.payable', 'northstar.ledger:role.tax_recoverable') GROUP BY 1) s;
   IF ours IS DISTINCT FROM books THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
   names := north_star_internal.open_item_credit_names(storage, item#>>'{lines,entityId}');
   EXECUTE format('SELECT coalesce(jsonb_object_agg(record_id::text, %I::text), ''{}'') FROM north_star_module.%I
@@ -130,7 +136,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT a.account_code || ' ' || a.label INTO retired FROM platform.ledger_lines l
     JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
     WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,entry) AND NOT a.active
-      AND (l.role_id IN ('northstar.ledger:role.receivable','northstar.ledger:role.tax_payable')
+      AND (l.role_id IN ('northstar.ledger:role.receivable','northstar.ledger:role.tax_payable',
+          'northstar.ledger:role.payable','northstar.ledger:role.tax_recoverable')
         OR l.role_id IN (SELECT c->>'role' FROM jsonb_array_elements(facts->'lines') c)) ORDER BY a.account_code LIMIT 1;
   IF retired IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.creditAccountRetired: %', retired; END IF;
   -- The credit's own rule names one account; its lines go where the invoice's went.

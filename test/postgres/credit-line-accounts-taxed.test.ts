@@ -4,11 +4,19 @@ import test from 'node:test';
 
 import {
   lineAccountBench,
+  EXPENSE,
   lineAccountInitial,
+  OTHER_EXPENSE,
   OTHER_INCOME,
   REVENUE,
+  SUPPLIER_CREDIT,
 } from '../helpers/line-account-world.js';
-import { taxCatalog } from '../helpers/sales-tax-world.js';
+import {
+  supplierTaxes,
+  TAX_A,
+  TAX_B,
+  TAX_H,
+} from '../helpers/supplier-tax-world.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { creditBench } from '../helpers/staff-credit-lines.js';
 import { BILL, CREDIT } from '../helpers/staff-held-money.js';
@@ -23,8 +31,14 @@ test('a credit with sales tax lowers the account of each line and gives each tax
       const model = await session.active();
       const c = await creditBench(f, session, model.permissions);
       const { b, accounts, credit } = c;
-      const w = await lineAccountBench(f.pool, c);
-      await taxCatalog(f.pool, c.scope as [string, string, string]);
+      const w = await lineAccountBench(f, model.permissions, c);
+      const taxes = await supplierTaxes(
+        f.pool,
+        c.scope as [string, string, string],
+      );
+      await taxes.account('2100', [TAX_A], 'tax_payable');
+      await taxes.account('2110', [TAX_B], 'tax_payable');
+      await taxes.account('1300', [TAX_A, TAX_H]);
       const bill = await w.billed(
         ['30', REVENUE, 'BOTH'],
         ['15', OTHER_INCOME, 'ONLY-A'],
@@ -58,6 +72,36 @@ test('a credit with sales tax lowers the account of each line and gives each tax
       ]);
       assert.equal((await b.header(BILL, bill.id)).balance, '0');
       assert.deepEqual(await b.net(), {}, 'the books are not as before');
+
+      // ---- a supplier's bill, its tax claimed back: both go back with it
+      const cost = await w.supplied(
+        ['30', EXPENSE, 'ONLY-A'],
+        ['15', OTHER_EXPENSE, 'ONLY-A'],
+      );
+      assert.deepEqual(await accounts(cost.id), [
+        '1300 D 450',
+        '2000 C 4950',
+        '6000 D 3000',
+        '6900 D 1500',
+      ]);
+      const less = await w.supplierCredit(cost, [
+        [cost.lines[0]!, '30'],
+        [cost.lines[1]!, '15'],
+      ]);
+      await b.issue(SUPPLIER_CREDIT, less);
+      assert.deepEqual(
+        await accounts(less),
+        ['1300 C 450', '2000 D 4950', '6000 C 3000', '6900 C 1500'],
+        'a taxed supplier credit lowered another account than its line’s',
+      );
+      assert.deepEqual(await b.net(), {}, 'the books are not as before');
+      // A tax claimed by half stands in the cost: refused in words, as for goods.
+      const half = await w.supplied(['20', EXPENSE, 'ONLY-H']);
+      await w.supplierRefused(
+        await w.supplierCredit(half, [[half.lines[0]!, '20']]),
+        /was not claimed back in full, so it cannot be given back here/u,
+        'a credit gave back a tax that was not claimed',
+      );
     },
     { drafts: true, initial: lineAccountInitial('taxed') },
   );
