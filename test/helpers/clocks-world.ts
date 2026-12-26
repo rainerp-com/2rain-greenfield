@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { withRunningClocks } from '../../packages/canonical-model/src/time-totals.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
-import { timeWorld, type Person, type TimeWorld } from './time-clock-world.js';
+import { timeWorld, type Person } from './time-clock-world.js';
 import { GET, GET_SCOPE } from './time-totals-fixture.js';
 
 export async function clocksWorld(name: string, release: unknown) {
