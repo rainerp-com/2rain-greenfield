@@ -592,6 +592,8 @@ export interface OpenItemOptions {
    * lines wait on this asset role and are booked in equal months.
    */
   readonly spreadCosts?: 'prepaid_expense' | 'other_current_asset';
+  /** BILL-ACCOUNT-1: the lines of the fee note say their account. */
+  readonly lineAccounts?: true;
   /**
    * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
    * `stockLines` (a Part link, a Delivery link and a Quantity on its lines).
@@ -982,6 +984,24 @@ export function openItemAuthored(
             holdingRoleId: `northstar.ledger:role.${options.spreadCosts}`,
           },
         };
+  if (options.lineAccounts) {
+    // BILL-ACCOUNT-1: as Customize adds it to a type that posts already.
+    const { counterRole } = authored.openItemPostings.find(
+      (rule: Authored) => rule.openItemEntityId === NOTE,
+    );
+    const said = customization.applyCustomizationPatches(authored, [
+      customization.CustomizationPatchSchema.parse({
+        kind: 'declareOpenItemPosting',
+        entity: NOTE,
+        defaultRoleId: counterRole.defaultRoleId,
+        allowedRoleIds: counterRole.allowedRoleIds,
+        lineChoosesAccount: true,
+        lineAccounts: true,
+      }),
+    ]);
+    assert.ok(said.status === 'applied', JSON.stringify(said));
+    authored = said.authored as Authored;
+  }
   if (options.stockLineMember)
     for (const rule of authored.openItemPostings ?? [])
       if (rule.openItemEntityId === NOTE)
