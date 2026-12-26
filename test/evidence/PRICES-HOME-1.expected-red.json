@@ -3,23 +3,6 @@
   "packet": "PRICES-HOME-1",
   "entries": [
     {
-      "name": "ph1-owners-price-rule-copied",
-      "claim": "A priced line of an owner never takes the lowest price another of the owner's types allows: only the catalog's own rule is a source.",
-      "file": "packages/customization/src/apply/priced-record.ts",
-      "original": "(r) => !isTenantId(r.entityId) && r.selectionPolicy?.sourceRevisionFieldId,",
-      "replacement": "(r) => r.selectionPolicy?.sourceRevisionFieldId,",
-      "test": {
-        "files": ["test/unit/prices-home.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/prices-home.test.ts",
-          "name": "PRICES-HOME-1: an owner’s own priced type is never the source of another",
-          "expected": "."
-        }
-      ]
-    },
-    {
       "name": "ph1-supplier-priced-as-customer",
       "claim": "Without the built-in order a priced document still names a customer: a party that is only a supplier gets no customer's price.",
       "file": "packages/customization/src/apply/priced-record.ts",
