@@ -190,7 +190,7 @@ function rawQueries(view: RequestRuntimeView): RawQuery[] {
   return Array.isArray(payload.queries) ? (payload.queries as RawQuery[]) : [];
 }
 /** The resource's plain get under the slot's resource read permission. */
-export function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
+function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
   const q = rawQueries(view).find(
     (q) =>
       q.lifecycle === 'active' &&
@@ -808,19 +808,16 @@ export async function exchangeReview(
     other: string,
   ) => Promise<ExchangeStage | null> = () => Promise.resolve(null),
   /** EXCHANGE-ASKS-1: what the company wants to know of it. */
-  asks?: {
-    readonly otherKind: (
-      operationId: string,
-      slotId: string,
-      first: { readonly recordId: string | null; readonly title: string },
-      other: { readonly recordId: string; readonly title: string },
-    ) => Promise<string | null>;
-    readonly written: (
-      operationId: string,
-      booking: { readonly id: string; readonly revision: number },
-      other: string,
-    ) => Promise<string | null>;
-  },
+  asks?: (
+    operationId: string,
+    booking: {
+      readonly id: string;
+      readonly revision: number;
+      readonly resourceId: string;
+    },
+    other: string,
+    names: { readonly first: string; readonly other: string },
+  ) => Promise<{ readonly refusal: string } | { readonly line: string } | null>,
 ): Promise<
   | {
       readonly lines: readonly string[];
@@ -854,18 +851,23 @@ export async function exchangeReview(
       refusal: `${title} is the one this booking has already. Choose another one.`,
     };
   const operationId = action.steps[0]?.operation.targetId;
-  const otherKind =
-    operationId &&
-    (await asks?.otherKind(
-      operationId,
-      slotId,
-      {
-        recordId: booking.resourceId,
-        title: bookings.titles.get(booking.bookingId) ?? 'The first one',
-      },
-      { recordId: other, title },
-    ));
-  if (otherKind) return { refusal: otherKind };
+  const asked =
+    operationId && booking.resourceId
+      ? await asks?.(
+          operationId,
+          {
+            id: booking.bookingId,
+            revision: booking.revision,
+            resourceId: booking.resourceId,
+          },
+          other,
+          {
+            first: bookings.titles.get(booking.bookingId) ?? 'The first one',
+            other: title,
+          },
+        )
+      : null;
+  if (asked && 'refusal' in asked) return asked;
   const out = booking.state === 'inUse';
   const { from, end, overdue, seenUntil } = exchangeWindow(
     booking,
@@ -898,12 +900,7 @@ export async function exchangeReview(
     zone: bookings.zone,
   });
   if ('refusal' in words || !operationId) return words;
-  const written = await asks?.written(
-    operationId,
-    { id: booking.bookingId, revision: booking.revision },
-    other,
-  );
-  const lines = [...words.lines, ...(written ? [written] : [])];
+  const lines = [...words.lines, ...(asked ? [asked.line] : [])];
   const stage = await stageOf(operationId, booking.bookingId, other);
   if (!stage) return { lines };
   const said = exchangeStageWords(

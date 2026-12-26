@@ -6,7 +6,6 @@
  * And before a hand-over: which signature places of the record are empty.
  */
 import type { BookingExchangeReason } from '../../../packages/canonical-model/src/booking-binding-schema.js';
-import { exchangeAsksOf } from '../../../packages/canonical-model/src/exchange-asks.js';
 import {
   DocumentRequestError,
   type DocumentGateway,
@@ -17,11 +16,8 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import {
-  SEMANTIC_QUERY_REQUEST_VERSION,
-  type SemanticQueryGateway,
-} from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { resourceGet, resourceTitle, slotBinding } from './booking-task.js';
+import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { resourceTitle, slotBinding } from './booking-task.js';
 
 type Invoke = SemanticQueryGateway['invoke'];
 type Row = Record<string, unknown>;
@@ -30,66 +26,33 @@ const operationOf = (view: RequestRuntimeView, operationId: string) =>
     (op) => op.operationId === operationId,
   );
 
-/** Why the other one cannot take the first one's place: it is of another kind,
- * or one of the two has none. Null: it may, or this person cannot see it. */
-export async function otherKindRefusal(
+/** What the company wants to know of this exchange, before the yes: a refusal
+ * where the two are not of one kind, or what is done to the records exchanges
+ * are written down as. Null: nothing to say. */
+export async function exchangeAsksWords(
   view: RequestRuntimeView,
-  operationId: string,
-  slotId: string,
-  first: { readonly recordId: string | null; readonly title: string },
-  other: { readonly recordId: string; readonly title: string },
-  scope: string | null,
-  invoke: Invoke,
-): Promise<string | null> {
-  const link = exchangeAsksOf(operationOf(view, operationId))?.sameRelationId;
-  const binding = slotBinding(view, slotId);
-  const get = binding && resourceGet(view, binding);
-  if (!link || !get || !first.recordId) return null;
-  const kindOf = async (recordId: string) => {
-    const { records } = await invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: get.queryId,
-      arguments: {
-        recordId,
-        includeArchived: false,
-        ...(get.legalEntityScope && {
-          [get.legalEntityScope.operand.parameterId]:
-            get.legalEntityScope.cardinality === 'exactlyOne' ? scope : [scope],
-        }),
-      },
-    });
-    return records[0]?.relationLabels?.[link];
-  };
-  const [was, now] = [
-    await kindOf(first.recordId),
-    await kindOf(other.recordId),
-  ];
-  // Not read here: the step itself asks.
-  if (was === undefined && now === undefined) return null;
-  if (was?.recordId && was.recordId === now?.recordId) return null;
-  const said = (one: typeof was) =>
-    one?.label ? `“${one.label}”` : 'of no kind that you can see';
-  return `${other.title} is ${said(now)} and ${first.title} is ${said(was)}. Only one of the same kind can take its place. Choose another one.`;
-}
-
-/** What the exchange does to the records it is written down as, in words. */
-export async function exchangeRecordLine(
-  view: RequestRuntimeView,
-  gateway: Pick<SemanticOperationGateway, 'previewExchangeRecord'>,
+  gateway: Pick<SemanticOperationGateway, 'previewExchangeAsks'>,
   operationId: string,
   recordId: string,
-  booking: { readonly id: string; readonly revision: number },
+  booking: {
+    readonly id: string;
+    readonly revision: number;
+    readonly resourceId: string;
+  },
   company: string,
   other: string,
   words: {
+    readonly first: string;
+    readonly other: string;
     readonly typeLabel: (entityId: string) => string;
+    /** A record's name under this person's own read; null when unseen. */
     readonly nameOf: (
       entityId: string,
       recordId: string,
     ) => Promise<string | null>;
   },
-): Promise<string | null> {
-  const found = await gateway.previewExchangeRecord(
+): Promise<{ readonly refusal: string } | { readonly line: string } | null> {
+  const found = await gateway.previewExchangeAsks(
     view as never,
     operationId,
     recordId,
@@ -97,16 +60,32 @@ export async function exchangeRecordLine(
     company,
     other,
   );
-  if (!found || found.act === 'nothing') return null;
-  const type = words.typeLabel(found.entityId);
-  if (found.act === 'make')
-    return `This exchange is written down as one ${type} record. If it cannot be added, nothing is recorded.`;
-  const action =
-    operationOf(view, found.undoOperationId!)?.label ?? 'its action';
-  const name = await words
-    .nameOf(found.entityId, found.recordId!)
-    .catch(() => null);
-  return `This puts back what the last exchange changed, so its ${type}${name ? ` “${name}”` : ''} is called off (${action}) and no new one is written. If that exchange was carried out, finish the ${type} on its own page first: then this one gets a record of its own.`;
+  const nameOf = (entityId: string, id: string) =>
+    words.nameOf(entityId, id).catch(() => null);
+  if (found?.otherKind) {
+    const { entityId, first: was, other: now } = found.otherKind;
+    const type = words.typeLabel(entityId);
+    const said = async (id: string | null) => {
+      if (!id) return `has no ${type}`;
+      const name = await nameOf(entityId, id);
+      return name ? `is “${name}”` : `has another ${type}`;
+    };
+    return {
+      refusal: `${words.other} ${await said(now)} and ${words.first} ${await said(was)}. Only one with the same ${type} can take its place. Choose another one.`,
+    };
+  }
+  if (found?.makes)
+    return {
+      line: `This exchange is written down as one ${words.typeLabel(found.makes)} record. If it cannot be added, nothing is recorded.`,
+    };
+  if (!found?.undoes) return null;
+  const { undoes } = found;
+  const type = words.typeLabel(undoes.entityId);
+  const action = operationOf(view, undoes.undoOperationId)?.label;
+  const name = await nameOf(undoes.entityId, undoes.recordId);
+  return {
+    line: `This puts back what the last exchange changed, so its ${type}${name ? ` “${name}”` : ''} is called off (${action ?? 'its action'}) and no new one is written. If that exchange was carried out, finish the ${type} on its own page first: then this one gets a record of its own.`,
+  };
 }
 
 export interface ExchangeReasonNote {

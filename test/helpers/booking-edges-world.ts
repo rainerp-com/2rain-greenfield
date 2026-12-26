@@ -657,13 +657,19 @@ export function pageOf(
         ? `&dataset=${encodeURIComponent(datasetOf(view))}&${encodeURIComponent(`select:${datasetOf(view)}`)}=${line.recordId}`
         : ''
     }`;
-  const { queryGateway, operationGateway, operationMediation, chargesSoFar } =
-    world.runtime;
+  const {
+    queryGateway,
+    operationGateway,
+    operationMediation,
+    chargesSoFar,
+    documents,
+  } = world.runtime;
   const gateways = {
     queryGateway,
     operationGateway,
     operationMediation,
     chargesSoFar,
+    documents,
   };
   let token = '';
   const surfaceOf = (view: RequestRuntimeView) =>

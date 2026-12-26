@@ -1077,3 +1077,21 @@ export async function openedRecordRevision(
     return Number(rows[0].revision);
   });
 }
+
+export async function linkedBy(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  { relationId, recordIds }: Parameters<OpenedRecordHost['linked']>[0],
+): ReturnType<OpenedRecordHost['linked']> {
+  const tables = new Tables(storage);
+  const relation = tables.relation(relationId);
+  const entity = tables.entity(relation.sourceEntityId);
+  const linked: Record<string, string | null> = {};
+  await withModuleRuntimeRole(client, async () => {
+    for (const recordId of recordIds)
+      linked[recordId] =
+        (await tables.row(client, entity, recordId, [relationId]))?.cells[0] ??
+        null;
+  });
+  return { entityId: relation.targetEntityId, linked };
+}

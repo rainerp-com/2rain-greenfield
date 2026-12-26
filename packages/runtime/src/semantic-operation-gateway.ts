@@ -151,6 +151,7 @@ import {
   openedRecordKey,
   openedRecordRefusal,
   exchangeRecordKey,
+  type ExchangeAsksPreview,
   type ExchangeWritten,
   partRefusal,
   openingOf,
@@ -3595,37 +3596,59 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * EXCHANGE-ASKS-1: what an exchange that is written down does to its records:
-   * makes one, calls off the last one, or nothing before the hand-over. Null
-   * where the company has none written down. Asked of who may press it.
+   * EXCHANGE-ASKS-1: what the company wants to know of this exchange, before the
+   * yes: whether the two are of one kind, and whether it makes a record, calls
+   * off the last one's, or writes none down before the hand-over. Null where it
+   * asks neither. Asked of who may press it; a kind is told by its ID alone.
    */
-  async previewExchangeRecord(
+  async previewExchangeAsks(
     view: IssuedRequestRuntimeView,
     operationId: string,
     recordId: string,
-    booking: { readonly id: string; readonly revision: number },
+    booking: {
+      readonly id: string;
+      readonly revision: number;
+      readonly resourceId: string;
+    },
     company: string,
     replacementId: string,
-  ): Promise<{
-    readonly entityId: string;
-    readonly act: 'make' | 'undo' | 'nothing';
-    readonly undoOperationId?: string;
-    readonly recordId?: string;
-  } | null> {
+  ): Promise<ExchangeAsksPreview | null> {
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId && op.lifecycle === 'active',
     );
-    const record = exchangeAsksOf(definition)?.record;
+    const asks = exchangeAsksOf(definition);
     const host = this.executor?.openedRecords;
-    if (!definition || !record || !host) return null;
+    if (!definition || !asks || !host) return null;
     if (
       (await this.previewTaskEligibility(view, [operationId], company)) !==
       'eligible'
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const context = trustedContextForRequestRuntimeView(view);
+    const { sameRelationId, record } = asks;
+    if (sameRelationId) {
+      const kinds = await host.linked({
+        view,
+        context,
+        relationId: sameRelationId,
+        recordIds: [booking.resourceId, replacementId],
+      });
+      const [first, other] = [booking.resourceId, replacementId].map(
+        (id) => kinds.linked[id] ?? null,
+      );
+      if (!first || first !== other)
+        return {
+          otherKind: {
+            entityId: kinds.entityId,
+            first: first ?? null,
+            other: other ?? null,
+          },
+        };
+    }
+    if (!record) return {};
     const { returned, undo } = await host.before({
       view,
-      context: trustedContextForRequestRuntimeView(view),
+      context,
       definition,
       recordId,
       bookingId: booking.id,
@@ -3635,12 +3658,9 @@ export class SemanticOperationGateway {
     const { entityId, undoOperationId } = record;
     if (undo && undoOperationId)
       return {
-        entityId,
-        act: 'undo',
-        undoOperationId,
-        recordId: undo.recordId,
+        undoes: { entityId, undoOperationId, recordId: undo.recordId },
       };
-    return { entityId, act: returned ? 'make' : 'nothing' };
+    return returned ? { makes: entityId } : {};
   }
 
   /** The person's own press of the action an exchange's review named: one

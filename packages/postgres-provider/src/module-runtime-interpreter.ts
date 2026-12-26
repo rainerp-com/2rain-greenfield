@@ -485,6 +485,7 @@ import {
   aheadOfOpening,
   beforeOpening,
   lockOpeningKeys,
+  linkedBy,
   openedRecordRevision,
   planOpenedRecord,
   takeOver,
@@ -2628,6 +2629,14 @@ export class PostgresModuleRuntimeInterpreter
     plan: (request) =>
       withRecordWrite(this.pool, request.context, async (client) =>
         planOpenedRecord(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    linked: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        linkedBy(
           client,
           await this.#loadPinnedStorageTarget(client, request),
           request,

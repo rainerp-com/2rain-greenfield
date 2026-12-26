@@ -219,9 +219,8 @@ import {
   type ExchangeNote,
 } from './booking-exchanges.js';
 import {
+  exchangeAsksWords,
   exchangeReasonNotes,
-  exchangeRecordLine,
-  otherKindRefusal,
   unsignedSentence,
   type ExchangeReasonNote,
 } from './exchange-asks.js';
@@ -6950,42 +6949,31 @@ async function submitTaskStage(
                 other,
               )
             : Promise.resolve(null),
-        {
-          otherKind: (operationId, slotId, first, other) =>
-            otherKindRefusal(
-              view,
-              operationId,
-              slotId,
-              first,
-              other,
-              current.data.scope,
-              (v, request) => gateways.queryGateway.invoke(v, request),
-            ),
-          written: (operationId, booking, other) =>
-            current.data.scope
-              ? exchangeRecordLine(
-                  view,
-                  gateways.operationGateway,
-                  operationId,
-                  current.data.record.recordId,
-                  booking,
-                  current.data.scope,
-                  other,
-                  {
-                    typeLabel: (entityId) => resourceLabel(view, entityId),
-                    nameOf: (entityId, recordId) =>
-                      recordDisplayName(
-                        view,
-                        readCompiledSurfaceManifest(view).surfaces,
-                        gateways,
-                        entityId,
-                        recordId,
-                        current.data.scope!,
-                      ),
-                  },
-                )
-              : Promise.resolve(null),
-        },
+        (operationId, booking, other, names) =>
+          current.data.scope
+            ? exchangeAsksWords(
+                view,
+                gateways.operationGateway,
+                operationId,
+                current.data.record.recordId,
+                booking,
+                current.data.scope,
+                other,
+                {
+                  ...names,
+                  typeLabel: (entityId) => resourceLabel(view, entityId),
+                  nameOf: (entityId, recordId) =>
+                    recordDisplayName(
+                      view,
+                      readCompiledSurfaceManifest(view).surfaces,
+                      gateways,
+                      entityId,
+                      recordId,
+                      current.data.scope!,
+                    ),
+                },
+              )
+            : Promise.resolve(null),
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',

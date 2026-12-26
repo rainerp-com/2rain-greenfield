@@ -63,6 +63,23 @@ export interface ExchangeUndone {
   readonly revision: number;
 }
 
+/** What the page reads of an exchange that asks; IDs alone. */
+export interface ExchangeAsksPreview {
+  /** The two are of different kinds, or one has none (null). */
+  readonly otherKind?: {
+    readonly entityId: string;
+    readonly first: string | null;
+    readonly other: string | null;
+  };
+  /** The type one record of is written. */
+  readonly makes?: string;
+  readonly undoes?: {
+    readonly entityId: string;
+    readonly undoOperationId: string;
+    readonly recordId: string;
+  };
+}
+
 /** What was read, in the step's own transaction, before the step was made. */
 export interface OpeningBefore {
   /** The links over which the record of the step has another one. */
@@ -132,6 +149,16 @@ export interface OpenedRecordHost {
     readonly before: OpeningBefore;
     readonly exchange?: ExchangeWritten | undefined;
   }): Promise<OpenedRecordPlan>;
+  /** EXCHANGE-ASKS-1: what each record links to by this link, and its type. */
+  linked(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly relationId: string;
+    readonly recordIds: readonly string[];
+  }): Promise<{
+    readonly entityId: string;
+    readonly linked: Readonly<Record<string, string | null>>;
+  }>;
   /** The new record's revision now, for its first move. */
   revision(request: {
     readonly view: RequestRuntimeView;
