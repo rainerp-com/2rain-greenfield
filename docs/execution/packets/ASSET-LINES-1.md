@@ -1,6 +1,6 @@
 # ASSET-LINES-1 — Each bill line on a fixed asset account is a journal line of its own
 
-Status: BUILDING (code final; waits for the independent review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/ASSET-LINES-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, provisional. No question for the owner: no new account, role, permission, ledger role or tax rule.
 
@@ -47,9 +47,12 @@ The plan only reads. No lock is added, none changes its order.
 ## Controls, both run red and restored in the sandbox (money)
 `al-each-machine-its-own-line`, `al-machine-bears-its-own-tax`. No older control moves: the text of 0326 keeps its file. The check that the shares add up has no control of its own: the entry's balance would refuse the same fault.
 
+## Review (origin/claude/review-ASSET-LINES-1)
+ACCEPT at b0fa3457c, nothing blocking. After it only a test, its line in the control (run red again, six tests) and this record changed. Of the two tests it names, the other currency is here (10.01 + 20.02 = 30.03, void to 0.00). Machines on two asset accounts of one bill wait for the join: without BILL-ACCOUNT-1 a kind has one account in a bill.
+
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - Red first, without 0353: one journal line of 28,800.00.
-- New: `asset-lines` 9/9, `asset-lines-taxed` 1/1, unit `bill-line-words` 1/1.
+- New: `asset-lines` 10/10, `asset-lines-taxed` 1/1, unit `bill-line-words` 1/1.
 - PostgreSQL beside it, 0 failed: `credit-line-accounts` 1, `credit-line-accounts-taxed` 1, `asset-void-guard` 8, `fixed-assets` 24, `fixed-assets-product` 19, `intercompany-reversal-asset` 7, `result-marks-same` 9, `result-marks-bill` 12, `goods-marks-same` 7, `goods-marks-credit` 4, `supplier-tax-cost` 12, `supplier-tax-clicks` 5, `bill-price` 12, `bill-price-taxed` 4, `batch-273-taxed` 4, `builder-payable` 1, `open-item-payable-posting` 8, `prepaid-costs` 16, `posting-rule-mirror-guards` 1, `ledger-close` 23, `ledger-entry-plans` 10, `merge-records` 15, `standing-authority` 15.
 - Types, production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`, schema check (353 migrations): green.
 - Unit files that name the executor, a migration or the guarantees: 306/306. Ten architecture files and `semantic-gateways`: 165 of 168; `repository-hygiene` 12 of 13.
@@ -58,11 +61,12 @@ The plan only reads. No lock is added, none changes its order.
 - Not run: the other architecture files and the browser files; full CI; the real sign-in.
 
 ## For the joiner: BILL-ACCOUNT-1 states `open_item_post_counter_plan` again
-Joined without a conflict in the text, one of the two would be lost in silence. If its migration runs after this one, its text belongs under the name `open_item_post_marked_plan`; if it runs before, the rename here carries it. In both cases the loop here then takes only the lines of the leg's own account: `AND coalesce(l->>'account',leg->>'accountId')=leg->>'accountId'` beside `l->>'role'=asset`. Without that line a bill with machines on two asset accounts is refused (`openItemPost.unbalanced`), never posted wrong. Run `asset-lines`, `asset-lines-taxed` and both controls on the joined tree.
+Joined without a conflict in the text, one of the two would be lost in silence. If its migration runs after this one, its text belongs under the name `open_item_post_marked_plan`; if it runs before, the rename here carries it. In both cases the loop here then takes only the lines of the leg's own account: `AND coalesce(l->>'account',leg->>'accountId')=leg->>'accountId'` beside `l->>'role'=asset`. Without that line a bill with machines on two asset accounts is refused (`openItemPost.unbalanced`), never posted wrong. Run `asset-lines`, `asset-lines-taxed` and both controls on the joined tree, and the review's joined test: 14,400.00 on 1500, 14,400.00 on 1510, 120.00 on 6050; payable 28,920.00; void to 0.00.
 
 ## Filed
 - ASSET-SPLIT-1, above.
 - The review of "Put asset in service" shows date, account and amount of the journal line, not the bill line: two equal machines read alike there. The ledger's page shows the line's ID under "Qualifier", as it shows a tax's.
+- From the review: a refused supplier credit names all machines of the bill, not the one of the line; the tax of each line is looked up line by line, slow on very long bills.
 - Freight that belongs to a machine is typed into the machine's own line; no part shares it out over asset lines.
 
 ## Test it yourself
