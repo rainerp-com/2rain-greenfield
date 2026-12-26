@@ -65,10 +65,11 @@ const SCOPE = `tenant_id = north_star_internal.trusted_tenant_id()
 
 class Tables {
   constructor(private readonly storage: StorageTargetPayloadV1) {}
+  /** Any type: what is booked, and what it links to, may be one that all
+   * companies share. */
   entity(entityId: string): Entity {
     const found = this.storage.entities.find((e) => e.entityId === entityId);
-    if (!found?.legalEntity)
-      throw new Error(`opened record storage is missing ${entityId}`);
+    if (!found) throw new Error(`opened record storage is missing ${entityId}`);
     return found;
   }
   relation(relationId: string) {
@@ -90,18 +91,19 @@ class Tables {
     if (!found) throw new Error(`opened record storage is missing ${id}`);
     return q(found.physicalName);
   }
-  /** One live record's cells as text, and its company. */
+  /** One live record's cells as text, and its company; null for a type that
+   * all companies share. */
   async row(
     client: PoolClient,
     entity: Entity,
     recordId: string,
     ids: readonly string[],
-  ): Promise<{ company: string; cells: (string | null)[] } | undefined> {
+  ): Promise<{ company: string | null; cells: (string | null)[] } | undefined> {
     const { rows } = await client.query<{
-      company: string;
+      company: string | null;
       cells: (string | null)[];
     }>(
-      `SELECT ${q(entity.legalEntity!.column)}::text AS company,
+      `SELECT ${entity.legalEntity ? q(entity.legalEntity.column) : 'NULL'}::text AS company,
               ARRAY[${ids.map((id) => `${this.column(entity, id)}::text`).join(',') || 'NULL'}]::text[] AS cells
          FROM north_star_module.${q(entity.physicalTableName)}
         WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1
@@ -608,7 +610,7 @@ async function linksOfOpened(
       pairs.map(({ from }) => from),
     ),
   );
-  if (!row) return null;
+  if (!row?.company) return null;
   const stands = await standsFor(client, storage, request, catalog);
   const booked = opens.links.some(({ to }) => to === 'booked')
     ? (await bookingState(client, catalog, request))?.live?.resourceId
@@ -804,7 +806,7 @@ async function sourceLines(
     `SELECT ARRAY[${lines.map.map(({ from: id }) => `${tables.column(entity, id)}::text`).join(',')}]::text[] AS cells
        FROM north_star_module.${q(entity.physicalTableName)}
       WHERE ${SCOPE} AND ${q(relation.relationColumn.physicalName)} = $1
-        AND ${q(entity.legalEntity!.column)} = $2::uuid
+        AND ${entity.legalEntity ? q(entity.legalEntity.column) : '$2::uuid'} = $2::uuid
         AND ${q(entity.archive.archivedAtColumn)} IS NULL
         ${lines.where ? `AND ${tables.column(entity, lines.where.fieldId)}::text = ANY($3::text[])` : ''}
       ORDER BY ${order} LIMIT ${String(OPENED_RECORD_LINE_CAP + 1)}`,
@@ -958,7 +960,9 @@ export async function planOpenedRecord(
         ...base,
         undo: { ...undo, operationId: request.exchange.record.undoOperationId },
       };
-    if (!row || (back.length && !second)) throw gone();
+    // The record of the step belongs to a company, by the compiler's rule.
+    if (!row?.company || (back.length && !second)) throw gone();
+    const { company } = row;
     const own = [...row.cells];
     const theirs = [...(second?.cells ?? [])];
     const cells = header.map((pair) => {
@@ -1002,19 +1006,12 @@ export async function planOpenedRecord(
       view: request.view,
       entityId: opens.entityId,
       relations: made.relations,
-      company: row.company,
+      company,
     });
     if (already) return { ...base, already: already.id };
     const copied =
       opens.lines &&
-      (await sourceLines(
-        client,
-        tables,
-        opens.lines,
-        from,
-        entities,
-        row.company,
-      ));
+      (await sourceLines(client, tables, opens.lines, from, entities, company));
     const lineEntity =
       opens.lines &&
       tables.entity(tables.relation(opens.lines.toRelationId).sourceEntityId);
@@ -1028,7 +1025,7 @@ export async function planOpenedRecord(
         operationId: createId,
         input: {
           recordId: openedId,
-          legalEntityId: row.company,
+          legalEntityId: company,
           ...made,
         },
       },
@@ -1042,7 +1039,7 @@ export async function planOpenedRecord(
                 });
                 return {
                   recordId: lineId(openedId, index),
-                  legalEntityId: row.company,
+                  legalEntityId: company,
                   relations: line.relations,
                   values: {
                     ...line.values,
@@ -1083,12 +1080,9 @@ export async function linkedBy(
   storage: StorageTargetPayloadV1,
   { relationId, recordIds }: Parameters<OpenedRecordHost['linked']>[0],
 ): ReturnType<OpenedRecordHost['linked']> {
-  const relation = new Tables(storage).relation(relationId);
-  // What is booked may be a type that all companies share.
-  const entity = storage.entities.find(
-    (one) => one.entityId === relation.sourceEntityId,
-  );
-  if (!entity) throw gone();
+  const tables = new Tables(storage);
+  const relation = tables.relation(relationId);
+  const entity = tables.entity(relation.sourceEntityId);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ id: string; linked: string | null }>(
       `SELECT ${q(entity.recordIdentity.column)}::text AS id,

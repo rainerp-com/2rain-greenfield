@@ -40,7 +40,13 @@ The record of an exchange is found by the request that made the exchange, never 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 @@GATES@@
 
+## Review
+Code review of e18a51c96 (`origin/claude/review-EXCHANGE-ASKS-1`): REVISE, one point. B1: with units of a type that all companies share and "written down", every exchange failed at the yes. Red first (`exchange-asks-shared`), then cured where it arose: `opened-records.ts` asks a company of the record of the step alone, never of what it books. That mends the older Return that opens a record too (GREEN-TAG-1).
+
 ## Filed
+- A followed exchange takes the row of the unit that goes out before that unit's diary, a Hold the diary first: the two at once can deadlock. One is rolled back, tried again, then told it is busy; no wrong data. Better: both diaries, in key order, before the company.
+- A type that is also the follow-up of a due rule: with one still open, the exchange points at that one and writes none.
+- A required text filled by the reason while no reason must be typed: a blank one refuses only at the yes.
 - PROOF-3's long run is taken over from fed57069a with the kind and the reason switched on, and its rows (6) and (7) turned round. Its company has no room for one more record type, so it writes no exchange down; `exchange-asks` has a company that does.
 - The assistant's text and schema changed, so two of the five pins of "customer B" in `company-rule-pins.json` were taken again; its release, targets, prompt and approver's text are the same to the byte.
 

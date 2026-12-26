@@ -239,3 +239,80 @@ export const ASKS_STEPS: readonly Step[] = [
   exchangeStep(ASKS),
   checked,
 ];
+
+export const RECEIPT = 'custom_receipt';
+/**
+ * The same without stock and checks, and the pumps are a type that all
+ * companies share. A Swap copies the name of the one that comes back, and so
+ * does the Receipt that a Return opens.
+ */
+export const SHARED_STEPS: readonly Step[] = [
+  ...PLAIN_STEPS.flatMap((step): Step[] => {
+    if (
+      [
+        'Hand over, Return and Exchange move the pump in stock',
+        'Stages in which a pump cannot be booked',
+        'Checks',
+      ].includes(step.name)
+    )
+      return [];
+    if (step === sizes)
+      return [
+        {
+          name: step.name,
+          draft: () =>
+            set([
+              {
+                kind: 'addRecordType',
+                label: 'Size',
+                companyOwnership: 'tenantShared',
+                fields: [named],
+              },
+              link(entity(PUMP), 'Size', entity(SIZE), false),
+            ]),
+        },
+      ];
+    if (step.name !== 'Pumps, with their stages') return [step];
+    return [
+      {
+        name: step.name,
+        draft: () => ({
+          kind: 'addRecordType',
+          label: 'Pumps',
+          companyOwnership: 'tenantShared',
+          fields: [named],
+        }),
+      },
+    ];
+  }),
+  {
+    name: 'What came back',
+    draft: () =>
+      set([
+        {
+          kind: 'addField',
+          entity: entity(SWAP),
+          field: { label: 'What', type: 'text' },
+        },
+        recordOf('Receipt', []),
+        link(entity(RECEIPT), 'Hire', entity(HIRE), false),
+        link(entity(RECEIPT), 'Pump', entity(PUMP), false),
+      ]),
+  },
+  exchangeStep({
+    ...ASKS,
+    writeDown: {
+      ...writeDown,
+      copies: [
+        ...writeDown.copies,
+        { to: field(`${SWAP}_what`), from: field(`${PUMP}_name`) },
+      ],
+    },
+  }),
+  opening({
+    from: HIRE,
+    action: /^Return/u,
+    opens: RECEIPT,
+    copies: { Name: 'Name of the Pumps' },
+  }),
+];

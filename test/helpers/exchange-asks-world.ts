@@ -37,6 +37,31 @@ export const wall = (instant: number) =>
     .replace(' ', 'T')
     .slice(0, 16);
 
+/** Reads the records of a type that link to one, as they are stored. */
+export function linkedRecords(w: Pick<ProofWorld, 'pool'>) {
+  const tables = new Map<string, string>();
+  return async (type: string, id: string) => {
+    if (!tables.size) {
+      const { rows } = await w.pool.query<{ entity: string; name: string }>(
+        `SELECT DISTINCT e->>'entityId' AS entity, e->>'physicalTableName' AS name
+           FROM platform.active_release_pointers p,
+             jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id, p.environment_id, p.release_id, 'storageTargetPayload')->'entities') e`,
+      );
+      for (const { entity: of, name } of rows) tables.set(of, name);
+    }
+    const { rows } = await w.pool.query<{ row: Record<string, unknown> }>(
+      `SELECT to_jsonb(f) AS row FROM north_star_module."${tables.get(entity(type))!}" f
+        WHERE f.archived_at IS NULL AND EXISTS
+          (SELECT FROM jsonb_each_text(to_jsonb(f)) c WHERE c.value = $1 AND c.key <> 'record_id')`,
+      [id],
+    );
+    return rows.map(({ row }) => ({
+      recordId: String(row.record_id),
+      cells: Object.values(row).map(String),
+    }));
+  };
+}
+
 export async function asksWorld(w: ProofWorld) {
   const { runtime } = w.app;
   const small = await w.create(SIZE, { name: 'Small' });
@@ -132,28 +157,7 @@ export async function asksWorld(w: ProofWorld) {
         return { done, input, read: follows?.sentences ?? [] };
       }),
     );
-  const tables = new Map<string, string>();
-  /** The records of a type that link to this one, as they are stored. */
-  const list = async (type: string, id: string) => {
-    if (!tables.size) {
-      const { rows } = await w.pool.query<{ entity: string; name: string }>(
-        `SELECT DISTINCT e->>'entityId' AS entity, e->>'physicalTableName' AS name
-           FROM platform.active_release_pointers p,
-             jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id, p.environment_id, p.release_id, 'storageTargetPayload')->'entities') e`,
-      );
-      for (const { entity: of, name } of rows) tables.set(of, name);
-    }
-    const { rows } = await w.pool.query<{ row: Record<string, unknown> }>(
-      `SELECT to_jsonb(f) AS row FROM north_star_module."${tables.get(entity(type))!}" f
-        WHERE f.archived_at IS NULL AND EXISTS
-          (SELECT FROM jsonb_each_text(to_jsonb(f)) c WHERE c.value = $1 AND c.key <> 'record_id')`,
-      [id],
-    );
-    return rows.map(({ row }) => ({
-      recordId: String(row.record_id),
-      cells: Object.values(row).map(String),
-    }));
-  };
+  const list = linkedRecords(w);
   const DAY_CELL = /^\d{4}-\d\d-\d\d$/u;
   /** The swaps of a hire, each with its stage, reason, pumps and trips. */
   const swaps = async (hire: string) =>
