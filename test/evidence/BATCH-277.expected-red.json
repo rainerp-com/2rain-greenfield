@@ -79,8 +79,8 @@
       "name": "b277-followed-customer",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Money: a customer that follows another link brings its prices to the lines.",
-      "original": "  const relinks = [relinked, ...(prepared?.startedLinks ?? [])];",
-      "replacement": "  const relinks = [relinked];",
+      "original": "    relinked,\n    ...(prepared?.links ?? []),\n  ])) {",
+      "replacement": "    relinked,\n  ])) {",
       "test": {
         "files": ["test/postgres/batch-277-item-fills.test.ts"]
       },
