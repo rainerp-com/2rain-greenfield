@@ -36,6 +36,11 @@
           "file": "test/postgres/asset-lines.test.ts",
           "name": "approved before and posted after: nothing posts, it is reviewed again",
           "expected": "another entry was posted than the one that was approved"
+        },
+        {
+          "file": "test/postgres/asset-lines.test.ts",
+          "name": "in another currency each machine is exact in its own cents",
+          "expected": "not each machine in its own cents"
         }
       ]
     },

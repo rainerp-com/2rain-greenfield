@@ -379,6 +379,44 @@ test(
         );
 
         await t.test(
+          'in another currency each machine is exact in its own cents',
+          async () => {
+            const owner = await company();
+            const made = await w.document('fee_note', owner, DAY, [
+              { amount: '10.01', role: 'fixed_asset' },
+              { amount: '20.02', role: 'fixed_asset' },
+            ]);
+            // The draft is in US dollars: the helper writes one currency only.
+            const [at] = await w.trusted<{ tbl: string; col: string }>([
+              [
+                `SELECT s->>'physicalTableName' AS tbl,c->>'physicalName' AS col FROM platform.active_release_pointers p,
+                   jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
+                     'northstar.compiler:projection-family.storage-target')->'entities') s, jsonb_array_elements(s->'columns') c
+                  WHERE (p.tenant_id,p.environment_id)=($1,$2) AND c->>'canonicalFieldId'='northstar.app:field.custom_fee_note_currency'`,
+                [...w.scope],
+              ],
+            ]);
+            await w.pool.query(
+              `UPDATE north_star_module."${at!.tbl}" SET "${at!.col}"='USD' WHERE record_id=$1`,
+              [made.recordId],
+            );
+            await made.issue('30.03');
+            const { rows } = await w.pool.query<{ leg: string }>(
+              `SELECT l.currency_code||' '||l.side||' '||l.amount AS leg FROM platform.ledger_entries x
+                 JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id) WHERE x.record_id=$1 ORDER BY 1`,
+              [made.recordId],
+            );
+            assert.deepEqual(
+              rows.map(({ leg }) => leg),
+              ['USD C 3003', 'USD D 1001', 'USD D 2002'],
+              'not each machine in its own cents',
+            );
+            await made.void();
+            assert.deepEqual(await w.books(owner), {});
+          },
+        );
+
+        await t.test(
           'one line for two machines stays one journal line of 28,800.00',
           async () => {
             const owner = await company();
