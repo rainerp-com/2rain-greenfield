@@ -97,7 +97,13 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
           return read?.status === 'ready' && read.totals;
         };
         const drafted = (amount: string) => [
-          { currency: 'CAD', invoiced: '0.00', draft: amount },
+          {
+            currency: 'CAD',
+            invoiced: '0.00',
+            draft: amount,
+            credited: '0.00',
+            booked: '0.00',
+          },
         ];
 
         mark('installed');
