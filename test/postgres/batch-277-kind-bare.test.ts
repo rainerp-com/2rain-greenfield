@@ -8,11 +8,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { LOST_WITHOUT_STOCK } from '../helpers/batch-277-kind-steps.js';
 import { kindYard } from '../helpers/kind-count-world.js';
 import { lostOfSeveral } from '../helpers/lost-of-several.js';
 import { at as wall } from '../helpers/lost-unit-world.js';
-import { at, withProofWorld } from '../helpers/proof-world.js';
+import { at, N, withProofWorld } from '../helpers/proof-world.js';
 import { PUMP, RULE, UNIT } from '../helpers/several-units-steps.js';
 
 test(
@@ -45,12 +47,38 @@ test(
       await w.clock(Date.now());
       await alder.unit.out(new Date(at(start)).toISOString());
       const free = () => y.free(...later);
+      /** How many of one machine, as the page that offers them reads it. */
+      const offered = async (pump: string) => {
+        const { records } = await w.world.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            w.world.runtime.queryGateway.invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: `${N}query.${PUMP}_availability`,
+              arguments: {
+                [`${N}parameter.${PUMP}_get_legal_entity_scope`]: COMPANY,
+                recordId: pump,
+                availability: {
+                  from: new Date(at(later[0])).toISOString(),
+                  until: new Date(at(later[1])).toISOString(),
+                },
+              },
+            } as never),
+        );
+        const answer = Object.values(records[0]!.values).find(
+          (one) =>
+            typeof one === 'object' && one !== null && 'resources' in one,
+        ) as unknown as { resources: { available: string }[] };
+        return Number(answer.resources[0]!.available);
+      };
+      assert.equal(await offered(lost), 1);
       assert.equal(await free(), 3);
       const birk = await y.lineOf('Birk', ...later);
 
       await t.test('lost: two are free, a good one is given', async () => {
         await l.report(alder.unit.line, wall(-1).slice(0, 10));
         assert.equal(await free(), 2);
+        assert.deepEqual([await offered(good), await offered(lost)], [1, 0]);
         assert.match(
           await birk.asks.hold('3', ...later),
           /booking\.classCapacityTaken/u,
@@ -58,7 +86,11 @@ test(
         assert.equal(await birk.asks.hold('2', ...later), 'succeeded');
         assert.equal(await birk.asks.confirm(), 'succeeded');
         assert.equal(await y.short(y.kind), null);
-        assert.notEqual(await birk.asks.choose(lost), 'succeeded');
+        assert.match(
+          await birk.asks.choose(lost),
+          /booking\.resourceBlocked/u,
+          'the lost one is never given',
+        );
         assert.equal(await birk.asks.choose(good), 'succeeded');
         assert.equal(await free(), 0);
       });

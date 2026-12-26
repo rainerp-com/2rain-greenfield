@@ -26,132 +26,143 @@ import { ORDER, PUMP } from '../helpers/several-units-steps.js';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 test(
-  'BATCH-277: asked for by kind, and what else moves the same things',
+  'BATCH-277: asked for by kind, the goods on the list and a transfer',
   { timeout: 900_000 },
   (t) =>
+    withProofWorld('batch-277-kind-places', LOST_AND_MOVED, async (w) => {
+      const y = await kindYard(w);
+      const { runtime } = w.app;
+      const { tenantId, environmentId } = runtime.identity;
+      const scope = { tenantId, environmentId };
+      await openDailyStock(w.pool, scope, ['pickList']);
+      await managerIsOwner({ app: w.app } as never, w.pool, scope);
+      const { dailyStock } = runtime;
+      const as = <T>(work: (view: never) => Promise<T>) =>
+        runtime.entry.run(manager, (view) => work(view as never));
+      assert.equal(
+        await as((view) =>
+          dailyStock.setPart(view, {
+            company: COMPANY,
+            part: 'pickList',
+            itemId: null,
+            on: true,
+          }),
+        ),
+        null,
+      );
+      assert.equal(
+        await as((view) =>
+          dailyStock.sheet.setSource(
+            view,
+            COMPANY,
+            {
+              entityId: entity(ORDER),
+              stages: [`${N}state.${ORDER}_agreed`],
+              dayField: null,
+              unitPlaces: {},
+            },
+            true,
+          ),
+        ),
+        null,
+      );
+      /** Goods on the list of the day: [what, how many, how many there]. */
+      const goods = async () => {
+        const read = await as((view) =>
+          dailyStock.sheet.sheet(view, COMPANY, {
+            from: FROM.slice(0, 10),
+            to: FROM.slice(0, 10),
+            undated: true,
+            place: null,
+          }),
+        );
+        assert.ok(!('withheld' in read), JSON.stringify(read));
+        return (read as PickSheetView).groups.flatMap((group) =>
+          group.items.map((item) => [item.what, item.needed, item.there]),
+        );
+      };
+
+      const sale = await y.order(await w.party('Sale'));
+      await w.create(
+        LOSS,
+        {
+          line_number: '1',
+          what: 'One pump',
+          quantity: '1',
+          unit: 'EA',
+          charge: '10',
+        },
+        { parent: sale.id, product: y.item, location: y.depot },
+      );
+      await sale.move('agree');
+      const alder = await y.lineOf('Alder');
+
+      await t.test('the list of the day says so at the item', async () => {
+        const [[before, needed, there]] = (await goods()) as [string[]];
+        assert.doesNotMatch(before!, /asked for by kind/u);
+        assert.deepEqual([needed, there], ['1', '3']);
+        assert.equal(await alder.asks.hold('3'), 'succeeded');
+        assert.equal(await alder.asks.confirm(), 'succeeded');
+        assert.deepEqual(await goods(), [
+          [
+            `${before!}, some are asked for by kind, so Take may be refused`,
+            '1',
+            '3',
+          ],
+        ]);
+      });
+
+      await t.test('a transfer is refused, and says why', async () => {
+        const said = await y.slip('1');
+        assert.match(
+          said,
+          /asks for things of this kind without saying which ones/u,
+        );
+        assert.equal(await y.pieces(), '3/0');
+        assert.equal(await y.short(y.kind), null);
+      });
+    }),
+);
+
+test(
+  'BATCH-277: a machine given to another shop, and who is short',
+  { timeout: 900_000 },
+  () =>
     withProofWorld(
-      'batch-277-kind-places',
+      'batch-277-kind-shops',
       [...LOST_AND_MOVED, ...SHOPS],
       async (w) => {
         const y = await kindYard(w);
         const [p1, p2] = y.pumps as [string, string, string];
         for (const pump of y.pumps) await w.edit(PUMP, pump, { shop: 'North' });
-        const { runtime } = w.app;
-        const { tenantId, environmentId } = runtime.identity;
-        const scope = { tenantId, environmentId };
-        await openDailyStock(w.pool, scope, ['pickList']);
-        await managerIsOwner({ app: w.app } as never, w.pool, scope);
-        const { dailyStock } = runtime;
-        const as = <T>(work: (view: never) => Promise<T>) =>
-          runtime.entry.run(manager, (view) => work(view as never));
-        assert.equal(
-          await as((view) =>
-            dailyStock.setPart(view, {
-              company: COMPANY,
-              part: 'pickList',
-              itemId: null,
-              on: true,
-            }),
-          ),
-          null,
-        );
-        assert.equal(
-          await as((view) =>
-            dailyStock.sheet.setSource(
-              view,
-              COMPANY,
-              {
-                entityId: entity(ORDER),
-                stages: [`${N}state.${ORDER}_agreed`],
-                dayField: null,
-                unitPlaces: {},
-              },
-              true,
-            ),
-          ),
-          null,
-        );
-        /** Goods on the list of the day: [what, how many, how many there]. */
-        const goods = async () => {
-          const read = await as((view) =>
-            dailyStock.sheet.sheet(view, COMPANY, {
-              from: FROM.slice(0, 10),
-              to: FROM.slice(0, 10),
-              undated: true,
-              place: null,
-            }),
-          );
-          assert.ok(!('withheld' in read), JSON.stringify(read));
-          return (read as PickSheetView).groups.flatMap((group) =>
-            group.items.map((item) => [item.what, item.needed, item.there]),
-          );
-        };
-
-        const sale = await y.order(await w.party('Sale'));
-        await w.create(
-          LOSS,
-          {
-            line_number: '1',
-            what: 'One pump',
-            quantity: '1',
-            unit: 'EA',
-            charge: '10',
-          },
-          { parent: sale.id, product: y.item, location: y.depot },
-        );
-        await sale.move('agree');
         const alder = await y.lineOf('Alder', FROM, TO, 'North');
-
-        await t.test('the list of the day says so at the item', async () => {
-          const [[before, needed, there]] = (await goods()) as [string[]];
-          assert.doesNotMatch(before!, /asked for by kind/u);
-          assert.deepEqual([needed, there], ['1', '3']);
-          assert.equal(await alder.asks.hold('3'), 'succeeded');
-          assert.equal(await alder.asks.confirm(), 'succeeded');
-          assert.deepEqual(await goods(), [
-            [
-              `${before!}, some are asked for by kind, so Take may be refused`,
-              '1',
-              '3',
-            ],
-          ]);
+        assert.equal(await alder.asks.hold('2'), 'succeeded');
+        assert.equal(await alder.asks.confirm(), 'succeeded');
+        // One is free: it goes to the South in the books, then on its record.
+        assert.equal(await y.free(FROM, TO, undefined, alder.unit.line), 1);
+        const yard = await w.create('location', {
+          code: 'SOUTH',
+          name: 'South yard',
+          type: `${N}option.warehouse`,
         });
-
-        await t.test('a transfer is refused, and says why', async () => {
-          const said = await y.slip('1');
-          assert.match(
-            said,
-            /asks for things of this kind without saying which ones/u,
-          );
-          assert.equal(await y.pieces(), '3/0');
-          assert.equal(await y.short(y.kind), null);
-        });
-
-        await t.test(
-          'kept elsewhere: made, and who is short named',
-          async () => {
-            assert.equal(await alder.asks.count('2'), 'succeeded');
-            // One is free: it goes to the South in the books, then on its record.
-            const yard = await w.create('location', {
-              code: 'SOUTH',
-              name: 'South yard',
-              type: `${N}option.warehouse`,
-            });
-            assert.equal(await y.free(FROM, TO, undefined, alder.unit.line), 1);
-            await transfer(w, y, yard);
-            for (const pump of [p2, p1]) {
-              await w.press(`${PUMP}_kept_at_change_place`, {
-                ...(await w.onRecord(PUMP, pump)),
-                target: yard,
-              });
-              await w.edit(PUMP, pump, { shop: 'South' });
-            }
-            const short = await y.short(y.kind);
-            assert.deepEqual(
-              short?.lines.map((one) => [one.by.recordId, one.missing]),
-              [[alder.unit.line, 1]],
-            );
-          },
+        await transfer(w, y, yard);
+        const south = async (pump: string) => {
+          await w.press(`${PUMP}_kept_at_change_place`, {
+            ...(await w.onRecord(PUMP, pump)),
+            target: yard,
+          });
+          await w.edit(PUMP, pump, { shop: 'South' });
+        };
+        await south(p2);
+        assert.equal(await y.short(y.kind), null);
+        // A second one, which the hire needs: made, and the hire is named.
+        await south(p1);
+        assert.deepEqual(
+          (await y.short(y.kind))?.lines.map((one) => [
+            one.by.recordId,
+            one.missing,
+          ]),
+          [[alder.unit.line, 1]],
         );
       },
     ),

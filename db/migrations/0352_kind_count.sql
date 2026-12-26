@@ -798,6 +798,8 @@ DECLARE
       answers:=answers||jsonb_build_array(flag||north_star_internal.booking_class_answer(d,as_of,from_time,until_time,wanted,blocked_units,blocked));
       has_class:=true; CONTINUE; END IF;
     conflict:=blocked AND north_star_internal.booking_block_conflict(ARRAY[d.resource_key],as_of,horizon);
+    -- LOST-UNIT-2: one of a kind that is lost is not offered, whatever its record says.
+    blocked:=blocked OR by_kind AND north_star_internal.booking_unit_lost(d.resource_key);
     IF block_feature THEN flag:=flag||jsonb_build_object('conflict',conflict); END IF;
     WITH demand AS MATERIALIZED (
       SELECT CASE WHEN c.state='inUse' AND upper(c.occupied_interval)<=as_of THEN tstzrange(lower(c.occupied_interval),NULL,'[)')
@@ -1117,6 +1119,8 @@ DECLARE
       -- Its stage, its days off and times out of service are asked as of a Hold by name (0293, 0197).
       IF EXISTS (SELECT FROM north_star_internal.booking_member_arrivals(t,e,north_star_internal.booking_kind_of(class_diary.resource_key),ARRAY[unit_diary.resource_key]) x
         WHERE x.arrives>greatest(lower(prior_fact.occupied_interval),decision)) THEN RAISE EXCEPTION 'booking.kindNotArrived'; END IF;
+      -- LOST-UNIT-2: nobody is promised one that is lost.
+      IF north_star_internal.booking_unit_lost(unit_diary.resource_key) THEN RAISE EXCEPTION 'booking.resourceBlocked'; END IF;
       blocked_units:=north_star_internal.booking_blocked_members(t,e,r,ARRAY[class_diary.resource_key]);
       prior_answers:=north_star_internal.booking_class_before(ARRAY[class_diary.resource_key],decision,prior_fact.occupied_interval,blocked_units);
       -- One less is asked for before one more is booked by name: the count never sees both.
