@@ -57,6 +57,34 @@ const ref = (value: unknown) => String((value as Row | undefined)?.targetId);
 const active = (row: Row) => row.lifecycle !== 'retired';
 const own = (id: string) => /:(?:entity|field)\.custom_/u.test(id);
 
+/**
+ * What each link is called. A record type shows its first links only, and the
+ * words of a further one stand on no page: then they are read from its ID, so
+ * that two links to one record type are told apart.
+ */
+export function linkNames(def: Row): (relationId: string) => string {
+  const shown = relationLabels(def);
+  const relations = new Map(
+    rows(def, 'relations').map((r) => [String(r.relationId), r] as const),
+  );
+  return (relationId) => {
+    const label = shown(relationId);
+    const row = relations.get(relationId);
+    const target = rows(def, 'entities').find(
+      (e) => e.entityId === ref(row?.targetEntity),
+    )?.label;
+    if (!row || label !== target) return label;
+    const local = ref(row.sourceEntity).split(':entity.')[1] ?? '';
+    const own = (relationId.split(':relation.')[1] ?? '')
+      .replace(/^custom_/u, '')
+      .replace(`${local.replace(/^custom_/u, '')}_`, '');
+    const words = own.replaceAll('_', ' ');
+    return own && words !== label.toLowerCase()
+      ? `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+      : label;
+  };
+}
+
 /** In place of a link: the record itself. */
 export const THIS_RECORD = 'this';
 
@@ -284,7 +312,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
   const parentsOf = Map.groupBy(parents, (r) => ref(r.sourceEntity));
   const uses = linkUses(def);
   const written = writtenFields(def);
-  const nameOfLink = relationLabels(def);
+  const nameOfLink = linkNames(def);
   const invoiced = invoicedTypes(def);
   const byType = Map.groupBy(rows(def, 'fields').filter(active), (f) =>
     ref(f.entity),
@@ -560,7 +588,7 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
   const isLink = (def: Row, id: string) =>
     rows(def, 'relations').some(({ relationId }) => relationId === id);
   const nameOf = (def: Row, id: string) =>
-    isLink(def, id) ? relationLabels(def)(id) : label(def, 'fields', id);
+    isLink(def, id) ? linkNames(def)(id) : label(def, 'fields', id);
   for (const [fieldId, rule] of after) {
     const old = before.get(fieldId);
     if (old && JSON.stringify(old) === JSON.stringify(rule)) continue;

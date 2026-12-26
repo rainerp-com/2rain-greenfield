@@ -3,8 +3,11 @@ import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
 import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
-import { relationLabels } from '../relation-labels.js';
-import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
+import {
+  linkNames,
+  startingKindOf,
+  THIS_RECORD,
+} from '../starting-value-offers.js';
 import {
   type Json,
   type Outcome,
@@ -64,7 +67,7 @@ export function applyStartingValue(
     return fail(
       'Choose a field or a link of a record type you built, or one you added to a built-in record type.',
     );
-  const nameOfLink = relationLabels(authored);
+  const nameOfLink = linkNames(authored);
   const label = field ? String(field.label) : nameOfLink(patch.fieldId);
   const all = (authored.resolvedValues ?? []) as Json[];
   const known = all.findIndex(

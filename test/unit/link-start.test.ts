@@ -591,3 +591,92 @@ test('what the evidence says decides who chose it, and names no record', () => {
   assert.ok(!samePlaceValue({ a: 1 }, { a: 2 }));
   assert.ok(!samePlaceValue({ a: 1 }, null));
 });
+
+test('the assistant makes the same rule from one sentence, a suggestion included', async () => {
+  const draft = async (design: Json, sentence: string, wanted: Json) => {
+    const targets = customization.customizationTargets(normal(design) as never);
+    const offers = customization.changeKindOffers(startingValueKind, targets);
+    const offer = offers.find(
+      (one) => (one as { fieldId: string }).fieldId === wanted.fieldId,
+    );
+    assert.ok(offer, 'the form offers it');
+    const {
+      kind: _kind,
+      entity: _entity,
+      fieldId: _field,
+      ...typedIn
+    } = wanted;
+    void [_kind, _entity, _field];
+    const input = customization.changeKindFormInput(
+      startingValueKind,
+      offer,
+      typedIn as Record<string, string>,
+    );
+    assert.deepEqual(input, wanted);
+    const [built] = customization.changeKindMembers(
+      startingValueKind,
+      input,
+      targets,
+    );
+    const answers = [
+      {
+        name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        input: { kinds: ['declareStartingValue'] },
+      },
+      { name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
+    ];
+    let turn = 0;
+    const model: customization.DraftingModel = {
+      modelId: 'link-start',
+      next() {
+        const answer = answers[turn];
+        turn += 1;
+        return Promise.resolve({
+          text: answer ? '' : 'no tool',
+          toolCalls: answer ? [{ id: `c${String(turn)}`, ...answer }] : [],
+        });
+      },
+    };
+    const result = await customization.draftPatchFromRequest(
+      model,
+      sentence,
+      targets,
+      { maximumRepairs: 0 },
+    );
+    assert.ok(
+      'status' in result && result.status === 'parsed',
+      JSON.stringify(result).slice(0, 400),
+    );
+    assert.deepEqual(result.patch, built);
+  };
+  await draft(
+    authored(),
+    'A contract gets the salesperson of its customer',
+    salesRule,
+  );
+  await draft(
+    authored(),
+    'The lead of a job is the salesperson of its customer, otherwise the keyholder of the site, otherwise the salesperson of the owner of the site',
+    leadRule,
+  );
+  await draft(
+    authored(),
+    'Suggest the salesperson of the customer as the lead of a job, but let a person save it',
+    { ...leadRule, suggest: 'yes' },
+  );
+});
+
+test('two further links to one record type keep their own names', () => {
+  const more = changeSet(
+    ['First help', 'Second help'].map((label) =>
+      link(CONTRACTS, PEOPLE, label),
+    ),
+  );
+  const labels = startingValueOffers(authored(more))
+    .map(({ label }) => label)
+    .filter((label) => /help of Contracts/u.test(label));
+  assert.deepEqual(labels, [
+    'First help of Contracts',
+    'Second help of Contracts',
+  ]);
+});

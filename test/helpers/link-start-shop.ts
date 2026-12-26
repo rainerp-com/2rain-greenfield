@@ -39,7 +39,7 @@ interface StoragePlan {
   }[];
 }
 export const N = 'northstar.app:';
-const SHARED = ['party', PEOPLE];
+const SHARED = ['party', PEOPLE, 'custom_depots'];
 /** The links of a contract and of a job that an action changes. */
 const SETS = [
   [CONTRACTS, 'customer'],

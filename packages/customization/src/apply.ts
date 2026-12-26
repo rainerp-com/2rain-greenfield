@@ -1,5 +1,5 @@
+import { linkNames } from './starting-value-offers.js';
 import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
-import { relationLabels } from './relation-labels.js';
 import {
   pricesTellingCosts,
   roleReadsProblem,
@@ -435,7 +435,7 @@ export function applyCustomizationPatches(
     // something, whichever came last. Both ways out are named.
     const decides = recorded
       ? null
-      : startedLinkProblem(authored, relationLabels(authored));
+      : startedLinkProblem(authored, linkNames(authored));
     if (decides)
       return Object.freeze({
         status: 'refused' as const,

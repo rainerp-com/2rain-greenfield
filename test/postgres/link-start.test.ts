@@ -1,3 +1,4 @@
+// postgres-suite: postgres-619 (estimate 220 s)
 /**
  * LINK-START-1 on PostgreSQL: a link, a choice, a text, an address, a date
  * with a time and a currency start from linked records; what a person chose
@@ -12,11 +13,14 @@ import {
   changeSet,
   CONTRACTS,
   EVERY_LOCAL,
+  entity,
   field,
   fromSite,
   JOBS,
   leadRule,
+  link,
   PEOPLE,
+  relation,
   SALESPERSON,
   salesRule,
   SITES,
@@ -25,9 +29,67 @@ import { openLinkStartShop } from '../helpers/link-start-shop.js';
 
 const OF_CUSTOMER = 'Salesperson of Customer';
 let shared: ReturnType<typeof openLinkStartShop> | undefined;
+/** A depot of the customer, and what it asks for a delivery: the depot of a
+ * contract starts from its customer, the charge from that depot. The customer,
+ * a built-in type, has a field of its own that starts from its depot. */
+const DEPOTS = 'custom_depots';
+const cad = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'fixed', code: 'CAD' },
+});
+const DEPOT_STEPS = [
+  changeSet([
+    {
+      kind: 'addRecordType',
+      label: 'Depots',
+      companyOwnership: 'tenantShared',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Phone', type: 'text' },
+        cad('Delivery charge'),
+      ],
+    },
+    link('party', DEPOTS, 'Depot'),
+    link(CONTRACTS, DEPOTS, 'Depot'),
+    link(CONTRACTS, PEOPLE, 'Stand in'),
+    {
+      kind: 'addField',
+      entity: entity(CONTRACTS),
+      field: cad('Delivery charge'),
+    },
+  ]),
+  changeSet([
+    {
+      kind: 'declareStartingValue',
+      entity: entity(CONTRACTS),
+      fieldId: field(`${CONTRACTS}_delivery_charge`),
+      from: `${relation(`${CONTRACTS}_depot`)} ${field(`${DEPOTS}_delivery_charge`)}`,
+      otherwiseAmount: '95.00',
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(CONTRACTS),
+      fieldId: relation(`${CONTRACTS}_depot`),
+      from: `${relation(`${CONTRACTS}_customer`)} ${relation('custom_party_depot')}`,
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity('party'),
+      fieldId: field('custom_party_phone_at_night'),
+      from: `${relation('custom_party_depot')} ${field(`${DEPOTS}_phone`)}`,
+    },
+    {
+      ...salesRule,
+      fieldId: relation(`${CONTRACTS}_stand_in`),
+      suggest: 'yes',
+    },
+  ]),
+];
 const shop = () =>
   (shared ??= openLinkStartShop('link-start', [
     changeSet([salesRule, leadRule, ...EVERY_LOCAL.map(fromSite)]),
+    ...DEPOT_STEPS,
   ]));
 
 test('a contract gets the salesperson of its customer, or says why not', async () => {
@@ -284,4 +346,79 @@ test('an old record gets nothing at an unrelated edit, an emptied one stays empt
   await s.relink(CONTRACTS, full, 'site', await s.site(SITE_VALUES));
   assert.equal(await at(full, 'access_note'), 'Mine');
   assert.equal(await at(full, 'terms'), null);
+});
+
+test('a changed customer changes the depot, and the depot its delivery charge, in one save', async () => {
+  const s = await shop();
+  const depot = (name: string, charge: string) =>
+    s.create(DEPOTS, { name, phone: `${name} 555`, delivery_charge: charge });
+  const [north, south] = [
+    await depot('North', '85'),
+    await depot('South', '60'),
+  ];
+  let at = 0;
+  const customer = (of: string) =>
+    s.create(
+      'party',
+      { number: `L-D${String((at += 1))}`, name: 'Delivered' },
+      { custom_party_depot: of },
+    );
+  const [a, b] = [await customer(north), await customer(south)];
+  const charge = async (id: string) => {
+    const { values } = await s.read(CONTRACTS, id);
+    return [
+      Number(values[field(`${CONTRACTS}_delivery_charge`)]),
+      values[field(`${CONTRACTS}_delivery_charge_comes_from`)],
+    ];
+  };
+  const contract = await s.create(CONTRACTS, {}, { customer: a });
+  assert.deepEqual(await charge(contract), [85, 'Delivery charge of Depot']);
+  await s.relink(CONTRACTS, contract, 'customer', b);
+  assert.equal((await s.linkOf(CONTRACTS, contract, 'depot'))[0], south);
+  assert.deepEqual(await charge(contract), [60, 'Delivery charge of Depot']);
+  // A typed charge stays while the depot follows.
+  const typed = await s.create(
+    CONTRACTS,
+    { delivery_charge: '70' },
+    { customer: a },
+  );
+  await s.relink(CONTRACTS, typed, 'customer', b);
+  assert.equal((await s.linkOf(CONTRACTS, typed, 'depot'))[0], south);
+  assert.equal((await charge(typed))[0], 70);
+  // Where there is none: the set amount.
+  await s.relink(CONTRACTS, contract, 'customer', null);
+  assert.deepEqual(await charge(contract), [95, 'Set amount']);
+});
+
+test('an own field of a built-in type starts too', async () => {
+  const s = await shop();
+  const depot = await s.create(DEPOTS, { phone: '555 0100' });
+  const id = await s.create(
+    'party',
+    { number: 'L-NIGHT', name: 'Night' },
+    { custom_party_depot: depot },
+  );
+  const { values } = await s.read('party', id);
+  assert.equal(values[field('custom_party_phone_at_night')], '555 0100');
+});
+
+test('what is only suggested is filled in by nobody, and says so', async () => {
+  const s = await shop();
+  const [ida, kim] = [await s.person('Ida'), await s.person('Kim')];
+  const sold = await s.customer(ida);
+  const bare = await s.create(CONTRACTS, {}, { customer: sold });
+  assert.deepEqual(await s.linkOf(CONTRACTS, bare, 'stand_in'), [
+    null,
+    'Not filled in: a person chooses this on the form',
+  ]);
+  const chosen = await s.create(
+    CONTRACTS,
+    {},
+    { customer: sold, stand_in: kim },
+  );
+  await s.relink(CONTRACTS, chosen, 'customer', await s.customer(ida));
+  assert.deepEqual(await s.linkOf(CONTRACTS, chosen, 'stand_in'), [
+    kim,
+    'Chosen by a person',
+  ]);
 });

@@ -1,0 +1,16 @@
+{
+  "packet": "LINK-START-1",
+  "rationale": {
+    "unobserved": "LINK-START-1 adds optional members to a value that starts from a record: `through`, `next`, `suggest`, and a rule without `referenceValueFieldId`. They are written only by declareStartingValue for a field or link an owner added; no coverage sample binds one. test/unit/link-start.test.ts covers the members, their refusals, the binder and the closed uses of a link in two trades; test/postgres/link-start.test.ts, link-start-rights.test.ts and link-start-clicks.test.ts run them on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues[].names.next.$presence",
+    "authoredLanguage:$.resolvedValues[].next.$presence",
+    "authoredLanguage:$.resolvedValues[].next[].through.$presence",
+    "authoredLanguage:$.resolvedValues[].otherwise.through.$presence",
+    "authoredLanguage:$.resolvedValues[].referenceValueFieldId.$presence",
+    "authoredLanguage:$.resolvedValues[].suggest",
+    "authoredLanguage:$.resolvedValues[].suggest.$presence",
+    "authoredLanguage:$.resolvedValues[].through.$presence"
+  ]
+}

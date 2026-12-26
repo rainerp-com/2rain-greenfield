@@ -145,6 +145,7 @@ export const reachabilityProducers = [
     'test/unit/declare-due-terms-customize.test.ts',
     'test/unit/proof3-refusals.test.ts',
     'test/unit/price-days.test.ts',
+    'test/unit/link-start.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',

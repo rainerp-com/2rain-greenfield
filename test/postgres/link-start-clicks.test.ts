@@ -1,3 +1,4 @@
+// postgres-suite: postgres-618 (estimate 200 s)
 /**
  * LINK-START-1 clicked in a real browser, for two trades. A hire contract gets
  * the salesperson of its customer: the owner says so in Customize, reads what
