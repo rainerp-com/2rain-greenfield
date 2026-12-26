@@ -1,3 +1,32 @@
+Verdict: ACCEPT
+c3370c9b903044b01d4d0071a2f54e4a7f790ccc
+
+Second read: `git diff a7fc7b6fd c3370c9b9` against B1 and the seven rulings of 82dae63b4. By reading only; no test was run. B1 is cured, all seven rulings are in the code, and nothing blocks.
+
+- **B1.** The read of the changes answers "unreadable" for both kinds of lineage error. The panel then says the steps cannot be shown, the page keeps the refusal, the changes and Roll back, and a post is refused in words. Both states of the first read are now opened as a page: the refused upgrade (`customization-boot-and-record-upgrade`) and the lineage with a cycle (`customization-upgrade-suite`).
+- **Ruling 1, a step beside others.** An older step is recognised only by what its change says of the record types it made, so the returns of the sales orders no longer hide Purchase orders. Eight combinations are tested, that pair among them. One change for each step, as older companies have it, reads as before, also in the signed-in Builder.
+- **Ruling 2, own stages.** Stages the company chose stay to the letter, and so does the stage its lines wait from. Where it chose none, goods are taken at every stage but Draft, Closed and Cancelled, and the step says so. Its own action that ends an order lets the stock go.
+- **Ruling 3, own approval on Open.** It stays. Nothing is held or taken before it, by the platform's own exact comparison. "Open over the limit" is refused beside it, with the reason and what to do: no way round an approval is made.
+- **Ruling 4, every starter.** Each stands with its own steps and its own form, and the post names which one. The second one is data only, with its own paper and its own names for goods sent back. A number prefix that an invoice, payment or credit type of the company already uses is refused in words.
+- **Ruling 5.** What a step would add is worked out once for all waiting drafts.
+- **Ruling 6, by hand.** The credit of 10.00 is paid back: its balance 0.00, bank 60.00, nothing left on receivables, a second refund refused. 60.00 + 32.50 + 5.00 + 12.50 = 110.00 against 60.00 + 50.00. A person who loses the right between review and yes is refused, the order stays a draft and the button is gone. A step rolled back leaves the others live and stands under Changes.
+- **Ruling 7.** The control on the approval now fails on the approval itself. The one on the second way names the platform's refusal it stops at, and its claim says so.
+
+**Still owed before the status changes (record, not code):** the record was not touched since the first read. It lacks the time from the first to the last step, the design's size after 21 steps against 7,667,712 bytes (a test prints it), and the gates with their counts, the new and changed PostgreSQL files and the five controls among them.
+
+**Tests still owed (none blocks):** a company that never chose where goods are taken and has a stage of its own BEFORE Open. `hold-stock` would then take goods there with nothing held; the platform refuses that, so no stock goes wrong, but no test shows that the sentence tells the person to choose the stages first.
+
+**Filed**
+- `readWorkflowBundle` throws a plain error for a recorded workflow whose stored body is damaged or no longer parses; `#startersNow` lets that through, and the page would fail as in B1. Only a damaged store or a changed format leads there. Smallest cure: read the changes for the panel without their workflow bodies.
+- `left ??=` (`starter.ts`, `partsProgress`) works a refused step out again for every waiting draft, because "nothing" is null as well; compare with undefined.
+- The test of ruling 5 compares measured times (`one * 4 + 500` ms) and may fail on a busy machine; counting the calls would not.
+- Two starters whose first steps have the same links and labels (for example the same purchase orders) read each other's record type as their own.
+- Open from the first read: "Change" for purchase orders does not exist and the table does not say so; papers and sentences keep the starter's names after a rename; "Open over the limit" and "Change" count as there by their label; a raw schema text can reach the person.
+
+---
+
+# First read (a7fc7b6fd5, kept as it was; its verdict was REVISE)
+
 Verdict: REVISE
 a7fc7b6fd50279f6af488972af2b441f8c166141
 
