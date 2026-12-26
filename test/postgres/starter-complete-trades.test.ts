@@ -4,14 +4,14 @@
  * under its own names, installed already. It does what the first journey does
  * and the rest: a change with an approval, an order let through over the
  * limit, goods back to the supplier with the credit, an order from the buying
- * list and a paper. Then who may use the starter, and a step sent twice.
+ * list and a paper.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { said, starterForm } from '../helpers/starter-complete-clicks.js';
+import { said } from '../helpers/starter-complete-clicks.js';
 import { REPAIR_SHOP } from '../helpers/starter-repair-shop.js';
 import { company, takeAll } from '../helpers/starter-rounds.js';
 import {
@@ -40,7 +40,7 @@ const compiled = installableRelease(
   shop.changes.map(({ change }) => change as CustomizationPatch),
 );
 
-test('a repair shop works on every step, and only an author gets the starter', async (t) => {
+test('a repair shop works on every step under its own names', async (t) => {
   await withStarterWorld(
     'starter-trades',
     async ({ app, person, pool, principal }) => {
@@ -182,7 +182,7 @@ test('a repair shop works on every step, and only an author gets the starter', a
           await o.press('Save');
           await o.sidebar('Buying worklist');
           await o.press('Order from this list');
-          await o.tick('Order Seal kit');
+          await page.getByLabel('Order Seal kit', { exact: true }).check();
           await o.press('Read the orders');
           const read = await o.text();
           assert.match(read, /Supplier A/u);
@@ -207,75 +207,6 @@ test('a repair shop works on every step, and only an author gets the starter', a
         }
       });
       o.assertClean('while the shop worked');
-
-      await t.test('a step sent twice makes one change', async () => {
-        const patches = async () =>
-          (
-            await pool.query<{ patch: string }>(
-              'SELECT patch_id::text AS patch FROM platform.customization_patches',
-            )
-          ).rows.map(({ patch }) => patch);
-        assert.deepEqual(await patches(), []);
-        for (let press = 0; press < 2; press++) {
-          await page.goto(`${app.baseUrl}/?customize`);
-          const form = starterForm(page);
-          if (press === 0) {
-            for (const box of await form
-              .locator('input[type="checkbox"]:checked')
-              .all())
-              if ((await box.getAttribute('name')) !== 'step:purchase-orders')
-                await box.uncheck();
-          } else {
-            // Drafted already, so the page offers it no more: posted again.
-            assert.equal(
-              await form.locator('input[name="step:purchase-orders"]').count(),
-              0,
-            );
-            const again = await page.request.post(`${app.baseUrl}/?customize`, {
-              form: {
-                action: 'starter',
-                'step:purchase-orders': 'yes',
-                'name:purchase-orders': 'Purchase orders',
-              },
-              headers: { origin: app.baseUrl },
-              timeout: 120_000,
-            });
-            assert.equal(again.status(), 200);
-            continue;
-          }
-          await page
-            .getByRole('button', { name: 'Review these steps' })
-            .click({ timeout: 120_000 });
-          await page.waitForLoadState('load');
-          assert.match(
-            await said(page),
-            /This change is one step of the starter app/u,
-          );
-        }
-        assert.equal((await patches()).length, 1);
-      });
-
-      await t.test(
-        'without the right to customize there is no starter',
-        async () => {
-          const taken = await pool.query(
-            `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
-            WHERE permission_id='northstar.runtime:permission.customize_author' AND revoked_at IS NULL`,
-          );
-          assert.ok(taken.rowCount, 'nobody held the right');
-          await page.goto(`${app.baseUrl}/?customize`);
-          assert.equal(await page.locator('[data-starter]').count(), 0);
-          const direct = await page.request.post(`${app.baseUrl}/?customize`, {
-            form: { action: 'starter', 'step:sales-orders': 'yes' },
-            headers: { origin: app.baseUrl },
-          });
-          assert.equal(direct.status(), 422);
-          assert.match(
-            await direct.text(),
-            /There is no starter app here for you\./u,
-          );
-        },
-      );
     },
     compiled,
   );

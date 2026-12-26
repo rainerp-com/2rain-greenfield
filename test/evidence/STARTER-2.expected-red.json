@@ -34,7 +34,7 @@
         {
           "file": "test/unit/starter-complete-orders.test.ts",
           "name": "hold, change and over the limit fit together in every order they are taken",
-          "expected": ""
+          "expected": "hold-stock,approve-changes,over-limit"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/starter-complete-orders.test.ts",
           "name": "hold, change and over the limit fit together in every order they are taken",
-          "expected": ""
+          "expected": "hold-stock,approve-changes,over-limit"
         }
       ]
     },
@@ -71,6 +71,24 @@
           "file": "test/unit/starter-complete.test.ts",
           "name": "a draft that waits is shown on its steps, and a renamed credit note is known",
           "expected": "Customer payments"
+        }
+      ]
+    },
+    {
+      "name": "starter2-author-only",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Only a person who may customize sees the starter on the Customize page or drafts its steps. Were the right not asked, the panel stands there for everybody who opens the address.",
+      "original": "    if (!(await this.#permissionRoles(context)).length) return null;\n    const active",
+      "replacement": "    const active",
+      "test": {
+        "files": ["test/postgres/starter-complete-rights.test.ts"],
+        "namePattern": "a starter step sent twice is one change, and nobody without the right to customize sees or sends one"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starter-complete-rights.test.ts",
+          "name": "a starter step sent twice is one change, and nobody without the right to customize sees or sends one",
+          "expected": "the starter stands there without the right"
         }
       ]
     }
