@@ -13756,11 +13756,21 @@ async function requireFormulaValidation(
           )
         : null;
     // ROLE-LINE-1: what this person may not see is no fault of what they typed.
+    // A move that waits for a record of one company keeps the owner's words (X3).
     const kept =
       first.code === 'MODULE_VALIDATION_OPERAND_UNREADABLE'
         ? bindings
             .find(({ rule }) => rule.ruleId === first.ruleId)
-            ?.paths?.find((path) => unseen.has(ruleField(path)))
+            ?.paths?.find(
+              (path) =>
+                unseen.has(ruleField(path)) &&
+                !(
+                  transitionGuard &&
+                  legalEntityReadScopeRequirement(
+                    requiredEntity(storage, path.targetEntityId),
+                  )
+                ),
+            )
         : undefined;
     const notSeen =
       kept &&
