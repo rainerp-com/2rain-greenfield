@@ -36,8 +36,8 @@
       "name": "jg-hidden-price-not-copied",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "At the press the policy is asked which amounts this person may not see, and those are neither copied nor told.",
-      "original": "        return amounts.length\n          ? fieldsHiddenFromRoles",
-      "replacement": "        return amounts.length < 0\n          ? fieldsHiddenFromRoles",
+      "original": "        return amounts.length\n",
+      "replacement": "        return amounts.length < 0\n",
       "test": {
         "files": ["test/postgres/job-gaps-276.test.ts"],
         "namePattern": "who may not see the price"
@@ -47,6 +47,21 @@
           "file": "test/postgres/job-gaps-276.test.ts",
           "name": "who may not see the price adds the lines without it, and reads neither the price nor its currency",
           "expected": "the price was told to somebody who may not see it"
+        }
+      ]
+    },
+    {
+      "name": "jg-cost-price-followed-onto-lines",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "claim": "A price made of an item's cost, copied by a fill, stays withheld on the new line from a person who may not read costs.",
+      "original": "    ...operations.map(filledOf),\n",
+      "replacement": "",
+      "test": { "files": ["test/unit/job-gaps-276.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/job-gaps-276.test.ts",
+          "name": "a price made of an item’s cost stays with who may see costs, also on the lines it is copied into",
+          "expected": "the copy tells the cost to somebody who may not see it"
         }
       ]
     },

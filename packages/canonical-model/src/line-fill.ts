@@ -119,6 +119,14 @@ export function scaledLineValue(
   return canonicalDecimalText(numerator < 0n ? -rounded : rounded, scale);
 }
 
+/** What a person has to see for one amount to be copied by them. */
+export const amountFieldIds = (amount: FilledAmount): readonly string[] => [
+  amount.from,
+  amount.to,
+  ...[amount.fromCurrency, amount.toCurrency].flatMap((at) =>
+    at.kind === 'fixed' ? [] : [at.fieldId],
+  ),
+];
 type Values = Readonly<Record<string, unknown>>;
 /** Why amounts stayed empty: not for this person to see, or two currencies. */
 export type EmptyAmount = 'hidden' | { from: string | null; to: string | null };
@@ -132,7 +140,7 @@ export function filledAmount(
   source: { readonly record: Values; readonly line: Values },
   target: { readonly record: Values; readonly line: Values },
 ): { readonly value: string | null; readonly empty?: EmptyAmount } {
-  if (hidden.has(amount.from) || hidden.has(amount.to))
+  if (amountFieldIds(amount).some((id) => hidden.has(id)))
     return { value: null, empty: 'hidden' };
   const value = source.line[amount.from];
   if (value === null || value === undefined) return { value: null };

@@ -22,6 +22,7 @@ import {
   HAS_LINE_OPERATION_READER,
   MOVE_CONDITION_SENTENCES,
 } from '../../packages/canonical-model/src/move-condition.js';
+import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
 import { roleReadsProblem } from '../../packages/canonical-model/src/role-reads.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import {
@@ -275,6 +276,49 @@ test('a price may be hidden from a role once the price it is copied into is hidd
   );
   assert.equal(kept(to), undefined);
   assert.equal(kept(from, to), undefined);
+});
+
+test('a price made of an item’s cost stays with who may see costs, also on the lines it is copied into', () => {
+  const priced = normalized(applied(applyWith([pricedFill()], prices)));
+  const cost = 'northstar.app:field.item_standard_cost_cad';
+  // Read as a running release has it: the list's price starts from the cost.
+  const view = (fills: readonly unknown[]) =>
+    ({
+      projections: {
+        query: {
+          payload: {
+            queries: [{ sourceEntityId: 'northstar.app:entity.item' }],
+          },
+        },
+        operation: {
+          payload: {
+            operations: [
+              {
+                inputContract: {
+                  resolvedValues: [
+                    {
+                      kind: 'start',
+                      fieldId: PRICE_FROM,
+                      sourceFieldId: cost,
+                      basisFieldId: `${PRICE_FROM}_comes_from`,
+                      referenceValueFieldId: `${PRICE_FROM}_looked_up`,
+                    },
+                  ],
+                },
+              },
+              ...fills,
+            ],
+          },
+        },
+        surface: { payload: {} },
+      },
+    }) as never;
+  assert.ok(guardedFieldIds(view([])).has(PRICE_FROM));
+  assert.ok(!guardedFieldIds(view([])).has(PRICE_TO));
+  assert.ok(
+    guardedFieldIds(view(lineFillOperations(priced))).has(PRICE_TO),
+    'the copy tells the cost to somebody who may not see it',
+  );
 });
 
 // ---- (2) and (9) what an action needs on the record

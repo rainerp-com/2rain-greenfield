@@ -12,6 +12,7 @@ import {
 } from '../../canonical-model/src/credit-limit.js';
 import {
   emptiedUnseen,
+  fieldsWithheldFrom,
   readBackWithoutGuardedFields,
 } from './agreed-prices.js';
 import {
@@ -53,6 +54,7 @@ import { declaresDocumentStock } from '../../canonical-model/src/inventory-docum
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   LINE_FILL_CAPABILITY,
+  amountFieldIds,
   LineFillBinding,
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
@@ -3831,12 +3833,19 @@ export class SemanticOperationGateway {
             kind: 'registeredSemanticQueryPolicyInput',
           });
         }
-        const amounts = (binding.amounts ?? []).flatMap(({ from, to }) => [
-          from,
-          to,
-        ]);
+        // JOB-GAPS-276: every reason for which a read would keep an amount, or
+        // the currency it is in, from this person: a role, a cost, a price.
+        const amounts = binding.amounts?.flatMap(amountFieldIds) ?? [];
         return amounts.length
-          ? fieldsHiddenFromRoles(this.currentPolicy, view, amounts, [company])
+          ? [
+              ...(await fieldsWithheldFrom(
+                this.currentPolicy,
+                view,
+                amounts,
+                undefined,
+                [company],
+              )),
+            ]
           : [];
       },
     };
