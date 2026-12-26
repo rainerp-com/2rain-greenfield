@@ -531,8 +531,8 @@
       "name": "mt-open-in-worker",
       "claim": "A signed-in owner whose totals were opened cannot make one of what was billed before its own review; the worker closes it.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addDerivedValue: ['kind=made'],\n",
-      "replacement": "",
+      "original": "    addDerivedValue: ['kind=made', 'savedRecords'],\n",
+      "replacement": "    addDerivedValue: ['savedRecords'],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },

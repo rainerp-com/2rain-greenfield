@@ -40,8 +40,8 @@
       "name": "bfl-amount-cut-off",
       "claim": "The amount of a line is quantity times price rounded to cents, never cut off (silent harm: a cent too little on an order).",
       "file": "packages/canonical-model/src/buying-orders.ts",
-      "original": "  const cents = roundHalfEvenRatio(\n    exactUnits(quantity) * exactUnits(price) * 100n,\n    one * one,\n  );\n",
-      "replacement": "  const cents = [roundHalfEvenRatio].length\n    ? (exactUnits(quantity) * exactUnits(price) * 100n) / (one * one)\n    : 0n;\n",
+      "original": "    : roundHalfEvenRatio(exact, one * one);",
+      "replacement": "    : [roundHalfEvenRatio].length\n      ? exact / (one * one)\n      : 0n;",
       "test": {
         "files": ["test/unit/declare-buying-orders-customize.test.ts"]
       },

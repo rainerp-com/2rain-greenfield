@@ -84,8 +84,8 @@
       "name": "start-costs-the-save",
       "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      !fill.made ||\n",
-      "replacement": "      fill.allowed ||\n",
+      "original": "        !fill!.made ||\n",
+      "replacement": "        fill!.allowed ||\n",
       "test": {
         "files": ["test/postgres/starting-values-billed.test.ts"]
       },
