@@ -67,7 +67,8 @@ function composedAsDrafted(steps: readonly Step[]) {
         const draft = step.draft(authored);
         // A second button for the same document names its IDs where a design is
         // compiled; saved, the service gives them, and refuses them from a form.
-        const { ids: _given, ...asSent } = draft as Json;
+        const asSent = { ...(draft as Json) };
+        delete asSent.ids;
         drafts.push(asSent as unknown as CustomizationPatch);
         return draft;
       },

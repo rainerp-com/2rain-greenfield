@@ -7,12 +7,16 @@
 import assert from 'node:assert/strict';
 
 import {
+  draftLineBilling,
   draftSettlement,
+  lineBillingKey,
+  lineBillingTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
+import { deriveGenerationIds } from '../../packages/customization/src/document-generation.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
-import { JOB, RATE } from './proof-jobs.js';
+import { BILL as JOB_BILL, JOB, RATE } from './proof-jobs.js';
 import {
   CHECK,
   HIRE,
@@ -23,7 +27,6 @@ import {
   rule,
 } from './proof-hire-stock.js';
 import { N, ZONE, entity, field, relation, type Json } from './proof-names.js';
-import { correctTime } from './proof2-cured.js';
 import { FEE_STEPS } from './proof2-hire-money-steps.js';
 import { LATER_STEPS } from './proof2-hire-stock-steps.js';
 import {
@@ -99,11 +102,6 @@ const keepsCurrency = (type: string) => ({
   value: { kind: 'createOnly', fieldId: field(`${type}_currency`) },
 });
 
-/** Only what the form asks at a move is a release of its own; the days of
- * PROOF-3 do not need the rules PROOF-2 has run. */
-const plain = (steps: readonly Step[]) =>
-  steps.filter(({ name }) => !/ waits: /u.test(name));
-
 /** (a) An estimate a person accepts or refuses; a yes makes the job. */
 const estimates: readonly Step[] = [
   {
@@ -116,7 +114,6 @@ const estimates: readonly Step[] = [
           { label: 'Reason', type: 'text' },
         ]),
         link(entity(ESTIMATE), 'Customer', entity('party')),
-        link(entity(ESTIMATE), 'Location', entity('location')),
         {
           kind: 'declareLifecycle',
           entity: entity(ESTIMATE),
@@ -133,21 +130,6 @@ const estimates: readonly Step[] = [
         },
       ]),
   },
-  {
-    name: 'A job says which estimate it came from',
-    draft: () => link(entity(JOB), 'Estimate', entity(ESTIMATE), false),
-  },
-  opening({
-    from: ESTIMATE,
-    action: 'Accept',
-    opens: JOB,
-    copies: {
-      Name: 'Name',
-      Currency: 'Currency',
-      Customer: 'Customer',
-      Location: 'Location',
-    },
-  }),
 ];
 /** (b) What an owner writes on a customer, and asks when a sale opens. */
 const customers: Step = {
@@ -159,37 +141,34 @@ const customers: Step = {
       ),
     ),
 };
-const saleRules = (
-  [
-    ['on_hold', 'This customer is on hold.'],
-    ['no_longer_active', 'This customer is no longer active.'],
-    ['hires_only', 'This customer may hire but not buy.'],
-  ] as const
-).map(([box, message]) =>
-  rule(`sale_${box}`, SALE, ['action_open'], 'name', message, {
-    schemaVersion: V,
-    kind: 'all',
-    terms: [
-      required(field(`${SALE}_name`)),
-      {
+export const SALE_BOXES = ['on_hold', 'no_longer_active', 'hires_only'];
+/** One rule with one sentence: a rule goes live alone, and each time takes as
+ * long as the whole company. */
+export const NO_SALE =
+  'This customer is on hold, is no longer active, or may only hire.';
+const saleRule = rule('sale_customer', SALE, ['action_open'], 'name', NO_SALE, {
+  schemaVersion: V,
+  kind: 'all',
+  terms: [
+    required(field(`${SALE}_name`)),
+    ...SALE_BOXES.map((box) => ({
+      schemaVersion: V,
+      kind: 'comparison',
+      operator: 'equal',
+      left: {
         schemaVersion: V,
-        kind: 'comparison',
-        operator: 'equal',
-        left: {
-          schemaVersion: V,
-          kind: 'path',
-          relationIds: [relation(`${SALE}_customer`)],
-          fieldId: field(`custom_party_${box}`),
-        },
-        right: {
-          schemaVersion: V,
-          kind: 'literal',
-          scalar: { kind: 'boolean', value: false },
-        },
+        kind: 'path',
+        relationIds: [relation(`${SALE}_customer`)],
+        fieldId: field(`custom_party_${box}`),
       },
-    ],
-  }),
-);
+      right: {
+        schemaVersion: V,
+        kind: 'literal',
+        scalar: { kind: 'boolean', value: false },
+      },
+    })),
+  ],
+});
 
 /** (c) A ready-made section, and a section that starts from one. */
 export const SECTION_KIT = `${SECTION}_kit`;
@@ -255,7 +234,6 @@ const HEADER = [
   number('Crew', 0),
   number('Days', 0),
   { label: 'Machine', type: 'text' },
-  { label: 'Outside work', type: 'text' },
   number('Outside cost', 2),
 ];
 const ready: readonly Step[] = [
@@ -288,7 +266,7 @@ const ready: readonly Step[] = [
         ...kitTable(SECTION, ['Price', 'Charge'].map(inCurrency)),
       ]),
   },
-  ...['crew', 'days', 'machine', 'outside_work', 'outside_cost'].map(starts),
+  ...['crew', 'days', 'machine', 'outside_cost'].map(starts),
   {
     name: 'Its tasks come from the ready-made one',
     draft: () =>
@@ -632,6 +610,35 @@ const costs: Step = {
       ),
     ]),
 };
+/** Two amounts stand on such a cost; the owner picks the one worked out. */
+const billsCosts: Step = {
+  name: 'Other costs are billed onto the job invoice',
+  draft: (authored) => {
+    const offers = lineBillingTargets(authored).filter(
+      (one) =>
+        one.source === entity(JOB) &&
+        one.document === entity(JOB_BILL) &&
+        one.amount === field(`${COST}_sold_at`) &&
+        !one.share,
+    );
+    assert.equal(offers.length, 1, 'one way to bill another cost');
+    const { member } = draftLineBilling(
+      offers,
+      lineBillingKey(offers[0]!),
+      'Bill costs',
+    );
+    // Its IDs are given beside the first button's, as Save gives them.
+    const taken = new Set(
+      (authored.operations as { operationId: string }[]).map(
+        ({ operationId }) => operationId,
+      ),
+    );
+    return {
+      ...member,
+      ids: deriveGenerationIds(member as never, (id) => taken.has(id)),
+    };
+  },
+};
 /** A line of the taxed bill: its full price less a percent. */
 const lessTen: Step = {
   name: 'A line less a percent',
@@ -644,7 +651,6 @@ const lessTen: Step = {
         currency: { kind: 'stored', fieldLabel: 'Currency' },
       }),
       addField(line, number('Percent off', 2)),
-      keepsCurrency(TAXED),
       derived(
         line,
         'amount',
@@ -765,45 +771,70 @@ export const TECHNICIAN = {
   ],
 } as const;
 
-/** An application holds 4 MiB of design: what these days do not use is left
- * out (see the record). */
+/**
+ * An application holds 4 MiB of design, a change 100 members, and each change
+ * is approved in one to two minutes here: what these days do not use is left
+ * out, so that the company goes live in three changes.
+ */
 const NOT_NEEDED =
-  /paper|What was agreed stays|[Ww]ork order|^Payments$|^Deposits held/u;
-const afterCosts = (steps: readonly Step[]) =>
-  steps.map((step) =>
-    step.name === 'A job has a list of other costs' ? costs : step,
-  );
+  /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
+const needed = (steps: readonly Step[]) =>
+  steps.filter(({ name }) => !/ waits: /u.test(name) && !NOT_NEEDED.test(name));
+/** Without the lists nobody writes in here. */
+const without = (step: Step, table: string): Step => ({
+  name: step.name,
+  draft: (authored) => {
+    const { patches } = step.draft(authored) as { patches: Json[] };
+    return set(patches.filter(({ label }) => label !== table));
+  },
+});
+const ownCosts = (step: Step) =>
+  step.name === 'A job has a list of other costs'
+    ? costs
+    : step.name === 'Other costs are billed onto the same invoice'
+      ? billsCosts
+      : step.name === 'Tasks and a checklist'
+        ? without(step, 'Checklist')
+        : step;
+const rest = RULE_STEPS.slice(STOCK_STEPS.length);
+const onHold = rest.find(({ name }) => name === 'A customer can be on hold')!;
 export const COMPANY_STEPS: readonly Step[] = [
-  ...afterCosts(plain(STOCK_JOB_STEPS)),
+  ...needed(STOCK_JOB_STEPS).map(ownCosts),
   ordered,
-  correctTime,
+  {
+    name: 'Correct time',
+    draft: () => ({ kind: 'declareTimeCorrections', entity: entity(JOB) }),
+  },
+  // Small ones first, so that two changes of at most 100 members hold all.
+  ...estimates,
+  onHold,
+  customers,
+  taskClock,
   taxed,
   lessTen,
   withTax,
   ...STEPS.slice(4, 5),
-  ...LATER_STEPS.filter(
-    (step) => !FEE_STEPS.includes(step) && step.name !== 'Repairs',
-  ),
-  ...plain(RULE_STEPS.slice(STOCK_STEPS.length)).filter(
-    ({ name }) => !/^Rule: |^Damaged opens/u.test(name),
-  ),
-  ...estimates,
-  customers,
-  ...plain(CONTRACT_STEPS)
-    .filter(({ name }) => !NOT_NEEDED.test(name))
-    .map(sectionBill),
+  ...needed(LATER_STEPS.filter((step) => !FEE_STEPS.includes(step))),
+  ...needed(rest.filter((step) => step !== onHold)),
+  ...needed(CONTRACT_STEPS)
+    .map(sectionBill)
+    .map((step) =>
+      step.name === 'Projects' ? without(step, 'On paper') : step,
+    ),
   jobOfSection,
   ...ready,
   ...plan,
-  taskClock,
   ...agreed,
   ...breakdown,
   photos,
   readBill,
   ...mixed,
+  saleRule,
+];
+/** Saved by the service and not made live: each would take as long again. */
+export const SAVED_ONLY: readonly Step[] = [
   askPrice,
   asksPhotos,
-  ...saleRules,
   role(OFFICE),
   role(TECHNICIAN),
 ];

@@ -10,7 +10,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type DemoActor } from '../agent/agent-world.js';
 import { outcome } from './billing-drafts-world.js';
-import { COMPANY_STEPS, OFFICE, TECHNICIAN } from './proof3-company.js';
+import {
+  COMPANY_STEPS,
+  STATION,
+  type OFFICE,
+  type TECHNICIAN,
+} from './proof3-company.js';
+import type { Step } from './three-in-one-setup.js';
 import {
   N,
   entity,
@@ -26,7 +32,22 @@ import type { CompanyWorld } from './proof2-repair-world.js';
 const as = (actor: DemoActor) => ({
   headers: { cookie: `northstar-demo-actor=${actor}` },
 });
-const SHARED = ['party', 'party_role', 'item', 'location', 'legal_entity'];
+/** Record types that every company of the business shares. */
+const SHARED = [
+  'party',
+  'party_role',
+  'item',
+  'location',
+  'legal_entity',
+  STATION,
+];
+
+/** What every role that is given to somebody lets them do: open the program. */
+const SIGNED_IN = [
+  'legal-entity-read-scope',
+  'semantic-operation-boundary',
+  'semantic-query-boundary',
+].map((one) => `northstar.runtime:permission.${one}`);
 
 /** What the days of PROOF-2's workshop ask of a company, over this one. */
 export function companyOver(w: ProofWorld) {
@@ -202,9 +223,13 @@ export function companyOver(w: ProofWorld) {
          JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id)
         WHERE (r.tenant_id,r.environment_id,r.role_key)=($1,$2,$3)
           AND g.permission_id = ANY($4) AND g.revoked_at IS NULL`,
-      [t, e, key, given.permissions],
+      [t, e, key, [...given.permissions, ...SIGNED_IN]],
     );
-    assert.equal(rowCount, given.permissions.length, given.name);
+    assert.equal(
+      rowCount,
+      given.permissions.length + SIGNED_IN.length,
+      given.name,
+    );
     await pool.query(
       `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
        SELECT tenant_id,environment_id,gen_random_uuid(),$4,role_id,$5 FROM platform.current_policy_roles
@@ -212,7 +237,15 @@ export function companyOver(w: ProofWorld) {
       [t, e, key, p, COMPANY],
     );
   };
-  return { w, company, made, edited, role };
+  /** What the service answers when this change is saved; it is not made live. */
+  const saved = async (step: Step) => {
+    const change = await w.service.draft(
+      step.draft(w.authored()) as never,
+      'visualBuilder',
+    );
+    return change.status === 'drafted' ? 'drafted' : JSON.stringify(change);
+  };
+  return { w, company, made, edited, role, saved };
 }
 export type Company = ReturnType<typeof companyOver>;
 
