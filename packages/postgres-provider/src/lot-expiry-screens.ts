@@ -1,3 +1,4 @@
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -15,8 +16,19 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
+  type SemanticQueryResultEnvelope,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { getOf } from './line-stock-position-read.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import { display, exact, multiply } from './inventory-valuation.js';
+import { itemValueListQuery } from './inventory-valuation-read-model.js';
+import {
+  arrivingLots,
+  lotLines,
+  postedEntity,
+  type NamedLot,
+} from './lot-lines.js';
+import { lotDatesOf } from './stock-lot-expiry.js';
+import { getOf, inBatches } from './line-stock-position-read.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
@@ -58,9 +70,25 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'Say why, in 3 to 300 characters. Nothing was changed.',
   'stockLot.quantityInvalid':
     'Enter how many, as a number above zero. Nothing was changed.',
+  'stockLot.refusedHere':
+    'This company does not let an expired lot go out, so there is no yes to give. Nothing was changed.',
+  'stockLot.daysInvalid':
+    'Enter a number of days from 1 to 3650. Nothing was changed.',
   'stockLot.changed':
     'This lot has another date now, or it is not expired. Nothing was changed. Look at it again.',
 };
+
+/** The database's refusal in words, or undefined when it is another failure. */
+function sentenceOf(error: unknown): string | undefined {
+  const { message, detail } = (error ?? {}) as Record<string, unknown>;
+  if (message !== 'stockLot.correctionReason')
+    return SENTENCES[String(message)];
+  const { lot, expiresOn } = JSON.parse(String(detail)) as Record<
+    string,
+    string
+  >;
+  return `Lot ${lot!} is good to ${expiresOn!} already, so another day needs a reason, in 3 to 300 characters. Nothing was changed. Correct it on the page of its item, under “Expiry dates of lots”, and say why.`;
+}
 
 /**
  * The operations of this release that post a document which can bring stock
@@ -106,10 +134,33 @@ export interface ExpiringLot {
   readonly quantity: string;
   readonly expires: string | null;
   readonly expired: boolean;
+  /** LOT-EXPIRY-1: "CAD 16.25"; null: its cost is not known. Absent for who
+   * may not see what items cost. */
+  readonly value?: string | null;
+}
+/** A lot that comes in, and the day it has already. */
+export interface ArrivingLot {
+  readonly itemId: string;
+  readonly item: string;
+  readonly lot: string;
+  readonly expires: string | null;
+}
+/** One row of a pasted file, by its place in it. */
+export interface LotDayRow {
+  readonly row: number;
+  readonly item: string;
+  readonly lot: string;
+  readonly expires: string;
 }
 export interface LotExpiryPage {
   readonly today: string;
   readonly mayDate: boolean;
+  /** LOT-EXPIRY-1: what the company chose, or what counts until it does. */
+  readonly rule: { readonly refuse: boolean; readonly days: number };
+  /** Within how many days the list looks. */
+  readonly days: number;
+  /** Lots on hand of dated items that have no day. */
+  readonly undated: number;
   readonly lots: readonly ExpiringLot[];
   /** Only for one asked item. */
   readonly item: {
@@ -122,6 +173,7 @@ export interface LotExpiryPage {
     readonly dates: readonly {
       readonly lot: string;
       readonly expires: string | null;
+      readonly reason: string | null;
       readonly by: string | null;
       readonly at: string;
     }[];
@@ -156,26 +208,102 @@ export const STOCK_PARTS_SHOWN: SnapshotOpeningRead = Object.freeze({
   sql: `SELECT jsonb_build_object('lotExpiry',lot_expiry,'pickList',pick_list,'owner',owner,'added',added) FROM platform.stock_parts_shown()`,
 });
 
+interface HeldLot {
+  readonly item: string;
+  readonly lot: string;
+  readonly place: string;
+  readonly quantity: string;
+  readonly expires: string | null;
+  readonly expired: boolean;
+  readonly daysLeft: number | null;
+}
+interface ItemWorth {
+  readonly average: string | null;
+  readonly onHand: string;
+  readonly whole: string;
+}
+
+/** What so many of an item are worth: all of it is exactly the item's value,
+ * a part is that many at its average. Null in two currencies or unknown. */
+export function lotValue(
+  worth: ItemWorth | undefined,
+  quantity: string,
+): string | null {
+  const said = /^([A-Z]{3}) (\d+(?:\.\d+)?)$/u.exec(worth?.average ?? '');
+  if (!worth || !said) return null;
+  return worth.onHand === quantity && worth.whole.startsWith(`${said[1]!} `)
+    ? worth.whole
+    : `${said[1]!} ${display(multiply(exact(said[2]!), exact(quantity)), 2)}`;
+}
+
+/** The namespace of the supplied stock records. */
+const namespaceOf = (storage: StorageTargetPayloadV1) =>
+  storage.entities
+    .find((e) => e.entityId.endsWith(':entity.inventory_movement'))!
+    .entityId.split(':')[0]!;
+
+const SET_DAY = 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5,$6)';
+
 export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
   const numbers = stockNumbersRead(pool, queries);
   /** One governed write; the database's refusal comes back in words. */
   const write = async (
     view: RequestRuntimeView,
     sql: string,
-    values: readonly unknown[],
+    /** One call for each; all of them or none. */
+    ...calls: readonly (readonly unknown[])[]
   ): Promise<string | null> => {
     try {
       await withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
-        (client) => client.query(sql, [...values]),
+        async (client) => {
+          for (const values of calls) await client.query(sql, [...values]);
+        },
       );
       return null;
     } catch (error) {
-      const said = SENTENCES[(error as Error).message];
+      const said = sentenceOf(error);
       if (said) return said;
       throw error;
     }
+  };
+  /** What is on hand of these items, by lot and place, with its day. */
+  const onHand = (
+    view: RequestRuntimeView,
+    storage: StorageTargetPayloadV1,
+    company: string,
+    itemIds: readonly string[],
+  ) => {
+    const movement = storage.entities.find((e) =>
+      e.entityId.endsWith(':entity.inventory_movement'),
+    )!;
+    const m = (name: string) =>
+      q(fulfillmentColumn(movement, `inventory_movement_${name}`));
+    return moduleRead(pool, view, async (client) => {
+      const day = await client.query<{ today: string }>(
+        `SELECT north_star_internal.inventory_business_period(
+           north_star_internal.trusted_tenant_id(),clock_timestamp())::text AS today`,
+      );
+      const { rows } = await client.query<HeldLot>(
+        `SELECT h.item::text AS item,h.lot,h.place::text AS place,trim_scale(h.quantity)::text AS quantity,
+                d.expires_on::text AS expires,coalesce(d.expired,false) AS expired,
+                d.expires_on-$3::date AS "daysLeft"
+           FROM (SELECT ${m('item_id')} AS item,${m('tracking_number')} AS lot,${m('location_id')} AS place,
+                        sum(${m('quantity_delta')}) AS quantity
+                   FROM ${fulfillmentTable(movement)}
+                  WHERE tenant_id=north_star_internal.trusted_tenant_id()
+                    AND environment_id=north_star_internal.trusted_environment_id()
+                    AND ${q(movement.legalEntity!.column)}=$1::uuid AND ${m('item_id')}::text=ANY($2::text[])
+                    AND ${m('tracking_number')} IS NOT NULL AND archived_at IS NULL
+                  GROUP BY 1,2,3 HAVING sum(${m('quantity_delta')})>0) h
+           LEFT JOIN north_star_internal.stock_lot_dates_of($1::uuid,$2::uuid[],NULL) d
+             ON (d.item_id::text,d.lot)=(h.item::text,h.lot)
+          ORDER BY d.expires_on NULLS LAST,h.lot,h.item,h.place`,
+        [company, itemIds, day.rows[0]!.today],
+      );
+      return { today: day.rows[0]!.today, held: rows };
+    });
   };
   /** The unit an item's stock is counted in, as this person's own read says. */
   const unitOf = async (
@@ -198,6 +326,73 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       if (error instanceof SemanticQueryPolicyDeniedError) return null;
       throw error;
     }
+  };
+  const ruleOf = async (view: RequestRuntimeView, company: string) => {
+    const { rows } = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{ refuse: boolean; days: number }>(
+          'SELECT refuse_expired AS refuse,soon_days AS days FROM platform.stock_lot_rule($1::uuid)',
+          [company],
+        ),
+    );
+    return rows[0] ?? { refuse: false, days: 30 };
+  };
+  /** What each item is worth on average, as the page "Inventory value" says
+   * it to this person; null when they may not see it. */
+  const itemValues = async (
+    view: RequestRuntimeView,
+    company: string,
+    wanted: ReadonlySet<string>,
+  ): Promise<ReadonlyMap<string, ItemWorth> | null> => {
+    const query = itemValueListQuery(view);
+    if (!query) return null;
+    const { queryId, legalEntityScope, readModel } = query;
+    const worth = new Map<string, ItemWorth>();
+    let cursor: string | null = null;
+    try {
+      do {
+        const { records, listCoverage }: SemanticQueryResultEnvelope =
+          await queries.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              includeArchived: true,
+              [legalEntityScope.operand.parameterId]: company,
+              list: {
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                cursor,
+                matchMode: 'substring',
+                pageSize: 100,
+                relationLabels: [],
+                search: '',
+                sort: [],
+              },
+            },
+          });
+        for (const { recordId, values } of records) {
+          if (!wanted.has(recordId)) continue;
+          const figure = (key: string) => values[readModel.resultFields[key]!];
+          const average = figure('average_cost');
+          // Left out of the answer: this person may not see it.
+          if (average === undefined) return null;
+          worth.set(recordId, {
+            average: typeof average === 'string' ? average : null,
+            onHand: String(figure('on_hand') ?? ''),
+            whole: String(figure('inventory_value') ?? ''),
+          });
+        }
+        cursor =
+          worth.size < wanted.size && listCoverage?.hasMore
+            ? listCoverage.nextCursor
+            : null;
+      } while (cursor);
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
+      throw error;
+    }
+    return worth;
   };
   const screens = {
     /** What is open here at all, whether the reader is the owner, and what
@@ -253,6 +448,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         change.on,
       ]);
     },
+    /** One lot, with why when it has another day already. */
     setDate(
       view: RequestRuntimeView,
       change: {
@@ -260,15 +456,192 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         readonly itemId: string;
         readonly lot: string;
         readonly expires: string | null;
+        /** Why, when the lot has another day already. */
+        readonly reason?: string;
       },
     ): Promise<string | null> {
-      return write(view, 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5)', [
+      return write(view, SET_DAY, [
         change.company,
         change.itemId,
         canonicalStockTrackingNumber(change.lot),
         change.expires,
         bringStockIn(view),
+        change.reason ?? null,
       ]);
+    },
+    /**
+     * LOT-EXPIRY-1: the days of several lots, all or none. Nobody corrects a
+     * day here: a lot that has another one refuses them all.
+     */
+    setDates(
+      view: RequestRuntimeView,
+      company: string,
+      lots: readonly {
+        readonly itemId: string;
+        readonly lot: string;
+        readonly expires: string;
+      }[],
+    ): Promise<string | null> {
+      const operations = bringStockIn(view);
+      return write(
+        view,
+        SET_DAY,
+        // In one order, so that two people at one moment wait and never lock.
+        ...lots
+          .map(({ itemId, lot, expires }) => [
+            company,
+            itemId.toLowerCase(),
+            canonicalStockTrackingNumber(lot),
+            expires,
+            operations,
+            null,
+          ])
+          .toSorted((a, b) =>
+            `${String(a[1])}/${String(a[2])}` <
+            `${String(b[1])}/${String(b[2])}`
+              ? -1
+              : 1,
+          ),
+      );
+    },
+    setRule(
+      view: RequestRuntimeView,
+      company: string,
+      rule: { readonly refuse: boolean; readonly days: number },
+    ): Promise<string | null> {
+      return write(view, 'SELECT platform.stock_lot_rule_set($1,$2,$3)', [
+        company,
+        rule.refuse,
+        rule.days,
+      ]);
+    },
+    /**
+     * The lots a Task is about to bring in, of the items whose lots have a
+     * day in this company: those typed in it, and those its document names.
+     * Empty for everybody else, asked before anything else is read.
+     */
+    async arriving(
+      view: RequestRuntimeView,
+      company: string,
+      task: {
+        readonly operationIds: readonly string[];
+        readonly recordId: string;
+        readonly typed: readonly NamedLot[];
+      },
+    ): Promise<readonly ArrivingLot[]> {
+      const posts = bringStockIn(view).filter((id) =>
+        task.operationIds.includes(id),
+      );
+      if (!posts.length) return [];
+      const { items } = await screens.parts(view, company);
+      if (!items.size) return [];
+      const storage = await storageOf(pool, view);
+      const headers = new Set(posts.map((id) => postedEntity(view, id)));
+      const documents = lotLines(view, storage).filter(({ headerEntityId }) =>
+        headers.has(headerEntityId),
+      );
+      const lots = new Map<string, NamedLot & { expires: string | null }>();
+      await moduleRead(pool, view, async (client) => {
+        const named: NamedLot[] = task.typed
+          .map(({ itemId, lot }) => ({
+            itemId: itemId.toLowerCase(),
+            lot: canonicalStockTrackingNumber(lot),
+          }))
+          .filter(({ itemId }) => items.has(itemId));
+        for (const lines of documents)
+          named.push(
+            ...(await arrivingLots(client, lines, company, task.recordId, [
+              ...items,
+            ])),
+          );
+        for (const itemId of new Set(named.map((one) => one.itemId))) {
+          const dates = await lotDatesOf(client, company, itemId);
+          for (const one of named)
+            if (one.itemId === itemId)
+              lots.set(`${itemId}/${one.lot}`, {
+                ...one,
+                expires: dates.get(one.lot)?.expires ?? null,
+              });
+        }
+      });
+      if (!lots.size) return [];
+      const names = await readRecordLabels(
+        queries,
+        view,
+        `${namespaceOf(storage)}:entity.item`,
+        [...new Set([...lots.values()].map(({ itemId }) => itemId))],
+        company,
+        true,
+      );
+      return [...lots.values()].map((lot) => ({
+        ...lot,
+        item: names.get(lot.itemId)!,
+      }));
+    },
+    /** Days pasted from a spreadsheet, for lots on hand: all rows or none. */
+    async fromFile(
+      view: RequestRuntimeView,
+      company: string,
+      rows: readonly LotDayRow[],
+    ): Promise<string | null> {
+      const storage = await storageOf(pool, view);
+      if (!(await mayReadMovements(queries, view, storage, company)))
+        return 'You may not see the stock movements of this company. Nothing was changed.';
+      const { items } = await screens.parts(view, company);
+      const { held } = await onHand(view, storage, company, [...items]);
+      const entityId = `${namespaceOf(storage)}:entity.item`;
+      const field = (name: string) =>
+        `${entityId.replace(':entity.', ':field.')}_${name}`;
+      const key = (text: string) =>
+        text.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+      /** By name and by code; two items of one name answer to neither. */
+      const called = new Map<string, Set<string>>();
+      await inBatches([...items], async (itemId) => {
+        try {
+          const { records } = await queries.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: getOf(entityId),
+            arguments: { recordId: itemId, includeArchived: true },
+          });
+          for (const name of ['name', 'sku']) {
+            const value = records[0]?.values[field(name)];
+            if (typeof value !== 'string' || !value.trim()) continue;
+            const known = called.get(key(value)) ?? new Set();
+            called.set(key(value), known.add(itemId));
+          }
+        } catch (error) {
+          if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+        }
+      });
+      const here = new Set(held.map(({ item, lot }) => `${item}/${lot}`));
+      const lots = new Map<
+        string,
+        { itemId: string; lot: string; expires: string }
+      >();
+      for (const { row, item, lot, expires } of rows) {
+        const found = [...(called.get(key(item)) ?? [])];
+        const refuse = (why: string) =>
+          `Row ${String(row)}: ${why} Nothing was changed.`;
+        if (found.length !== 1)
+          return refuse(
+            found.length
+              ? `more than one item is called “${item}”. Use its code.`
+              : `no item whose lots have a day here is called “${item}”.`,
+          );
+        const canonical = canonicalStockTrackingNumber(lot);
+        const at = `${found[0]!}/${canonical}`;
+        if (!here.has(at))
+          return refuse(
+            `no lot “${lot}” of ${item} is on hand. Bring it in first.`,
+          );
+        const before = lots.get(at);
+        if (before && before.expires !== expires)
+          return refuse(
+            `lot “${lot}” of ${item} is in this list twice, with two days.`,
+          );
+        lots.set(at, { itemId: found[0]!, lot: canonical, expires });
+      }
+      return screens.setDates(view, company, [...lots.values()]);
     },
     allow(
       view: RequestRuntimeView,
@@ -299,56 +672,31 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
     async page(
       view: RequestRuntimeView,
       company: string,
-      asked: { readonly days: number; readonly itemId: string | null },
+      asked: { readonly days: number | null; readonly itemId: string | null },
     ): Promise<LotExpiryPage | 'withheld'> {
       const storage = await storageOf(pool, view);
       if (!(await mayReadMovements(queries, view, storage, company)))
         return 'withheld';
-      const movement = storage.entities.find((e) =>
-        e.entityId.endsWith(':entity.inventory_movement'),
-      )!;
-      const ns = movement.entityId.split(':')[0]!;
-      const m = (name: string) =>
-        q(fulfillmentColumn(movement, `inventory_movement_${name}`));
+      const ns = namespaceOf(storage);
       const { items } = await screens.parts(view, company);
-      const wanted = asked.itemId ? [asked.itemId] : [...items];
-      const { today, held } = await moduleRead(pool, view, async (client) => {
-        const day = await client.query<{ today: string }>(
-          `SELECT north_star_internal.inventory_business_period(
-             north_star_internal.trusted_tenant_id(),clock_timestamp())::text AS today`,
-        );
-        const { rows } = await client.query<{
-          item: string;
-          lot: string;
-          place: string;
-          quantity: string;
-          expires: string | null;
-          expired: boolean;
-        }>(
-          `SELECT h.item::text AS item,h.lot,h.place::text AS place,trim_scale(h.quantity)::text AS quantity,
-                  d.expires_on::text AS expires,coalesce(d.expired,false) AS expired
-             FROM (SELECT ${m('item_id')} AS item,${m('tracking_number')} AS lot,${m('location_id')} AS place,
-                          sum(${m('quantity_delta')}) AS quantity
-                     FROM ${fulfillmentTable(movement)}
-                    WHERE tenant_id=north_star_internal.trusted_tenant_id()
-                      AND environment_id=north_star_internal.trusted_environment_id()
-                      AND ${q(movement.legalEntity!.column)}=$1::uuid AND ${m('item_id')}::text=ANY($2::text[])
-                      AND ${m('tracking_number')} IS NOT NULL AND archived_at IS NULL
-                    GROUP BY 1,2,3 HAVING sum(${m('quantity_delta')})>0) h
-             LEFT JOIN north_star_internal.stock_lot_dates_of($1::uuid,$2::uuid[],NULL) d
-               ON (d.item_id::text,d.lot)=(h.item::text,h.lot)
-            WHERE $3 OR d.expires_on<=$4::date+$5::int
-            ORDER BY d.expires_on NULLS LAST,h.lot,h.item,h.place`,
-          [
-            company,
-            wanted,
-            asked.itemId !== null,
-            day.rows[0]!.today,
-            asked.days,
-          ],
-        );
-        return { today: day.rows[0]!.today, held: rows };
-      });
+      const rule = await ruleOf(view, company);
+      const days = asked.days ?? rule.days;
+      const all = await onHand(
+        view,
+        storage,
+        company,
+        asked.itemId ? [asked.itemId] : [...items],
+      );
+      const { today } = all;
+      const held = all.held.filter(
+        ({ daysLeft }) =>
+          asked.itemId !== null || (daysLeft !== null && daysLeft <= days),
+      );
+      // Only the list says what is at stake, and only to who may see costs.
+      const values =
+        asked.itemId === null && held.length
+          ? await itemValues(view, company, new Set(held.map((h) => h.item)))
+          : null;
       const names = (entity: string, ids: readonly string[]) =>
         readRecordLabels(
           queries,
@@ -381,10 +729,11 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
                 await client.query<{
                   lot: string;
                   expires: string | null;
+                  reason: string | null;
                   by: string | null;
                   at: Date;
                 }>(
-                  `SELECT lot,expires_on::text AS expires,said_by AS by,changed_at AS at
+                  `SELECT lot,expires_on::text AS expires,reason,said_by AS by,changed_at AS at
                      FROM platform.stock_lot_date_changes($1,$2)`,
                   [company, asked.itemId],
                 )
@@ -413,6 +762,13 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       return {
         today,
         mayDate,
+        rule,
+        days,
+        undated: new Set(
+          all.held
+            .filter(({ expires }) => expires === null)
+            .map(({ item, lot }) => `${item}/${lot}`),
+        ).size,
         lots: held.map((row) => ({
           itemId: row.item,
           item: itemNames.get(row.item)!,
@@ -421,6 +777,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
           quantity: row.quantity,
           expires: row.expires,
           expired: row.expired,
+          ...(values && {
+            value: lotValue(values.get(row.item), row.quantity),
+          }),
         })),
         item: asked.itemId
           ? {

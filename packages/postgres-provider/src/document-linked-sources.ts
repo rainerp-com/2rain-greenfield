@@ -58,6 +58,7 @@ import {
   documentSourceField,
   documentSourceQuery,
   formatField,
+  type LotDayWriter,
   isDocumentSqlCancellation,
   safeDocumentPdfText,
   unavailableBinding,
@@ -258,6 +259,7 @@ export function linkedPaperReader({
   signal,
   definition,
   used,
+  withLotDays,
 }: {
   readonly view: RequestRuntimeView;
   readonly target: DocumentTarget;
@@ -268,6 +270,8 @@ export function linkedPaperReader({
   readonly definition: PaperDefinition;
   /** The sources of this paper so far; the header is always the first. */
   readonly used: DocumentQuerySource[];
+  /** LOT-EXPIRY-1: a printed lot has its day beside it. */
+  readonly withLotDays: LotDayWriter;
 }) {
   const paper = template.format.currency;
   const leftOut: LeftOutPart[] = [];
@@ -572,6 +576,16 @@ export function linkedPaperReader({
     ...(shown ? [shown.fieldId] : []),
   ];
 
+  const dated = (
+    queryId: string,
+    seen: Visible,
+    rows: readonly SemanticRecordDto[],
+  ) =>
+    withLotDays(
+      rows,
+      registeredQueryFromPinnedView(view, queryId)!.sourceEntityId,
+      seen.columns.map(({ fieldId }) => fieldId),
+    );
   const linkedTable = async (
     block: LinkedTableBlock,
     index: number,
@@ -594,7 +608,7 @@ export function linkedPaperReader({
     if (!all) return whole();
     const out = leaves(block, seen);
     const shown = stageShown(out, seen);
-    const rows = all.filter(stays(out));
+    const rows = await dated(block.queryId, seen, all.filter(stays(out)));
     // A line may say its currency through the record it stands under.
     const lineCurrencies = (block.lines?.columns ?? []).flatMap(
       ({ fieldId }) => {
@@ -653,7 +667,11 @@ export function linkedPaperReader({
       else {
         const innerOut = leaves(lines, inner);
         const innerShown = stageShown(innerOut, inner);
-        const kept = groups.map((group) => group.filter(stays(innerOut)));
+        const kept: (readonly SemanticRecordDto[])[] = [];
+        for (const group of groups)
+          kept.push(
+            await dated(lines.queryId, inner, group.filter(stays(innerOut))),
+          );
         const lineFields = keep(
           lines.queryId,
           links,
