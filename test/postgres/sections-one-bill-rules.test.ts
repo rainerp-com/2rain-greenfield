@@ -28,6 +28,10 @@ import {
 } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { N, entity, field } from '../helpers/proof-names.js';
+import {
+  conditionButtons,
+  draftButtonCondition,
+} from '../../packages/customization/src/button-condition-draft.js';
 import { recordTables } from '../helpers/sections-tables.js';
 import type { Step } from '../helpers/three-in-one-setup.js';
 
@@ -86,10 +90,40 @@ const STEPS: readonly Step[] = [
     }),
   },
 ];
+// FACTS-OF-DATES-1: a section that waits for something has no button.
+const WAITS: readonly Step[] = [
+  {
+    name: 'What a section waits for',
+    draft: () => ({
+      kind: 'addField',
+      entity: entity(SECTION),
+      field: { label: 'Waits for', type: 'text' },
+    }),
+  },
+  {
+    name: 'Its button is there only while it waits for nothing',
+    draft: (authored) => {
+      const buttons = conditionButtons(authored);
+      return draftButtonCondition(buttons, {
+        button: buttons.find(
+          ({ source, label }) =>
+            source === entity(SECTION) && label === 'Make work order',
+        )!.button,
+        facts: [
+          {
+            kind: 'field',
+            field: field(`${SECTION}_waits_for`),
+            is: 'empty',
+          },
+        ],
+      });
+    },
+  },
+];
 const TASKS = [{ task: 'Weld', planned: '2' }];
 
 test('what one press and one draft never do', { timeout: 1_200_000 }, (t) =>
-  withMakeWorld('sections-one-bill-rules', STEPS, async (w) => {
+  withMakeWorld('sections-one-bill-rules', [...STEPS, ...WAITS], async (w) => {
     await w.books();
     const table = await recordTables(w.pool);
     const working = async (
@@ -135,6 +169,32 @@ test('what one press and one draft never do', { timeout: 1_200_000 }, (t) =>
           ['Stage North'],
           'a work order was made in a stage where the section’s own button refuses',
         );
+      },
+    );
+
+    await t.test(
+      'a section whose own button is not there is left out, by name and with the owner’s sentence',
+      async () => {
+        const o = office(w, await w.party('Customer W'));
+        const deal = await o.deal('Order', [
+          { name: 'A', agreed: '450', tasks: TASKS },
+          { name: 'B', agreed: '450', tasks: TASKS },
+          { name: 'C', agreed: '1200', tasks: TASKS },
+        ]);
+        await o.edit(SECTION, deal.sections[2]!.id, { waits_for: 'A number' });
+        await o.move(DEAL, deal.id, 'agree');
+        const { notes } = (await o.makeWorks(deal.id)).capabilityResult as {
+          notes: readonly string[];
+        };
+        assert.deepEqual(
+          await names(o, 'Order '),
+          ['Order A', 'Order B'],
+          'a work order was made where the section’s own button is not there',
+        );
+        assert.deepEqual(notes, [
+          'Made 2, one for each linked record.',
+          'Nothing is made for Order C: “Make work order” is there only while “Waits for” is empty.',
+        ]);
       },
     );
 

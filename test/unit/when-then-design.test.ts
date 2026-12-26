@@ -11,6 +11,9 @@ import {
   LINK_CONDITION_OPERATION_READER,
 } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { inspectValidation } from '../../packages/canonical-model/src/formula-validation.js';
+import { recordConditionHolds } from '../../packages/canonical-model/src/record-condition.js';
+import { statedOn } from '../../apps/web/src/surface-composition.js';
+import { NOT_VISIBLE_TO_YOU } from '../../packages/canonical-model/src/role-reads.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   applyCustomizationPatches,
@@ -150,6 +153,28 @@ test('a condition is always so or not so, also on an empty link', () => {
     const both: WhenThen = { when: choice, then };
     assert.deepEqual(readWhenThen(whenThenPredicate(offers, both)), both);
   }
+});
+
+test('a link to a record somebody may not see counts as filled in on the page', () => {
+  const link = relation(`${QUOTE}_customer`);
+  const page = (label: string | null, recordId: string | null) =>
+    statedOn({
+      values: { [field(`${QUOTE}_name`)]: 'Quote' },
+      relationLabels: { [link]: { label, recordId } },
+    } as never);
+  const holds = (is: 'filled' | 'empty', read: (id: string) => unknown) =>
+    recordConditionHolds(
+      { facts: [{ kind: 'link', link, is }], message: 'x' },
+      read,
+    );
+  const hidden = page(NOT_VISIBLE_TO_YOU, null);
+  assert.equal(holds('filled', hidden), true, 'a colleague’s customer is one');
+  assert.equal(holds('empty', hidden), false);
+  assert.equal(holds('filled', page(null, null)), false);
+  assert.equal(holds('empty', page(null, null)), true);
+  assert.equal(holds('filled', page(null, 'some-record')), true);
+  // A link the page does not state is not judged: the press asks.
+  assert.equal(holds('filled', statedOn({ values: {} } as never)), undefined);
 });
 
 test('what has no meaning is refused in words', () => {

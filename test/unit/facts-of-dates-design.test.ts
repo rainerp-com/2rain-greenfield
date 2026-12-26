@@ -61,7 +61,7 @@ test('the approver reads each figure in words', () => {
     storage: [],
   });
   for (const one of [
-    'the whole calendar months from “Out” to “Back”, a started day counting as a day; empty when the second is before the first',
+    'the whole calendar months from “Out” to “Back”, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first',
     "the whole weeks left after its whole months from the header's “Out” to “Checked”",
     'the “Began” of the linked Contract (read when this record is saved)',
     'the whole months, by the calendar, from the first hand-over to the last return of “Pumps”',

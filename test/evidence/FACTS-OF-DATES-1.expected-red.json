@@ -125,6 +125,23 @@
           "expected": "a button of the kind condition is taken"
         }
       ]
+    },
+    {
+      "name": "fod-press-for-many-asks-too",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "claim": "Money: a press that makes one for every linked record makes none where that record's own button is not there; the 1,200.00 of the third section is not ordered.",
+      "original": "        ...(gateWhen && { when: gateWhen }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sections-one-bill-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill-rules.test.ts",
+          "name": "a section whose own button is not there is left out, by name and with the owner’s sentence",
+          "expected": "a work order was made where the section’s own button is not there"
+        }
+      ]
     }
   ]
 }

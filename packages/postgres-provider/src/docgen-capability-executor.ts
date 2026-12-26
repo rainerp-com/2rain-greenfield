@@ -1,7 +1,4 @@
-import {
-  recordConditionHolds,
-  type RecordCondition,
-} from '../../canonical-model/src/record-condition.js';
+import type { RecordCondition } from '../../canonical-model/src/record-condition.js';
 import {
   dueAgainOf,
   dueRulesBehind,
@@ -84,6 +81,7 @@ import {
   copiedInto,
   copiedLines,
   ownButton,
+  conditionHolds,
   withCopies,
   type Copies,
 } from './docgen-copied-lines.js';
@@ -233,37 +231,22 @@ function docgenExecutor(
     company: string,
     recordId: string,
   ) => {
-    const source = entityOf(sourceEntityId);
-    const ids = [
-      ...new Set(
-        gateWhen.facts.map((fact) =>
-          fact.kind === 'link' ? fact.link : fact.field,
+    const holds = await withRecordWrite(ctx.pool, at, (client) =>
+      withModuleRuntimeRole(client, () =>
+        conditionHolds(
+          client,
+          storage,
+          entityOf(sourceEntityId),
+          gateWhen,
+          [at.tenantId, at.environmentId],
+          company,
+          [recordId],
         ),
       ),
-    ];
-    const values = await withRecordWrite(ctx.pool, at, (client) =>
-      withModuleRuntimeRole(
-        client,
-        async () =>
-          (
-            await client.query<{ values: (string | null)[] }>(
-              `SELECT ARRAY[${ids.map((id) => `${isRelation(id) ? relationColumn(id) : column(source, id)}::text`).join(',')}]::text[] AS values
-                 FROM ${fulfillmentTable(source)}
-                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-                  AND ${identifier(source.legalEntity!.column)}=$4 AND archived_at IS NULL`,
-              [at.tenantId, at.environmentId, recordId, company],
-            )
-          ).rows[0]?.values,
-      ),
     );
-    if (!values) refused(STALE);
-    if (
-      recordConditionHolds(
-        gateWhen,
-        (id) => values[ids.indexOf(id)] ?? null,
-      ) !== true
-    )
-      refused(gateWhen.message);
+    const held = holds.get(recordId);
+    if (held === undefined) refused(STALE);
+    if (!held) refused(gateWhen.message);
   };
 
   /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */

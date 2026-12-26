@@ -2170,7 +2170,7 @@ export function renderReleaseDiff(input: {
                     weeks: 'the whole weeks left after its whole months',
                     days: 'the days left after its whole months and weeks',
                   }[String(term.count) as 'months']
-                } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day; empty when the second is before the first)`
+                } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first)`
               : formulaBase(term, exact);
   const formulaBase = (term: Json, exact = false): string =>
     term.kind === 'field'

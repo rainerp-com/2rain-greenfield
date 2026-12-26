@@ -48,8 +48,14 @@ export function addValidation(
   );
   if (
     patch.whenThen !== true &&
-    patch.rule.boundOperationIds.every((id) => saves.has(id)) &&
-    declaresLinkConditions({ ...authored, ...only, formulaRules: [patch.rule] })
+    // A link asked for itself is new on an action as well.
+    (JSON.stringify(patch.rule.predicate).includes('"kind":"link"') ||
+      (patch.rule.boundOperationIds.every((id) => saves.has(id)) &&
+        declaresLinkConditions({
+          ...authored,
+          ...only,
+          formulaRules: [patch.rule],
+        })))
   )
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',

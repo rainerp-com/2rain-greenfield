@@ -1061,16 +1061,7 @@ export function firstStepGuardHolds(
   if (!operation || entityId === null) return true;
   // FACTS-OF-DATES-1: what the owner asked of the record for this button.
   const gate = buttonConditions(view).get(operation.operationId);
-  if (
-    gate &&
-    recordConditionHolds(gate, (id) =>
-      Object.hasOwn(record.values, id)
-        ? record.values[id]
-        : record.relationLabels?.[id] === undefined
-          ? undefined
-          : (record.relationLabels[id].recordId ?? null),
-    ) === false
-  )
+  if (gate && recordConditionHolds(gate, statedOn(record)) === false)
     return false;
   // BOOKED-STAGES-1: Generate charges stays offered in a stage it refuses:
   // its own review says why, and which action comes first.
@@ -1432,6 +1423,20 @@ async function stockStepRefusal(
   );
   return back && lineStockStepRefusal(view, back, 'put back');
 }
+
+/** FACTS-OF-DATES-1: what a page knows of its record for a button's condition:
+ * a value, a linked record's ID, null for an empty one, undefined for one the
+ * page does not state. "Not visible to you" is said only of a link that stands,
+ * so it is filled in, for everybody; never whose it is. */
+export const statedOn =
+  (record: Pick<SemanticRecordDto, 'values' | 'relationLabels'>) =>
+  (id: string): unknown => {
+    if (Object.hasOwn(record.values, id)) return record.values[id];
+    const link = record.relationLabels?.[id];
+    return link?.label === NOT_VISIBLE_TO_YOU
+      ? NOT_VISIBLE_TO_YOU
+      : link && link.recordId;
+  };
 
 /** FACTS-OF-DATES-1: what each button of a design asks of its record. */
 const buttonConditions = (
