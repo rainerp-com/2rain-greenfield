@@ -10,17 +10,22 @@ import {
   monthsOn,
   repeatMonths,
   undoneMonths,
+  type RepeatedJournal,
   type RepeatVersion,
 } from '../../packages/canonical-model/src/monthly-books.js';
 import {
   beforeWords,
+  byRunWords,
   cashFlowTables,
+  dueMonths,
   isDay,
   lastMonthOf,
   mixedWords,
   movedBy,
   payDateProblem,
+  repeatPreparedWords,
   repeatRefusal,
+  repeatRunWords,
   repeatsAlready,
   runRefusal,
   setUpWords,
@@ -28,7 +33,12 @@ import {
   tickedBills,
   typedRepeat,
   undoneWords,
+  waitingWords,
 } from '../../apps/web/src/monthly-books.js';
+import type {
+  RepeatingJournal,
+  RepeatingJournals,
+} from '../../packages/postgres-provider/src/repeating-journals.js';
 
 const rent = (amount: string) => ({
   currency: 'CAD',
@@ -287,6 +297,70 @@ test('only the day is moved from September on: the increase agreed for September
   );
 });
 
+test('JOURNAL-READY-1: what waits is named with its reason, and a tick says who gave it', () => {
+  const all = (
+    journal: RepeatedJournal,
+    inactive: readonly string[] = [],
+    more: Partial<RepeatingJournal> = {},
+  ): RepeatingJournals => {
+    const read = {
+      today: first.from,
+      closedThrough: null,
+      booksStart: '2020-01-01',
+    };
+    const versions = [{ ...first, journal }];
+    return {
+      ...read,
+      total: 1,
+      run: { runs: [], left: [] },
+      repeats: [
+        {
+          repeatId: 'r',
+          source: 'j',
+          removed: [],
+          versions,
+          byRun: null,
+          prepared: {},
+          ...repeatMonths({ ...read, versions, made: {}, inactive }),
+          ...more,
+        },
+      ],
+    };
+  };
+  assert.deepEqual(waitingWords(all(rent('2000'))), []);
+  const stuck = all(rent('2000'), ['6000']);
+  assert.equal(dueMonths(stuck).length, 0, 'it stands ready all the same');
+  assert.match(
+    waitingWords(stuck)[0]!,
+    /^Rent: January 2026 waits\. There is no active account 6000/u,
+  );
+  const [debit, credit] = rent('2000').lines;
+  assert.match(
+    waitingWords(
+      all({
+        ...rent('2000'),
+        lines: [{ ...debit!, amount: '2000.01' }, credit!],
+      }),
+    )[0]!,
+    /are not the same/u,
+  );
+  const on = all(rent('2000'), [], {
+    byRun: { state: 'on', by: 'Tom Example', since: '2026-01-05' },
+    prepared: { d: { by: null } },
+  });
+  assert.match(
+    byRunWords(on.repeats[0]!)!,
+    /Set up by Tom Example on 5 January 2026/u,
+  );
+  assert.match(repeatRunWords(on)[0]!, /No owner has given the daily run/u);
+  assert.match(
+    repeatPreparedWords(on, 'd')!,
+    /^Prepared by the daily run\. Set up by somebody/u,
+  );
+  assert.equal(repeatPreparedWords(on, 'other'), null);
+  assert.deepEqual(repeatRunWords(all(rent('2000'))), []);
+});
+
 test('months before the books start are named, and never stand before a later one', () => {
   const early = { ...year, from: '2025-01-01', until: '2027-12-01' };
   const read = {
@@ -309,8 +383,15 @@ test('months before the books start are named, and never stand before a later on
     versions: [early],
     months,
     next,
+    byRun: null,
+    prepared: {},
   };
-  const all = { ...read, total: 1, repeats: [repeat] };
+  const all = {
+    ...read,
+    total: 1,
+    repeats: [repeat],
+    run: { runs: [], left: [] },
+  };
   assert.deepEqual(beforeWords(all), [
     'Rent: January 2025 to May 2027 (29 months). The books start on 1 June 2027, so no journal is made.',
   ]);
