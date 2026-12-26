@@ -244,6 +244,7 @@ export const reachabilityProducers = [
     'test/unit/tax-rules-form.test.ts',
     'test/unit/plan-dates.test.ts',
     'test/unit/declare-follower-customize.test.ts',
+    'test/unit/exchange-asks-words.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',

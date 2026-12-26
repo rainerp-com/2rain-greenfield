@@ -6,8 +6,8 @@
       "name": "pairs-booking-leaves-nothing-behind",
       "claim": "A booking whose end changes never leaves the record that follows it on the old day without a word: the change of dates is itself the press that is looked at before and after.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "            postedType(definition) ??\n            datedOwner(view, definition));",
-      "replacement": "            postedType(definition));",
+      "original": "            postedType(definition) ??\n            datedOwner(view, definition) ??\n            exchangeOwner(definition));",
+      "replacement": "            postedType(definition) ??\n            exchangeOwner(definition));",
       "test": {
         "files": ["test/postgres/record-pairs-booked.test.ts"]
       },

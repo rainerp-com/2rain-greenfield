@@ -213,6 +213,7 @@ const suiteDefinitions = [
       'test/unit/early-out.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/exchange-asks-customize.test.ts',
+      'test/unit/exchange-asks-words.test.ts',
       'test/unit/ext-fields.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',

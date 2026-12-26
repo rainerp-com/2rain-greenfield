@@ -125,6 +125,27 @@ test('an exchange that asks', { timeout: 1_200_000 }, async (t) => {
     };
 
     await t.test(
+      'what is only read leaves nothing: no Swap, no trip, no stock and no approval that would wait',
+      async () => {
+        const approvals = async () =>
+          (
+            await w.pool.query<{ n: string }>(
+              'SELECT count(*)::text AS n FROM platform.inventory_document_grants',
+            )
+          ).rows[0]!.n;
+        const before = await approvals();
+        const { read } = await a.pressed(hire, s2, 'The seal leaks', {
+          only: true,
+        });
+        assert.equal(read.length, 2);
+        assert.equal(await approvals(), before, 'an approval was left behind');
+        assert.deepEqual(await a.swaps(hire.id), []);
+        assert.equal(await a.pieces(), '2/1');
+        assert.equal(await w.state(PUMP, s1), 'available');
+      },
+    );
+
+    await t.test(
       'read first: a trip each way; then one Swap, one check, 2/1, once however often it is sent',
       async () => {
         await assert.rejects(

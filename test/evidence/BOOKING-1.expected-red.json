@@ -233,7 +233,7 @@
     {
       "name": "swap-resource",
       "claim": "A swap moves physical possession to the replacement diary.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "f.resource_key:=dest.resource_key; f.assigned_unit_key:=dest.resource_key;",
       "replacement": "f.resource_key:=d.resource_key; f.assigned_unit_key:=d.resource_key;",
       "test": {
@@ -255,7 +255,7 @@
     {
       "name": "pause-resume",
       "claim": "Pauses preserve their effective end at resume.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "ev.effective_end:=effective; END IF;\n    PERFORM",
       "replacement": "ev.effective_end:=ev.effective_start; END IF;\n    PERFORM",
       "test": {
@@ -277,7 +277,7 @@
     {
       "name": "partial-quantity",
       "claim": "A partial return admits exactly the remaining quantity.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "f.out_quantity:=f.out_quantity-amount;",
       "replacement": "f.out_quantity:=amount;",
       "test": {
@@ -294,7 +294,7 @@
     {
       "name": "change-quantity",
       "claim": "A pool quantity change consumes its new demand.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "f.quantity:=amount;",
       "replacement": "NULL;",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "manual-noshow",
       "claim": "A dispatcher can report absence only from the scheduled start.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "f.state<>'confirmed' OR decision<lower(f.agreed_interval)",
       "replacement": "f.state<>'confirmed'",
       "test": {
@@ -345,7 +345,7 @@
     {
       "name": "correction-age",
       "claim": "The separate steward correction horizon admits old evidence.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "actual_day_limit integer:=(binding->>'maxCorrectionAgeDays')::integer",
       "replacement": "actual_day_limit integer:=(f.binding->>'maxBackdateDays')::integer",
       "test": {
@@ -564,7 +564,7 @@
     {
       "name": "recovery-attendance",
       "claim": "Recovery supersedes the absence at the same owner cursor as the new use.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "ev.voided:=true;\n      PERFORM north_star_internal.booking_write_evidence(f,ev,decision);",
       "replacement": "NULL;",
       "test": {
@@ -649,7 +649,7 @@
     {
       "name": "correction-stored-age",
       "claim": "An out-of-age stored pause cannot be voided, even without proposed boundaries.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0328_exchange_asks.sql",
       "original": "END AT TIME ZONE zone_name)::date>actual_day_limit THEN",
       "replacement": "END AT TIME ZONE zone_name)::date>actual_day_limit AND false THEN",
       "test": {

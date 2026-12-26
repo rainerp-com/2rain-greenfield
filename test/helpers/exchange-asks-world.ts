@@ -75,6 +75,8 @@ export async function asksWorld(w: ProofWorld) {
       /** The yes is given to what was read. */
       readonly read?: boolean;
       readonly input?: Json;
+      /** Only read, as before a yes that is never given. */
+      readonly only?: boolean;
     } = {},
   ) =>
     w.clock(Date.now()).then(() =>
@@ -120,6 +122,8 @@ export async function asksWorld(w: ProofWorld) {
           given.read === false
             ? null
             : await operationGateway.previewFollows(view, request(), by());
+        if (given.only)
+          return { done: null as never, input, read: follows?.sentences ?? [] };
         const done = await operationGateway.invoke(
           view,
           request(),

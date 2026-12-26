@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "packet": "EXCHANGE-ASKS-1",
+  "entries": [
+    {
+      "name": "ea1-other-kind-taken",
+      "claim": "Where the company asks for the same kind, a booked record is never exchanged for one of another kind, by any door: the booking and its stock would name a Large where a Small was agreed.",
+      "file": "db/migrations/0328_exchange_asks.sql",
+      "original": "kinds[1] IS NULL OR kinds[1] IS DISTINCT FROM kinds[2]",
+      "replacement": "kinds[1] IS NULL",
+      "test": {
+        "files": ["test/postgres/exchange-asks.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ea1-reason-not-asked",
+      "claim": "Where the company asks for a reason, an exchange without one is never recorded, by any door, also one of blanks alone.",
+      "file": "db/migrations/0328_exchange_asks.sql",
+      "original": "IF binding#>>'{asks,reason}'='true' AND nullif(",
+      "replacement": "IF false AND nullif(",
+      "test": {
+        "files": ["test/postgres/exchange-asks.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ea1-review-leaves-an-approval",
+      "claim": "Reading what an exchange would do leaves no approval of a stock movement behind that nobody gave.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "      if (!trial) await attestUnitStock(release, binding, move, press);",
+      "replacement": "      await attestUnitStock(release, binding, move, press);",
+      "test": {
+        "files": ["test/postgres/exchange-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/exchange-asks.test.ts",
+          "name": "what is only read leaves nothing: no Swap, no trip, no stock and no approval that would wait",
+          "expected": "approval"
+        }
+      ]
+    }
+  ]
+}
