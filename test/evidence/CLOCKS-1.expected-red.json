@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "packet": "CLOCKS-1",
+  "entries": [
+    {
+      "name": "clocks-billed-keeps-what-ended",
+      "claim": "Whatever bills, pays, books or decides reads what has ended: a running clock changes only what a page shows.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        value,\n        ...(runs && {",
+      "replacement": "        value: runs?.with ?? value,\n        ...(runs && {",
+      "test": { "files": ["test/postgres/clocks-fabrication.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/clocks-fabrication.test.ts",
+          "name": "planned against real counts the running clock on the page: 4.00 planned, 2.75 worked, 1.25 left; ended stays 2.25",
+          "expected": "what is billed, paid or booked counts a running clock"
+        }
+      ]
+    },
+    {
+      "name": "clocks-named-work-has-no-price",
+      "claim": "Work a person only named is charged by nobody: a type whose price fills itself in from its record cannot have the choice.",
+      "file": "packages/canonical-model/src/clock-starts.ts",
+      "original": "    if (priced !== null)",
+      "replacement": "    if (priced !== null && false)",
+      "test": {
+        "files": ["test/unit/declare-clock-start-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-clock-start-customize.test.ts",
+          "name": "refused in words: nothing to change, no field, no answer for the end, a price that fills itself in",
+          "expected": "Cannot read properties of null"
+        }
+      ]
+    },
+    {
+      "name": "clocks-day-moves-by-its-own-right",
+      "claim": "A corrected job moves a person's day only for somebody named to correct days too.",
+      "file": "db/migrations/0348_clocks.sql",
+      "original": "    OR NOT north_star_internal.time_holds(t,e,principal,at_day.company_id,op->>'permissionId',at_day.entity_id,coalesce(op->'excludedRoleKeys','[]'))\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/clocks-repair.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/clocks-repair.test.ts",
+          "name": "corrected time moves both clocks where they began or ended together, else it is refused, for whoever may correct both",
+          "expected": "a day was corrected without the right to correct days"
+        }
+      ]
+    },
+    {
+      "name": "clocks-no-job-without-its-day",
+      "claim": "Who may not add a day is refused whole: the clock on the job is not left behind alone.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      throw part.refusal(error) ?? error;",
+      "replacement": "      if (!part.refusal(error)) throw error;",
+      "test": { "files": ["test/postgres/clocks-repair.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/clocks-repair.test.ts",
+          "name": "who may not add a day cannot clock in on a job either: told so, and nothing is left behind",
+          "expected": "the job was clocked without the day"
+        }
+      ]
+    },
+    {
+      "name": "clocks-day-of-ones-own-clock",
+      "claim": "A day takes the moment of the person's own running clock only, never of somebody else's.",
+      "file": "db/migrations/0348_clocks.sql",
+      "original": "          AND principal_id=principal AND state='open' AND NOT is_day;",
+      "replacement": "          AND state='open' AND NOT is_day;",
+      "test": { "files": ["test/postgres/clocks-fabrication.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/clocks-fabrication.test.ts",
+          "name": "named work has no price until somebody gives it one, and stays in its company",
+          "expected": "a day took the moment of somebody else’s clock"
+        }
+      ]
+    }
+  ]
+}

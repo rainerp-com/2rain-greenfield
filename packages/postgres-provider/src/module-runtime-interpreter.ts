@@ -1,3 +1,4 @@
+import { dayWanted, namedWork } from './clock-starts.js';
 import {
   madeLinks,
   madeTotal,
@@ -2942,6 +2943,22 @@ export class PostgresModuleRuntimeInterpreter
     linked: (request) =>
       withRecordWrite(this.pool, request.context, async (client) =>
         linkedBy(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    dayWanted: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        dayWanted(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    namedWork: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        namedWork(
           client,
           await this.#loadPinnedStorageTarget(client, request),
           request,

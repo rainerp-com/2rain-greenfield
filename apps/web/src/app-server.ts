@@ -138,6 +138,7 @@ import {
   loadShellMenu,
   renderOpenAccounts,
   renderMyTime,
+  clockInNamed,
   timeCorrectionPage,
   recordApprovalWarnings,
   renderStockNumberPage,
@@ -2196,6 +2197,7 @@ async function handleRequest(
         clock.ownClockOut(view as never, {
           entryId: submission.entryId ?? '',
           entryRevision: Number(submission.entryRevision),
+          ...(submission.jobToo === 'yes' && { jobToo: true }),
         }),
       );
       // The outcome travels in a short-lived cookie this post sets, never in
@@ -2209,6 +2211,30 @@ async function handleRequest(
         html: '',
         location: timeClockReturnTo(submission.returnTo),
       });
+      return;
+    }
+    // CLOCKS-1: a person says what they do on this record and clocks in on it.
+    if (
+      gateways &&
+      url.searchParams.get('timeClock') === 'named' &&
+      submission &&
+      !Object.hasOwn(submission, 'localDemoActAs')
+    ) {
+      if (!sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          clockInNamed(
+            view,
+            gateways,
+            submission,
+            timeClockReturnTo(submission.returnTo),
+          ),
+        ),
+      );
       return;
     }
     if (

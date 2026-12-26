@@ -31,6 +31,7 @@ import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
 } from '../../canonical-model/src/move-condition.js';
+import { dayStartOf } from '../../canonical-model/src/clock-starts.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   CustodyInput,
@@ -94,6 +95,7 @@ import { StructureBinding } from '../../canonical-model/src/structure.js';
 import {
   TIME_CAPABILITY,
   TimeClockOperationBinding,
+  type TimeClockClockBinding,
 } from '../../canonical-model/src/time-clock.js';
 import {
   WORK_LOG_CAPABILITY,
@@ -1033,6 +1035,40 @@ export interface OwnedRecordsRequest {
     readonly plans: readonly OwnRecordsPlan[];
   }[];
 }
+
+/** CLOCKS-1: what goes with a Clock in: work that was named, or the day. */
+interface ClockStarts {
+  readonly named?: {
+    readonly rule: NonNullable<TimeClockClockBinding['named']>;
+    /** The record the work belongs to, and what the person called it. */
+    readonly on: string;
+    readonly text: string;
+  };
+}
+/** Null for every clock without such a choice: it is pressed as before. */
+function clockStarts(
+  view: IssuedRequestRuntimeView,
+  clock: TimeClockOperationBinding,
+  requestInput: unknown,
+): ClockStarts | null {
+  if (clock.operation !== 'clockIn' || clock.day) return null;
+  const input = isRecord(requestInput) ? requestInput.input : undefined;
+  const asked = isRecord(input) ? input.named : undefined;
+  if (clock.named && isRecord(asked) && Object.keys(input!).length === 1) {
+    const { on, text } = asked;
+    if (typeof on === 'string' && typeof text === 'string')
+      return { named: { rule: clock.named, on, text: text.trim() } };
+  }
+  return dayStartOf({ operations: readPinnedOperationCatalog(view) })
+    ? {}
+    : null;
+}
+/** A record type in words: `ns:entity.custom_work_day` is "Work day". */
+const definitionLabel = (entityId: string): string =>
+  (entityId.split(':entity.')[1] ?? entityId)
+    .replace(/^custom_/u, '')
+    .replaceAll('_', ' ')
+    .replace(/^./u, (first) => first.toUpperCase());
 
 /** A step that opens a record; `stepId`: it is a step of the pressed action. */
 interface OpeningStep {
@@ -4608,6 +4644,22 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
     definition: RegisteredOperationDefinition | undefined,
   ): Promise<SemanticOperationResultEnvelope> {
+    // CLOCKS-1: a clock that also starts the day, or work somebody only named.
+    if (
+      definition?.lifecycle === 'active' &&
+      isRegisteredCapabilityOperation(definition) &&
+      definition.timeClock
+    ) {
+      const starts = clockStarts(view, definition.timeClock, requestInput);
+      if (starts)
+        return this.#invokeClockIn(
+          view,
+          requestInput,
+          invocation,
+          definition,
+          starts,
+        );
+    }
     const own = definition ? ownOpenings(definition) : [];
     if (own.length)
       return this.#invokeOpening(
@@ -5082,6 +5134,149 @@ export class SemanticOperationGateway {
         });
       },
     );
+  }
+
+  /**
+   * CLOCKS-1: Clock in with what the company chose to go with it, in one
+   * commit: first the work the person named, as a record without a price; then
+   * the clock; then their day, where none has begun, at that same moment. Each
+   * part goes through its own door with this person's rights, and a refusal of
+   * one leaves nothing behind.
+   */
+  async #invokeClockIn(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredCapabilityOperationDefinition,
+    { named }: ClockStarts,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.openedRecords;
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    const request = parseSemanticOperationRequest(requestInput);
+    const context = trustedContextForRequestRuntimeView(view);
+    const step = definition.label ?? 'Clock in';
+    const { idempotencyKey: key } = request;
+    return this.#asOnePress(view, invocation, definition.operationId, () =>
+      host.together(context, async () => {
+        let own: unknown = requestInput;
+        let opened: { entityId: string; recordId: string } | null = null;
+        if (named) {
+          if (!named.text) throw openedRecordRefusal('timeClock.workUnnamed');
+          const { entityId } = definition.timeClock!;
+          const { relationId, textFieldId, createOperationId } = named.rule;
+          const work = await host.namedWork({
+            view,
+            context,
+            entityId,
+            relationId,
+            parentId: named.on,
+            createOperationId,
+            createKey: openedRecordKey(key, 'create'),
+          });
+          if (!work) throw openedRecordRefusal('timeClock.endpointUnavailable');
+          const recordId = openedRecordKey(key, 'record');
+          opened = { entityId, recordId };
+          if (!work.done)
+            await this.#clockPart(view, invocation, host, {
+              operationId: createOperationId,
+              key: openedRecordKey(key, 'create'),
+              input: {
+                recordId,
+                legalEntityId: work.company,
+                values: { ...work.number, [textFieldId]: named.text },
+                relations: { [relationId]: named.on },
+              },
+              refusal: (error) =>
+                partRefusal(step, definitionLabel(entityId), 'add', error),
+            });
+          own = { ...request, input: { recordId } };
+        }
+        const result = await this.#invokeOne(view, own, invocation, true);
+        if (result.outcome !== 'succeeded') return result;
+        await this.#startDay(view, invocation, host, key, step);
+        return opened ? withOpened(result, opened) : result;
+      }),
+    );
+  }
+
+  /** The person's day beside the clock on a job that this transaction started,
+   * where the company starts it so and none has begun. */
+  async #startDay(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    host: OpenedRecordHost,
+    key: string,
+    step: string,
+  ): Promise<void> {
+    const start = dayStartOf({
+      operations: readPinnedOperationCatalog(view),
+    });
+    if (!start) return;
+    const { entityId, startsWithJob } = start.clock;
+    const { nameFieldId, createOperationId } = startsWithJob!;
+    const wanted = await host.dayWanted({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      nameFieldId,
+      entityId,
+    });
+    if (!wanted) return;
+    const recordId = openedRecordKey(key, 'day-record');
+    const refusal = (error: unknown) =>
+      partRefusal(step, definitionLabel(entityId), 'day', error);
+    await this.#clockPart(view, invocation, host, {
+      operationId: createOperationId,
+      key: openedRecordKey(key, 'day-create'),
+      input: {
+        recordId,
+        legalEntityId: wanted.company,
+        values: { [nameFieldId]: wanted.name },
+        relations: {},
+      },
+      refusal,
+    });
+    await this.#clockPart(view, invocation, host, {
+      operationId: start.operationId,
+      key: openedRecordKey(key, 'day-clock'),
+      input: { recordId, arguments: { withJob: wanted.withJob } },
+      refusal,
+    });
+  }
+
+  /** One further part of a clock, through the ordinary door of its operation. */
+  async #clockPart(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    host: OpenedRecordHost,
+    part: {
+      readonly operationId: string;
+      readonly key: string;
+      readonly input: ImmutableJsonValue;
+      readonly refusal: (error: unknown) => Error | null;
+    },
+  ): Promise<void> {
+    try {
+      await host.child(view, async (child) => {
+        const made = await this.#invokeOne(
+          child,
+          {
+            confirmationGrant: null,
+            idempotencyKey: part.key,
+            input: part.input,
+            operationId: part.operationId,
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          },
+          this.mediation.issueInvocation(child, invocation.channel),
+          true,
+        );
+        if (made.outcome !== 'succeeded')
+          throw new SemanticOperationExecutionFailedError();
+      });
+    } catch (error) {
+      throw part.refusal(error) ?? error;
+    }
   }
 
   /** One press of several parts; a refused one is written after the whole
@@ -5745,6 +5940,7 @@ export class SemanticOperationGateway {
                 step,
               );
             let made: SemanticOperationResultEnvelope;
+            let parts = 0;
             try {
               made = await withStepRequest(
                 view,
@@ -5775,6 +5971,28 @@ export class SemanticOperationGateway {
               );
               if (made.outcome !== 'succeeded')
                 throw new SemanticOperationExecutionFailedError();
+              // CLOCKS-1: an action that clocks the person in starts their day.
+              if (kind === 'clockIn' && executor?.openedRecords)
+                await this.#startDay(
+                  view,
+                  invocation,
+                  {
+                    ...executor.openedRecords,
+                    child: (parent, work) => {
+                      parts += 1;
+                      return withStepRequest(
+                        parent,
+                        stepRequestId(
+                          requestKey,
+                          `${step.stepId}-day-${String(parts)}`,
+                        ),
+                        work,
+                      );
+                    },
+                  },
+                  requestKey,
+                  operation.label ?? 'Clock in',
+                );
             } catch (error) {
               if (step.whenNothing && nothingLeft(error)) {
                 // No line to bill beside the time: that invoice is posted.

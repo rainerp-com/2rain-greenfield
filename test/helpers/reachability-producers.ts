@@ -426,6 +426,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-claim.test.ts',
     'test/unit/exchange-asks-customize.test.ts',
     'test/unit/own-credit-read.test.ts',
+    'test/unit/declare-clock-start-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

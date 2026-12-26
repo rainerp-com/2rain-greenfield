@@ -1236,6 +1236,18 @@ part(
   ]),
   { needs: ['clock'] },
 );
+part(
+  'time.dayStart',
+  'The day starts with the first clock on a job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity('custom_work_days'),
+    field: field('custom_work_days_name'),
+    jobAtEnd: 'asks',
+  },
+  { needs: ['time.day'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(

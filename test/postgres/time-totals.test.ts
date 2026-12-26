@@ -858,13 +858,17 @@ test('review 5: the record page shows a clocked total, and Hidden (never 0) to a
   assert.match(
     shown,
     /<dt>Actual hours<\/dt><dd>0\.5<\/dd>/u,
-    'the record page showed a clocked total without the open-clock note',
+    'the record page showed no clocked total',
   );
   assert.match(shown, /<dt>Sub-order hours<\/dt><dd>0\.0<\/dd>/u);
   const restore = await withoutTimeRead(w, w.ben);
   try {
     const hidden = await page(w, 'buyer', ro);
-    assert.match(hidden, /<dt>Actual hours<\/dt><dd>Hidden<\/dd>/u);
+    assert.match(
+      hidden,
+      /<dt>Actual hours<\/dt><dd>Hidden<\/dd>/u,
+      'a withheld clocked total does not read Hidden',
+    );
     assert.match(hidden, /<dt>Sub-order hours<\/dt><dd>Hidden<\/dd>/u);
     assert.doesNotMatch(hidden, /Unavailable|0\.5/u);
   } finally {

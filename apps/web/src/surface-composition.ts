@@ -16,6 +16,11 @@ import {
   overStagesOf,
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
+import {
+  clockOperations,
+  dayStartOf,
+} from '../../../packages/canonical-model/src/clock-starts.js';
+import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
@@ -472,6 +477,14 @@ export interface CompositionData {
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
   /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
+  /** CLOCKS-1: the type whose record a person makes by naming what they do. */
+  clockNamed?:
+    | {
+        readonly entityId: string;
+        readonly label: string;
+        readonly key: string;
+      }
+    | undefined;
   clockAsk?: {
     readonly sentence: string;
     readonly work: readonly LineLink[];
@@ -1092,6 +1105,78 @@ export function firstStepGuardHolds(
  * says so. A stage this person may not read, or that has no name, keeps the
  * offer: the clock's writer decides under the record's lock either way.
  */
+/** CLOCKS-1: the Clock in of a type whose records a person may name. */
+export function namedClockOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): {
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly relationId: string;
+  readonly createOperationId: string;
+  readonly stages: readonly ClockStageRule[];
+} | null {
+  const found = clockOperations({
+    operations: parsePinnedOperationCatalog(view.projections.operation.payload),
+  }).find(
+    ({ clock }) => clock.named !== undefined && clock.entityId === entityId,
+  );
+  return found
+    ? {
+        ...found.clock.named!,
+        operationId: found.operationId,
+        entityId,
+        stages: found.clock.stages ?? [],
+      }
+    : null;
+}
+
+/**
+ * CLOCKS-1: what a person may name on this record while clocking in, where the
+ * company chose that, for whoever may add it and clock in on it, and not where
+ * the work is over or the owner lets no clock start.
+ */
+async function clockNamed(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<CompositionData['clockNamed']> {
+  if (record.archived) return undefined;
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: unknown;
+  };
+  for (const { clock } of clockOperations({ operations })) {
+    const rule = clock.named && namedClockOf(view, clock.entityId);
+    if (!rule || clock.named!.parentEntityId !== record.entityId) continue;
+    const stage = (fieldId: string) => record.values[fieldId];
+    const over = overStagesOf(operations, surfaces, record.entityId);
+    const chosen = rule.stages.find((one) => one.entityId === record.entityId);
+    if (
+      (over && over.stateIds.includes(String(stage(over.stateFieldId)))) ||
+      (chosen && !chosen.stateIds.includes(String(stage(chosen.stateFieldId))))
+    )
+      continue;
+    const may = await gateways.operationGateway
+      .previewTaskEligibility(
+        view,
+        [rule.operationId, rule.createOperationId],
+        scope,
+      )
+      .catch(() => null);
+    if (may === 'eligible')
+      return {
+        entityId: rule.entityId,
+        label: entityWords(rule.entityId),
+        key: randomUUID(),
+      };
+  }
+  return undefined;
+}
+
 async function clockStageStop(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
@@ -1576,6 +1661,7 @@ export async function loadSurfaceComposition(
     )
   )
     data.clockAsk = ask;
+  data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries)
     data.timeEntries = {
@@ -2334,6 +2420,12 @@ export function correctedRecordWords(
       'timeClock' in operation &&
       operation.timeClock?.operation === 'correct' &&
       operation.timeClock.day === true,
+    withDay:
+      dayStartOf({
+        operations: parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ),
+      }) !== undefined,
     approval: !approvals.length
       ? null
       : approvals.some((approved) =>
@@ -4052,6 +4144,13 @@ export function renderCompositionActions(
       data.clockAsk
         ? [
             `<div role="status" data-clock-ask><p>${h(data.clockAsk.sentence)}</p><ul>${data.clockAsk.work.map(({ href, name }) => `<li><a href="${h(href)}">${h(name ?? 'One without a name')}</a></li>`).join('')}</ul>${data.clockAsk.more ? '<p>There are more than these.</p>' : ''}</div>`,
+          ]
+        : [],
+    )
+    .concat(
+      data.clockNamed
+        ? [
+            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price, and nothing charges it until somebody gives it one.</p></form>`,
           ]
         : [],
     )
@@ -9457,8 +9556,11 @@ export function renderTimeClockIndicator(
   now: Date,
   /** The page the person is on; Clock out returns there. */
   returnTo?: string,
+  /** CLOCKS-1: the day was not ended yet, because a job's clock runs. */
+  askJobToo = false,
 ): string {
   if (!mine || mine.entries.length === 0) return '';
+  const onJob = mine.entries.find((entry) => !entry.day);
   const rows = mine.entries
     .map((entry) => {
       const where = entry.title ?? `a ${typeLabel(entry.entityId)}`;
@@ -9471,7 +9573,7 @@ export function renderTimeClockIndicator(
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
         : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button></form></li>`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -10072,6 +10174,7 @@ export async function withTimeClockIndicator<
           entityWords,
           new Date(),
           `${url.pathname}${url.search}`,
+          outcome === 'timeClock.jobRunning',
         )
       );
     });

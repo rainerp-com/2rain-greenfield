@@ -192,6 +192,34 @@ export interface OpenedRecordHost {
     readonly entityId: string;
     readonly linked: Readonly<Record<string, string | null>>;
   }>;
+  /** CLOCKS-1: the day that the person's clock on a job, started in this very
+   * transaction, still needs; null where one runs or was there already. */
+  dayWanted(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly nameFieldId: string;
+    readonly entityId: string;
+  }): Promise<{
+    readonly withJob: string;
+    readonly company: string;
+    readonly name: string;
+  } | null>;
+  /** CLOCKS-1: the company of the record that named work belongs to, and the
+   * next line number where it is a line; null when there is no such record.
+   * `done`: this very press made the work already, and it is not made again. */
+  namedWork(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly entityId: string;
+    readonly relationId: string;
+    readonly parentId: string;
+    readonly createOperationId: string;
+    readonly createKey: string;
+  }): Promise<{
+    readonly done: boolean;
+    readonly company: string;
+    readonly number: Readonly<Record<string, string>>;
+  } | null>;
   /** The new record's revision now, for its first move. */
   revision(request: {
     readonly view: RequestRuntimeView;
@@ -374,17 +402,17 @@ export const WORDED: ReadonlySet<string> = new Set([
 export function partRefusal(
   step: string,
   label: string,
-  part: 'add' | 'line' | 'move' | 'undo',
+  part: 'add' | 'line' | 'move' | 'undo' | 'day',
   error: unknown,
   /** The label of the first move that was refused, when there is one. */
   move?: string,
 ): Error | null {
   if (!(error instanceof Error)) return null;
   const code = String((error as { code?: unknown }).code ?? '');
-  const start = `${step} was not recorded, because it also ${part === 'undo' ? `calls off the ${label} record of the last exchange` : `opens a ${label} record`} and that was refused.`;
+  const start = `${step} was not recorded, because it also ${part === 'day' ? `starts your day on a new ${label} record` : part === 'undo' ? `calls off the ${label} record of the last exchange` : `opens a ${label} record`} and that was refused.`;
   if (code === 'SEMANTIC_OPERATION_POLICY_DENIED')
     return openedRecordRefusal(
-      `${start} You need permission to ${part === 'undo' ? `press “${move ?? 'its action'}” on it` : part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
+      `${start} You need permission to ${part === 'day' ? 'add one and to start the day' : part === 'undo' ? `press “${move ?? 'its action'}” on it` : part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
     );
   if (code === 'MODULE_LINKED_STEP_REFUSED')
     return openedRecordRefusal(

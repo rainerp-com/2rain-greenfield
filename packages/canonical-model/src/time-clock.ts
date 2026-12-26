@@ -87,6 +87,25 @@ const clockBinding = z.strictObject({
    * their own, and the stages in which one is open. While one is, a clock
    * starts on it and not on the record. */
   openWork: clockStageRule.extend({ relationId: id }).optional(),
+  /** CLOCKS-1, only on Clock in of a type that belongs to another record: a
+   * person may name work nobody wrote down yet. A record of this type is made
+   * on that other one with the text, and the clock starts on it. */
+  named: z
+    .strictObject({
+      relationId: id,
+      parentEntityId: id,
+      textFieldId: id,
+      createOperationId: id,
+    })
+    .optional(),
+  /** CLOCKS-1, only on Clock in of the day: the first clock of a day on any
+   * job starts it, on a new record named after the person and the day. */
+  startsWithJob: z
+    .strictObject({ nameFieldId: id, createOperationId: id })
+    .optional(),
+  /** CLOCKS-1, only on Clock out of that day: what it does with a clock that
+   * still runs on a job: ends it at the same moment, or asks first. */
+  jobAtEnd: z.enum(['ends', 'asks']).optional(),
   day: dayMark,
 });
 /**

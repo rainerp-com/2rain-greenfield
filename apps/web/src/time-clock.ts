@@ -65,7 +65,12 @@ export interface TimeClockPageGateway {
   } | null>;
   ownClockOut(
     view: never,
-    input: { readonly entryId: string; readonly entryRevision: number },
+    input: {
+      readonly entryId: string;
+      readonly entryRevision: number;
+      /** CLOCKS-1: the clock on a job ends with the day. */
+      readonly jobToo?: boolean;
+    },
   ): Promise<{ readonly refused: string } | { readonly entryId: string }>;
 }
 
@@ -249,6 +254,21 @@ export function timeClockSentence(
         context.stageStop ??
         `The work on this ${type} is over, so no clock can start on it. Clocking out is always possible.`
       );
+    // CLOCKS-1: the day beside the clock on a job.
+    case 'timeClock.jobRunning':
+      return `${name} still ${context.name ? 'has' : 'have'} a clock running on a job, so the day was not ended. End both with the button at the top of the page, or clock out there first.`;
+    case 'timeClock.dayLeftOpen':
+      return `The day of ${name} still runs from before, longer than this business allows. Forgotten? End it at the top of the page first, then clock in. Somebody who may correct time puts its end right.`;
+    case 'timeClock.dayStarted':
+      return `The day of ${name} was started already. Reload the page.`;
+    case 'timeClock.workUnnamed':
+      return 'Say in a few words what you do, then clock in.';
+    case 'timeClock.outsideDay':
+      return 'That time lies outside the day of that person. Correct their day first, then this entry.';
+    case 'timeClock.dayNotYours':
+      return 'The day of that person begins or ends with this entry, so it would move too, and you may not correct days. Ask somebody who may correct both.';
+    case 'timeClock.dayHasJobs':
+      return 'That person has time on a job that would then lie outside the day. Correct that entry first.';
     case 'timeClock.humanOnly':
       return context.payRate
         ? 'Only a person can add a pay rate.'

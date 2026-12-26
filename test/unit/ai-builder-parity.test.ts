@@ -1656,6 +1656,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',
+  'declareClockStart',
   // And in time-corrections.test.ts.
   'declareTimeCorrections',
   // And in day-clock.test.ts.

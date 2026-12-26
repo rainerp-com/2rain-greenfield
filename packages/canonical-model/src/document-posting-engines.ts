@@ -199,6 +199,10 @@ import {
   hasClockOpenWork,
   hasClockStages,
 } from './clock-stages.js';
+import {
+  CLOCK_START_OPERATION_READER,
+  hasClockStarts,
+} from './clock-starts.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import { hasStockCosts, STOCK_COST_OPERATION_READER } from './stock-cost.js';
 import {
@@ -510,6 +514,8 @@ export function postingOperationReaderFloors(
   if (hasClockStages(revision)) declared.push(CLOCK_STAGE_OPERATION_READER);
   if (hasClockOpenWork(revision))
     declared.push(CLOCK_OPEN_WORK_OPERATION_READER);
+  // CLOCKS-1: a runtime below rung 256 would start the job's clock alone.
+  if (hasClockStarts(revision)) declared.push(CLOCK_START_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.

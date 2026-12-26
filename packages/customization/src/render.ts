@@ -215,6 +215,7 @@ import {
   timeCorrectionSentences,
 } from './time-correction-words.js';
 import { clockStageChangeSentences } from './clock-stage-words.js';
+import { clockStartChangeSentences } from './clock-start-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -948,6 +949,8 @@ export function renderReleaseDiff(input: {
   // CLOCK-FIX-1: at which stages a clock may start.
   for (const sentence of clockStageChangeSentences(from, to))
     lines.push(sentence);
+  // CLOCKS-1: what goes with a clock that starts.
+  lines.push(...clockStartChangeSentences(from, to));
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.

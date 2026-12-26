@@ -191,23 +191,23 @@
       "name": "small-gaps-271-running-left-out",
       "claim": "A total of clocked hours says how much still runs (silent harm: 2.25 read as all the hours).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        ...(open[0] && { running: open[0] }),\n",
-      "replacement": "",
+      "original": "        ...(runs && {\n",
+      "replacement": "        ...(false && {\n",
       "test": {
         "files": ["test/postgres/line-host.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-host.test.ts",
-          "name": "SMALL-GAPS-271: hours that still run are said beside the total, of the line, of the record and of a figure made of them",
-          "expected": "the total left out a running clock without a word"
+          "name": "CLOCKS-1: a sum of hours counts a running clock on the page, of the line, of the record and of a figure made of them; what is billed, paid or booked keeps what has ended",
+          "expected": "the total left out a running clock"
         }
       ]
     },
     {
       "name": "small-gaps-271-running-rights",
       "claim": "The database tells no running clock to somebody without the right to the time.",
-      "file": "db/migrations/0312_time_running_for_records.sql",
+      "file": "db/migrations/0348_clocks.sql",
       "original": "FROM platform.time_seconds_for_records(r, permission, entity, records, companies, counted) shown",
       "replacement": "FROM unnest(records) AS shown(record)",
       "test": {
@@ -216,7 +216,7 @@
       "kills": [
         {
           "file": "test/postgres/line-host.test.ts",
-          "name": "SMALL-GAPS-271: hours that still run are said beside the total, of the line, of the record and of a figure made of them",
+          "name": "CLOCKS-1: a sum of hours counts a running clock on the page, of the line, of the record and of a figure made of them; what is billed, paid or booked keeps what has ended",
           "expected": "the database told a running clock to somebody without the right"
         }
       ]

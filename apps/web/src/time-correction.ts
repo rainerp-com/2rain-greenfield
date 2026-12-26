@@ -114,6 +114,8 @@ export interface CorrectedRecordWords {
   readonly approval: 'again' | 'never' | null;
   /** It is a person's whole day, no hours of a job. */
   readonly day: boolean;
+  /** CLOCKS-1: the day starts with the first clock on a job. */
+  readonly withDay?: boolean;
 }
 
 /** What follows from putting time right, said before the yes. */
@@ -121,6 +123,11 @@ export const correctionNotes = (
   about: CorrectedRecordWords,
   act: 'correct' | 'remove' | 'add',
 ): readonly string[] => [
+  ...(about.withDay && !about.day && act !== 'remove'
+    ? [
+        'It has to lie inside the day of that person. Where both clocks began or ended together, the day moves with it.',
+      ]
+    : []),
   ...(about.stage === null
     ? []
     : [`This ${about.typeLabel} is ${about.stage} now.`]),
