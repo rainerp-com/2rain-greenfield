@@ -161,7 +161,6 @@ async function linkedMovesThatStay(
   scope: string,
   ask: {
     readonly invoke: Invoke;
-    readonly isText: (fieldId: string) => boolean;
     readonly typeLabel: (entityId: string) => string;
     readonly owner: string;
   },
@@ -199,7 +198,6 @@ async function linkedMovesThatStay(
           in: { fieldId: effect.stateFieldId, value: effect.toStateId },
         },
         [scope],
-        ask.isText,
       );
       if (!found?.names.length) continue;
       const many = found.names.length > 1 || found.more;

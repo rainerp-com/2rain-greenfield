@@ -358,6 +358,7 @@ export function blockedBySentence(
     readonly found: {
       readonly names: readonly string[];
       readonly more: boolean;
+      readonly unnamed: boolean;
     } | null;
   }[],
 ): string | null {
@@ -365,20 +366,34 @@ export function blockedBySentence(
     ({ found, label }) => found !== null && label !== 'unit',
   );
   if (!seen.length) return null;
-  const kinds = new Map<string, { names: string[]; more: boolean }>();
+  const kinds = new Map<
+    string,
+    { names: string[]; more: boolean; unnamed: boolean }
+  >();
   for (const { label, found } of seen) {
-    const kind = kinds.get(label) ?? { names: [], more: false };
+    const kind = kinds.get(label) ?? {
+      names: [],
+      more: false,
+      unnamed: false,
+    };
     const fresh = found!.names.filter((name) => !kind.names.includes(name));
     kinds.set(label, {
       names: [...kind.names, ...fresh].slice(0, 3),
       more: kind.more || found!.more || kind.names.length + fresh.length > 3,
+      unnamed: kind.unnamed || found!.unnamed,
     });
   }
   const said = [...kinds]
-    .map(([label, { names, more }]) =>
-      names.length
-        ? `${label} ${names.join(', ')}${more ? ' and more' : ''}`
-        : label,
+    .map(
+      ([label, { names, more, unnamed }]) =>
+        label +
+        [
+          names.length ? ` ${names.join(', ')}` : '',
+          unnamed
+            ? `${names.length ? ' and one' : ''} without a number yet`
+            : '',
+          more ? ' and more' : '',
+        ].join(''),
     )
     .join('; ');
   const hidden =

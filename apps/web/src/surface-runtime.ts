@@ -669,7 +669,6 @@ import {
   plainRefusalSentence,
   refusalSentence,
 } from './plain-refusals.js';
-import { presentedField } from './field-value-format.js';
 import { refusalWords } from './refusal-words.js';
 import { closedLists, linkedRecords, openCompanies } from './linked-records.js';
 import type {
@@ -14370,7 +14369,6 @@ async function submitSurfaceRuntimeIntentInContext(
           gateways.queryGateway,
           { ...link, recordId: submission.recordId! },
           companies,
-          (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
         ),
       });
     const plainSentence =

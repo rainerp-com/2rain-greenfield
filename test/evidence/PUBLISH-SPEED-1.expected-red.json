@@ -96,8 +96,8 @@
       "name": "publish-speed-archive-restrict-one-statement",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "A record with a live dependent on any restricting relation is not archived: the one-statement dependents check is what refuses it, and without it release verification's archive-restriction probe refuses the release.",
-      "original": "    if (first !== -1) throw restricted(checks[first]!.relation);",
-      "replacement": "    if (first === -2) throw restricted(checks[first]!.relation);",
+      "original": "    if (still.length) throw restricted(still.map(({ relation }) => relation));",
+      "replacement": "    if (still.length > checks.length) throw restricted(still.map(({ relation }) => relation));",
       "test": {
         "files": ["test/postgres/catalog-extras.test.ts"]
       },

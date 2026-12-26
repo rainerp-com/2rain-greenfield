@@ -19,7 +19,12 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { CompiledSurfaceDefinition } from './surface-contract.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+  surfaceSourceEntityId,
+  type CompiledSurfaceDefinition,
+} from './surface-contract.js';
 import { workspaceList } from './workspace-entry.js';
 
 type Reads = Pick<SemanticQueryGateway, 'invoke'>;
@@ -49,29 +54,40 @@ export async function openCompanies(
   );
 }
 
-/** What a list calls a row: its number where its owner says so, its name, or
- * the first text it holds. */
+/** What a list calls a row: its number where its owner says so, else what its
+ * own page is called by, its name or its number. */
 function nameOf(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
-  isText: (fieldId: string) => boolean,
 ): string | null {
   const catalog = view.projections.query.payload;
-  const texts = Object.keys(record.values).filter(isText);
-  const called = calledByNumber(catalog, record.entityId)?.numberFieldId;
-  const field =
-    texts.find((id) => id === called) ??
-    texts.find((id) => id.endsWith('_name')) ??
-    texts.find((id) => id.endsWith('_number')) ??
-    texts.find((id) => typeof record.values[id] === 'string');
-  const value =
-    field && labelOrName(catalog, record, field, record.values[field] ?? null);
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
+  const fields = Object.keys(record.values);
+  const page = readCompiledSurfaceManifest(view).surfaces.find(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surfaceSourceEntityId(view, surface) === record.entityId,
+  );
+  for (const field of [
+    calledByNumber(catalog, record.entityId)?.numberFieldId,
+    page && readCompiledSurfaceDataBinding(view, page).displayFieldId,
+    fields.find((id) => id.endsWith('_name')),
+    fields.find((id) => id.endsWith('_number')),
+  ]) {
+    const value =
+      field &&
+      (record.displayValues?.[field] ??
+        labelOrName(catalog, record, field, record.values[field] ?? null));
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
 }
 
 export interface LinkedRecords {
   readonly names: readonly string[];
   readonly more: boolean;
+  /** Some of the first ones have no number and no name yet. */
+  readonly unnamed: boolean;
 }
 
 /** The first records of a type that name `recordId` by one link, or null when
@@ -88,7 +104,6 @@ export async function linkedRecords(
     readonly in?: { readonly fieldId: string; readonly value: string };
   },
   companies: readonly string[],
-  isText: (fieldId: string) => boolean,
 ): Promise<LinkedRecords | null> {
   const queryId = `${link.entityId.replace(':entity.', ':query.')}_list`;
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -97,6 +112,7 @@ export async function linkedRecords(
   const names: string[] = [];
   let read = false;
   let more = false;
+  let unnamed = false;
   for (const company of scope ? companies.slice(0, MOST_COMPANIES) : [null]) {
     if (names.length >= MOST_NAMED) break;
     try {
@@ -129,8 +145,9 @@ export async function linkedRecords(
       );
       read = true;
       for (const record of records) {
-        const name = nameOf(view, record, isText);
-        if (name && names.length < MOST_NAMED) names.push(name);
+        const name = nameOf(view, record);
+        if (!name) unnamed = true;
+        else if (names.length < MOST_NAMED) names.push(name);
         else more = true;
       }
       more ||= listCoverage.hasMore;
@@ -138,7 +155,7 @@ export async function linkedRecords(
       // Not this person's to read in that company, or not now: nothing is said.
     }
   }
-  return read ? { names, more } : null;
+  return read ? { names, more, unnamed } : null;
 }
 
 /** The menu's lists that this person may not open in any of their companies.

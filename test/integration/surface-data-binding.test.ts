@@ -13564,7 +13564,12 @@ test('INVENTORY-PARITY: the item page lists the stock and movements of one compa
         (call.decisionInput as { kind?: string; queryId?: string }).kind ===
           'registeredSemanticQueryPolicyInput' &&
         (call.decisionInput as { queryId?: string }).queryId ===
-          id('query', queryLocal),
+          id('query', queryLocal) &&
+        // CLOSED-WORDS-1: the menu asks whether the list may be opened at all;
+        // that names a company and reads nothing.
+        Object.keys(
+          (call.decisionInput as { arguments: object }).arguments,
+        ).join() !== 'legalEntityId',
     );
 
   // Two authorized companies and no choice yet: the item and the company bar
