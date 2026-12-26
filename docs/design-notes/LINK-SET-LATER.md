@@ -274,7 +274,8 @@ nothing binds a door to a set operation; S3 does not emit one before it.
 Live-eval re-baseline for the drafter; bulk-setting a link across many records by import (blocked in v1 by `humanRequired`; needs its
 own ruling); **line-table links**: never emitted until a slice adds the header guard (a line's approval and editable states are its
 header's, `move-approval.ts:377-411`, parent guard `I:5852-5858`, and writer steps 1-6 carry no header check) (A9); **built-in record
-types: not covered, tenant types only** (A9); the "who changed a link" report; routing a link change through change approval (P1);
+types: not covered, tenant types only** (A9). **Lifted for one link** (orchestrator, 26 December 2026, PARTS-BY-SECTION-1): what the
+parts of a line are for (`lineStock.host.costFor.setBy`), under the header's lock and revision, from the record's page only; the "who changed a link" report; routing a link change through change approval (P1);
 fixing the same read-grant gap on create (P3); "Clear undoes it" is false while set is refused in approval or terminal states.
 
 ## 9. Closure

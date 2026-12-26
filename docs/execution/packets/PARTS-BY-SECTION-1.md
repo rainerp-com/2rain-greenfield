@@ -4,16 +4,24 @@ Status: BUILDING
 CI tier: pending full
 Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: cost figures, one migration (0327, provisional). "Section" is only an example: the company names its own record type (a section of a job, a machine of a repair, a place of a hire). No new role, permission, ledger role, account, tax rule or kind of change; nothing is posted.
 
-## STOPPED, for the orchestrator
-1. **No page moves a saved line to another section.** The cost side is built and tested (it moves once, on that day). The button is not: links of saved records can only be set by an action that the compiler refuses on lines, by rule A9 of `LINK-SET-LATER.md` ("until a slice adds the header guard"), and S3/S4 of that note wait for a ruling. **Question: may this packet lift A9 for this one link, under the guard of the line's record, with a button on the line?** Until then a person takes the parts back, removes the line and adds it again.
-2. **Splitting a task or line off to a new work order (B3) is not built.** It needs the same step 1 for the hold and the open rest. Nothing of it is started.
-3. **The list to choose a section from (R6) is not narrowed yet.** It shows all sections; one of another job is refused in words and nothing is saved. `reference.within` narrows only lists a parent owns, so the shared line editor has to change.
+## The three stops, as ruled on 26 December (c547c6269)
+1. **Built: a button puts a saved line on another section.** A9 of `LINK-SET-LATER.md` is lifted for this one link and nothing else.
+2. **Splitting a line off to a new work order is not this packet:** filed as SPLIT-WORK-ORDER-1.
+3. **Narrowing the list of the line editor is filed.** The button's own page offers only sections of the same job.
 
 ## What a person gets
 1. **Customize, "Planned cost", "Count the parts of each line for what it names"** (`declareCostPlan`, `keeping: byLine`): the one link of the line, and by which record "of the same job" is known, chosen from a list. What it names collects costs from then on. Chosen once. Closed in the real sign-in with its kind.
 2. **A line of another job is refused, from either side:** at every write of the line, of its record and of the section (B1). A new line gets the section its record names, else the only one there is; with two it stays empty (R2). A copied line keeps its section where that still fits.
 3. **The section's page:** its parts by month, when a line came or went, and a margin of its own with its parts in a column of their own. It says that hours clocked on lines have no cost there (R4). **The work order and the job:** the parts by section. On the work order the rows are its cost in the books: also "No ... named", what no line caused, and "Gone into finished goods" (R3).
 4. **A section on a shared work order is started, finished and billed** (B2): the existing condition "every linked record is in one of these stages" also takes the link of a line; the stage is that of the record the line stands on. It cannot "stay so".
+5. **"Change “For section”" beside each line on the work order's page:** choose a section of the same job, read both names, the day it counts from and the cost that goes along ("CAD 22.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate"), press "Move the line". Who may not see costs reads that the amount is not shown. A line cannot be put on no section by it.
+
+## The button, and why it is safe
+- One action, made only by `declareCostPlan` `byLine` (`costFor.setBy`), with the permission that edits the line; the compiler refuses one on any other link of a line, a second one, and one with another right.
+- The writer refuses it from every door but the page (`activeLineCostMove`): a plain press, the API and the assistant are tested with a valid yes; a workflow, a link or a set reaches the same writer without the page's mark. The assistant is not offered it.
+- Line, then record, are held (ADR-0094 point 9). What was agreed to is read again there: both revisions, both sections, the day, the cost, what waits. Any difference writes nothing.
+- Where an edit of the line is refused, so is this: a waiting slip, a closed record and a missing right are tested; a billed line and an approval go through the same checks as the edit and are not tested here.
+- **Found on the way:** any release with a link-setting action opened no page at all (`INVALID_SURFACE_BINDING`), as no design had one before. Cured in `surface-contract.ts`.
 
 ## The figures (PostgreSQL)
 | Case | Result |
@@ -36,9 +44,26 @@ Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: 
 
 ## Limits
 - Own records only (READ-SCOPE-1) is not asked apart: who may read the type reads the sums (R5, half).
-- A move's own amount on the page is what the line had cost on that day, for show only.
+- A move's own amount on the section's page is what the line had cost on that day, for show only.
 - Two actions that wait for each other through lines are not found by the ring check.
+- A design in which something else holds the link in place gets no button, and the approver reads that. A block added later that needs the link to stay is not checked against the button.
+- The page lists up to 1,000 sections of a job, without a search.
 
-## Gates
+## Filed
+- **SPLIT-WORK-ORDER-1:** one task or line split off to a new work order by a press, what was done staying where it was done. It needs: the open rest of the line on the new order and the old line cut to what was taken; the hold and what was ordered for the line moved with the rest in the same transaction; hours, slips, returns and bills left on the old line; the plan of both orders; the stages and the approval in which it may be pressed; a yes that names both orders and each quantity.
+- **LINE-LIST-WITHIN-1:** the line editor's list of sections shows other jobs' too (refused in words, nothing saved); `reference.within` narrows only lists a parent owns, so the shared editor has to change.
 
-Running; written in when they are done.
+## Controls (`test/evidence/PARTS-BY-SECTION-1.expected-red.json`, 14)
+@@CONTROLS@@
+
+## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
+@@GATES@@
+
+## Not verified
+Hosted CI and the full matrix; the button in a real browser or at phone width (the test presses it over HTTP); a real model call.
+
+## Test it yourself
+1. Customize, "Planned cost" of the work order: "Count the parts of each line for what it names". Approve and publish.
+2. A job with two sections, one work order, two lines, one for each. Open it and take the parts: both sections show their own cost.
+3. On the work order press "Change “For section”" beside line 1, choose the other section, read the page, press "Move the line". Both sections and the work order show it; the work order's total is the same.
+4. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/parts-by-section-button.test.ts` (four minutes).
