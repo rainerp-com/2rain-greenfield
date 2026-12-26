@@ -101,8 +101,8 @@
       "name": "start-keeps-the-old-link",
       "claim": "When the customer of a job is changed, a value nobody typed over follows.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const moved = relinked !== null && rule.relationId === relinked;",
-      "replacement": "    const moved = relinked !== null && rule.relationId === `${relinked}!`;",
+      "original": "    const moved =\n      rule.relationId !== undefined && relinks.has(rule.relationId);",
+      "replacement": "    const moved =\n      rule.relationId !== undefined && relinks.has(`${rule.relationId}!`);",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },
@@ -320,8 +320,8 @@
       "name": "start-forged-while-off",
       "claim": "While the rule is off nobody writes the evidence.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),",
-      "replacement": "      .flatMap((rule) => [rule.referenceValueFieldId]),",
+      "original": "      .flatMap(startingEvidence),\n  ]);",
+      "replacement": "      .flatMap((rule) => [rule.referenceValueFieldId ?? '']),\n  ]);",
       "test": {
         "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
@@ -512,8 +512,8 @@
       "name": "start-forged-evidence",
       "claim": "Nobody writes the evidence of a value.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    delete patch[basisFieldId];\n    delete patch[referenceValueFieldId];\n    const own =",
-      "replacement": "    const own =",
+      "original": "    for (const id of startingEvidence(rule)) delete patch[id];\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/starting-values.test.ts"]
       },
@@ -529,8 +529,8 @@
       "name": "start-cleared-link-keeps",
       "claim": "A cleared link is a change: the value goes with it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    { relinked: written.linkSet!.relationId, fill },",
-      "replacement": "    {\n      relinked: written.linkSet!.target && written.linkSet!.relationId,\n      fill,\n    },",
+      "original": "    { relinked: relationId, fill, reads },",
+      "replacement": "    { relinked: written.linkSet!.target && relationId, fill, reads },",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },

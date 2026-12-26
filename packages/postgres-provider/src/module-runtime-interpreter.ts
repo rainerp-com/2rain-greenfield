@@ -7662,6 +7662,7 @@ async function storedLinks(
 ): Promise<Readonly<Record<string, string | null>>> {
   const wanted = [...new Set(relationIds)];
   const values: unknown[] = [input.recordId];
+  const ofCompany = editCompanyClause(entity, values, input.editCompany);
   const { rows } = await client.query<Record<string, string | null>>(
     `SELECT ${wanted
       .map(
@@ -7673,7 +7674,7 @@ async function storedLinks(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${quoted(entity.recordIdentity.column)} = $1::uuid
-        ${editCompanyClause(entity, values, input.editCompany)}`,
+        ${ofCompany}`,
     values,
   );
   return Object.fromEntries(
