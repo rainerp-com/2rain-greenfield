@@ -238,6 +238,8 @@ export async function readDocumentTemplateSources(
   signal: AbortSignal,
   /** Parsed only for a paper of linked records. */
   definition: () => unknown,
+  /** LOT-EXPIRY-1: the day of the lot each printed line names. */
+  lotDays: LotDaysOfLines = () => Promise.resolve(null),
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -323,9 +325,34 @@ export async function readDocumentTemplateSources(
       })),
     });
     return {
-      rows: result.records,
+      rows: parentRelationId
+        ? await withLotDays(result.records, entity.entityId, fieldIds)
+        : result.records,
       fields: new Map(fields.map((field) => [field.fieldId, field])),
     };
+  };
+  const withLotDays: LotDayWriter = async (rows, entityId, fieldIds) => {
+    const found = await lotDays(
+      entityId,
+      fieldIds,
+      rows.map(({ recordId }) => recordId),
+    );
+    signal.throwIfAborted();
+    return found
+      ? rows.map((row) => {
+          const day = found.days.get(row.recordId);
+          const lot = row.values[found.fieldId];
+          return day && typeof lot === 'string'
+            ? {
+                ...row,
+                values: {
+                  ...row.values,
+                  [found.fieldId]: lotDayText(lot, day, template),
+                },
+              }
+            : row;
+        })
+      : rows;
   };
 
   if (!printsLinkedRecords(template)) {
@@ -344,6 +371,7 @@ export async function readDocumentTemplateSources(
     // has these blocks.
     definition: definition() as PaperDefinition,
     used,
+    withLotDays,
   });
   const output = await materializeDocumentTemplate(
     template,
@@ -357,6 +385,37 @@ export async function readDocumentTemplateSources(
   );
   await linked.recordsBehindFigures();
   return { ...output, queries: used, leftOut: linked.leftOut };
+}
+
+export type LotDaysOfLines = (
+  entityId: string,
+  fieldIds: readonly string[],
+  lineIds: readonly string[],
+) => Promise<{
+  readonly fieldId: string;
+  readonly days: ReadonlyMap<string, string>;
+} | null>;
+/** The same rows, each lot of a line with its day beside it. */
+export type LotDayWriter = (
+  rows: readonly SemanticRecordDto[],
+  entityId: string,
+  fieldIds: readonly string[],
+) => Promise<readonly SemanticRecordDto[]>;
+
+/** "L-17 (use by Jan 31, 2027)", as this paper writes its days. */
+export function lotDayText(
+  lot: string,
+  day: string,
+  template: DocumentTemplateRevision,
+): string {
+  const said = formatField(
+    { values: { day } },
+    { fieldId: 'day', classification: 'internal', fieldKind: 'dateFieldType' },
+    template,
+  );
+  return template.format.locale === 'fr-CA'
+    ? `${lot} (bon jusqu’au ${said})`
+    : `${lot} (use by ${said})`;
 }
 
 export async function materializeDocumentTemplate<

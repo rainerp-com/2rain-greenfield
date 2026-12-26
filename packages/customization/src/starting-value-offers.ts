@@ -104,7 +104,7 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
     case 'dateFieldType':
       return { text: 'date', added: { type: 'date' } };
     case 'booleanFieldType':
-      return { text: 'yes/no', added: { type: 'boolean' } };
+      return { text: 'yes/no', added: { type: 'yesNo' } };
     default:
       return null;
   }

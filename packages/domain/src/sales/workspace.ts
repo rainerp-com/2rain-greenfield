@@ -1,6 +1,12 @@
 import { STATED_TOTAL_CAPABILITY } from '../../../canonical-model/src/stated-total.js';
 import { stockImpact } from '../inventory/workspace.js';
-import { ACCOUNT_LINK_READ_OUTPUT } from '../party/workspace.js';
+import {
+  CREDIT_READ_MODEL_OUTPUTS,
+  CUSTOMER_CREDIT_BINDING,
+  customerCreditQueries,
+} from '../party/credit.js';
+
+export { CREDIT_READ_MODEL_OUTPUTS };
 
 export const FULFILLMENT_READ_MODEL_BINDINGS = Object.freeze({
   line: 'northstar.sales:read_model.line',
@@ -28,20 +34,8 @@ export const COMMERCIAL_READ_MODEL_BINDINGS = Object.freeze({
   purchaseLine: 'northstar.sales:read_model.commercial_purchase_line',
   purchaseOrder: 'northstar.sales:read_model.commercial_purchase_order',
   // A customer's credit on its own page (SALES-EXTRAS).
-  customerCredit: 'northstar.sales:read_model.party_credit',
+  customerCredit: CUSTOMER_CREDIT_BINDING,
 });
-/**
- * A customer's credit (SALES-EXTRAS): its limit, what its open invoices owe,
- * what its confirmed orders will still invoice, what the limit leaves, and
- * how that stands -- on the customer's page and on each of its orders.
- */
-export const CREDIT_READ_MODEL_OUTPUTS = Object.freeze([
-  'customer_credit_limit',
-  'customer_open_balance',
-  'customer_on_order',
-  'customer_available_credit',
-  'customer_credit_status',
-] as const);
 /** The commercial outputs, by read-model binding. */
 export const COMMERCIAL_READ_MODEL_OUTPUTS = Object.freeze({
   line: ['line_amount', 'line_tax', 'price_basis'],
@@ -1818,12 +1812,6 @@ export function salesWorkspaceQueries(
     queries.some(
       (query) => query.queryId === `${namespace}:query.legal_entity_list`,
     );
-  const creditQueries = {
-    companies: 'legal_entity_list',
-    invoices: 'customer_invoice_list',
-    orders: 'sales_order_list',
-    lines: 'commercial_lines',
-  };
   const orderTotals = commercial(
     'order',
     clone('sales_order_get', 'commercial_order_get'),
@@ -1844,16 +1832,7 @@ export function salesWorkspaceQueries(
       ? [...COMMERCIAL_READ_MODEL_OUTPUTS.order, ...CREDIT_READ_MODEL_OUTPUTS]
       : COMMERCIAL_READ_MODEL_OUTPUTS.order,
   );
-  const customerCredit = credit
-    ? [
-        commercial(
-          'customerCredit',
-          clone('party_get', 'party_credit_get'),
-          creditQueries,
-          [...CREDIT_READ_MODEL_OUTPUTS, ACCOUNT_LINK_READ_OUTPUT],
-        ),
-      ]
-    : [];
+  const customerCredit = customerCreditQueries(namespace, queries);
   // A purchase order's priced lines and totals, the same figures read the
   // same way, when the application composes purchasing with its terms.
   const purchasing = queries.some(

@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * GREEN-TAG-1: a confirmed step also opens one record of another type, in the
  * same transaction and under the same confirmation. The step is a lifecycle
- * move a person confirms, or the Return of a unit booking. The new record is
+ * move a person confirms, or the Confirm or Return of a unit booking. The new record is
  * made by its own type's ordinary create, line create and move, as the person
  * who confirmed and with that person's own permissions: nothing here grants
  * anything, and if any part is refused the step itself is refused.
@@ -12,6 +12,11 @@ import { z } from 'zod';
 /** A lower runtime would make the step and open nothing. Operation family;
  * next above the base's top, renumbered at merge. */
 export const OPENED_RECORD_OPERATION_READER = 188;
+/** MADE-UNIT-1: a lower runtime would put a finished piece into stock without
+ * its record. */
+export const FINISHED_PIECE_OPERATION_READER = 248;
+/** OPENED-FILLS-1: a lower runtime cannot ask for the unit a Confirm booked. */
+export const OPENING_CONFIRM_OPERATION_READER = 249;
 /** Most lines one opened record is given. */
 export const OPENED_RECORD_LINE_CAP = 100;
 
@@ -23,7 +28,8 @@ const id = z
   .regex(
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
-/** `record`: the record of the step. `booked`: what the returned booking held. */
+/** `record`: the record of the step. `booked`: what the booking holds, or the
+ * returned one held. */
 const start = z.enum(['record', 'booked']);
 const copy = z.strictObject({ to: id, from: id });
 

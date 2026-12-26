@@ -74,9 +74,10 @@ export function decodeEntities(text: string): string {
 
 /**
  * Drops every tag (from `<` to the next `>`, at least one character between)
- * in one scan. A `<` with no closing `>` is kept with the rest of the text.
+ * in one scan, leaving `gap` in its place. A `<` with no closing `>` is kept
+ * with the rest of the text.
  */
-export function withoutTags(html: string): string {
+export function withoutTags(html: string, gap = ''): string {
   let out = '';
   let at = 0;
   while (at < html.length) {
@@ -90,7 +91,7 @@ export function withoutTags(html: string): string {
       at = open + 1;
       continue;
     }
-    out += html.slice(at, open);
+    out += html.slice(at, open) + gap;
     at = close + 1;
   }
   return out + html.slice(at);
@@ -146,4 +147,39 @@ export function scriptElements(
     at = tagStart(html, 'script', closeEnd + 1);
   }
   return found;
+}
+
+/** Drops each `<name …>…</name …>` whole, leaving one space in its place. */
+function withoutElement(html: string, name: string): string {
+  let out = '';
+  let at = 0;
+  let open = tagStart(html, name, 0);
+  while (open !== -1) {
+    const close = tagStart(html, `/${name}`, open + 1);
+    const end = close === -1 ? -1 : html.indexOf('>', close);
+    out += `${html.slice(at, open)} `;
+    at = end === -1 ? html.length : end + 1;
+    open = tagStart(html, name, at);
+  }
+  return out + html.slice(at);
+}
+
+/**
+ * A whole page as a person reads it: no styles or scripts, a space for each
+ * tag, references decoded once, runs of white space as one space.
+ */
+export function pageText(html: string): string {
+  const body = withoutElement(withoutElement(html, 'style'), 'script');
+  return decodeEntities(withoutTags(body, ' ')).replace(/\s+/gu, ' ');
+}
+
+/** The inside of each table row that holds data cells, in one pass. */
+export function bodyRows(html: string): string[] {
+  return html
+    .split('<tr role="row">')
+    .slice(1)
+    .flatMap((part) => {
+      const end = part.indexOf('</tr>');
+      return end !== -1 && part.startsWith('<td') ? [part.slice(0, end)] : [];
+    });
 }

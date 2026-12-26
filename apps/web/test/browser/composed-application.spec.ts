@@ -2589,7 +2589,7 @@ async function postingRouteJourney(page: Page, baseUrl: string): Promise<void> {
   });
   expect(refusedRewrite.status()).toBe(422);
   const refusedRewriteHtml = await refusedRewrite.text();
-  expect(refusedRewriteHtml).toContain('OPERATION_REFUSED');
+  expect(refusedRewriteHtml).toContain('OPERATION_RECORD_CHANGED');
   expect(refusedRewriteHtml).toContain('MODULE_OPERATION_PRECONDITION_REFUSED');
   expect(refusedRewriteHtml).not.toContain('OPERATION_UNAVAILABLE');
 

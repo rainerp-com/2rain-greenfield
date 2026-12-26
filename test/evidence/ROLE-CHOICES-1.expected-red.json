@@ -81,7 +81,7 @@
     },
     {
       "name": "role-choices-wait-in-sql",
-      "file": "db/migrations/0332_linked_facts_closed.sql",
+      "file": "db/migrations/0347_lost_unit.sql",
       "claim": "The database refuses a role with ticks until its own yes is recorded: were it not asked, the boxes would be open in the real sign-in before their review.",
       "original": "('roleChoices',jsonb_path_exists(change,'$.role.choices'))",
       "replacement": "('roleChoices',false)",
@@ -117,7 +117,7 @@
     },
     {
       "name": "role-choices-take-needs-its-tick",
-      "file": "db/migrations/0311_direct_delivery.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "claim": "The lists alone do not let a person take stock at cost without its reads: only the tick for it does.",
       "original": "          AND (g.permission_id,g.resource_id)=('northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost')",
       "replacement": "          AND g.permission_id IS NOT NULL",
@@ -145,7 +145,7 @@
     },
     {
       "name": "role-choices-take-own-company",
-      "file": "db/migrations/0311_direct_delivery.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "claim": "The tick counts in the company where the role is held: were the company not asked, one held elsewhere would take this company's stock.",
       "original": "      AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL\n      AND g.revoked_at IS NULL AND ((",
       "replacement": "      AND member.revoked_at IS NULL AND role.revoked_at IS NULL\n      AND g.revoked_at IS NULL AND ((",

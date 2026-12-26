@@ -2,8 +2,20 @@ import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import {
+  ExchangeAsks,
+  exchangeAsksOf,
+  sameLinksOf,
+  typedDaysOf,
+  typedTextsOf,
+  undoActionsOf,
+  type ExchangeRecord,
+} from '../../canonical-model/src/exchange-asks.js';
+
 import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
+import { openedRecordTargets, type OpenedRecordFill } from './opened-record.js';
+import { relationLabels } from './relation-labels.js';
 
 /**
  * UNIT-EXCHANGE-1: the booked record of a tracked role can be changed for
@@ -17,11 +29,20 @@ import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
  * revision, so a role without it keeps its bytes; `exchange: null` removes it.
  * Its right is its own and given by name only: turning it on gives it to
  * nobody who was not chosen for it.
+ *
+ * EXCHANGE-ASKS-1: `asks` is what the company wants to know of each exchange:
+ * only one of the same kind, a reason, and the record it is written down as.
+ * Allowed again with other choices, these replace the ones before.
  */
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 export const slotExchangeChoices = z.strictObject({
   exchange: z
-    .strictObject({ operationId: id, permissionId: id, taskId: id })
+    .strictObject({
+      operationId: id,
+      permissionId: id,
+      taskId: id,
+      asks: ExchangeAsks.optional(),
+    })
     .nullable(),
 });
 export type SlotExchangeChoices = z.infer<typeof slotExchangeChoices>;
@@ -29,6 +50,28 @@ export const slotExchangeDraft = [
   z.strictObject({
     action: z.literal('allowExchange'),
     slotId: z.string().max(200),
+    /** EXCHANGE-ASKS-1: a listed link, the same on both. */
+    sameLink: id.optional(),
+    /** A reason must be typed. */
+    askReason: z.boolean().optional(),
+    writeDown: z
+      .strictObject({
+        /** A listed record type, its link to the record that books, */
+        record: id,
+        link: id,
+        /** to the one that comes back, and to the one that goes out. */
+        cameBack: id,
+        wentOut: id.optional(),
+        copies: z
+          .array(z.strictObject({ to: id, from: id }))
+          .max(24)
+          .optional(),
+        day: id.optional(),
+        reason: id.optional(),
+        /** The listed action that calls it off when it is undone. */
+        undo: id.optional(),
+      })
+      .optional(),
   }),
   z.strictObject({
     action: z.literal('stopExchange'),
@@ -114,7 +157,8 @@ export const SLOT_EXCHANGE_SENTENCES = Object.freeze({
     `${resource} has no list to choose another one from; it needs a list and a name field.`,
   pageFull: (owner: string) =>
     `The ${owner} page has no room for another action.`,
-  present: (role: string) => `“${role}” can already be exchanged.`,
+  present: (role: string) =>
+    `“${role}” can already be exchanged, and asks exactly this.`,
   absent: (role: string) =>
     `“${role}” cannot be exchanged today, so there is nothing to remove.`,
   taken: (taken: string) => `${taken} already exists.`,
@@ -152,6 +196,115 @@ export interface SlotExchangeTarget {
   readonly movesStock?: true;
   /** Why it cannot be allowed as the app is now, in words. */
   readonly problem?: string;
+  /** EXCHANGE-ASKS-1: what it asks today, and that in words. */
+  readonly asks?: ExchangeAsks;
+  readonly asked?: readonly string[];
+  /** The links that can tell one kind of what is booked from another. */
+  readonly sameLinks?: readonly Named[];
+  /** The record types an exchange can be written down as. */
+  readonly records?: readonly ExchangeRecordOffer[];
+}
+interface Named {
+  readonly id: string;
+  readonly label: string;
+}
+export interface ExchangeRecordOffer extends Named {
+  readonly links: readonly Named[];
+  readonly bookedLinks: readonly Named[];
+  readonly header: readonly OpenedRecordFill[];
+  readonly days: readonly Named[];
+  readonly texts: readonly Named[];
+  readonly undos: readonly Named[];
+}
+
+/** The record types an exchange of this role can be written down as. */
+function recordOffers(source: unknown, start: Row): ExchangeRecordOffer[] {
+  // Only a normalized design names the field of each stage, which nothing may
+  // fill; what is drafted on an authored one lists no record types.
+  if (!rows(source, 'stateMachines').every((machine) => machine.stateField))
+    return [];
+  const step: Row = {
+    ...start,
+    booking: { ...bookingOf(start), operation: 'swap' },
+  };
+  delete step.opens;
+  return openedRecordTargets(source, [step])
+    .filter((one) => one.bookedLinks.length > 0)
+    .map((one) => ({
+      ...one.opens,
+      links: one.links,
+      bookedLinks: one.bookedLinks,
+      header: one.header,
+      days: typedDaysOf(source, one.opens.id),
+      texts: typedTextsOf(source, one.opens.id),
+      undos: undoActionsOf(source, one.opens.id).map((action) => ({
+        id: action.operationId,
+        label: action.label,
+      })),
+    }));
+}
+
+/** What an exchange asks, in the words the form and the approver read. */
+export function exchangeAsksSentences(
+  source: unknown,
+  asks: ExchangeAsks,
+  of: { readonly ownerLabel: string; readonly resourceLabel: string },
+): string[] {
+  const linkLabel = relationLabels(source);
+  const { sameRelationId, reason, record } = asks;
+  const label = record && labelOf(source, record.entityId);
+  const name = (partId: string) =>
+    String(
+      rows(source, 'fields').find((f) => f.fieldId === partId)?.label ??
+        rows(source, 'operations').find((o) => o.operationId === partId)
+          ?.label ??
+        linkLabel(partId),
+    );
+  return [
+    ...(sameRelationId
+      ? [
+          `Only one with the same ${linkLabel(sameRelationId)} can take its place; one where that is empty cannot.`,
+        ]
+      : []),
+    ...(reason
+      ? [
+          'A reason must be typed. It stays in the history and stands on the page.',
+        ]
+      : []),
+    ...(record
+      ? [
+          `Each exchange after the hand-over is written down as one ${label!} record, in the same confirmation, linked to the ${of.ownerLabel} and to the ${of.resourceLabel} that came back${record.outRelationId ? ', and to the one that went out' : ''}${record.dayFieldId ? `, with its day as ${name(record.dayFieldId)}` : ''}${record.reasonFieldId ? `${record.dayFieldId ? ' and' : ', with'} the reason as ${name(record.reasonFieldId)}` : ''}.${record.header ? ` Copied onto it: ${record.header.map((pair) => name(pair.from)).join(', ')}.` : ''} If it cannot be written whole, the exchange is refused and nothing changes. The person needs their own permission to add one.`,
+          ...(record.undoOperationId
+            ? [
+                `When the next exchange puts the first one back in its place, and that ${label!} is in a stage from which “${name(record.undoOperationId)}” can be pressed, it is pressed, and no second ${label!} is written. In any other stage the exchange was carried out, and a new one is written.`,
+              ]
+            : []),
+        ]
+      : []),
+  ];
+}
+
+function asked(source: unknown, start: Row) {
+  const b = bookingOf(start)!;
+  const resource = String(b.resourceEntity);
+  const asks = exchangeAsksOf(exchangeOf(source, String(b.slotId)));
+  const linkLabel = relationLabels(source);
+  const sameLinks = sameLinksOf(source, resource).map((relationId) => ({
+    id: relationId,
+    label: linkLabel(relationId),
+  }));
+  const records = recordOffers(source, start);
+  return {
+    ...(asks && {
+      asks,
+      asked: exchangeAsksSentences(source, asks, {
+        ownerLabel: labelOf(source, String(b.ownerEntity)),
+        resourceLabel: labelOf(source, resource),
+      }),
+    }),
+    ...(sameLinks.length ? { sameLinks } : {}),
+    ...(records.length ? { records } : {}),
+  };
 }
 
 /** The catalog the Customize form and the AI drafter share. */
@@ -168,6 +321,7 @@ export function slotExchangeTargets(source: unknown): SlotExchangeTarget[] {
         ...(exchangeOf(source, String(b.slotId)) && { allowed: true as const }),
         ...(b.stock !== undefined && { movesStock: true as const }),
         ...(problem && { problem }),
+        ...asked(source, start),
       };
     })
     .sort((a, b) =>
@@ -181,14 +335,33 @@ export function slotExchangeSentence(t: {
   readonly ownerLabel: string;
   readonly resourceLabel: string;
   readonly movesStock?: true;
+  readonly asked?: readonly string[];
 }): string {
-  return `A person can exchange the ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} for another ${t.resourceLabel} that is free for the rest of the booking. Before the hand-over the booking takes the other one. After it, the first one's use ends and the other's begins at the same moment, in the same booking${t.movesStock ? '; in stock the first one goes back to where it left from and the other goes to its out place, both or neither' : ''}. The hours, the price and the ${t.ownerLabel} itself do not change, and time billed by the booking goes on as one stretch. A person reads what goes out and what comes back and confirms it. The right to do it is new and given by name only: a role with all permissions does not get it by itself.`;
+  return [
+    `A person can exchange the ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} for another ${t.resourceLabel} that is free for the rest of the booking. Before the hand-over the booking takes the other one. After it, the first one's use ends and the other's begins at the same moment, in the same booking${t.movesStock ? '; in stock the first one goes back to where it left from and the other goes to its out place, both or neither' : ''}. The hours, the price and the ${t.ownerLabel} itself do not change, and time billed by the booking goes on as one stretch. A person reads what goes out and what comes back and confirms it. The right to do it is new and given by name only: a role with all permissions does not get it by itself.`,
+    ...(t.asked ?? []),
+  ].join(' ');
 }
 
+/** What an exchange that is there asks from now on. */
+export const slotExchangeAsksSentence = (
+  t: Pick<
+    SlotExchangeTarget,
+    'role' | 'ownerLabel' | 'resourceLabel' | 'asked'
+  >,
+): string =>
+  `From now on the exchange of the ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} asks ${t.asked ? `this. ${t.asked.join(' ')}` : 'neither for the same kind nor for a reason, and is not written down as a record of its own.'}`;
+
 /** The member itself, all of it from the role's own ID. */
-export function slotExchangeMember(slotId: string, allow: boolean) {
+export function slotExchangeMember(
+  slotId: string,
+  allow: boolean,
+  asks?: ExchangeAsks,
+) {
   const choices = slotExchangeChoices.parse({
-    exchange: allow ? slotExchangeIds(slotId) : null,
+    exchange: allow
+      ? { ...slotExchangeIds(slotId), ...(asks ? { asks } : {}) }
+      : null,
   });
   return {
     kind: 'addBookingSlotTasks' as const,
@@ -210,13 +383,114 @@ export function draftSlotExchange(
         ? `Choose a listed booking role that tracks hand-over and return: ${targets.map((x) => `${x.role} on ${x.ownerLabel}`).join(', ')}.`
         : 'No booking role tracks hand-over and return yet. Add one first.',
     );
-  const allow = choice.action === 'allowExchange';
-  if (allow && t.allowed)
+  if (choice.action === 'stopExchange') {
+    if (!t.allowed) throw new Error(SLOT_EXCHANGE_SENTENCES.absent(t.role));
+    return slotExchangeMember(t.slotId, false);
+  }
+  const asks = draftAsks(t, choice);
+  if (t.allowed && canonicalize(asks ?? {}) === canonicalize(t.asks ?? {}))
     throw new Error(SLOT_EXCHANGE_SENTENCES.present(t.role));
-  if (!allow && !t.allowed)
-    throw new Error(SLOT_EXCHANGE_SENTENCES.absent(t.role));
-  if (allow && t.problem) throw new Error(t.problem);
-  return slotExchangeMember(t.slotId, allow);
+  if (t.problem) throw new Error(t.problem);
+  return slotExchangeMember(t.slotId, true, asks);
+}
+
+/** EXCHANGE-ASKS-1: the listed choices as they are stored; undefined for none. */
+function draftAsks(
+  t: SlotExchangeTarget,
+  choice: Extract<
+    z.infer<(typeof slotExchangeDraft)[number]>,
+    { action: 'allowExchange' }
+  >,
+): ExchangeAsks | undefined {
+  const listed = (
+    offers: readonly Named[] | undefined,
+    wanted: string,
+    sentence: string,
+  ) => {
+    if (!offers?.some((one) => one.id === wanted)) throw new Error(sentence);
+    return wanted;
+  };
+  const { sameLink, askReason, writeDown } = choice;
+  let record: ExchangeRecord | undefined;
+  if (writeDown) {
+    const offer = t.records?.find((one) => one.id === writeDown.record);
+    if (!offer)
+      throw new Error(
+        `Choose a listed record type for the exchange: one that links to the ${t.ownerLabel} and to the ${t.resourceLabel}.`,
+      );
+    const { wentOut, day, reason, undo } = writeDown;
+    const own = new Set(
+      [writeDown.link, writeDown.cameBack, wentOut, day, reason].filter(
+        (one) => one !== undefined,
+      ),
+    );
+    const copies = (writeDown.copies ?? []).filter(({ to }) => !own.has(to));
+    for (const pair of copies)
+      if (
+        !offer.header.some(
+          (fill) =>
+            fill.id === pair.to && fill.from.some((f) => f.id === pair.from),
+        )
+      )
+        throw new Error('Copy only from a listed field into a listed field.');
+    const missing = offer.header.find(
+      (fill) =>
+        fill.required &&
+        !own.has(fill.id) &&
+        !copies.some((pair) => pair.to === fill.id),
+    );
+    if (missing)
+      throw new Error(
+        `Choose what is copied into ${missing.label}: it is required on ${offer.label}.`,
+      );
+    const booked = `Choose a listed link of ${offer.label} to the ${t.resourceLabel}.`;
+    record = {
+      entityId: offer.id,
+      ownerRelationId: listed(
+        offer.links,
+        writeDown.link,
+        `Choose the link of ${offer.label} to the ${t.ownerLabel}.`,
+      ),
+      backRelationId: listed(offer.bookedLinks, writeDown.cameBack, booked),
+      ...(wentOut && {
+        outRelationId: listed(offer.bookedLinks, wentOut, booked),
+      }),
+      ...(copies.length ? { header: copies } : {}),
+      ...(day && {
+        dayFieldId: listed(
+          offer.days,
+          day,
+          `Choose a listed date of ${offer.label}.`,
+        ),
+      }),
+      ...(reason && {
+        reasonFieldId: listed(
+          offer.texts,
+          reason,
+          `Choose a listed text of ${offer.label}.`,
+        ),
+      }),
+      ...(undo && {
+        undoOperationId: listed(
+          offer.undos,
+          undo,
+          `Choose a listed action that calls the ${offer.label} off.`,
+        ),
+      }),
+    };
+  }
+  const asks: ExchangeAsks = {
+    ...(sameLink && {
+      sameRelationId: listed(
+        t.sameLinks,
+        sameLink,
+        `Choose a listed link of the ${t.resourceLabel}.`,
+      ),
+    }),
+    ...(askReason ? { reason: true as const } : {}),
+    ...(record ? { record } : {}),
+  };
+  return Object.keys(asks).length ? asks : undefined;
 }
 
 /** Writes or removes one role's exchange. Returns the plain sentence of a
@@ -253,12 +527,29 @@ export function applySlotExchange(
       );
     return null;
   }
-  if (canonicalize(choices.exchange) !== canonicalize(ids))
+  const { asks, ...given } = choices.exchange;
+  if (canonicalize(given) !== canonicalize(ids))
     return refuse(
       SLOT_EXCHANGE_SENTENCES.notTracked(name),
       choices.exchange.operationId,
     );
-  if (held) return refuse(SLOT_EXCHANGE_SENTENCES.present(name));
+  const noteId = slotId.replace(':slot.', ':input.') + '_exchange_reason';
+  const note = asks?.reason
+    ? { label: 'Reason', required: true }
+    : { label: 'Note', required: false };
+  if (held) {
+    const booking = bookingOf(held)!;
+    if (canonicalize(asks ?? {}) === canonicalize(booking.asks ?? {}))
+      return refuse(SLOT_EXCHANGE_SENTENCES.present(name));
+    // EXCHANGE-ASKS-1: other choices for one that is there; the step, its
+    // right and its button stay.
+    if (asks) booking.asks = structuredClone(asks);
+    else delete booking.asks;
+    const task = actionsOf(page).find((a) => a.actionId === ids.taskId);
+    const typed = rows(task, 'inputs').find((one) => one.inputId === noteId);
+    if (typed) Object.assign(typed, note);
+    return null;
+  }
   const problem = roleProblem(authored, start);
   if (problem) return refuse(problem);
   const operations = authored.operations as Row[];
@@ -290,7 +581,11 @@ export function applySlotExchange(
     operationId: ids.operationId,
     label: 'Exchange ' + name,
     permission: ref('permissionReference', ids.permissionId),
-    booking: { ...structuredClone(b), operation: 'swap' },
+    booking: {
+      ...structuredClone(b),
+      operation: 'swap',
+      ...(asks ? { asks: structuredClone(asks) } : {}),
+    },
   });
   const composition = recordComposition(authored, page!, owner);
   const actions = composition.actions as Row[];
@@ -304,10 +599,7 @@ export function applySlotExchange(
     compare,
   });
   const input = (inputId: string) => ({ source: 'input', inputId });
-  const [other, note] = [
-    at('input', 'exchange_other'),
-    at('input', 'exchange_reason'),
-  ];
+  const other = at('input', 'exchange_other');
   actions.push({
     actionId: ids.taskId,
     label: 'Exchange ' + name,
@@ -324,11 +616,10 @@ export function applySlotExchange(
         labelField: ref('fieldReference', list.fieldId),
       },
       {
-        inputId: note,
-        label: 'Note',
+        inputId: noteId,
+        ...note,
         orderKey: 2,
         type: 'text',
-        required: false,
         presentation: { kind: 'multiline' },
       },
     ],
@@ -348,7 +639,7 @@ export function applySlotExchange(
           { path: ['arguments', 'bookingId'], value: booked('bookingId') },
           { path: ['arguments', 'bookingRevision'], value: booked('revision') },
           { path: ['arguments', 'replacementResourceId'], value: input(other) },
-          { path: ['arguments', 'reason'], value: input(note) },
+          { path: ['arguments', 'reason'], value: input(noteId) },
         ],
       },
     ],

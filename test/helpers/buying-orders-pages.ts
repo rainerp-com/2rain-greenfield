@@ -11,6 +11,7 @@ import {
   relation,
 } from './part-for-record-designs.js';
 import type { partForRecordService } from './part-for-record-world.js';
+import { pageText } from './visible-text.js';
 
 type World = Awaited<ReturnType<typeof partForRecordService>>;
 type Pool = Parameters<typeof partForRecordService>[4];
@@ -22,15 +23,6 @@ export interface Page {
   readonly fields: Readonly<Record<string, string>>;
 }
 
-const plain = (html: string) =>
-  html
-    .replace(/<(?:style|script)\b[\s\S]*?<\/(?:style|script)\b[^>]*>/giu, ' ')
-    .replace(/<[^>]+>/gu, ' ')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    // Last, so that an escaped entity is decoded once, not twice.
-    .replaceAll('&amp;', '&')
-    .replace(/\s+/gu, ' ');
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
 function fieldsOf(main: string): Record<string, string> {
@@ -89,7 +81,7 @@ export function buyingPages(w: World, pool: Pool, what: '1' | 'plan' = '1') {
     return {
       status: response.status,
       html: main,
-      text: plain(main),
+      text: pageText(main),
       fields: fieldsOf(main),
     };
   };
@@ -137,7 +129,7 @@ export function buyingPages(w: World, pool: Pool, what: '1' | 'plan' = '1') {
       return Object.fromEntries(
         [...found[0]!.matchAll(/<td data-label="([^"]*)">([\s\S]*?)<\/td>/gu)]
           .filter(([, label]) => !['Supplier', 'Order'].includes(label!))
-          .map(([, label, cell]) => [label!, plain(cell!).trim()]),
+          .map(([, label, cell]) => [label!, pageText(cell!).trim()]),
       );
     },
     /** Every stored line of an item on any order, oldest first. */

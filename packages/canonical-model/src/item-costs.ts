@@ -63,3 +63,23 @@ export function namesField(
   const text = JSON.stringify(value) ?? '';
   return [...fieldIds].some((fieldId) => text.includes(`"${fieldId}"`));
 }
+
+/**
+ * COST-HOME-1: the name under which the cost query of a release in which
+ * nothing brings goods in at a cost names a read that nobody can hold: a cost
+ * stored some other way (an opening stock) is then told to nobody.
+ */
+export const NO_COST_SOURCE = 'noCostSource' as const;
+
+/**
+ * COST-HOME-1: of the reads an item's cost query names, those of an owner's own
+ * documents that bring goods in at a cost. The compiler names them by their
+ * record type, the built-in ones have a plain name.
+ */
+export function ownCostReads<Reference>(
+  queries: Readonly<Record<string, Reference>>,
+): Readonly<Record<string, Reference>> {
+  return Object.fromEntries(
+    Object.entries(queries).filter(([name]) => name.includes(':entity.')),
+  );
+}

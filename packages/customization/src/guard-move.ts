@@ -31,12 +31,21 @@ import {
   lineAnswersOf,
   linkedStatesOf,
   MAX_MOVE_CONDITIONS,
+  StockLeaves,
   takenBillingOf,
   takeOperationOf,
   type LineAnswers,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
-import { mutualWaitUnchecked } from '../../canonical-model/src/record-hold.js';
+import {
+  blockedStatesOf,
+  mutualWaitUnchecked,
+  stepDoes,
+} from '../../canonical-model/src/record-hold.js';
+import {
+  stateFieldIdOf,
+  stockOfType,
+} from '../../canonical-model/src/record-fact.js';
 import { z } from 'zod';
 
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
@@ -59,9 +68,11 @@ import {
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
+  HasLineRequirement,
   LinkedActiveRequirement,
   LinkedHereRequirement,
   LinksAgreeRequirement,
+  NumberGivenRequirement,
   TextGivenRequirement,
   recordFactCondition,
   recordFactOffers,
@@ -90,12 +101,20 @@ const signedRequirement = z.strictObject({
   field: canonicalId,
 });
 
+/** JOB-GAPS-276: a files field of the record holds a file, such as a photo. */
+const filesRequirement = z.strictObject({
+  kind: z.literal('filesGiven'),
+  /** An active files field (field ID) of the type itself. */
+  field: canonicalId,
+});
+
 export const GuardMovePatch = z.strictObject({
   kind: z.literal('guardMove'),
   /** The record type whose move is guarded. */
   entity: canonicalId,
   /** A declared move label of the type; every move into its target state is
-   * bound, except by `textGiven`, which this one action asks for. */
+   * bound, except by `textGiven` and `numberGiven`, which this one action asks
+   * for. */
   action: label,
   requires: z.discriminatedUnion('kind', [
     z.strictObject({
@@ -108,7 +127,13 @@ export const GuardMovePatch = z.strictObject({
       whenEmpty: z.literal('allow').optional(),
     }),
     /** BOOKING-EDGES-1: no booking of the record is held, confirmed or out. */
-    z.strictObject({ kind: z.literal('notBooked') }),
+    z.strictObject({
+      kind: z.literal('notBooked'),
+      /** SELL-HOME-1: nor has anything else it now. */
+      nobodyHas: z.literal(true).optional(),
+      /** How its stock leaves then; only for a type that is also stock. */
+      stockLeaves: StockLeaves.optional(),
+    }),
     /** GREEN-TAG-1: lines of the record have one of the named answers. */
     z.strictObject({
       kind: z.literal('linesIn'),
@@ -139,6 +164,10 @@ export const GuardMovePatch = z.strictObject({
     /** SMALL-GAPS-275: the linked record is still there; two links agree. */
     LinkedActiveRequirement,
     LinksAgreeRequirement,
+    /** JOB-GAPS-276: a number such as a price, a line in a named list. */
+    NumberGivenRequirement,
+    HasLineRequirement,
+    filesRequirement,
     /** CREDIT-LIMIT-2: the customer stays within the credit limit. */
     CreditLimitRequirement,
     signedRequirement,
@@ -301,6 +330,10 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly moves: readonly GuardMoveMove[];
   /** BOOKING-EDGES-1: other records book this one, so a move can look at it. */
   readonly booked?: true;
+  /** SELL-HOME-1: and it is stock, so a slip takes it out. */
+  readonly stocked?: true;
+  /** SELL-HOME-1: what counts as having it, beside a booking. */
+  readonly holders?: string;
   /** GREEN-TAG-1: line tables whose lines carry an answer. */
   readonly lineAnswers?: readonly (LineAnswers & {
     /** EVERY-LINKED-1: they can be kept so on a finished record. */
@@ -318,7 +351,22 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly linkedLifecycles: readonly GuardMoveLink[];
   /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
   readonly signatures?: readonly GuardMoveSignature[];
+  /** JOB-GAPS-276: its files fields, such as photos. */
+  readonly files?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
 }
+
+/** The files fields of a type that an action can need a file in. */
+const filesOf = (source: Source, entityId: string) =>
+  (source.documentFields ?? []).flatMap((field) =>
+    field.type === 'files' &&
+    field.lifecycle !== 'retired' &&
+    field.entityId === entityId
+      ? [{ fieldId: String(field.fieldId), label: String(field.label) }]
+      : [],
+  );
 
 function guardable(source: Source): ReadonlySet<string> {
   return guardableMachineIds(
@@ -454,6 +502,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const clocks = isClockedType(source, entityId);
     const partsBill = takenBillingOf(source, entityId).length > 0;
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
+    const files = moves.length ? filesOf(source, entityId) : [];
     const credit = moves.length ? creditLimitOffer(source, entityId) : null;
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
@@ -466,6 +515,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
         clocks ||
         Object.keys(facts).length ||
         credit ||
+        files.length ||
         signatures.length)
       ? [
           {
@@ -479,7 +529,15 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
                   ]),
                 }))
               : moves,
-            ...(booked ? { booked: true as const } : {}),
+            ...(booked
+              ? {
+                  booked: true as const,
+                  holders: holdersSentence(source, entityId),
+                }
+              : {}),
+            ...(booked && stockOfType(source.operations ?? [], entityId)
+              ? { stocked: true as const }
+              : {}),
             ...(lineAnswers.length ? { lineAnswers } : {}),
             ...(parts ? { parts: true as const } : {}),
             ...(clocks ? { clocks: true as const } : {}),
@@ -496,6 +554,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
               : {}),
             linkedLifecycles: links,
             ...facts,
+            ...(files.length ? { files } : {}),
             ...(signatures.length ? { signatures } : {}),
           },
         ]
@@ -581,6 +640,42 @@ export function applyGuardMove(
       target,
       boundIds,
     });
+  }
+  if (requires.kind === 'filesGiven') {
+    const action = String(transition.label);
+    const field = filesOf(source, patch.entity).find(
+      (one) => one.fieldId === requires.field,
+    );
+    if (!field)
+      return invalid(
+        `${typeLabel} has no such place for files. Add a files field first.`,
+      );
+    if (patch.otherwise === 'warn')
+      return invalid(
+        `“${action}” on ${typeLabel} either needs “${field.label}” or it does not. A warning cannot ask for it.`,
+      );
+    if (
+      (source.formulaRules ?? []).some(
+        (rule) =>
+          signedGuardField(rule as never) === field.fieldId &&
+          (rule.boundOperationIds as string[]).some((id) =>
+            boundIds.includes(id),
+          ),
+      )
+    )
+      return invalid(
+        `“${action}” on ${typeLabel} already needs “${field.label}”.`,
+      );
+    addFieldGuard(
+      authored,
+      patch,
+      action,
+      boundIds,
+      field.fieldId,
+      patch.message ??
+        `“${field.label}” is empty. Add a file there first, then press “${action}”.`,
+    );
+    return null;
   }
   const otherwise = patch.otherwise ?? 'refuse';
   if (requires.kind === 'creditLimit') {
@@ -712,6 +807,32 @@ export function applyGuardMove(
   return null;
 }
 
+/** A guard whose whole predicate is "this place of the record is filled". */
+function addFieldGuard(
+  authored: Json,
+  patch: GuardMovePatch,
+  action: string,
+  boundOperationIds: readonly string[],
+  field: string,
+  message: string,
+): void {
+  addGuardRule(authored, patch, action, {
+    boundOperationIds,
+    message,
+    fieldAnchors: [field],
+    predicate: {
+      schemaVersion: VALIDATION_NODE_VERSION,
+      kind: 'required',
+      operand: {
+        schemaVersion: VALIDATION_NODE_VERSION,
+        kind: 'field',
+        fieldId: field,
+        select: 'value',
+      },
+    },
+  });
+}
+
 /** Adds one TRUE-only guard under the next free derived rule ID. */
 function addGuardRule(
   authored: Json,
@@ -799,21 +920,7 @@ function applySignedMove(
     );
   const message =
     patch.message ?? signedMoveDefaultMessage(action, signature.signerLabel);
-  addGuardRule(authored, patch, action, {
-    boundOperationIds: move.boundIds,
-    message,
-    fieldAnchors: [field],
-    predicate: {
-      schemaVersion: VALIDATION_NODE_VERSION,
-      kind: 'required',
-      operand: {
-        schemaVersion: VALIDATION_NODE_VERSION,
-        kind: 'field',
-        fieldId: field,
-        select: 'value',
-      },
-    },
-  });
+  addFieldGuard(authored, patch, action, move.boundIds, field, message);
   settleEditLimits(authored, patch.entity);
   return null;
 }
@@ -859,7 +966,7 @@ function ownCondition(
   entityId: string,
   requires: Exclude<
     GuardMovePatch['requires'],
-    { kind: 'linkedIn' | 'signed' | 'creditLimit' }
+    { kind: 'linkedIn' | 'signed' | 'filesGiven' | 'creditLimit' }
   >,
   otherwise: 'refuse' | 'warn',
   move: Parameters<typeof recordFactCondition>[5],
@@ -871,6 +978,8 @@ function ownCondition(
     case 'textGiven':
     case 'linkedActive':
     case 'linksAgree':
+    case 'numberGiven':
+    case 'hasLine':
       return recordFactCondition(
         source,
         entityId,
@@ -880,9 +989,21 @@ function ownCondition(
         move,
       );
     case 'notBooked':
-      return isBookedType(source, entityId)
-        ? { kind: 'notBooked', otherwise }
-        : `No record books a ${type}, so it is never booked.`;
+      if (!isBookedType(source, entityId))
+        return `No record books a ${type}, so it is never booked.`;
+      if (requires.stockLeaves && !requires.nobodyHas)
+        return `How the stock of a ${type} leaves is said only for an action that waits until nothing has it.`;
+      if (
+        requires.stockLeaves &&
+        !stockOfType(source.operations ?? [], entityId)
+      )
+        return `A ${type} is not stock here, so no slip takes it out of stock.`;
+      return {
+        kind: 'notBooked',
+        ...(requires.nobodyHas ? { nobodyHas: true } : {}),
+        ...(requires.stockLeaves ? { stockLeaves: requires.stockLeaves } : {}),
+        otherwise,
+      };
     case 'partsTaken':
       return takeOperationOf(source, entityId)
         ? { kind: 'partsTaken', otherwise }
@@ -932,7 +1053,18 @@ function ownCondition(
   }
 }
 
-/** The slot a guard this member wrote waits for, or null for any other rule. */
+/** JOB-GAPS-276: the preview and the approver's sentence. */
+export function filesGivenPreview(
+  typeLabel: string,
+  actions: readonly string[],
+  fieldLabel: string,
+): string {
+  const named = [...new Set(actions)];
+  return `${named.length <= 1 ? (named[0] ?? '') : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`} on ${typeLabel} is refused while “${fieldLabel}” on the record holds no file. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant.`;
+}
+
+/** The slot or the files field a guard this member wrote waits for, or null
+ * for any other rule. */
 export function signedGuardField(rule: {
   readonly ruleId: string;
   readonly predicate: unknown;
@@ -981,6 +1113,20 @@ function addMoveCondition(
   );
   for (const move of moves) {
     const had = (move.conditions ?? []) as MoveConditionDefinition[];
+    // SELL-HOME-1: the wider question takes the place of the older one, and
+    // never makes a refusal a warning.
+    const older = had.findIndex(
+      (one) =>
+        condition.kind === 'notBooked' &&
+        condition.nobodyHas &&
+        one.kind === 'notBooked' &&
+        !one.nobodyHas &&
+        (condition.otherwise === 'refuse' || one.otherwise === 'warn'),
+    );
+    if (older >= 0) {
+      move.conditions = had.with(older, condition);
+      continue;
+    }
     if (
       had.some(
         (one) =>
@@ -997,6 +1143,120 @@ function addMoveCondition(
     move.conditions = [...had, condition];
   }
   return null;
+}
+
+/**
+ * SELL-HOME-1: by which actions another record can have one of these, and which
+ * actions move it and do not count, with the reason. Read from the steps alone,
+ * by the same question the runtime asks (`stepDoes`), never from a name.
+ */
+export function holdersSentence(source: Source, entityId: string): string {
+  const design = mergedSteps(source);
+  const type = entityLabel(source, entityId);
+  const machine = activeMachine(source, entityId);
+  const moves = (machine?.transitions ?? []) as Row[];
+  const stage = (id: string) =>
+    String(
+      ((machine?.states ?? []) as Row[]).find((state) => state.stateId === id)
+        ?.label ?? id,
+    );
+  const stopped = machine
+    ? blockedStatesOf(
+        source.operations ?? [],
+        entityId,
+        stateFieldIdOf(machine),
+      )
+    : new Set<string>();
+  const counted = new Set<string>();
+  const not = new Set<string>();
+  const links = new Set<string>();
+  for (const own of design.stateMachines ?? []) {
+    if (own.lifecycle === 'retired') continue;
+    for (const move of (own.transitions ?? []) as Row[])
+      for (const step of stepsOfMove(design, move)) {
+        const operation = (source.operations ?? []).find(
+          (one) => one.operationId === step.operationId,
+        );
+        const moved =
+          step.operationKind === 'move' && operation?.lifecycle !== 'retired'
+            ? moves.find(
+                (one) =>
+                  one.transitionId ===
+                  ref((operation?.effect as Row | undefined)?.transition),
+              )
+            : undefined;
+        if (!moved) continue;
+        const [from, to] = [ref(moved.fromState), ref(moved.toState)];
+        const does = stepDoes(
+          { from, to, keeps: step.keeps, asked: step.rule !== undefined },
+          move.cancels === true,
+          stopped,
+        );
+        const action = `“${String(move.label)}” on ${entityLabel(source, ref(own.entity))}`;
+        if (does === 'keeps') counted.add(action);
+        else if (does === 'other')
+          not.add(
+            `${action}, because neither “${stage(from)}” nor “${stage(to)}” stops bookings`,
+          );
+        else if (does === 'asked' && stopped.has(to))
+          not.add(`${action}, because a company rule decides about it`);
+        if (does === 'keeps' || does === 'lets')
+          links.add(String(step.relationId));
+      }
+  }
+  // A record an action opens takes over what the first one had (`holdLinks`).
+  for (let grown = links.size > 0; grown;) {
+    grown = false;
+    for (const { lifecycle, opens, label: action } of source.operations ?? []) {
+      const { entityId: opened, header } = (opens ?? {}) as {
+        entityId?: string;
+        header?: { from: string; to: string }[];
+      };
+      if (lifecycle === 'retired' || !opened) continue;
+      for (const { from, to } of header ?? [])
+        if (links.has(from)) {
+          counted.add(
+            `a ${entityLabel(source, opened)} record that “${String(action)}” opens`,
+          );
+          if (links.has(to)) continue;
+          links.add(to);
+          grown = true;
+        }
+    }
+  }
+  return [
+    counted.size
+      ? `Beside a booking, these count as having a ${type}: ${[...counted].sort().join('; ')}.`
+      : `Only bookings are looked at: no action of another record takes a ${type} into a stage that stops bookings.`,
+    ...(not.size ? [`These do not count: ${[...not].sort().join('; ')}.`] : []),
+    `A record that only links to a ${type} does not count either; a rule that waits for the records that link to it looks at those.`,
+  ].join(' ');
+}
+
+/** SELL-HOME-1: the stages these actions lead to in which it can be booked. */
+function stillBookable(
+  source: Source,
+  entityId: string,
+  actions: readonly string[],
+): string[] {
+  const machine = activeMachine(source, entityId);
+  if (!machine) return [];
+  const stopped = blockedStatesOf(
+    source.operations ?? [],
+    entityId,
+    stateFieldIdOf(machine),
+  );
+  const states = (machine.states ?? []) as Row[];
+  const to = new Set(
+    ((machine.transitions ?? []) as Row[])
+      .filter((move) => actions.includes(String(move.label)))
+      .map((move) => ref(move.toState)),
+  );
+  return states
+    .filter(
+      ({ stateId }) => to.has(String(stateId)) && !stopped.has(String(stateId)),
+    )
+    .map(({ label: stage }) => String(stage));
 }
 
 /** The sentence the form, the assistant and the approver read. */
@@ -1025,11 +1285,29 @@ export function moveConditionSentence(
     condition.kind === 'countedInFull' ||
     condition.kind === 'textGiven' ||
     condition.kind === 'linkedActive' ||
-    condition.kind === 'linksAgree'
+    condition.kind === 'linksAgree' ||
+    condition.kind === 'hasLine'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
-  if (condition.kind === 'notBooked')
-    return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
+  if (condition.kind === 'notBooked') {
+    if (!condition.nobodyHas)
+      return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
+    return [
+      `${moves} on ${type} ${ends} while a ${type} is booked (held, confirmed or handed over) or anything else has it. Each is named with its day, only to a person who may read it. A booking of any one of a kind is not looked at.`,
+      holdersSentence(source, entityId),
+      ...(stockOfType(source.operations ?? [], entityId)
+        ? [
+            condition.stockLeaves
+              ? `This takes nothing out of stock. Before the yes the person reads that, and which slip does: ${condition.stockLeaves === 'sale' ? 'that of the sale' : 'a stock adjustment'}.`
+              : 'This takes nothing out of stock, and it is not said by which slip the stock leaves, so the person reads nothing about stock.',
+          ]
+        : []),
+      ...stillBookable(source, entityId, actions).map(
+        (stage) =>
+          `A ${type} in “${stage}” can still be booked: that stage does not stop bookings.`,
+      ),
+    ].join(' ');
+  }
   if (condition.kind === 'partsTaken')
     return `${moves} on ${type} ${ends} while its lines ask for parts not yet taken from stock, or hold parts to put back.`;
   if (condition.kind === 'partsBack')
@@ -1263,7 +1541,18 @@ export function guardMoveRuleSentence(
     const slot = signaturesOf(definition, rule.targetId).find(
       ({ field }) => field === signed,
     );
-    if (!slot) return null;
+    if (!slot) {
+      const files = filesOf(definition, rule.targetId).find(
+        ({ fieldId }) => fieldId === signed,
+      );
+      return files
+        ? filesGivenPreview(
+            entityLabel(definition, rule.targetId),
+            actions,
+            files.label,
+          )
+        : null;
+    }
     const typeLabel = entityLabel(definition, rule.targetId);
     return signedMovePreview(typeLabel, actions, slot.label, slot.signerLabel);
   }

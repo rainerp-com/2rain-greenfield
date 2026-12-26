@@ -24,6 +24,16 @@ export function lineFillSchema(id: z.ZodType<string>) {
     round: z.literal('up').optional(),
     /** Append only: a copied whole-number target line field offset by its live maximum. */
     offset: id.optional(),
+    /**
+     * JOB-GAPS-276: amounts copied to the cent where both sides have the same
+     * currency at the press. Absent on every older fill; present asks for
+     * rung 241.
+     */
+    amounts: z
+      .array(z.strictObject({ from: id, to: id }))
+      .min(1)
+      .max(32)
+      .optional(),
   });
 }
 export type LineFill = z.infer<ReturnType<typeof lineFillSchema>>;

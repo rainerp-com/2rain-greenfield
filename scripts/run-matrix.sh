@@ -820,6 +820,62 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:616 &&
   corepack pnpm test:postgres:617 &&
   corepack pnpm test:postgres:618 &&
+  corepack pnpm test:postgres:619 &&
+  corepack pnpm test:postgres:620 &&
+  corepack pnpm test:postgres:621 &&
+  corepack pnpm test:postgres:622 &&
+  corepack pnpm test:postgres:623 &&
+  corepack pnpm test:postgres:624 &&
+  corepack pnpm test:postgres:625 &&
+  corepack pnpm test:postgres:626 &&
+  corepack pnpm test:postgres:627 &&
+  corepack pnpm test:postgres:628 &&
+  corepack pnpm test:postgres:629 &&
+  corepack pnpm test:postgres:630 &&
+  corepack pnpm test:postgres:631 &&
+  corepack pnpm test:postgres:632 &&
+  corepack pnpm test:postgres:633 &&
+  corepack pnpm test:postgres:634 &&
+  corepack pnpm test:postgres:635 &&
+  corepack pnpm test:postgres:636 &&
+  corepack pnpm test:postgres:637 &&
+  corepack pnpm test:postgres:638 &&
+  corepack pnpm test:postgres:639 &&
+  corepack pnpm test:postgres:640 &&
+  corepack pnpm test:postgres:641 &&
+  corepack pnpm test:postgres:642 &&
+  corepack pnpm test:postgres:643 &&
+  corepack pnpm test:postgres:644 &&
+  corepack pnpm test:postgres:645 &&
+  corepack pnpm test:postgres:646 &&
+  corepack pnpm test:postgres:647 &&
+  corepack pnpm test:postgres:648 &&
+  corepack pnpm test:postgres:649 &&
+  corepack pnpm test:postgres:650 &&
+  corepack pnpm test:postgres:651 &&
+  corepack pnpm test:postgres:652 &&
+  corepack pnpm test:postgres:653 &&
+  corepack pnpm test:postgres:654 &&
+  corepack pnpm test:postgres:655 &&
+  corepack pnpm test:postgres:656 &&
+  corepack pnpm test:postgres:657 &&
+  corepack pnpm test:postgres:658 &&
+  corepack pnpm test:postgres:659 &&
+  corepack pnpm test:postgres:660 &&
+  corepack pnpm test:postgres:661 &&
+  corepack pnpm test:postgres:662 &&
+  corepack pnpm test:postgres:663 &&
+  corepack pnpm test:postgres:664 &&
+  corepack pnpm test:postgres:665 &&
+  corepack pnpm test:postgres:666 &&
+  corepack pnpm test:postgres:667 &&
+  corepack pnpm test:postgres:668 &&
+  corepack pnpm test:postgres:669 &&
+  corepack pnpm test:postgres:670 &&
+  corepack pnpm test:postgres:671 &&
+  corepack pnpm test:postgres:672 &&
+  corepack pnpm test:postgres:673 &&
+  corepack pnpm test:postgres:674 &&
   corepack pnpm test:postgres:composed &&
   corepack pnpm test:postgres:composed-relation-install &&
   corepack pnpm test:postgres:composed-advancement &&

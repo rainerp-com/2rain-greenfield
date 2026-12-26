@@ -853,6 +853,13 @@ const run = async (only: string): Promise<void> => {
           'booking.invalidResourceBlock',
         );
         await ok('recordOutage', outage(2, 71, '09:00-11:00'));
+        // SELL-HOME-1: whoever sells or scraps the unit reads this time.
+        const away = await left.query<{ from: string }>(
+          `SELECT jsonb_array_elements(north_star_internal.booking_move_open($1,'example.booking:entity.asset',$2,
+             'northstar.none:field.none','northstar.none:state.none',false,$3,NULL,'{}')->'outages')->>'from' AS from`,
+          [release, resource(71), who],
+        );
+        assert.equal(away.rows.length, 1);
         const available = await one(70, MORNING);
         assert.deepEqual(
           [

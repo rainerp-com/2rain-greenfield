@@ -20,10 +20,8 @@ import {
 test('(g) a text of a decision starts as the report says', () => {
   assert.equal(startsAs('text'), 'applied');
 });
-test('(g) TODAY WRONG: a yes/no that starts from another record ends in an error of the program, without a sentence', () => {
-  // The form offers it: “Use a number, an amount in one currency, a date, a
-  // yes/no or a text.” Expected: 'applied'.
-  assert.match(startsAs('yesNo'), /Cannot read properties of undefined/u);
+test('(g) a yes/no starts from another record too, since OPENED-FILLS-1', () => {
+  assert.equal(startsAs('yesNo'), 'applied');
 });
 test('(c) A GAP: the price of a ready-made kit is not copied with its lines', () => {
   assert.match(
@@ -34,9 +32,8 @@ test('(c) A GAP: the price of a ready-made kit is not copied with its lines', ()
 test('(i) a section is billed whole and in shares onto a bill with one income account of its own', () => {
   assert.deepEqual(oneAccount(), [1, 1]);
 });
-test('(i) TODAY WRONG: onto a bill whose lines choose between two accounts, shares are not offered', () => {
-  // Expected: [1, 1], the account asked beside the choice as for a whole one.
-  assert.deepEqual(twoAccounts(), [1, 0]);
+test('(i) onto a bill whose lines choose between two accounts, shares are offered too (CREDIT-LINE-ACCOUNT-1)', () => {
+  assert.deepEqual(twoAccounts(), [1, 1]);
 });
 test('(c) an owner may ask for a price before an extra is sent for a yes', () => {
   assert.equal(asksPrice(), 'applied');
@@ -54,7 +51,8 @@ test('(i) a link to read a bill can be set up for 24 hours; A GAP: not for days'
     /A link to read, to send files or to sign lasts at most 24 hours\./u,
   );
 });
-test('A GAP: an application holds 55 record types of the owner beside the shipped ones', () => {
-  assert.equal(ownTypes(55), 'applied');
-  assert.match(ownTypes(56), /modules count must not exceed 64/u);
+test('an application holds more than 55 record types of the owner beside the shipped ones (APP-SIZE-1)', () => {
+  assert.equal(ownTypes(56), 'applied');
+  // One change holds 100 members; 150 types stand in app-size-limits.test.ts.
+  assert.equal(ownTypes(100), 'applied');
 });

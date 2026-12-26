@@ -710,6 +710,9 @@ function normalizeParsed(
     // BUDGET-CHARTS-1: emitted only when declared; omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.companyBudget && { companyBudget: authored.companyBudget }),
+    // PRICES-HOME-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.catalogPricing && { catalogPricing: authored.catalogPricing }),
     // BOOKS-MONTH-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.monthlyBooks && {
@@ -724,7 +727,18 @@ function normalizeParsed(
     ...(authored.languageVersion === 'v6' &&
       authored.orderedCosts && {
         orderedCosts: authored.orderedCosts
-          .map((cost) => ({ ...cost, stateIds: sortedStrings(cost.stateIds) }))
+          .map((cost) => ({
+            ...cost,
+            stateIds: sortedStrings(cost.stateIds),
+            ...(cost.quantity && {
+              quantity: {
+                ...cost.quantity,
+                billed: [...cost.quantity.billed].sort((left, right) =>
+                  compareCodeUnits(left.fieldId, right.fieldId),
+                ),
+              },
+            }),
+          }))
           .sort((left, right) =>
             compareCodeUnits(left.relationId, right.relationId),
           ),

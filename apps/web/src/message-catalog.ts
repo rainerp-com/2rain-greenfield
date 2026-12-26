@@ -471,6 +471,16 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'The stock cost has no record to post on',
     subject: 'refusalCode',
   },
+  // LOST-UNIT-2: somebody else was faster, or the record is past this step.
+  OPERATION_RECORD_CHANGED: {
+    consequence: 'advisory',
+    detail:
+      'The record changed after you opened it, or it is already past this step, so nothing was done here.',
+    nextAction: 'Open the record again to see how it stands.',
+    placements: ['page'],
+    sentence: 'This changed meanwhile',
+    subject: 'refusalCode',
+  },
   OPERATION_REFUSED: {
     consequence: 'blocking',
     detail:
@@ -782,6 +792,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_INPUT_INVALID',
   'OPERATION_LEGAL_ENTITY_INACTIVE',
   'OPERATION_PERMISSION_DENIED',
+  'OPERATION_RECORD_CHANGED',
   'OPERATION_REFUSED',
   'OPERATION_RELEASE_MOVED',
   'OPERATION_SLIP_WAITING',

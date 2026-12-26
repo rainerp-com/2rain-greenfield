@@ -93,6 +93,7 @@ import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
 import {
+  actionLineNumber,
   recordWriterAttempt,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -689,7 +690,10 @@ async function draftTake(
     }
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
-    if ((tracking?.modeOf(row.tracking) ?? 'none') !== 'none')
+    const followed = (tracking?.modeOf(row.tracking) ?? 'none') !== 'none';
+    // LOST-UNIT-2: a line an action added is about one that has its number.
+    const own = followed ? actionLineNumber(row.id) : undefined;
+    if (followed && own === undefined)
       return refuse(
         `Line ${row.number}: ${row.sku ?? 'its item'} is followed by lot or serial number. Choose which numbers to take.`,
       );
@@ -698,7 +702,7 @@ async function draftTake(
       : p.status.quantity;
     if (quantity === null)
       return refuse(`Line ${row.number} needs a positive quantity per slip.`);
-    return [{ ...row, outstanding: quantity, trackingNumber: null }];
+    return [{ ...row, outstanding: quantity, trackingNumber: own ?? null }];
   });
   const numberField = issue.roles.trackingNumber;
   if (

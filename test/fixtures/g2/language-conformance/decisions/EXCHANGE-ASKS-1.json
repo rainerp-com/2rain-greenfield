@@ -1,0 +1,18 @@
+{
+  "packet": "EXCHANGE-ASKS-1",
+  "rationale": {
+    "unobserved": "What a company wants to know of an exchange (booking.asks on the swap of a unit role): the same kind, a reason, and the record it is written down as. No first-party package declares a booking exchange that asks, so the coverage packages do not observe it; absent stays absent and every recorded definition keeps its bytes. exchangeAsksProblem is its one check, called by the compiler. test/unit/exchange-asks-customize.test.ts and exchange-asks-words take it through the form, apply, normalization, the refusals and the words; test/postgres/exchange-asks.test.ts and exchange-asks-page what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.asks.$presence",
+    "authoredLanguage:$.operations[].booking.asks.reason",
+    "authoredLanguage:$.operations[].booking.asks.reason.$presence",
+    "authoredLanguage:$.operations[].booking.asks.record.$presence",
+    "authoredLanguage:$.operations[].booking.asks.record.dayFieldId.$presence",
+    "authoredLanguage:$.operations[].booking.asks.record.header.$presence",
+    "authoredLanguage:$.operations[].booking.asks.record.outRelationId.$presence",
+    "authoredLanguage:$.operations[].booking.asks.record.reasonFieldId.$presence",
+    "authoredLanguage:$.operations[].booking.asks.record.undoOperationId.$presence",
+    "authoredLanguage:$.operations[].booking.asks.sameRelationId.$presence"
+  ]
+}

@@ -32,7 +32,7 @@
     {
       "name": "icra-reversal-refused",
       "claim": "An intercompany step whose line is the cost of an asset in service cannot be reversed, nothing is written in either company, and the reversal holds the step's source lock against a registration.",
-      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0344_asset_void_guard.sql",
       "original": "          OR x.entry_id = stepped)",
       "replacement": "          OR false)",
       "test": {
@@ -41,7 +41,7 @@
       "kills": [
         {
           "file": "test/postgres/intercompany-reversal-asset.test.ts",
-          "name": "reversing a step whose line is an asset in service is refused with what to do; after disposal it reverses",
+          "name": "reversing a step whose line is an asset in service is refused with what to do; after disposal it is refused too",
           "expected": "a step whose cost is an asset in service was reversed"
         },
         {
@@ -59,7 +59,7 @@
     {
       "name": "icra-race-guard-lock",
       "claim": "A reversal and a registration of its step serialize on the step's source lock in the journal guard, in either order, so both never commit.",
-      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0344_asset_void_guard.sql",
       "original": "    PERFORM north_star_internal.fixed_asset_source_lock(original);",
       "replacement": "    NULL;",
       "test": {
@@ -81,7 +81,7 @@
     {
       "name": "icra-race-register-lock",
       "claim": "The registration takes the same source lock, in either order of the race, so a registration and the reversal of its step never both commit.",
-      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "file": "db/migrations/0344_asset_void_guard.sql",
       "original": "  PERFORM north_star_internal.fixed_asset_source_lock((terms->>'sourceEntryId')::uuid);",
       "replacement": "  NULL;",
       "test": {

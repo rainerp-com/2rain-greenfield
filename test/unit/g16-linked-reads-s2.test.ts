@@ -1079,6 +1079,11 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // SMALL-GAPS-275: the highest number of a series that was written over.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
+    // by their operation, key and time only.
+    'packages/postgres-provider/src/press-steps.ts',
+    // LOST-UNIT-2: who pressed first, and when, no value.
+    'packages/postgres-provider/src/press-told.ts',
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
@@ -1195,6 +1200,18 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.doesNotMatch(source('stock-number-trace'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.
   assert.doesNotMatch(source('step-postings'), /\bchanges\b/u);
+  // LOST-UNIT-1B: which press, its key, person and moment, no value.
+  assert.doesNotMatch(source('press-steps'), /\bchanges\b/u);
+  // LOST-UNIT-2: which press was faster, its person and moment, no value, and
+  // only after this person's own read of the record answered.
+  const told = source('press-told');
+  assert.doesNotMatch(told, /\bchanges\b/u);
+  assert.ok(
+    told.indexOf('return null;\n      const context') <
+      told.indexOf('FROM platform.trust_business_change_documents') &&
+      told.includes('=== record.recordId))'),
+    'who pressed first is told before asking for the right to the record',
+  );
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
   // document of its own: its keys and the instant, no value.
   assert.doesNotMatch(source('return-credit-plan'), /\bchanges\b/u);

@@ -41,6 +41,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { pageText } from '../helpers/visible-text.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app:';
@@ -99,12 +100,7 @@ const long = (civil: string) =>
     dateStyle: 'long',
     timeZone: 'UTC',
   }).format(new Date(civil + 'T00:00:00Z'));
-const words = (html: string) =>
-  html
-    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script\s*>/giu, ' ')
-    .replace(/<[^>]+>/gu, ' ')
-    .replace(/&#39;/gu, "'")
-    .replace(/\s+/gu, ' ');
+const words = pageText;
 
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 let pool: Pool;

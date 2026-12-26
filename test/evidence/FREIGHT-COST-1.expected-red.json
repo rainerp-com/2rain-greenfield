@@ -741,7 +741,7 @@
     {
       "name": "late-cost-one-rule-of-costs",
       "claim": "Only a person who holds every read behind an item's cost is told one here.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "original": "  SELECT EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (",
       "replacement": "  SELECT true OR EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (",
       "test": {

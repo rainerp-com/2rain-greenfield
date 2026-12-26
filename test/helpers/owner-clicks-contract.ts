@@ -173,19 +173,28 @@ export const wall = (minutes: number) =>
     .format(new Date(Date.now() + minutes * 60_000))
     .replace(' ', 'T');
 
-/** A refused page is answered 422 and nothing else is wrong in the browser. */
-export const assertRefusals = (o: OwnerClicks, count: number, who: string) =>
+/** A refused page is answered 422, one that somebody overtook 409, and nothing
+ * else is wrong in the browser. */
+export const assertRefusals = (
+  o: OwnerClicks,
+  count: number,
+  who: string,
+  overtaken = 0,
+) =>
   assert.deepEqual(
     o
       .problems()
       .map((problem) => problem.replace(/: https:.*$/u, ''))
       .sort(),
-    Array.from({ length: count }, () => [
-      'answered 422 (Document)',
-      'answered 422 (document)',
-      'console error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)',
-    ])
-      .flat()
+    [
+      ...Array.from({ length: count }, () => '422 (Unprocessable Entity)'),
+      ...Array.from({ length: overtaken }, () => '409 (Conflict)'),
+    ]
+      .flatMap((status) => [
+        `answered ${status.slice(0, 3)} (Document)`,
+        `answered ${status.slice(0, 3)} (document)`,
+        `console error: Failed to load resource: the server responded with a status of ${status}`,
+      ])
       .sort(),
     'the browser reported other problems for ' + who,
   );
@@ -297,6 +306,8 @@ export async function visitCompany(
     readonly initial?: Installed;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
+    /** And those that somebody else's press overtook. */
+    readonly overtaken?: Readonly<Record<string, number>>;
     /** WHOLE-SHOPS-1: the owner's page, before anything is clicked. */
     readonly onPage?: (page: Page) => void;
     /** WHOLE-SHOPS-1: told of each finished phase and its seconds. */
@@ -314,7 +325,7 @@ export async function visitCompany(
   const pages: Record<string, OwnerClicks> = {};
   let worker: StaffWorkerProcess | undefined;
   let signing: CustomerSigning | undefined;
-  const { refused = {} } = choice;
+  const { refused = {}, overtaken = {} } = choice;
   try {
     await withStaffBrowser(
       async (f) => {
@@ -375,7 +386,7 @@ export async function visitCompany(
         );
         t.diagnostic('databases and write-ahead log, MB: ' + size[0]!.mb);
         for (const [who, clicks] of Object.entries(pages))
-          assertRefusals(clicks, refused[who] ?? 0, who);
+          assertRefusals(clicks, refused[who] ?? 0, who, overtaken[who]);
         const all = Object.values(pages);
         assertBrowserOnly(
           requests,

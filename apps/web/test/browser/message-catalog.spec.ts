@@ -77,6 +77,7 @@ const CENSUS_SUBJECTS = Object.freeze({
   OPERATION_SLIP_WAITING: 'LINE_STOCK_SLIP_WAITING',
   OPERATION_STOCK_NOT_PREPARED: 'LINE_STOCK_DRAFT_REFUSED',
   OPERATION_STOCK_SHORT: 'INVENTORY_STOCK_NEGATIVE',
+  OPERATION_RECORD_CHANGED: 'MODULE_REVISION_CONFLICT',
   OPERATION_TRACKING_NUMBER: 'INVENTORY_TRACKING_NUMBER_REQUIRED',
   RELATION_ENUMERATION_UNAVAILABLE: CENSUS_RELATION_SUBJECT,
   REQUEST_RUNTIME_VIEW_REFUSED: CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT,
@@ -90,6 +91,7 @@ function censusMessageRef(code: SurfaceMessageCode): SurfaceMessageRef {
     case 'OPERATION_REFUSED':
       return { code, subject: CENSUS_OPERATION_REFUSAL_SUBJECT };
     case 'OPERATION_COST_RECORD_UNAVAILABLE':
+    case 'OPERATION_RECORD_CHANGED':
     case 'OPERATION_SLIP_WAITING':
     case 'OPERATION_STOCK_NOT_PREPARED':
     case 'OPERATION_STOCK_SHORT':
@@ -984,6 +986,10 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'Write path, same gateway fixture, plus a denying CurrentPolicyGateway. ' +
     'Every server in this file composes an allow-policy because the codes it ' +
     'drives arise before policy is consulted.',
+  OPERATION_RECORD_CHANGED:
+    'Write path. Needs a second person who moves the record between the review ' +
+    'and the yes, which the lost-unit page cases drive against real ' +
+    'PostgreSQL; the mapping is covered by the unit mapping test.',
   OPERATION_REFUSED:
     'Write path, and driven by a real provider-parser refusal in ' +
     'surface-data-binding.spec.ts. That file owns the compiled form and ' +

@@ -1,3 +1,4 @@
+import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
   documentTaxTies,
   salesTaxTargets,
@@ -111,6 +112,7 @@ import {
 } from './billing-binding-draft.js';
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
+import { pressUndoTargets, type PressUndoTarget } from './press-undo-draft.js';
 import {
   lineBillingTargets,
   shareBillingTargets,
@@ -127,6 +129,14 @@ import {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
+import {
+  lifecycleActionTargets,
+  type LifecycleActionTarget,
+} from './lifecycle-action.js';
+import {
+  slotLossesTargets,
+  type SlotLossesTarget,
+} from './booking-slot-losses.js';
 import {
   slotCorrectionsTargets,
   type SlotCorrectionsTarget,
@@ -340,6 +350,8 @@ export interface CustomizationTargets {
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
+  /** START-UNDO-1: presses whose records one button can take back. */
+  readonly pressUndos?: readonly PressUndoTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
@@ -352,6 +364,10 @@ export interface CustomizationTargets {
   /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
    * hand-over or return can be put right. */
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  /** LOST-UNIT-1B: the record types that can get one more action. */
+  readonly lifecycleActions?: readonly LifecycleActionTarget[];
+  /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
+  readonly bookingSlotLosses?: readonly SlotLossesTarget[];
   /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
@@ -1156,6 +1172,31 @@ export function documentOffers(
       : {}),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
   };
+}
+
+/** Every level, also below an object that is itself frozen already: the page
+ * of everybody who opens Customize reads these same lists. */
+function freezeWhole(value: unknown, seen: Set<object>): void {
+  if (typeof value !== 'object' || value === null || seen.has(value)) return;
+  seen.add(value);
+  Object.freeze(value);
+  for (const entry of Object.values(value)) freezeWhole(entry, seen);
+}
+
+/**
+ * APP-SIZE-1: what `customizationTargets` offers on one design, frozen, and
+ * whether every form of it could be read. A caller that keeps the offers of a
+ * live design keeps only whole ones: an error that passes must not hide a form
+ * for as long as the release is live. They name nobody: who asks, and what
+ * they may do, is added to them outside, at each opening.
+ */
+export function readOffers(
+  definition: Parameters<typeof customizationTargets>[0],
+): { readonly targets: CustomizationTargets; readonly whole: boolean } {
+  const before = unreadOffers();
+  const targets = customizationTargets(definition);
+  freezeWhole(targets, new Set());
+  return { targets, whole: unreadOffers() === before };
 }
 
 export function customizationTargets(definition: {
@@ -2273,6 +2314,7 @@ function timeClockOffers(definition: unknown): {
   try {
     offered = timeEntriesTargets(source);
   } catch {
+    noteUnreadOffer();
     return {};
   }
   if (!offered.length) return {};
@@ -2287,6 +2329,7 @@ function timeClockOffers(definition: unknown): {
         try {
           change = timeEntriesChange(source, { entityId: target.entityId });
         } catch {
+          noteUnreadOffer();
           change = null;
         }
       const own =
@@ -2334,11 +2377,14 @@ function formOffers(definition: unknown): {
   salesTax?: readonly SalesTaxTarget[];
   madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
+  pressUndos?: readonly PressUndoTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
   bookingSlotDates?: readonly SlotDatesTarget[];
+  lifecycleActions?: readonly LifecycleActionTarget[];
+  bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -2350,6 +2396,7 @@ function formOffers(definition: unknown): {
     try {
       return read();
     } catch (error) {
+      noteUnreadOffer();
       console.error(
         `Customize could not read the ${name} catalog; its form is hidden.`,
         error,
@@ -2439,6 +2486,7 @@ function formOffers(definition: unknown): {
     () => documentGenerationTargets(definition),
     [],
   );
+  const pressUndos = safe('press undo', () => pressUndoTargets(definition), []);
   const bookingSlotTasks = safe(
     'booking role Tasks',
     () => bookingSlotTasksTargets(definition),
@@ -2462,6 +2510,16 @@ function formOffers(definition: unknown): {
   const bookingSlotCorrections = safe(
     'booking role corrections',
     () => slotCorrectionsTargets(definition),
+    [],
+  );
+  const lifecycleActions = safe(
+    'more actions',
+    () => lifecycleActionTargets(definition),
+    [],
+  );
+  const bookingSlotLosses = safe(
+    'booking role losses',
+    () => slotLossesTargets(definition),
     [],
   );
   const bookingSlotDates = safe(
@@ -2490,12 +2548,15 @@ function formOffers(definition: unknown): {
     ...(salesTax.length ? { salesTax } : {}),
     ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
+    ...(pressUndos.length ? { pressUndos } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
+    ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
+    ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
@@ -2522,6 +2583,7 @@ function guardMoveOffers(definition: unknown): {
     );
     return offered.length ? { guardMoves: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }
@@ -2534,6 +2596,7 @@ function bookingStatesOffers(definition: unknown): {
     const offered = bookingStatesTargets(definition);
     return offered.length ? { bookingStates: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }
@@ -2548,6 +2611,7 @@ function workLogOffers(definition: unknown): {
     );
     return offered.length ? { workLogs: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }
@@ -2562,6 +2626,7 @@ function lineFillTargets(definition: unknown): {
     );
     return offered.length ? { lineFills: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }

@@ -47,6 +47,7 @@ import {
   stepKeyTexts,
   stepLockRecords,
   type ListedStep,
+  type StepLockRecord,
 } from './step-locks.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -562,11 +563,17 @@ export async function lockFollows(
     readonly steps: readonly ListedStep[];
     /** RECORD-FOLLOWS-2: the booking the press changes, as a step on it. */
     readonly booked?: ListedStep;
+    /** START-UNDO-1: records that are called off with this press. */
+    readonly made?: readonly FollowRecord[] | undefined;
+    /** LOST-UNIT-2: whose turn a list that takes back a press needs. */
+    readonly customers: readonly string[];
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before the company; what it returns is taken
    * after it, before the rows. */
   lockFirst?: () => Promise<() => Promise<unknown>>,
+  /** LOST-UNIT-2: filled by `lockFirst`: what it found is locked with the rows. */
+  also: readonly StepLockRecord[] = [],
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -627,19 +634,29 @@ export async function lockFollows(
         );
     };
     const turns = await under(async () => [
-      ...(
-        await creditedCustomers(client, storage, view, view, press.steps)
-      ).map((id) => counterpartyLockText(view, company, id)),
+      ...[
+        ...(await creditedCustomers(client, storage, view, view, press.steps)),
+        ...press.customers,
+      ].map((id) => counterpartyLockText(view, company, id)),
       ...(await sharedDrafts(client, storage, view, view, company, listed)),
     ]);
-    await take([...engines, ...turns].sort());
-    const booked = listed
-      .filter(({ compiled }) => stepFamily(compiled) === 'booking')
-      .map(({ compiled, reviewed }) => [
-        compiled.targetEntityId,
-        reviewed.targetRecordId,
-      ])
-      .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
+    // START-UNDO-1: the button key of each record that is called off, so that
+    // nobody makes another record from one of them meanwhile.
+    const made = press.made ?? [];
+    const sources = (made.length ? [...records, ...made] : []).map(
+      ({ recordId }) =>
+        `northstar.docgen:${JSON.stringify([view.tenantId, view.environmentId, company, recordId])}`,
+    );
+    await take([...new Set([...engines, ...turns, ...sources])].sort());
+    const booked = [
+      ...listed
+        .filter(({ compiled }) => stepFamily(compiled) === 'booking')
+        .map(({ compiled, reviewed }) => [
+          compiled.targetEntityId,
+          reviewed.targetRecordId,
+        ]),
+      ...made.map(({ entityId, recordId }) => [entityId, recordId]),
+    ].sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
     for (const owner of booked)
       await client.query(
         'SELECT platform.lock_record_allocations($1,$2)',
@@ -669,6 +686,7 @@ export async function lockFollows(
       ...rows,
       ...press.named,
       ...acted,
+      ...also,
       ...(await billedLineRecords(client, storage, view, view, listed)),
     ]),
   );

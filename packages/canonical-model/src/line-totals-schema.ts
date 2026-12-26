@@ -399,7 +399,7 @@ export function rankedSourceSchemas(id: z.ZodType<string>) {
   return { sourceByHeader, tieredSource };
 }
 
-function resolvedValueParts(id: z.ZodType<string>) {
+export function resolvedValueParts(id: z.ZodType<string>) {
   const { sourceByHeader, tieredSource } = rankedSourceSchemas(id);
   const [byHeader, byValue] =
     tieredSource.shape.tables.shape.match.element.options;

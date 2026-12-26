@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 
+import type { ExchangeRecord } from '../../canonical-model/src/exchange-asks-schema.js';
 import type { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import type { TrustedRequestContext } from './request-context.js';
 import type {
@@ -31,6 +32,9 @@ export interface OpenedRecordPlan {
   readonly already?: string;
   /** This step brought nothing back, so it opens nothing. */
   readonly nothing?: true;
+  /** EXCHANGE-ASKS-1: this exchange undoes the last one: the record that one
+   * was written down as is called off, and none is made. */
+  readonly undo?: ExchangeUndone & { readonly operationId: string };
   /** The type's label, for the person. */
   readonly label: string;
   readonly create: {
@@ -44,6 +48,38 @@ export interface OpenedRecordPlan {
   readonly company: string;
 }
 
+/** EXCHANGE-ASKS-1: an exchange that is written down as a record of its own,
+ * and what that takes from the press itself. */
+export interface ExchangeWritten {
+  readonly record: ExchangeRecord;
+  /** The one that goes out. */
+  readonly replacementId: string;
+  /** When it happened, where the person stated it; null: now. */
+  readonly effectiveAt: string | null;
+  readonly reason: string | null;
+}
+export interface ExchangeUndone {
+  readonly recordId: string;
+  readonly revision: number;
+}
+
+/** What the page reads of an exchange that asks; IDs alone. */
+export interface ExchangeAsksPreview {
+  /** The two are of different kinds, or one has none (null). */
+  readonly otherKind?: {
+    readonly entityId: string;
+    readonly first: string | null;
+    readonly other: string | null;
+  };
+  /** The type one record of is written. */
+  readonly makes?: string;
+  readonly undoes?: {
+    readonly entityId: string;
+    readonly undoOperationId: string;
+    readonly recordId: string;
+  };
+}
+
 /** What was read, in the step's own transaction, before the step was made. */
 export interface OpeningBefore {
   /** The links over which the record of the step has another one. */
@@ -53,6 +89,19 @@ export interface OpeningBefore {
   readonly stands: Readonly<Record<string, string>>;
   /** What an exchange brings back; null when nothing was handed over yet. */
   readonly returned?: string | null;
+  /** EXCHANGE-ASKS-1: the record this exchange calls off. */
+  readonly undo?: ExchangeUndone;
+}
+
+/** MADE-UNIT-1: the record a finish made of its piece, as it stands. */
+export interface MadePiece {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly revision: number;
+  /** Its own type's archive, by which it goes with the goods. */
+  readonly archive: string;
+  /** Its type and title, as this person may read them. */
+  readonly words: string;
 }
 
 export interface OpenedRecordHost {
@@ -84,6 +133,7 @@ export interface OpenedRecordHost {
     readonly recordId: string;
     readonly bookingId: string | null;
     readonly bookingRevision: unknown;
+    readonly exchange?: ExchangeWritten | undefined;
   }): Promise<OpeningBefore>;
   /** The new record has from now on what the record of the step had. */
   takeOver(request: {
@@ -108,7 +158,40 @@ export interface OpenedRecordHost {
     readonly openedId: string;
     readonly createKey: string;
     readonly before: OpeningBefore;
+    readonly exchange?: ExchangeWritten | undefined;
   }): Promise<OpenedRecordPlan>;
+  /** MADE-UNIT-1, before the yes to a finish: whether its piece gets a record,
+   * the type's label and the create it is made by. */
+  pieceAhead(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly opens: OpenedRecordDefinition;
+    readonly recordId: string;
+  }): Promise<{
+    readonly label: string;
+    readonly made: boolean;
+    readonly create: string;
+  }>;
+  /** The records that finish made which this step takes out of stock again;
+   * refused in words while something stands on one. None for any other step. */
+  pieces(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<readonly MadePiece[]>;
+  /** EXCHANGE-ASKS-1: what each record links to by this link, and its type. */
+  linked(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly relationId: string;
+    readonly recordIds: readonly string[];
+  }): Promise<{
+    readonly entityId: string;
+    readonly linked: Readonly<Record<string, string | null>>;
+  }>;
   /** The new record's revision now, for its first move. */
   revision(request: {
     readonly view: RequestRuntimeView;
@@ -151,9 +234,12 @@ export function openedRecordSentence(
   );
   const opens = step?.opens;
   if (!opens) return null;
-  const exchange =
-    (step as { readonly booking?: { readonly operation: string } }).booking
-      ?.operation === 'swap';
+  const { booking: booked } = step as {
+    readonly booking?: { readonly operation: string };
+  };
+  const exchange = booked?.operation === 'swap';
+  // MADE-UNIT-1: a finished piece; only one with a number of its own.
+  const piece = finishesPiece(step);
   const find = (operationId: string) =>
     catalog.find((op) => op.operationId === operationId);
   const moves = (opens.moves ?? []).map((operationId) => {
@@ -167,7 +253,8 @@ export function openedRecordSentence(
         : [];
     return `“${name ?? 'a move'}”${linked.length ? ` (which also does ${linked.join(' and ')})` : ''}`;
   });
-  return `${exchange ? 'For the one that comes back, if it was handed over, the' : 'The'} same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.${
+  const alone = piece ? ' and its goods stay out of stock' : '';
+  return `${exchange ? 'For the one that comes back, if it was handed over, the' : piece ? 'For an item followed by unit, the' : 'The'} same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded${alone}.${
     moves.length
       ? ` Its first move is made at once: ${moves.join(', or if that is not possible ')}.`
       : ''
@@ -267,6 +354,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   // HIRE-RIGHT-1: a date that is a booking's, and what is booked.
   'MODULE_BOOKED_DATE_KEPT',
   'MODULE_ARCHIVE_BOOKED',
+  // MADE-UNIT-1: what still stands on the piece.
+  'MODULE_PIECE_STAYS',
   'MODULE_MOVE_BOOKINGS_OPEN',
   // APPROVE-BY-AMOUNT-1: nobody can approve it yet, or nobody has to.
   'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN',
@@ -285,17 +374,17 @@ export const WORDED: ReadonlySet<string> = new Set([
 export function partRefusal(
   step: string,
   label: string,
-  part: 'add' | 'line' | 'move',
+  part: 'add' | 'line' | 'move' | 'undo',
   error: unknown,
   /** The label of the first move that was refused, when there is one. */
   move?: string,
 ): Error | null {
   if (!(error instanceof Error)) return null;
   const code = String((error as { code?: unknown }).code ?? '');
-  const start = `${step} was not recorded, because it also opens a ${label} record and that was refused.`;
+  const start = `${step} was not recorded, because it also ${part === 'undo' ? `calls off the ${label} record of the last exchange` : `opens a ${label} record`} and that was refused.`;
   if (code === 'SEMANTIC_OPERATION_POLICY_DENIED')
     return openedRecordRefusal(
-      `${start} You need permission to ${part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
+      `${start} You need permission to ${part === 'undo' ? `press “${move ?? 'its action'}” on it` : part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
     );
   if (code === 'MODULE_LINKED_STEP_REFUSED')
     return openedRecordRefusal(
@@ -312,6 +401,50 @@ export function partRefusal(
   );
 }
 
+/** MADE-UNIT-1: a finished piece is put into stock by its document once, so its
+ * record is found, and never made twice, by that document alone. */
+export const pieceKey = (finishId: string, part: 'record' | 'create'): string =>
+  openedRecordKey(finishId, part);
+
+/** Puts finished goods into stock; its record is the piece it makes. */
+export const finishesPiece = (operation: RegisteredOperationDefinition) =>
+  postingOf(operation)?.gathers !== undefined;
+/** Takes the goods of a finish out of stock again. */
+export function undoesFinish(
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean {
+  const posting = postingOf(operation);
+  if (posting?.effect !== 'sendBack') return false;
+  const finish = catalog.find(
+    (one) => one.operationId === posting.receiveOperation,
+  );
+  return finish !== undefined && finishesPiece(finish);
+}
+const postingOf = (operation: RegisteredOperationDefinition) =>
+  (
+    operation as {
+      readonly documentPosting?: {
+        readonly effect?: string;
+        readonly gathers?: unknown;
+        readonly receiveOperation?: string;
+      };
+    }
+  ).documentPosting;
+
+/** Before the yes to a finish: the record of its piece, or why there is none. */
+export const pieceComes = (label: string, made: boolean): string =>
+  made
+    ? `The same confirmation makes one ${label} record of this piece, with its number. If that is not possible, nothing goes into stock.`
+    : `No ${label} record is made, because this item is not followed by unit.`;
+/** Before the yes to an undo: what goes with the goods. */
+export const pieceGoes = ({ words }: MadePiece): string =>
+  `${words} was made of this piece and is archived with it.`;
+export const pieceNotAllowed = (step: string, { words }: MadePiece): Error =>
+  openedRecordRefusal(
+    `${step} was not recorded, because it also archives ${words} and you have no permission for that. Nothing was changed.`,
+  );
+
 /** What the page is told: the record that was opened. */
 export function withOpened(
   result: SemanticOperationResultEnvelope,
@@ -319,3 +452,11 @@ export function withOpened(
 ): SemanticOperationResultEnvelope {
   return Object.freeze({ ...result, opened: Object.freeze({ ...opened }) });
 }
+
+/** EXCHANGE-ASKS-1: the request of the record an exchange is written down as,
+ * beside another record the same press may open; and that record's ID, by which
+ * alone it is known again: never by its type, its links or its day. */
+export const exchangeRecordKey = (pressKey: string): string =>
+  openedRecordKey(pressKey, 'exchange');
+export const exchangeRecordId = (pressKey: string): string =>
+  openedRecordKey(exchangeRecordKey(pressKey), 'record');

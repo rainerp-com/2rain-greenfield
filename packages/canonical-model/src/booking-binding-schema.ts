@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { ExchangeAsks } from './exchange-asks-schema.js';
+
 const id = z
   .string()
   .max(180)
@@ -168,8 +170,15 @@ const fulfilment = commitment.extend({
    * role's use may be corrected (`maxCorrectionAgeDays`), and later than its
    * hand-overs only by who holds the steward permission. `chargeStops`, on its
    * `pause` and `resume` only: the charge stops although the unit is still
-   * out, now or on a planned day, until its return or until it goes on. */
-  records: z.enum(['pauses', 'chargeStops']).optional(),
+   * out, now or on a planned day, until its return or until it goes on.
+   * LOST-UNIT-1B: `losses`, on a unit role's `return` and `correctActuals`
+   * only, both under its right to return: the unit is lost, so its use ends on
+   * a stated day, as far back as its hand-over, and nothing comes back; and
+   * exactly that is taken back. Only a step of an action runs them. */
+  records: z.enum(['pauses', 'chargeStops', 'losses']).optional(),
+  /** EXCHANGE-ASKS-1: on a unit role's `swap` only: what the company wants to
+   * know of an exchange, and the record it is written down as. */
+  asks: ExchangeAsks.optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),
@@ -340,8 +349,24 @@ const liveBooking = z.object({
   agreed: z.object({ start: z.string(), end: z.string() }),
   resourceId: z.string().nullable(),
   deadline: z.string().nullable(),
+  /** LOST-UNIT-1B: what it has booked is lost: it needs another one. */
+  unitLost: z.literal(true).optional(),
 });
 export type LiveBooking = z.infer<typeof liveBooking>;
+/** LOST-UNIT-1B: the last booking of a role, ended because its unit is lost. */
+const bookingLost = z.object({
+  slotId: z.string(),
+  bookingId: z.string(),
+  resourceId: z.string(),
+  agreed: z.object({ start: z.string(), end: z.string() }),
+  since: z.string(),
+  until: z.string(),
+  exchanged: z.boolean(),
+  /** Until when the record had what else it booked: `infinity` while something
+   * is out or to come, null without anything else. Its own dates end then. */
+  othersUntil: z.string().nullable(),
+});
+export type BookingLost = z.infer<typeof bookingLost>;
 /** UNIT-EXCHANGE-1: one booking that was exchanged, with each unit it had. A
  * unit the reader may not open has no ID. */
 const use = { from: z.string(), until: z.string().nullable() };
@@ -351,6 +376,15 @@ const bookingExchange = z.object({
   uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
 });
 export type BookingExchange = z.infer<typeof bookingExchange>;
+/** EXCHANGE-ASKS-1: a unit the reader may not open has no ID. */
+const bookingExchangeReason = z.object({
+  slotId: z.string(),
+  at: z.string(),
+  reason: z.string(),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+});
+export type BookingExchangeReason = z.infer<typeof bookingExchangeReason>;
 /** HIRE-CORRECT-1: the last hand-over or return of a role's last booking, as
  * it is recorded now, and the evidence a correction of it names. */
 const bookingRecorded = z.object({
@@ -461,6 +495,9 @@ export const BookingOwnerLiveSchema = z.object({
   bookings: z.array(liveBooking),
   /** Only when a booking of this record was exchanged, live or over. */
   exchanged: z.array(bookingExchange).optional(),
+  /** EXCHANGE-ASKS-1: only where a reason must be typed: each exchange of this
+   * record with its reason, before the hand-over too. */
+  exchangeReasons: z.array(bookingExchangeReason).optional(),
   /** HIRE-RIGHT-1: only where the last booking of a role ended without a
    * hand-over that may still be typed in. */
   lapsed: z
@@ -473,6 +510,8 @@ export const BookingOwnerLiveSchema = z.object({
   undone: z.array(z.string()).optional(),
   /** What its charges ask of the corrections of a role's use. */
   corrected: z.array(bookingCorrected).optional(),
+  /** LOST-UNIT-1B: only while one is lost. */
+  lost: z.array(bookingLost).optional(),
   /** PAUSE-RENT-1: by role that records them, the booking that is out or came
    * back last, with its pauses. Absent when no role of this record does. */
   pauses: z.array(bookingPauses).optional(),

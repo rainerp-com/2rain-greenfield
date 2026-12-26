@@ -1,4 +1,9 @@
 import {
+  noteListCharges,
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   billedPeriodWords,
   type BilledUse,
 } from '../../canonical-model/src/billed-period.js';
@@ -187,6 +192,7 @@ import {
   unusedTimeWords,
   type RatedShare,
   type RatedTime,
+  OVER_BILLED_UNSEEN,
 } from '../../customization/src/rate-price-words.js';
 import { ratePlanDigest } from './billing-terms.js';
 import { equalPricesWords } from '../../customization/src/price-source-words.js';
@@ -1363,7 +1369,9 @@ export async function reviewChargeBinding(
   const corrected =
     told?.corrected && told.booked
       ? { ...told, id: told.corrected, booked: told.booked }
-      : (await o.onClient((client) =>
+      : // LOST-UNIT-1B: the agreed dates end with the loss, as if put right.
+        first.evidence.noMinimum ||
+          (await o.onClient((client) =>
             datesCorrected(
               client,
               view,
@@ -1374,6 +1382,7 @@ export async function reviewChargeBinding(
           ))
         ? { id: recordId, booked: null, out: false, exchanged: false }
         : null;
+  const lostThere = first.evidence.noMinimum === true;
   const correction = await afterCorrections();
   /** What was credited for a hand-over that was taken back is charged again with
    * the one that stands. A goodwill credit among it cannot be told apart, so the
@@ -1459,6 +1468,11 @@ export async function reviewChargeBinding(
           booked: corrected.booked,
           byNow: corrected.out,
         }),
+      (period) =>
+        periodInWords(b.agreedInterval!.zone, {
+          periodStart: iso(period.periodStart)!,
+          periodEnd: iso(period.periodEnd)!,
+        }),
     );
     const { kind, words } = balanceWords(balance);
     if (
@@ -1469,7 +1483,9 @@ export async function reviewChargeBinding(
       said.push(words);
     // CREDIT-AHEAD-1: time paid ahead is no more than the rule asks while it
     // goes on, and what it gives back afterwards it says itself.
-    const own = givesBack && (corrected.out || draftsAll(balance));
+    // LOST-UNIT-1B: what is billed past a loss is said with its invoice.
+    const own =
+      givesBack && !lostThere && (corrected.out || draftsAll(balance));
     if (kind === 'tooMuch' && !own) named(standing);
     return {
       tooMuch: kind === 'tooMuch' && !own ? words : undefined,
@@ -1670,6 +1686,10 @@ export async function reviewChargeBinding(
       byHand:
         [...correction.said, ...(blocked ? [WAIVED_UNTOLD] : [])].join(' ') ||
         undefined,
+      /** LOST-UNIT-1B: it was lost before a minimum was reached. */
+      minimum: reviewed.minimumDropped
+        ? 'It was lost before a minimum of its price rule was reached, so that minimum is not charged: only the time up to the loss is. A person can bill more by hand.'
+        : undefined,
       creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
       /** The same of each draft that stands, for the list that shows it. */
@@ -2605,7 +2625,8 @@ function generateExecutor(
         q.sourceEntityId,
       );
       // The company is the billed record's STORED company, never an input.
-      const scope = await withTrustedRequestTransaction(
+      // LOST-UNIT-1B: as a step of a list, in that list's own transaction.
+      const scope = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client) => {
@@ -2894,7 +2915,12 @@ function generateExecutor(
                   .map(({ one }) => one)
               : some;
           // BILL-AT-CAP-1: a press on a list drafts every period due, together.
-          const press = previews.has(r) ? undefined : listPress.getStore();
+          // LOST-UNIT-1B: and so does a step of an action, which also says what
+          // is billed too much and goes on.
+          const step = recordWriterAttempt(ctx.pool, r.context)?.whole === true;
+          const press = previews.has(r)
+            ? undefined
+            : (listPress.getStore() ?? (step ? { again: true } : undefined));
           // REPEAT-BILL-1: prepared, by the run or by a person for all that is due.
           const each = run || press?.prepare === true;
           const readsOf = (
@@ -2969,7 +2995,9 @@ function generateExecutor(
             const fact = (await (known ??= factsOf())).get(m.recordId);
             if (!fact) throw unbound();
             if (fact.hold && !press?.again) refused(fact.hold);
-            if (fact.touched) refused(fact.touched);
+            // LOST-UNIT-1B: an action shows what it leaves on such a draft and
+            // what it drafts anew before the yes, as Generate on the record does.
+            if (fact.touched && !step) refused(fact.touched);
           };
           let periodsTogether = MOST_PERIODS_TOGETHER;
           /** One member's charges, reviewed as those of a record always were. */
@@ -3219,6 +3247,18 @@ function generateExecutor(
             ])
               await refuseAnothersDraft(client, r, company, id, withdraw);
           const status = drafting.length ? 'draft' : 'nothingDue';
+          // Of a line of the record, with its name.
+          const told = reviews.flatMap(({ m, charges }) =>
+            charges.flatMap(({ overBilled, byHand, minimum }) =>
+              [overBilled, byHand, minimum].flatMap((words) =>
+                words === undefined
+                  ? []
+                  : m.line === undefined
+                    ? [words]
+                    : [`${names.get(m.recordId)!}: ${words}`],
+              ),
+            ),
+          );
           const other = new Set(
             drafting.flatMap(({ again }) => [...again.values()]),
           );
@@ -3670,6 +3710,16 @@ function generateExecutor(
                 ),
                 withdrawn: withdraw,
               });
+              noteListCharges(
+                recordId,
+                supplies.flatMap((supply) =>
+                  supply.lines.map((line) => ({
+                    line_id: line.lineId,
+                    item_id: documentOf.get(supply)!,
+                    line_revision: '1',
+                  })),
+                ),
+              );
               for (const body of bodies)
                 await transaction.query(
                   'SELECT platform.billing_record_charge_set($1,$2,$3::jsonb)',
@@ -3705,8 +3755,16 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...((anythingDropped(dropped) || other.size || leftOut.length) &&
+              ...((anythingDropped(dropped) ||
+                other.size ||
+                leftOut.length ||
+                (step && told.length)) &&
                 storedPressNotes([
+                  ...(step ? told : []).map((text) => ({
+                    text,
+                    plain: OVER_BILLED_UNSEEN,
+                    about: [issued.item.lines!.entityId],
+                  })),
                   // Named after the press too: nobody takes it for billed.
                   ...sayFor(
                     leftOut.map(({ name, why, entityId }) => ({
@@ -3790,7 +3848,14 @@ function generateExecutor(
       });
       let readBack = null;
       try {
-        const current = await ctx.queryGateway.invoke(r.view, quoteRequest);
+        // In a list the page's figures are read on the list's connection.
+        const current = recordWriterAttempt(ctx.pool, r.context)
+          ? await withRecordWrite(ctx.pool, r.context, (client) =>
+              readsOnHeldConnection(ctx.pool, r.context, client, () =>
+                ctx.queryGateway.invoke(r.view, quoteRequest),
+              ),
+            )
+          : await ctx.queryGateway.invoke(r.view, quoteRequest);
         if (current.outcome === 'exact')
           readBack =
             current.records.find((row) => row.recordId === recordId) ?? null;

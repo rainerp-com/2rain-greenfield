@@ -428,6 +428,7 @@ export async function startComposedApplication(
         stepLate: runtime.stepLate as never,
         heldRoles: runtime.heldRoles as never,
         recordChanges: runtime.recordChanges as never,
+        pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
         lineCostMoves: runtime.lineCostMoves as never,
         recordNumbers: runtime.recordNumbers as never,

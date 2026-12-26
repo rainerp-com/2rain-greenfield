@@ -171,6 +171,11 @@ test('finished goods are refused in words until the installer opens them by name
           choices: { stock: {}, corrections: {} },
         },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, dates: {} } },
+        // MOVE-IN-BOOKS-1
+        {
+          kind: 'addBookingSlotTasks',
+          choices: { stock: { placeChanges: true } },
+        },
         {
           kind: 'addRatePlanVersion',
           ratePlan: { bindings: { drafts: { prepared: 'whenDue' } } },
@@ -183,6 +188,8 @@ test('finished goods are refused in words until the installer opens them by name
         // BATCH-272: income over months.
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'periods' },
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'endDate' },
+        // BATCH-276: a credit on the accounts its lines were billed to.
+        { kind: 'declareOpenItem', creditsLines: { eachAccount: true } },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);

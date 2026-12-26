@@ -8,7 +8,8 @@
  * | the other shop bills 135.00, a draft   |   0.00 |  120.00 |   120.00 |
  * | the bill is issued                     | 135.00 |    0.00 |   135.00 |
  * | the bill is void                       |   0.00 |  120.00 |   120.00 |
- * | billed again at 110.00                 | 110.00 |    0.00 |   110.00 |
+ * | billed again at 110.00                 | 110.00 |   10.00 |   120.00 |
+ * | the order is closed                    | 110.00 |    0.00 |   110.00 |
  *
  * The same for an assembly whose order names it straight. Goods kept in stock
  * are left out, and a hidden cost is told by no ordered figure.
@@ -165,12 +166,23 @@ test(
             await (await issued(OUTSIDE, links, '110')).issue();
             assert.deepEqual(await figures(JOB, job.recordId), [
               '110.00',
-              '0.00',
-              '110.00',
+              '10.00',
+              '120.00',
             ]);
             assert.match(
               (await page(JOB, job.recordId))!,
-              /ordered 120\.00, billed 110\.00 CAD, 10\.00 less\./u,
+              /ordered 120\.00, billed 110\.00 CAD\. The other 10\.00 still counts as ordered\./u,
+            );
+            // Nobody but a person knows that the 10.00 never come.
+            assert.match(
+              (await page(JOB, job.recordId))!,
+              /ends it by moving the order out of Open, for example by closing it\./u,
+            );
+            await w.move(ORDER, order.recordId, 'close');
+            assert.equal(
+              await figures(JOB, job.recordId),
+              null,
+              'a closed order still counts',
             );
           });
 

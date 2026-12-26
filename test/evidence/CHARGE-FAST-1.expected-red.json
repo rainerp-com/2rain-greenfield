@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "CHARGE-FAST-1",
+  "entries": [
+    {
+      "name": "cf1-use-of-its-own-row",
+      "claim": "Each row of a page is charged by the use of its own record (silent harm: a wrong amount on every row but one).",
+      "file": "packages/postgres-provider/src/booking-owner-usage.ts",
+      "original": "rows.map(({ record, ...one }) => [record, one])",
+      "replacement": "rows.map(({ record }) => [record, { answer: rows[0]!.answer, refused: rows[0]!.refused }])",
+      "test": {
+        "files": ["test/postgres/charge-fast.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-fast.test.ts",
+          "name": "eight rows of every kind: each its own figure, and one question for their use",
+          "expected": "a row shows what another one is charged"
+        }
+      ]
+    },
+    {
+      "name": "cf1-company-of-each-record",
+      "claim": "The company of EACH record of a page is asked, not once for the page (silent harm: the bookings of another company told).",
+      "file": "db/migrations/0336_booking_owner_page.sql",
+      "original": "  company:=north_star_internal.booking_endpoint(t,e,storage,owner_query->>'sourceEntityId',id,false);",
+      "replacement": "  company:=coalesce((SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE m.principal_id=principal AND m.legal_entity_id IS NOT NULL LIMIT 1),north_star_internal.booking_endpoint(t,e,storage,owner_query->>'sourceEntityId',id,false));",
+      "test": {
+        "files": ["test/postgres/charge-fast.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-fast.test.ts",
+          "name": "a record of another company, an archived one, and one that is not there, are refused alone; the others are answered",
+          "expected": "a page told of a record of another company"
+        }
+      ]
+    },
+    {
+      "name": "cf1-right-of-a-page",
+      "claim": "A page of bookings is answered only to a person with the bookings permission (silent harm: a wider grant).",
+      "file": "db/migrations/0336_booking_owner_page.sql",
+      "original": "    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId'); END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/charge-fast.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-fast.test.ts",
+          "name": "without the right to see bookings no row is answered, and an older release or a page too long is refused whole",
+          "expected": "a page was answered without the bookings permission"
+        }
+      ]
+    },
+    {
+      "name": "cf1-plan-of-its-own-release",
+      "claim": "A compiled rule belongs to that very plan, not to its ID (silent harm: charged by the rule of another release).",
+      "file": "packages/canonical-model/src/settled-plan.ts",
+      "original": "    settled.set(plan, {});",
+      "replacement": "    const byId = ((globalThis as any).plansById ??= {});\n    settled.set(plan, (byId[(plan as any).id] ??= {}));",
+      "test": {
+        "files": ["test/unit/settled-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/settled-plan.test.ts",
+          "name": "another plan under the same ID is another plan",
+          "expected": "the rule of another release was charged by"
+        }
+      ]
+    }
+  ]
+}

@@ -437,6 +437,11 @@ export const STAFF_CREDIT_ROLES = {
       role: 'northstar.ledger:role.purchase_price_variance',
       label: 'The goods sent back',
     },
+    // CREDIT-LINE-ACCOUNT-1: the accounts the bill's own lines went to.
+    {
+      role: 'northstar.openitem:credit.invoice_lines',
+      label: 'The bill’s own account, line by line',
+    },
   ],
   receivable: [
     { role: 'northstar.ledger:role.revenue', label: 'Revenue' },

@@ -15,6 +15,8 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   bindWriterChildSession,
   connectionOf,
+  readsOnLent,
+  withTrustedRequestCheck,
   wrapsConnection,
   setTrustedIdentity,
   withIdempotentTransaction,
@@ -228,6 +230,7 @@ async function join<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: Write<T>,
+  inPlace = false,
 ): Promise<T> {
   if (!writer.active || writer.pool !== pool || writer.context !== context)
     throw new Error('Record writer transaction belongs to a different request');
@@ -237,7 +240,7 @@ async function join<T>(
   // SET LOCAL ROLE before the gateway records the denial or reads the next row.
   const runChild = async () => {
     const { client } = writer;
-    if (writer.attempt?.whole) return run(client);
+    if (inPlace || writer.attempt?.whole) return run(client);
     await client.query('SAVEPOINT record_writer_child');
     try {
       const value = await run(client);
@@ -354,14 +357,26 @@ export async function withConfirmedStepRequest<T>(
       active: true,
       context: trustedContextForRequestRuntimeView(stepView),
     };
+    const leave = () =>
+      client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
     try {
       await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(stepView));
       if (child.pending) throw new Error('A step outlived its request');
-      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
-        parent.context.requestId,
-      ]);
+      await leave();
       return result;
+    } catch (error) {
+      // LOST-UNIT-1B: a list may go on when a step says that it has nothing to
+      // do. That step wrote nothing, and the next one starts as it would have;
+      // after a refused statement neither word is taken, and nothing goes on.
+      await child.pending?.catch(() => undefined);
+      await client
+        .query('RESET ROLE')
+        .then(leave)
+        .catch(() => undefined);
+      throw error;
     } finally {
       child.active = false;
       await child.pending;
@@ -398,6 +413,88 @@ export function recordWriterAttempt(
   return writer?.active && writer.pool === pool && writer.context === context
     ? writer.attempt
     : undefined;
+}
+
+/** MADE-UNIT-1: whether this request already writes inside one press: a list,
+ * or a step and the record that goes with it. */
+export const insidePress = (
+  pool: Pool,
+  context: TrustedRequestContext,
+): boolean => recordWriterPolicyClient(pool, context) !== undefined;
+
+/** A posting that is one part of such a press: on the press's connection and
+ * without a savepoint, because the checks of a posting compare a row's writer
+ * with the transaction itself. If it fails, the press fails with it. */
+export function withPressWrite<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  run: Write<T>,
+): Promise<T> {
+  const writer = held.getStore();
+  if (!writer) throw new Error('A part of a press needs its transaction');
+  return join(writer, pool, context, run, true);
+}
+
+/**
+ * LOST-UNIT-1B: the lines a confirmed action itself writes or takes back, while
+ * its list runs. The stage guard on their record is for a person's edits; the
+ * action was checked against the record's stage as a whole.
+ */
+const actionLines = new WeakMap<RecordWriterAttempt, Map<string, string>>();
+export function letActionWriteLine(ownerEntity: string, recordId: string) {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) throw new Error('Only a confirmed list writes a line');
+  const lines = actionLines.get(attempt) ?? new Map<string, string>();
+  actionLines.set(attempt, lines.set(recordId, ownerEntity));
+}
+/** Every such line of the list that runs now: each press gives it a new ID. */
+export function actionLineIds(): readonly string[] {
+  const attempt = held.getStore()?.attempt;
+  return attempt ? [...(actionLines.get(attempt)?.keys() ?? [])] : [];
+}
+
+/** LOST-UNIT-2: the lot or serial number of the one such a line is about. No
+ * person chooses it: the step that takes the line from stock takes this one. */
+const actionNumbers = new WeakMap<RecordWriterAttempt, Map<string, string>>();
+export function letActionTakeNumber(recordId: string, number: string): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) throw new Error('Only a confirmed list takes a number');
+  const numbers = actionNumbers.get(attempt) ?? new Map<string, string>();
+  actionNumbers.set(attempt, numbers.set(recordId, number));
+}
+export function actionLineNumber(recordId: string): string | undefined {
+  const attempt = held.getStore()?.attempt;
+  return attempt && actionNumbers.get(attempt)?.get(recordId);
+}
+
+/** The invoice lines a list's own Generate charges drafted for a record: its
+ * lines, billed by a later step, then go onto that same invoice. */
+interface ChargedLine {
+  readonly line_id: string;
+  readonly item_id: string;
+  readonly line_revision: string;
+}
+const chargedByList = new WeakMap<
+  RecordWriterAttempt,
+  Map<string, readonly ChargedLine[]>
+>();
+export function noteListCharges(
+  recordId: string,
+  lines: readonly ChargedLine[],
+): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) return;
+  const noted = chargedByList.get(attempt) ?? new Map();
+  chargedByList.set(attempt, noted.set(recordId, lines));
+}
+export function listCharges(recordId: string): readonly ChargedLine[] {
+  const attempt = held.getStore()?.attempt;
+  return (attempt && chargedByList.get(attempt)?.get(recordId)) ?? [];
+}
+/** The record type whose stage does not hold this line back, if any. */
+export function actionLineOwner(recordId: string): string | undefined {
+  const attempt = held.getStore()?.attempt;
+  return attempt && actionLines.get(attempt)?.get(recordId);
 }
 
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the
@@ -452,6 +549,11 @@ export function withRecordRead<T>(
   role?: SnapshotRoleSwitch,
 ): Promise<T> {
   const writer = held.getStore();
+  // LOST-UNIT-1B: a child of the writer that lent its connection reads on it.
+  if (writer?.pending && readsOnLent(pool, context, writer.client))
+    return withTrustedRequestCheck(pool, context, (client) =>
+      run(client, null),
+    );
   return writer
     ? join(writer, pool, context, (client) => run(client, null))
     : withTrustedRequestRead(pool, context, run, role);

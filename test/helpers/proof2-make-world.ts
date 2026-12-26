@@ -534,6 +534,10 @@ export async function workshop(w: MakeWorld, code = 'MAIN') {
     outside,
     makes,
     finish,
+    /** "Put into stock" pressed once more on the same document. */
+    finishAgain: (made: string) => posted(local(FINISH.finish), made),
+    archive: async (type: string, id: string) =>
+      w.press(`${type}_archive`, await w.onRecord(type, id)),
     takeOut,
     ana,
     clockIn,

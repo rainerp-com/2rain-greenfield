@@ -253,7 +253,7 @@
     {
       "name": "fa-wiring-scrap-review",
       "claim": "An asset can be scrapped with no sale proceeds: the disposal review shows the loss (cost less depreciation to date) with no proceeds account, binds it, and the confirmation posts exactly it (review round 2 blocker). With the review made to resolve a proceeds account even when there are none, the review refuses and the asset cannot be scrapped from the page.",
-      "file": "db/migrations/0206_fixed_asset_gateway.sql",
+      "file": "db/migrations/0344_asset_void_guard.sql",
       "original": "    IF proceeds > 0 THEN\n      account := north_star_internal.fixed_asset_code(company, north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode'));",
       "replacement": "    IF true THEN\n      account := north_star_internal.fixed_asset_code(company, north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode'));",
       "test": {

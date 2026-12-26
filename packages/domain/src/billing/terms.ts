@@ -17,26 +17,44 @@ import {
   selectTable,
   type ListAssignment,
 } from '../../../canonical-model/src/billing-selection.js';
+import {
+  settledPlan,
+  workedOutOf,
+  type CompiledRatePlan,
+} from '../../../canonical-model/src/settled-plan.js';
 import { decimal, integer } from './fraction.js';
 import { capValue } from './cover.js';
 
 export { selectTable, type ListAssignment };
 
 export const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
-export function compileRatePlan(input: unknown) {
+
+const pricingDigest = (plan: BillingPlan): string => {
+  const known = workedOutOf(plan);
+  if (!known) return digest(billingPricingPlan(plan));
+  return (known.pricing ??= digest(billingPricingPlan(plan)));
+};
+
+export function compileRatePlan(input: unknown): CompiledRatePlan {
+  const known = workedOutOf(input);
+  if (!known) return compile(input);
+  if (!known.compiled) {
+    const { plan, digest } = compile(input);
+    known.compiled = { plan: settledPlan(plan), digest };
+  }
+  return known.compiled;
+}
+function compile(input: unknown): CompiledRatePlan {
   const p = normalizeBillingPlan(BillingPlanSchema.parse(input));
   p.slots.sort((a, b) => (a.id < b.id ? -1 : 1));
   p.components.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { plan: p, digest: digest(billingPricingPlan(p)) };
+  return { plan: p, digest: pricingDigest(p) };
 }
 // Validate the whole immutable price version before it can be selected. A
 // caller publishing new prices can append this value without editing its predecessor.
 export function publishRateTable(plan: BillingPlan, input: unknown) {
   const t = BillingRateTableSchema.parse(input);
-  if (
-    t.planDigest !== digest(billingPricingPlan(plan)) ||
-    t.currency !== plan.currency
-  )
+  if (t.planDigest !== pricingDigest(plan) || t.currency !== plan.currency)
     throw new Error('Rate table plan version or currency mismatch');
   if (t.effectiveEnd && instant(t.effectiveEnd) <= instant(t.effectiveFrom))
     throw new Error('Empty rate validity');
