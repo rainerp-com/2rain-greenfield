@@ -1,6 +1,25 @@
-Verdict: REVISE
-e0a5cf328aedda333da5d874c251423e69d7ca11
+Verdict: ACCEPT
+21006a67cbb3a007938d478395da12bb68ed2b0a
 
+Reread of e0a5cf328..21006a67c, read only; nothing was run. The blocking point and the smaller ones of note 392fa88e5 are done, each with a test. No migration, compiler, model or release file changed.
+
+## The points of the note
+
+1. **Ready to bill: cured.** `lookForOpen` (`unbilled-lines-read.ts`) reads on past billed records until it has 25 open ones or has worked out 200, and the next page starts after the last record looked at. Billing a job of the first page moves nothing off the second. Tests: 26 billed jobs before one unbilled job on PostgreSQL, then a second page; 1,000 billed before three new ones in the unit file.
+2. **A number given twice: cured.** `writtenOver` (`module-runtime-interpreter.ts`) adds the numbers a move wrote over, per company and under the series lock. A draft that would start at such a number is refused with the next free one. The new test goes back both ways, by a change and by the release before; both directions would give C-2 again without the cure.
+3. **The role line is held** FOR SHARE like the record. The test ends a role at the same moment and the action is refused.
+4. **An empty later page** says there may be some on earlier pages; tested.
+
+## Filed (no round of their own)
+
+- With 1,000 billed jobs in the ticked stages the first five pages are still empty, at about 3 s each by the lane's figures. The page says so honestly and offers the next one. This is the stated bound the note allowed; leaving fully billed records out in SQL is the lasting cure.
+- A number typed by hand when the record was first saved, and later replaced by a number with other letters, counts as given: the first save's history holds the stage too. The series then skips up. It never gives one twice, but the comment "what a person typed and corrected was never given" is not true for that case.
+- The press holds the linked record first and its line second. If that line type has totals on its parent, an edit of the line takes them the other way round. The database then stops one of the two and an ordinary press is tried again once; no wrong result.
+- The lane's own record says the billing neighbours, the wide lists and one control still run. That is for the joiner.
+
+---
+
+# First read, e0a5cf328 (REVISE), kept as it was
 Base 2d55460ef. Read only; nothing was run. One blocking point. "REVISE" is the publish script's word for REJECT.
 
 ## Blocking
