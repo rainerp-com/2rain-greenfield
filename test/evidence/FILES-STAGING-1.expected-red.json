@@ -95,7 +95,7 @@
     {
       "name": "files-staging-c7-attach-authority",
       "claim": "C7: no attach authority, no attachment (the core's document_fields upload check).",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "fields := platform.document_fields(s.owner_scope, s.entity_id, 'upload', active_release);",
       "replacement": "fields := platform.document_fields(s.owner_scope, s.entity_id, 'view', active_release);",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "files-staging-c8-fence-epoch",
       "claim": "C8a: a policy epoch bump between stage and Save refuses the claim.",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "IF file_policy IS NULL THEN",
       "test": {
@@ -280,7 +280,7 @@
     {
       "name": "files-staging-c24-null-revision",
       "claim": "C24: the detail-page publish refuses a NULL record revision, as on main.",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "  IF stored_revision IS DISTINCT FROM expected_revision THEN",
       "replacement": "  IF expected_revision IS NOT NULL AND stored_revision IS DISTINCT FROM expected_revision THEN",
       "test": {
@@ -298,7 +298,7 @@
     {
       "name": "files-staging-c8-release-fence",
       "claim": "C8b: a release activation between stage and Save refuses the claim (the fence term alone).",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "IF file_policy IS NULL OR\n     s.authority_policy_version IS DISTINCT FROM policy_now THEN",
       "test": {

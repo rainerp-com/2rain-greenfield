@@ -23,7 +23,7 @@
     {
       "name": "documents-publication-audit",
       "claim": "Every published version is accounted for by a committed attachment audit row.",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "  INSERT INTO platform.document_attachment_audit (tenant_id,environment_id,link_id,operation_id)\n    VALUES (i.tenant_id,i.environment_id,published.link_id,replace(s.entity_id, ':entity.',\n      CASE WHEN s.generated_source IS NULL THEN ':operation.document_attach_' ELSE ':operation.document_generate_' END));\n",
       "replacement": "",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "documents-stored-quota",
       "claim": "Publication refuses even a duplicate when the stored-byte quota is full.",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "    + s.byte_length > 104857600 THEN",
       "replacement": "    + s.byte_length > 2147483647 THEN",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "documents-sql-page-size",
       "claim": "Node buffers at most the requested attachment page and one lookahead row.",
-      "file": "db/migrations/0060_generated_document_sources.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": " LIMIT greatest(1, least(page_size, 100))",
       "replacement": "",
       "test": {
@@ -380,9 +380,9 @@
     {
       "name": "documents-rejected-scan-cannot-publish",
       "claim": "Matching policy and digest still require a clean verdict.",
-      "file": "db/migrations/0136_files_form_staging.sql",
-      "original": " OR s.scan_clean IS DISTINCT FROM true",
-      "replacement": "",
+      "file": "db/migrations/0353_file_off.sql",
+      "original": "IF s.retired_at IS NOT NULL OR s.expires_at <= clock_timestamp() OR s.scan_clean IS DISTINCT FROM true",
+      "replacement": "IF s.retired_at IS NOT NULL OR s.expires_at <= clock_timestamp()",
       "test": {
         "files": ["test/postgres/document-attachments.test.ts"],
         "namePattern": "^staged attachment verdicts and deadlines govern publication$"
@@ -398,7 +398,7 @@
     {
       "name": "documents-stage-authority-revocation",
       "claim": "A staged clean verdict cannot survive revocation and regrant of uploader authority.",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0353_file_off.sql",
       "original": "  IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "  IF file_policy IS NULL THEN",
       "test": {
@@ -524,9 +524,9 @@
     {
       "name": "generated-pdf-file-category-list",
       "claim": "Attachment listing keeps the exact issued category restriction.",
-      "file": "db/migrations/0060_generated_document_sources.sql",
-      "original": "    AND EXISTS (SELECT FROM platform.document_file_policy(fields,v.field_id,v.category_id,\n        b.content_type,b.byte_length) policy\n      WHERE policy IS NOT NULL AND (policy->>'retention') IS NOT DISTINCT FROM v.retention_class)\n    AND (after_link",
-      "replacement": "    AND (v.field_id IS NULL OR fields->'fields' @> jsonb_build_array(jsonb_build_object('fieldId',v.field_id)))\n    AND (after_link",
+      "file": "db/migrations/0353_file_off.sql",
+      "original": "    AND EXISTS (SELECT FROM platform.document_file_policy(fields,v.field_id,v.category_id,\n        b.content_type,b.byte_length) policy\n      WHERE policy IS NOT NULL AND (policy->>'retention') IS NOT DISTINCT FROM v.retention_class)\n    AND NOT platform.document_link_off(v.tenant_id,v.environment_id,v.link_id)\n    AND (after_link",
+      "replacement": "    AND (v.field_id IS NULL OR fields->'fields' @> jsonb_build_array(jsonb_build_object('fieldId',v.field_id)))\n    AND NOT platform.document_link_off(v.tenant_id,v.environment_id,v.link_id)\n    AND (after_link",
       "test": {
         "files": ["test/postgres/document-attachments.test.ts"],
         "namePattern": "^live Customize adds file fields with category and count contracts to tenant and first-party records$"
@@ -560,9 +560,9 @@
     {
       "name": "generated-pdf-file-category-count",
       "claim": "Publication uses the verified category count instead of the supplied limit.",
-      "file": "db/migrations/0136_files_form_staging.sql",
-      "original": "(file_policy->>'categoryLimit')::integer",
-      "replacement": "category_limit",
+      "file": "db/migrations/0353_file_off.sql",
+      "original": "count(*) FILTER (WHERE category_id = s.category_id) >= (file_policy->>'categoryLimit')::integer",
+      "replacement": "count(*) FILTER (WHERE category_id = s.category_id) >= category_limit",
       "test": {
         "files": ["test/postgres/document-attachments.test.ts"],
         "namePattern": "^live Customize adds file fields with category and count contracts to tenant and first-party records$"
@@ -578,9 +578,9 @@
     {
       "name": "generated-pdf-file-category-retention",
       "claim": "Publication uses the verified retention class even when a caller supplies another.",
-      "file": "db/migrations/0136_files_form_staging.sql",
-      "original": "s.category_id,file_policy->>'retention',s.file_name",
-      "replacement": "s.category_id,retention,s.file_name",
+      "file": "db/migrations/0353_file_off.sql",
+      "original": "hash,s.entity_id,s.record_id,stored_revision,s.field_id,s.category_id,file_policy->>'retention',s.file_name",
+      "replacement": "hash,s.entity_id,s.record_id,stored_revision,s.field_id,s.category_id,retention,s.file_name",
       "test": {
         "files": ["test/postgres/document-attachments.test.ts"],
         "namePattern": "^live Customize adds file fields with category and count contracts to tenant and first-party records$"

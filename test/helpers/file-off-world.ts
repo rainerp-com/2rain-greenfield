@@ -173,9 +173,11 @@ export async function fileOffWorld(name: string) {
       'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, $4)',
       [tenantId, environmentId, role, `staff-business:files:${role}`],
     );
-    const permissions = TRADES.map(
-      (trade) => `${NS}permission.${localOf(trade)}_read`,
-    );
+    const permissions = [
+      ...TRADES.map((trade) => `${NS}permission.${localOf(trade)}_read`),
+      // The pages of the demo sign-in ask for the companies of the person.
+      `${NS}permission.legal_entity_read`,
+    ];
     const pairs = [
       ...[
         ['semantic-query-boundary', 'gateway.semantic-query'],

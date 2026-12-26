@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 240 s)
+// postgres-suite: postgres-618 (estimate 240 s)
 /**
  * FILE-OFF-1 on PostgreSQL: a file is taken off a record with a reason and put
  * back, by the person who added it or by who holds all rights on the record's
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { clickedPages, closedPage } from '../helpers/file-off-pages.js';
 import {
   COMPANY as company,
   fileOffWorld,
@@ -35,6 +36,7 @@ test(
         const at = await w.record('Repairs');
         const file = await ilse.at(at).add('front.png');
         assert.equal(await ilse.at(at).changes(), null);
+        await closedPage(w, at);
         await refusedWith(
           ilse.at(at).off(file.linkId),
           404,
@@ -275,12 +277,12 @@ test(
             tenant,
           );
         for (const [name, work] of [
-          ['her own company’s name', turn(company, ilse.id)],
-          ['another company’s name', turn(randomUUID(), owner.id)],
-          ['the shared records', turn('shared', owner.id)],
-          ['another business', turn(company, owner.id, randomUUID())],
+          ['her own company’s name', () => turn(company, ilse.id)],
+          ['another company’s name', () => turn(randomUUID(), owner.id)],
+          ['the shared records', () => turn('shared', owner.id)],
+          ['another business', () => turn(company, owner.id, randomUUID())],
         ] as const)
-          await assert.rejects(work, { code: 'D0404' }, name);
+          await assert.rejects(work(), { code: 'D0404' }, name);
         await w.hold(['addFiles', 'openFiles']);
         // The address of a file on another record opens nothing there.
         const elsewhere = await w.record('Repairs');
@@ -371,16 +373,17 @@ test(
                     EXECUTE format('ALTER TABLE platform.${table} DROP CONSTRAINT %I CASCADE',one.conname); END LOOP;
                   FOR one IN SELECT attname FROM pg_attribute WHERE attrelid='platform.${table}'::regclass AND attnum>0 AND attnotnull LOOP
                     EXECUTE format('ALTER TABLE platform.${table} ALTER %I DROP NOT NULL',one.attname); END LOOP; END $$`);
+                const values = {
+                  tenant_id: w.tenantId,
+                  environment_id: w.environmentId,
+                  version_id: versionId,
+                  ...row,
+                };
+                const columns = Object.keys(values).join(',');
                 await client.query(
-                  `INSERT INTO platform.${table} SELECT (jsonb_populate_record(NULL::platform.${table},$1::jsonb)).*`,
-                  [
-                    JSON.stringify({
-                      tenant_id: w.tenantId,
-                      environment_id: w.environmentId,
-                      version_id: versionId,
-                      ...row,
-                    }),
-                  ],
+                  `INSERT INTO platform.${table} (${columns}) SELECT ${columns}
+                     FROM jsonb_populate_record(NULL::platform.${table},$1::jsonb)`,
+                  [JSON.stringify(values)],
                 );
               }
               return (
@@ -394,6 +397,8 @@ test(
             `${String(table)} does not hold a file`,
           );
       });
+
+      await t.test('on the pages, by clicking', () => clickedPages(w));
 
       await t.test('what was written down is never changed', async () => {
         for (const sql of [
