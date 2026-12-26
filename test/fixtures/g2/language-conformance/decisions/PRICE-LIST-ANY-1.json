@@ -8,6 +8,7 @@
     "authoredLanguage:$.createOnlyFields[].keepsSaved.$presence",
     "authoredLanguage:$.derivedDecimals[].keepsSaved",
     "authoredLanguage:$.derivedDecimals[].keepsSaved.$presence",
+    "authoredLanguage:$.fields[].tellsFieldId.$presence",
     "authoredLanguage:$.resolvedValues[].prices.$presence",
     "authoredLanguage:$.resolvedValues[].prices.currency.$presence",
     "authoredLanguage:$.resolvedValues[].prices.day",

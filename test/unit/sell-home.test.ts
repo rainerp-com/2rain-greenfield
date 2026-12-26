@@ -4,7 +4,7 @@
  * a move that takes a thing away, or brings it back, asks for.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -356,7 +356,13 @@ test('closed in the real sign-in, in the worker and in the database', () => {
   const opened = openedKinds(['guardMove']);
   assert.equal(everyKindOpened(booked('Sell') as never, opened), true);
   assert.equal(everyKindOpened(free('Sell') as never, opened), false);
-  const sql = readFileSync('db/migrations/0341_sell_home.sql', 'utf8');
+  // The function as the last migration that states it leaves it.
+  const sql = globSync('db/migrations/*.sql')
+    .sort()
+    .map((file) => readFileSync(file, 'utf8'))
+    .findLast((text) =>
+      text.includes('FUNCTION north_star_internal.staff_member_closed_part('),
+    )!;
   for (const part of ['nobodyHas', 'stockLeaves'])
     assert.ok(sql.includes(`('guardMove','$.**.${part}')`), part);
 });
