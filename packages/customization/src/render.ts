@@ -458,6 +458,34 @@ export interface RenderedReleaseDiff {
 /** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
 const LINK_DAYS_WORDS =
   'What the company risks: the customer can accept the amount as it was sent until the last day, and whoever holds the customer’s unlocked device while the page is open can read it and answer until midnight. Until the link ends, the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record or the company’s own details change after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record and person ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
+/** READ-LINK-90-1: what the approver reads of a link that stays readable. */
+const linkReadWords = (link: {
+  readonly maximumLifetimeHours: number;
+  readonly readableDays: number;
+  readonly purpose: { readonly kind: string };
+}): string => {
+  const decides = link.purpose.kind === 'decide';
+  const answers = staysOpenForDays(link)
+    ? counted(link.maximumLifetimeHours / 24, 'day')
+    : counted(link.maximumLifetimeHours, 'hour');
+  const reads = counted(link.readableDays, 'day');
+  return [
+    decides
+      ? `What the company risks: the customer can accept the amount as it was sent for ${answers} from the sending. After that nobody can approve or decline it any more, and the customer can still read it, with their own answer and its day, until ${reads} from the sending.`
+      : `The customer can read it for ${reads} from the sending.`,
+    'What they read is always the document as it was sent, also when the record has changed since.',
+    `They open it with their own passkey, as often as they need, one page at a time and at most 24 hours at a time, and whoever holds their unlocked device while the page is open can read it${decides ? ' and answer until midnight' : ''}.`,
+    ...(decides
+      ? [
+          'An answer on a later day asks for the passkey again. When the record or the company’s own details change after it was sent, it can no longer be approved or declined.',
+        ]
+      : []),
+    `When a newer document is sent to the same person, the earlier one says so${decides ? ', takes no answer any more' : ''} and stays readable.`,
+    'It ends early when the company withdraws it, which it can do at any time, when the same document is sent again, when the record is archived or gets another customer, when the customer gets a new passkey, when the person who sent it may no longer send it, and with every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.',
+  ].join(' ');
+};
+const counted = (n: number, unit: string) =>
+  `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
 const customerLinkAccess = (label: string, fields: readonly string[]) =>
   `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
     fields.length
@@ -1625,10 +1653,16 @@ export function renderReleaseDiff(input: {
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
-        (staysOpenForDays(link)
-          ? String(link.maximumLifetimeHours / 24) + ' days.'
-          : link.maximumLifetimeHours + ' hours.'),
-      ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
+        (link.readableDays !== undefined
+          ? counted(link.readableDays, 'day') + '.'
+          : staysOpenForDays(link)
+            ? String(link.maximumLifetimeHours / 24) + ' days.'
+            : link.maximumLifetimeHours + ' hours.'),
+      ...(link.readableDays !== undefined
+        ? [linkReadWords({ ...link, readableDays: link.readableDays })]
+        : staysOpenForDays(link)
+          ? [LINK_DAYS_WORDS]
+          : []),
       'The PDF shows the company name and ' +
         printedLabels(to, purpose.disclosedFieldIds, publication).join(', ') +
         '. The Record records each authorized read.',

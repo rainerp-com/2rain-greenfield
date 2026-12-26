@@ -6,13 +6,21 @@ export const CUSTOMER_DECISION_SURFACE_READER = 85;
 export const CUSTOMER_UPLOAD_SURFACE_READER = 86;
 // LINK-DAYS-1: a link that asks for a yes or no and stays open for days.
 export const CUSTOMER_LINK_DAYS_SURFACE_READER = 220;
+// READ-LINK-90-1: a link that stays readable for days, its answer apart.
+export const CUSTOMER_LINK_READ_SURFACE_READER = 261;
+/** What a link to look at, or to answer, may stay readable at most, in days. */
+export const CUSTOMER_LINK_READ_DAYS = 90;
 /** What every customer link may last at most, in hours. */
 export const CUSTOMER_LINK_HOURS = 24;
 /** What a link that asks to approve or decline may last at most, in days. */
 export const CUSTOMER_LINK_DAYS = 14;
 /** Said by the form, the assistant's builder and the compiler alike. */
 export const LINK_DAYS_REFUSAL =
-  'Only a link that asks the customer to approve or decline can stay open for days. A link to read, to send files or to sign lasts at most 24 hours.';
+  'Only a link that asks the customer to approve or decline can stay open for days. A link to send files or to sign lasts at most 24 hours, and so does one to read, unless it is kept readable for days.';
+export const READ_DAYS_REFUSAL =
+  'Only a link to read, or one that asks the customer to approve or decline, can stay readable for days. A link to send files or to sign lasts at most 24 hours.';
+export const READ_DAYS_SHORT_REFUSAL =
+  'A link stays readable at least as long as the customer can answer. Choose more days to read, or fewer to answer.';
 /** The open links to customers, and how many of them stay open for days. */
 export interface OpenCustomerLinks {
   readonly links: number;
@@ -41,6 +49,25 @@ export const customerLinksEndSentence = (
 export const staysOpenForDays = (link: {
   readonly maximumLifetimeHours: number;
 }): boolean => link.maximumLifetimeHours > CUSTOMER_LINK_HOURS;
+/** READ-LINK-90-1: a link that stays readable for days, also after its answer. */
+export const staysReadableForDays = (link: {
+  readonly readableDays?: number | undefined;
+}): boolean => link.readableDays !== undefined;
+/** Why a link may not last as long as its design says, or null. Asked by the
+ * builder, by the apply step and by the compiler; the database asks again. */
+export function customerLinkLifeRefusal(link: {
+  readonly maximumLifetimeHours: number;
+  readonly readableDays?: number | undefined;
+  readonly purpose: { readonly kind: string };
+}): string | null {
+  const { kind } = link.purpose;
+  if (staysOpenForDays(link) && kind !== 'decide') return LINK_DAYS_REFUSAL;
+  if (link.readableDays === undefined) return null;
+  if (kind !== 'view' && kind !== 'decide') return READ_DAYS_REFUSAL;
+  return kind === 'decide' && link.readableDays * 24 < link.maximumLifetimeHours
+    ? READ_DAYS_SHORT_REFUSAL
+    : null;
+}
 /** An older reader would treat a customer category or file request as unknown. */
 export function customerUploads(documents: {
   readonly categories?: readonly { readonly visibility: string }[];

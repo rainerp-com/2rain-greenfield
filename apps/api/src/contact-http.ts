@@ -54,11 +54,50 @@ const asks = {
     'This has changed since the link was sent, so this version can no longer be approved or declined. A new link follows from the person who sent it.',
   passkey:
     'To approve or decline today, open the link in your message again and confirm with your passkey.',
+  // READ-LINK-90-1: a link that can still be read when its answer is over.
+  past: 'The time to answer this is over. You can still read it. Ask for a new one.',
+  overtaken:
+    'A newer one was sent after this, so this one can no longer be approved or declined. You can still read it. Ask for a new one if you did not get it.',
 };
 /** What stands beside the task of such a link (platform.contact_task). */
 interface LinkBeside {
   readonly asks?: keyof typeof asks;
   readonly until?: string;
+  /** The rest only of a link that stays readable for days. */
+  readonly sent?: string;
+  readonly answerUntil?: string;
+  readonly newer?: string;
+  readonly outcome?: 'approve' | 'decline';
+  readonly answered?: string;
+}
+/** Whether such a page still has the two answers on it. */
+const answerable = ({ outcome, asks: why }: LinkBeside) =>
+  !outcome && why !== 'past' && why !== 'overtaken';
+/** What the page says of its link, above the button. */
+function besideWords(link: LinkBeside): string {
+  if (!link.until) return '';
+  const said = !link.sent
+    ? [`Open until ${link.until}.`]
+    : [
+        `Sent on ${link.sent}. You read it as it was sent, until ${link.until}.`,
+        ...(link.newer
+          ? [`A newer one was sent to you on ${link.newer}.`]
+          : []),
+        ...(link.outcome
+          ? [
+              `You ${link.outcome === 'approve' ? 'approved' : 'declined'} this on ${link.answered ?? ''}.`,
+            ]
+          : link.asks === 'overtaken'
+            ? [asks.overtaken]
+            : link.answerUntil
+              ? [
+                  link.asks === 'past'
+                    ? `You could answer until ${link.answerUntil}. Ask for a new one.`
+                    : `You can answer until ${link.answerUntil}.`,
+                ]
+              : []),
+      ];
+  return said.map((words) => `<p>${escapeHtml(words)}</p>`).join('');
 }
 const expiredFlow = 'This page was open too long. Reload the page, then sign.';
 const script = `
@@ -74,7 +113,7 @@ const asks=${JSON.stringify(asks)};
 const owed=(why,kept)=>{reviewed=proofs=null;form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=true);
   if(kept)status.prepend(asks[why]+' ');else status.textContent=asks[why];};
 // A lost response or a reload shows the decision already stored for this invitation.
-const stored=async()=>{if(!form.querySelector('[value=approve]'))return false;const r=await post(location.pathname.replace('/task/','/receipt/'),{});
+const stored=async()=>{if(!form.querySelector('[value=approve]')&&form.dataset.answered===undefined)return false;const r=await post(location.pathname.replace('/task/','/receipt/'),{});
   if(r.status===409){owed((await r.json()).asks);return true;}
   if(!r.ok)return false;decided(await r.json());return true;};
 stored().catch(()=>false);
@@ -423,7 +462,7 @@ export function contactHandler(
           path === '/enroll' ? 'Create passkey' : 'Continue with passkey';
         let decide = false,
           sign = false,
-          until = '';
+          link: LinkBeside = {};
         if (task) {
           const shown = await taskOf([
             realm.tenantId,
@@ -433,7 +472,7 @@ export function contactHandler(
             address[2],
           ]);
           const descriptor = ContactTaskSchema.parse(shown.task);
-          until = shown.link?.until ?? '';
+          link = shown.link ?? {};
           title = descriptor.decision.label;
           if (isUploadTask(descriptor)) {
             check(uploads);
@@ -442,11 +481,12 @@ export function contactHandler(
           }
           decide = descriptor.primaryAction.operation === 'decideIssuedVersion';
           sign = descriptor.primaryAction.operation === 'signIssuedVersion';
-          action = decide
-            ? 'Review issued version'
-            : sign
-              ? 'Read agreement'
-              : 'Read published update';
+          action =
+            decide && answerable(link)
+              ? 'Review issued version'
+              : sign
+                ? 'Read agreement'
+                : 'Read published update';
         }
         res.setHeader(
           'set-cookie',
@@ -458,7 +498,7 @@ export function contactHandler(
         );
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.end(
-          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1>${until ? `<p>Open until ${escapeHtml(until)}.</p>` : ''}<p role="status"></p><p id="signed" aria-live="polite"></p><form${sign ? ' class="sign"' : ''}><button value="read">${action}</button>${decide ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}${sign ? '<section id="signing" hidden><h2 id="consent-title"></h2><p id="consent-text"></p><p id="consent-meta"></p><label>Type your full name<input name="name" maxlength="200" autocomplete="name"></label><button value="sign">Sign</button></section><button value="bundle" hidden>Download signed receipt</button><button value="reload" hidden>Reload</button>' : ''}</form></main></body></html>`,
+          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1>${besideWords(link)}<p role="status"></p><p id="signed" aria-live="polite"></p><form${sign ? ' class="sign"' : ''}${link.outcome ? ' data-answered' : ''}><button value="read">${action}</button>${decide && answerable(link) ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}${sign ? '<section id="signing" hidden><h2 id="consent-title"></h2><p id="consent-text"></p><p id="consent-meta"></p><label>Type your full name<input name="name" maxlength="200" autocomplete="name"></label><button value="sign">Sign</button></section><button value="bundle" hidden>Download signed receipt</button><button value="reload" hidden>Reload</button>' : ''}</form></main></body></html>`,
         );
         return;
       }

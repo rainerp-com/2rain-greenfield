@@ -163,8 +163,10 @@ import { createHash } from 'node:crypto';
 import { canonicalize } from '@north-star/canonical-model';
 import {
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   staysOpenForDays,
+  staysReadableForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -1187,6 +1189,10 @@ function definitionFromSnapshotRows(
       (parsed.data.customerLinks?.some(staysOpenForDays) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           CUSTOMER_LINK_DAYS_SURFACE_READER) ||
+      // READ-LINK-90-1: and one that stays readable for days.
+      (parsed.data.customerLinks?.some(staysReadableForDays) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          CUSTOMER_LINK_READ_SURFACE_READER) ||
       // PAPERS-LINKED-1: so do linked tables and worked-out figures.
       (parsed.data.templates?.revisions.some(printsLinkedRecords) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <

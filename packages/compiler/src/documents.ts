@@ -18,10 +18,7 @@ import {
   documentAttachPermission,
   documentGenerateOperation,
 } from '../../canonical-model/src/documents.js';
-import {
-  LINK_DAYS_REFUSAL,
-  staysOpenForDays,
-} from '../../canonical-model/src/documents.js';
+import { customerLinkLifeRefusal } from '../../canonical-model/src/documents.js';
 import {
   POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
   customerDecisionBypassesRule,
@@ -52,9 +49,9 @@ export function compileDocuments(
       (r) => r.relationId === link.contactRelationId,
     );
     const purpose = link.purpose;
-    // LINK-DAYS-1: only a link that asks for a yes or no may last for days.
-    if (staysOpenForDays(link) && purpose.kind !== 'decide')
-      return { subjectId: link.definitionId, message: LINK_DAYS_REFUSAL };
+    // LINK-DAYS-1, READ-LINK-90-1: which link may last for days, and how many.
+    const life = customerLinkLifeRefusal(link);
+    if (life) return { subjectId: link.definitionId, message: life };
     const recipientInvalid =
       linkIds.has(link.definitionId) ||
       !relation ||

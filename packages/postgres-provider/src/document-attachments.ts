@@ -13,6 +13,7 @@ import {
   documentAttachOperation,
   documentGenerateOperation,
   staysOpenForDays,
+  staysReadableForDays,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import { DocumentsProjectionSchema } from '../../canonical-model/src/schemas.js';
@@ -325,7 +326,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
     if (
       !uuid.test(companyId) ||
       !documentDefinition(view)?.customerLinks?.some(
-        (link) => link.entityId === entityId && staysOpenForDays(link),
+        (link) =>
+          link.entityId === entityId &&
+          (staysOpenForDays(link) || staysReadableForDays(link)),
       )
     )
       return [];

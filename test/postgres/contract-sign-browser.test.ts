@@ -279,7 +279,7 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         const bytes = await readFile(saved.path);
         const bundle = readReceiptBundle(bytes);
         const receipt = JSON.parse(bundle.receipt.toString('utf8')) as {
-          capture: { value: string };
+          capture: { kind: string; value: string; sha256: string };
           document: { sha256: string };
           record: { recordId: string };
           signer: { displayName: string };
@@ -294,6 +294,13 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
           ],
           [read.sha256, record, 'Morgan Ellison', 'Morgan Ellison'],
         );
+        // READ-LINK-90-1 (owner, 26 December): a typed name and the passkey are
+        // enough. Nothing was drawn, and the receipt holds nothing drawn.
+        assert.deepEqual(receipt.capture, {
+          kind: 'typedName',
+          value: 'Morgan Ellison',
+          sha256: sha256Hex(Buffer.from('Morgan Ellison')),
+        });
         // One changed letter of the signer's name in a well-formed bundle, so
         // that only the seal can tell.
         const entries = readStoredZip(bytes).map((entry) => {

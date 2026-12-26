@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { CUSTOMER_LINK_DAYS, CUSTOMER_LINK_HOURS } from './documents.js';
+import {
+  CUSTOMER_LINK_DAYS,
+  CUSTOMER_LINK_HOURS,
+  CUSTOMER_LINK_READ_DAYS,
+} from './documents.js';
 
 const id = z
   .string()
@@ -162,6 +166,9 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
       (hours) => hours <= CUSTOMER_LINK_HOURS || hours % 24 === 0,
       'A link lasts up to 24 hours, or whole days.',
     ),
+  // READ-LINK-90-1: how long it can be read, counted from the sending. For a
+  // link that asks to approve or decline, the hours above are its time to answer.
+  readableDays: z.number().int().min(1).max(CUSTOMER_LINK_READ_DAYS).optional(),
   purpose: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('view'), ...publication }),
     z.strictObject({

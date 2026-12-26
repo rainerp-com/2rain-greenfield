@@ -616,6 +616,7 @@ import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
 import {
+  CUSTOMER_LINK_READ_DAYS,
   customerLinksEndSentence,
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
@@ -2670,6 +2671,9 @@ export async function renderCustomizeScreen(
                         ),
                       }
                     : {}),
+                  ...(submission.readableDays
+                    ? { readableDays: Number(submission.readableDays) }
+                    : {}),
                   ...(submission.approveOperationId ||
                   submission.declineOperationId
                     ? {
@@ -3209,9 +3213,11 @@ function overviewGroups(
           <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Keep it open for days instead (1 to 14) <input name="maximumLifetimeDays" type="number" min="1" max="14" aria-describedby="link-days-${String(index)}"></label>
-          <p id="link-days-${String(index)}">Leave it empty to use the hours above. Days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
+          <p id="link-days-${String(index)}">Leave it empty to use the hours above. These days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
               : ''
           }
+          <label>Keep it readable for days (1 to 90) <input name="readableDays" type="number" min="1" max="${String(CUSTOMER_LINK_READ_DAYS)}" aria-describedby="read-days-${String(index)}"></label>
+          <p id="read-days-${String(index)}">Leave it empty and the link closes when its time above is over. With days, the recipient can still read the document as it was sent, counted from the day it is sent${target.moves?.length ? '; the time to approve or decline stays as above' : ''}. Not for a link that asks for a signature.</p>
           ${
             target.signatureSlots?.length
               ? `<label>Ask the recipient to sign <select name="signatureFieldId"><option value="">Do not ask for a signature</option>${options(target.signatureSlots.map((s) => [s.fieldId, s.label]))}</select></label>`

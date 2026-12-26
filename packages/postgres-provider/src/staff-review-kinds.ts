@@ -434,10 +434,12 @@ const onNoForm = (change: unknown): boolean => {
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
+        // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&
-          Number(
+          (Number(
             (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
-          ) > CUSTOMER_LINK_HOURS),
+          ) > CUSTOMER_LINK_HOURS ||
+            carries(one, 'readableDays'))),
     )
   );
 };
