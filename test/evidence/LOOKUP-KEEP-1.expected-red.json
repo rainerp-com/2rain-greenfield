@@ -9,9 +9,7 @@
       "original": "    if (old && !moved && !otherwiseMoved && current !== null) {",
       "replacement": "    if (\n      old &&\n      !moved &&\n      !otherwiseMoved &&\n      current !== null &&\n      !sameStartingValue(current, kept)\n    ) {",
       "test": {
-        "files": [
-          "test/postgres/starting-values.test.ts"
-        ]
+        "files": ["test/postgres/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -33,9 +31,7 @@
       "original": "      (old && kept !== null && sameStartingValue(current, kept));",
       "replacement": "      (old && kept !== null);",
       "test": {
-        "files": [
-          "test/postgres/starting-values-links.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": [
         {
@@ -52,9 +48,7 @@
       "original": "    ofCompany = `AND ${quoted(table.legalEntity.column)} = ${parameter(params, company)}::uuid`;",
       "replacement": "    ofCompany = `AND ${parameter(params, company)}::uuid IS NOT NULL`;",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -76,9 +70,7 @@
       "original": "        !(await standsOnInvoice(client, entity.entityId, input.recordId))));",
       "replacement": "        standsOnInvoice !== undefined));",
       "test": {
-        "files": [
-          "test/postgres/starting-values-billed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-billed.test.ts"]
       },
       "kills": [
         {
@@ -95,9 +87,7 @@
       "original": "        !(fill.made || how.stay) ||\n",
       "replacement": "        fill.allowed ||\n",
       "test": {
-        "files": [
-          "test/postgres/starting-values-billed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-billed.test.ts"]
       },
       "kills": [
         {
@@ -114,9 +104,7 @@
       "original": "    const moved = rule.relationId !== undefined && relinks.has(rule.relationId);",
       "replacement": "    const moved = rule.relationId !== undefined && relinks.has(`${rule.relationId}!`);",
       "test": {
-        "files": [
-          "test/postgres/starting-values-links.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": [
         {
@@ -138,9 +126,7 @@
       "original": "      .filter(({ from }) => namesField(from, costs))\n",
       "replacement": "      .filter(({ from }) => namesField(from, costs) && false)\n",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -157,9 +143,7 @@
       "original": "    ...(started.length ? totalsOnRead(view) : []),\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -176,9 +160,7 @@
       "original": "    ...started,\n    ...(started.length",
       "replacement": "    ...(started.length",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -195,9 +177,7 @@
       "original": "    if (upTo && compare(upTo, amount) < 0) continue;",
       "replacement": "    if (upTo && compare(upTo, amount) <= 0) continue;",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -214,9 +194,7 @@
       "original": "  if (twice)\n",
       "replacement": "  if (twice && rows.length < 0)\n",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -233,9 +211,7 @@
       "original": "          (type.currency !== amount.currency && !mixed(type)) ||\n          type.unit !== amount.unit\n        )\n          return `${name} is not in",
       "replacement": "          type.unit !== amount.unit\n        )\n          return `${name} is not in",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -252,9 +228,7 @@
       "original": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem) return problem;",
       "replacement": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem && !shown) return problem;",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -271,9 +245,7 @@
       "original": "  if (declaresStartingValues(revision))\n    declared.push(STARTING_VALUE_OPERATION_READER);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -290,9 +262,7 @@
       "original": "          (field) => !unseenIn(row, field.fieldId),",
       "replacement": "          (field) => !unseenIn(row, `${field.fieldId}!`),",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -309,9 +279,7 @@
       "original": "      : (request.emptiedUnseen ?? [])),",
       "replacement": "      : []),",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -328,9 +296,7 @@
       "original": "  return [...live, ...former];",
       "replacement": "  return former.length < 0 ? former : live;",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -357,9 +323,7 @@
       "original": "      .flatMap(startingEvidence),\n  ]);",
       "replacement": "      .flatMap((rule) => [rule.referenceValueFieldId ?? '']),\n  ]);",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -376,9 +340,7 @@
       "original": "          sameStartingValue(basis, old[basisFieldId] ?? null)\n        )\n          continue;",
       "replacement": "          sameStartingValue(basis, old[basisFieldId] ?? null) ||\n          basis !== null\n        )\n          continue;",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -395,9 +357,7 @@
       "original": "  if (stagedChangeApplication.getStore())\n    return accept({\n      allowed: false,",
       "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({\n      allowed: false,",
       "test": {
-        "files": [
-          "test/postgres/starting-values-agreed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
       "kills": [
         {
@@ -419,9 +379,7 @@
       "original": "      (notTypedOver(old?.[basisFieldId]) === rule.names.otherwise ||\n        saysStays(old?.[basisFieldId]));",
       "replacement": "      (rule.names.otherwise !== undefined ||\n        saysStays(old?.[basisFieldId]));",
       "test": {
-        "files": [
-          "test/postgres/starting-values-links.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": [
         {
@@ -438,9 +396,7 @@
       "original": "      if (unseenIn(draft, field.fieldId))\n        return notShown(controlId(draft.id, field.fieldId), accessibleName);",
       "replacement": "      if (unseenIn(draft, `${field.fieldId}!`))\n        return notShown(controlId(draft.id, field.fieldId), accessibleName);",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -457,9 +413,7 @@
       "original": "          if (unseen.length) {",
       "replacement": "          if (unseen.length < 0) {",
       "test": {
-        "files": [
-          "test/postgres/starting-values-withheld.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
       "kills": [
         {
@@ -476,9 +430,7 @@
       "original": "        (await asRead(view, [item])).some((read) => read.withheldFieldIds)",
       "replacement": "        (await asRead(view, [item])).some((read) => !read)",
       "test": {
-        "files": [
-          "test/postgres/starting-values-agreed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
       "kills": [
         {
@@ -495,9 +447,7 @@
       "original": "    const read = recordReadQuery(design, source);",
       "replacement": "    const read = design.queries.find(\n      (q) => q.queryType === 'get' && q.sourceEntityId === source,\n    );",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -514,9 +464,7 @@
       "original": "        total.filter ?? null,\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -533,9 +481,7 @@
       "original": "      !(await mayReadSources(policy, view, rule, companies))\n",
       "replacement": "      !(await mayReadSources(policy, view, { ...rule, sources: [] }, companies))\n",
       "test": {
-        "files": [
-          "test/postgres/starting-values-agreed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
       "kills": [
         {
@@ -552,9 +498,7 @@
       "original": "          fieldsWithheldFrom(policy, view, named, undefined, companies),",
       "replacement": "          fieldsWithheldFrom(policy, view, [], undefined, companies),",
       "test": {
-        "files": [
-          "test/postgres/starting-values-agreed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
       "kills": [
         {
@@ -571,9 +515,7 @@
       "original": "    for (const id of startingEvidence(rule)) delete patch[id];\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/starting-values.test.ts"
-        ]
+        "files": ["test/postgres/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -590,9 +532,7 @@
       "original": "    { relinked: relationId, fill, reads },",
       "replacement": "    { relinked: written.linkSet!.target && relationId, fill, reads },",
       "test": {
-        "files": [
-          "test/postgres/starting-values-links.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": [
         {
@@ -609,9 +549,7 @@
       "original": "  return sameStartingValue(current, kept)\n    ? before\n",
       "replacement": "  return sameStartingValue(current, kept) && before === null\n    ? before\n",
       "test": {
-        "files": [
-          "test/postgres/starting-values.test.ts"
-        ]
+        "files": ["test/postgres/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -643,9 +581,7 @@
       "original": "        ? []\n        : [[rule.basisFieldId, basis] as const];",
       "replacement": "        ? []\n        : [[rule.basisFieldId, old[rule.basisFieldId] ?? null] as const];",
       "test": {
-        "files": [
-          "test/postgres/starting-values.test.ts"
-        ]
+        "files": ["test/postgres/starting-values.test.ts"]
       },
       "kills": [
         {

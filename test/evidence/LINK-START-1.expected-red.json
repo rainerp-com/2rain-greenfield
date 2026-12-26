@@ -9,9 +9,7 @@
       "original": "    if (why) return why;\n    if (!LINK_ONLY_A_NAME.some((one) => one.test(path)))",
       "replacement": "    if (why && path === '') return why;\n    if (path === '')",
       "test": {
-        "files": [
-          "test/unit/link-start.test.ts"
-        ]
+        "files": ["test/unit/link-start.test.ts"]
       },
       "kills": [
         {
@@ -38,9 +36,7 @@
       "original": "    if (!below.has(to)) {",
       "replacement": "    if (below.has(to)) {",
       "test": {
-        "files": [
-          "test/unit/link-start.test.ts"
-        ]
+        "files": ["test/unit/link-start.test.ts"]
       },
       "kills": [
         {
@@ -57,9 +53,7 @@
       "original": "    if (answer.why === 'unseen')\n",
       "replacement": "    if (answer.why === 'long')\n",
       "test": {
-        "files": [
-          "test/postgres/link-start-rights.test.ts"
-        ]
+        "files": ["test/postgres/link-start-rights.test.ts"]
       },
       "kills": [
         {
@@ -76,9 +70,7 @@
       "original": "  const asks = rule.referenceValueFieldId === undefined;",
       "replacement": "  const asks = false as boolean;",
       "test": {
-        "files": [
-          "test/postgres/link-start-rights.test.ts"
-        ]
+        "files": ["test/postgres/link-start-rights.test.ts"]
       },
       "kills": [
         {
@@ -95,9 +87,7 @@
       "original": "    !(saysChosen(said) || (said === null && current !== null)) &&\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -119,9 +109,7 @@
       "original": "  relinks.add(fieldId);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -138,9 +126,7 @@
       "original": "(!isAmount || (!emptied && !(await fillable())))",
       "replacement": "(!emptied && !(await fillable()))",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -162,9 +148,7 @@
       "original": "  if (prior && rule.once) return input;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -181,9 +165,7 @@
       "original": "  if (rule.suggest) {",
       "replacement": "  if (rule.suggest && prior) {",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -200,9 +182,7 @@
       "original": "    declared.push(START_PLACES_OPERATION_READER);",
       "replacement": "    void START_PLACES_OPERATION_READER;",
       "test": {
-        "files": [
-          "test/unit/link-start.test.ts"
-        ]
+        "files": ["test/unit/link-start.test.ts"]
       },
       "kills": [
         {
@@ -219,9 +199,7 @@
       "original": "              expandedInput(line, prepared.input),",
       "replacement": "              prepared.input,",
       "test": {
-        "files": [
-          "test/postgres/link-start-fill.test.ts"
-        ]
+        "files": ["test/postgres/link-start-fill.test.ts"]
       },
       "kills": [
         {
@@ -238,9 +216,7 @@
       "original": "  if (!accepted && effect.kind === 'setRelationEffect') {",
       "replacement": "  if (!accepted && effect.kind !== 'setRelationEffect') {",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -257,9 +233,7 @@
       "original": "  await updateRecord(client, entity, expandedInput(entity, prepared.input));",
       "replacement": "  await updateRecord(\n    client,\n    entity,\n    expandDateTimeInputs(entity, prepared.input),\n  );",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
