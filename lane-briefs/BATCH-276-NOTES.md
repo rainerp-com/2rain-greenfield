@@ -45,3 +45,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - START-UNDO-1: BUILT, take `cbbb5b2cd`.
 - PRICES-HOME-1: ACCEPT also at `2f4465d0d` (own invoices not counted); one more line follows, take the head when BUILT. Keep `openAccounts` above the query gateway in serving-gateways.ts; run bill-taken-credits and customer-credit on the joined tree.
 - SELL-HOME-1: BUILT, take `2891660af`.
+- COST-HOME-1: ACCEPT at `05d2c1759`; code may be joined now, its record follows with BUILT. Its migration is restated from the last texts and runs after 0331 (yours from 0335).
