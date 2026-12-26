@@ -365,6 +365,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
+  fileImports:
+    'names a record type; which file a record came from stays with that record',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -378,6 +380,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'capabilityRequirements',
       'catalogPricing',
       'changeHistories',
+      'fileImports',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',

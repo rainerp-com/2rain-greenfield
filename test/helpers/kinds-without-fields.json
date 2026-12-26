@@ -37,6 +37,7 @@
   "declareDocumentGeneration",
   "declareDocumentMatch",
   "declareDue",
+  "declareFileImport",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",

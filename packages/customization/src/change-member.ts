@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // IMPORT-FILE-1: whoever may add one record may add several from a file.
+  declareFileImport: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -265,6 +267,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareHeldMoney: 'Says whether held money is part of the price',
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareFileImport: 'Lets a list take a file of records',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',

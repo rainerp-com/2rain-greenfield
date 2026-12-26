@@ -1900,6 +1900,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // IMPORT-FILE-1: a retired record type identifies it.
+  declareFileImport: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFileImport',
+      entity: id('entity.custom_repair_order'),
+      take: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,

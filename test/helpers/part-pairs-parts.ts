@@ -2468,6 +2468,16 @@ part(
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
+part(
+  'view.fileImport',
+  'The list of places takes a file',
+  'declareFileImport',
+  {
+    kind: 'declareFileImport',
+    entity: 'northstar.app:entity.location',
+    take: true,
+  },
+);
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',

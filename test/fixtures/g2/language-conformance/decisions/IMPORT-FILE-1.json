@@ -1,0 +1,7 @@
+{
+  "packet": "IMPORT-FILE-1",
+  "rationale": {
+    "unobserved": "IMPORT-FILE-1 adds fileImports, the record types whose list takes a file of records. No first-party package declares it, so the coverage packages do not observe it. fileImportRefusal is its one check, called by Customize apply and the compiler; test/unit/declare-file-import-customize.test.ts observes the block present, absent and refused, and test/postgres/file-import.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": ["authoredLanguage:$.fileImports.$presence"]
+}

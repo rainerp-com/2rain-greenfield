@@ -20,6 +20,7 @@ import { firstPageKind } from './declare-first-page.js';
 import { stepDeadlineKind } from './declare-step-deadline.js';
 import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
+import { fileImportKind } from './declare-file-import.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
 import { madePlanKind } from './declare-made-plan.js';
@@ -55,6 +56,7 @@ export { firstPageKind } from './declare-first-page.js';
 export { stepDeadlineKind } from './declare-step-deadline.js';
 export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
+export { fileImportKind } from './declare-file-import.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
 export { madePlanKind } from './declare-made-plan.js';
@@ -98,6 +100,7 @@ export const CHANGE_KINDS = Object.freeze([
   workPlanKind,
   stockCostsKind,
   changeHistoryKind,
+  fileImportKind,
   roleReadsKind,
   startingValueKind,
   preparedBillsKind,

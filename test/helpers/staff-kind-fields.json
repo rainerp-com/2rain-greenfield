@@ -40,6 +40,7 @@
   "declareBookingSlot": "book bookings cancel changeInterval choices confirm declarationRevision entityId fulfilment fulfilment=scheduled fulfilment=tracked hold maxBackdateDays maxCorrectionAgeDays operationIds operationIds{} owner permissionId queryId readPermission resource return role roleLabel slotId slotRevision start steward taskIds writePermission",
   "declareBudget": "account amountField entity month remove remove=yes",
   "declareChangeHistory": "entity show",
+  "declareFileImport": "entity take",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
   "declareDayClock": "entity",

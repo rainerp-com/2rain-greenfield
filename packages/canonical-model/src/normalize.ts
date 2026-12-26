@@ -766,6 +766,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // IMPORT-FILE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.fileImports && {
+        fileImports: [...authored.fileImports].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {
