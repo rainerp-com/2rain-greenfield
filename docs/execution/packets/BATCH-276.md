@@ -2,7 +2,7 @@
 
 Status: BUILDING (sixteen pieces joined; LOST-UNIT-2 to come)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `f45dafed8`. Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to its last commit `0a7b663fd` (BUILT). Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
