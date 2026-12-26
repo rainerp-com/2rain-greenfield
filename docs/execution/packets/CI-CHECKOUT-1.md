@@ -36,7 +36,7 @@ Branch `packet/CI-CHECKOUT-1` from `packet/BATCH-275L` `6d10fcafd`; main `2d971a
 
 ## Gates (this tree unless said)
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, `check:expected-red`: green. `ci-checkout.test.ts`: 6 of 6.
-- The 19 test files that read the workflows or their scripts: 219 of 221 before main was merged. `language-conformance-ledger` was killed for memory beside other runs; alone 24 of 24. The other is under Not verified.
+- 17 test files that read the workflows, their scripts or the records, on the last tree: 196 of 197; the one is under Not verified. `regen-shared.test.ts` and `remerge-packet.test.ts` passed before main was merged, `language-conformance-ledger.test.ts` alone after it (24 of 24).
 - In a real one-commit checkout from GitHub: the 97 unit, compiler, integration and agent files that name an older commit or call git: 1,491 passed, 2 skipped, 1 failed for want of the docker stand-in and passed with it. `request-runtime-view`, `dispatch-window` and `hosted-card-collection` on PostgreSQL: 38 of 38. `git status` stayed clean.
 
 ## Not verified
