@@ -10,8 +10,8 @@ import {
   alwaysAgree,
   lineMoveProblem,
   lineTablesOf,
+  movableStages,
 } from '../../canonical-model/src/line-move.js';
-import { followerActions } from '../../canonical-model/src/record-follower.js';
 import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
@@ -68,7 +68,7 @@ export function lineMoveTargets(definition: unknown): LineMoveTarget[] {
       const entityId = String(entity.entityId);
       const tables = lineTablesOf(definition, entityId);
       if (!tables.length) return [];
-      const { stages } = followerActions(definition, entityId);
+      const stages = movableStages(definition, entityId);
       const always = new Set(alwaysAgree(definition, entityId));
       const own = [
         ...rows(definition, 'relations').flatMap((r) =>

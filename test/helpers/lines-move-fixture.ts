@@ -117,6 +117,13 @@ export const linesMoveTypes = (): Json[] => {
     lines(WO, 'Parts', [text('Part'), number('Needed', 0)]),
     link(PARTS, 'Task', TASK),
     total(WO, TASK, `${TASK}_cost`),
+    {
+      kind: 'extendLifecycle',
+      entity: entity(WO),
+      states: [],
+      transitions: [],
+      editableIn: ['Under way'],
+    },
     type('Delivery', []),
     link(DELIVERY, 'Customer', '../party'),
     life(

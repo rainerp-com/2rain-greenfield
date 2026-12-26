@@ -11,6 +11,7 @@ import type {
   DocumentGenerationMoveLinesTarget,
 } from './document-generation-schema.js';
 import { listOr } from './bill-stages.js';
+import { guardRefusesState } from './document-posting.js';
 import { lineStockBindings } from './line-stock.js';
 import { withArticle } from './record-follower.js';
 
@@ -168,6 +169,33 @@ export function alwaysAgree(def: unknown, entityId: string): readonly string[] {
   ];
 }
 
+/** The stages in which a record's lines can be edited, so also be moved. */
+export function movableStages(
+  def: unknown,
+  entityId: string,
+): readonly { readonly id: string; readonly label: string }[] {
+  const machine = rows(def, 'stateMachines').find(
+    (m) => live(m) && ref(m.entity) === entityId,
+  );
+  if (!machine) return [];
+  const [namespace, local] = String(machine.machineId).split(':');
+  const field = String(
+    (machine.stateField as Row | undefined)?.fieldId ??
+      `${namespace!}:derived_state_field.${local!}`,
+  );
+  const guard = editOf(def, entityId)?.precondition;
+  return rows(machine, 'states').flatMap((state) =>
+    guardRefusesState(guard, field, String(state.stateId))
+      ? []
+      : [
+          {
+            id: String(state.stateId),
+            label: String(state.label ?? state.stateId),
+          },
+        ],
+  );
+}
+
 class Unfit extends Error {}
 const unfit = (sentence: string): never => {
   throw new Unfit(sentence);
@@ -222,6 +250,16 @@ function bindOne(def: unknown, one: LineMoveDeclaration) {
     );
   if (gateStateIds?.some((id) => !stages.some((s) => s.stateId === id)))
     return unfit(`Choose stages of ${source} itself.`);
+  const movable = movableStages(def, sourceEntityId);
+  const shut = stages.filter(
+    (s) =>
+      gateStateIds?.includes(String(s.stateId)) &&
+      !movable.some((one) => one.id === s.stateId),
+  );
+  if (shut.length)
+    return unfit(
+      `The lines of ${source} cannot be edited in ${listOr(shut.map((s) => `“${String(s.label)}”`))}, so they cannot be moved there either. Open the stage for editing first, or leave it out.`,
+    );
   const known = new Set([
     ...rows(def, 'relations').flatMap((r) =>
       live(r) &&
