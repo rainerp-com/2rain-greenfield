@@ -1,7 +1,7 @@
 # SALES-TAX-T5 — customers without a tax: the proof a company holds, and what it does to a bill
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SALES-TAX-T5` from `packet/BATCH-270` `b07ff7aaa` (T1, T2, T3A are in it). Critical: money. Every rate, name and number is invented (tax A 10 %, tax B 4 %). No new role, permission, ledger role or account; no release and no reader rung changes; closed in the real sign-in. No question is open.
 
 ## What is there now

@@ -1,7 +1,7 @@
 # BUDGET-CHARTS-1 — A budget beside the income statement, and a chart on a company's own report
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Critical by content: rights, and one migration that closes a part. No question open. Nothing posts or sends.
 
 ## Start (exists / missing / slice)

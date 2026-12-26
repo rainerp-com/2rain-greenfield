@@ -1,7 +1,7 @@
 # SECTIONS-ONE-BILL-1 — A job in sections: one draft, one press, one amount on order, one margin
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SECTIONS-ONE-BILL-1` from `packet/BATCH-270` at 50bda0f31, with `packet/PROOF-2` (ecbc34573: tests and lists only) merged, because this packet turns its TODAY WRONG tests of MAKE 11, 27, 28, 33. Critical: money and migration 0308 (0304 on its branch). No permission, role, ledger account, tax rule, option, reader or dependency.
 
 ## Review round 1 (REVISE at 37348577c), closed here

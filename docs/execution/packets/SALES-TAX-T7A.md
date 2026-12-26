@@ -1,7 +1,7 @@
 # SALES-TAX-T7A — supplier bills with tax
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/SALES-TAX-T7A` from `packet/BATCH-270` `50bda0f31`. Critical: money. Every rate, name and number is invented (tax A 10 %, tax B 4 %). Nothing is filed; the real sign-in stays closed.
 
 ## Questions (nothing waits for an answer)
