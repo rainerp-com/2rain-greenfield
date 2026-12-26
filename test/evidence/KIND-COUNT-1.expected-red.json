@@ -16,6 +16,16 @@
           "file": "test/postgres/kind-count-doors.test.ts",
           "name": "exchanged, and moved to other days",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "the last one, two people at the same moment",
+          "expected": "succeeded,succeeded"
+        },
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "two kinds, and a thing that changes its kind",
+          "expected": "classCapacityTaken"
         }
       ]
     },
@@ -134,7 +144,12 @@
         {
           "file": "test/postgres/kind-count-sums.test.ts",
           "name": "stock does not leave from under what is asked for",
-          "expected": "strictly equal"
+          "expected": "without saying which ones"
+        },
+        {
+          "file": "test/postgres/kind-count-sums.test.ts",
+          "name": "nor is it sold or promised to an order",
+          "expected": "without saying which ones"
         }
       ]
     },
