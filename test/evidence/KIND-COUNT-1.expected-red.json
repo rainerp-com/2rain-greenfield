@@ -150,11 +150,6 @@
           "file": "test/postgres/kind-count-apart.test.ts",
           "name": "a number that is promised to an order",
           "expected": "without saying which ones"
-        },
-        {
-          "file": "test/postgres/kind-count-apart.test.ts",
-          "name": "with a number: nothing leaves from under it",
-          "expected": "sale"
         }
       ]
     },
@@ -172,6 +167,16 @@
           "file": "test/postgres/kind-count-apart.test.ts",
           "name": "ten of one lot, three of them in the kind",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "with a number: nothing leaves from under it",
+          "expected": "sale"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a number that is promised to an order",
+          "expected": "without saying which ones"
         }
       ]
     },
@@ -188,7 +193,17 @@
         {
           "file": "test/postgres/kind-count-apart.test.ts",
           "name": "with a number: nothing leaves from under it",
-          "expected": "moved away"
+          "expected": "sale"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a number that is promised to an order",
+          "expected": "without saying which ones"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "ten of one lot, three of them in the kind",
+          "expected": "without saying which ones"
         }
       ]
     },
