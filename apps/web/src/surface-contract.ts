@@ -2145,3 +2145,10 @@ function isNonBlank(value: unknown): value is string {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/** The Edit form of a record type, and the fields it may change. */
+export interface RecordEdit {
+  readonly form: CompiledSurfaceDefinition;
+  readonly operation: CompiledSurfaceOperationBinding;
+  readonly fieldIds: ReadonlySet<string>;
+}

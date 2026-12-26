@@ -294,7 +294,7 @@ import {
   openItemDetailQueryId,
   openItemUnits,
 } from '../../../packages/canonical-model/src/open-item-detail.js';
-import { calendarSlots } from './calendar.js';
+import { calendarSlots, recordEdit } from './calendar.js';
 import {
   RecordImportRefusal,
   type RecordImportGateway,
@@ -708,6 +708,8 @@ import {
   type SurfaceRelationPickerState,
   formFieldLabels,
   type ListTotals,
+  ROW_FIELDS,
+  ROW_LIST,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
@@ -2987,6 +2989,27 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.documentSends,
         gateways.documentEmails,
       );
+      if (data.status === 'READY' && data.declaredList) {
+        // SCREENS-UPGRADE-1: rows are typed into through the Edit form's own
+        // update, so only where this person may use it.
+        const edit = await recordEdit(
+          view,
+          selection.surfaces,
+          selection.selected,
+          legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+          gateways,
+        );
+        if (edit)
+          data = {
+            ...data,
+            declaredList: {
+              ...data.declaredList,
+              edit,
+              cell: url.searchParams.get('cell'),
+              saved: url.searchParams.get('saved'),
+            },
+          };
+      }
       if (gateways.recordNumbers && data.status === 'READY') {
         const unnumbered = await gateways.recordNumbers
           .offer(
@@ -13035,6 +13058,16 @@ async function submitSurfaceRuntimeIntentInContext(
     // a record in the URL and archive responses use the operation read-back.
     return renderSurfaceRuntimeWithData(view, requestUrl, gateways, feedback);
 
+  // SCREENS-UPGRADE-1: a row typed into in a List goes back to that List.
+  const backToList =
+    intent === 'update' && submission[ROW_FIELDS] !== undefined
+      ? listReturn(
+          selection.surfaces,
+          submission[ROW_LIST],
+          result.readBack.recordId,
+        )
+      : null;
+  if (backToList) return { statusCode: 303, location: backToList, html: '' };
   const companyContext =
     selection.selected.surfaceRole === 'form' && !binding.query.legalEntityScope
       ? await landingCompanyContext(
@@ -14592,6 +14625,27 @@ class InvalidSurfaceSubmissionError extends Error {
  * request still needs runtime validation because it is untrusted bytes; a
  * malformed boolean or empty-intent spelling is refused before invocation.
  */
+/**
+ * Where a row saved in a list leads back to: the list's own address, which the
+ * page posted. Only a list of this release is followed, never another place.
+ */
+function listReturn(
+  surfaces: readonly CompiledSurfaceDefinition[],
+  posted: string | undefined,
+  recordId: string,
+): string | null {
+  if (!posted || posted.length > 4000) return null;
+  const parameters = new URLSearchParams(posted);
+  const list = surfaces.find(
+    (s) => s.surfaceId === parameters.get('surface') && s.list,
+  );
+  if (!list || list.lifecycle !== 'active') return null;
+  parameters.delete('cell');
+  parameters.set('typing', 'on');
+  parameters.set('saved', recordId);
+  return `/?${parameters.toString()}#row-${encodeURIComponent(recordId)}`;
+}
+
 function fieldInput(
   surface: CompiledSurfaceDefinition,
   operation: CompiledSurfaceDataBinding['operations'][number],
@@ -14606,9 +14660,16 @@ function fieldInput(
   const entries: Array<
     readonly [string, RuntimeViewContract.ImmutableJsonValue]
   > = [];
+  // SCREENS-UPGRADE-1: a row typed into in a List names the fields it shows.
+  // The rest are no part of the save, so nothing about them is read or judged.
+  const row =
+    intent === 'update' && submission[ROW_FIELDS] !== undefined
+      ? new Set(submission[ROW_FIELDS].split(' '))
+      : null;
   // An omitted field is never rendered and never read: a submission naming
   // one changes nothing, as a key naming no form field never does.
   for (const fieldId of formFieldIds(surface)) {
+    if (row && !row.has(fieldId)) continue;
     const field = fields.get(fieldId);
     const mutation = formFieldMutation(
       field,

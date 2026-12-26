@@ -16,6 +16,8 @@ import type { ValidationPredicate } from './formula-validation.js';
  * `neutral`, named widths, spans and densities. No colour, CSS or script.
  */
 export const PRESENTATION_READER = 47;
+/** SCREENS-UPGRADE-1: a column drawn as a bar, which an older reader refuses. */
+export const PRESENTATION_BAR_READER = 241;
 export const PRESENTATION_MEMBER_VERSION = 1;
 
 export const PLACEMENT_KINDS = [
@@ -224,6 +226,8 @@ export const SizingSchema = z.discriminatedUnion('kind', [
     fieldId: id,
     width: z.enum(COLUMN_WIDTHS),
     overflow: z.enum(COLUMN_OVERFLOWS),
+    /** A whole or decimal number read as a percentage, drawn as a bar. */
+    bar: z.literal('percent').optional(),
   }),
   z.strictObject({
     schemaVersion: version,

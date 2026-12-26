@@ -389,6 +389,7 @@ import {
 import {
   columnNameWithheld,
   declaredCellText,
+  groupableColumns,
   declaredListParameters,
   declaredRowAction,
   figureBandLabel,
@@ -421,6 +422,7 @@ import {
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
   type CompiledNavigationEntry,
+  type RecordEdit,
 } from './surface-contract.js';
 import type {
   CompiledFieldOption,
@@ -578,6 +580,11 @@ export interface SurfaceComponentRenderResult {
  * instant the request's "before today" views were counted at.
  */
 export interface DeclaredListRenderData {
+  /** SCREENS-UPGRADE-1: the Edit form a row's values are typed for. */
+  readonly edit?: RecordEdit | null;
+  /** The value that was pressed, and the row just saved. */
+  readonly cell?: string | null;
+  readonly saved?: string | null;
   readonly counts: Readonly<Record<string, number>>;
   readonly now: Date;
   /**
@@ -1829,6 +1836,19 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? { sending: data.declaredList.sending }
             : {}),
           state: data.declaredList.state,
+          ...(data.declaredList.edit && {
+            typing: {
+              edit: data.declaredList.edit,
+              action: surfaceHref(
+                data.declaredList.edit.form,
+                undefined,
+                false,
+                context,
+              ),
+              cell: data.declaredList.cell ?? null,
+              saved: data.declaredList.saved ?? null,
+            },
+          }),
         },
       )}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
@@ -8817,6 +8837,9 @@ const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
  * one spelling; the reader still validates every posted value at runtime.
  */
 export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
+/** SCREENS-UPGRADE-1: the only fields a row's save carries, and its List. */
+export const ROW_FIELDS = 'rowFields';
+export const ROW_LIST = 'rowList';
 
 /**
  * FORMS-UX-1 slice 5: the end of a record form. Save is the one primary action
@@ -9870,6 +9893,16 @@ export interface DeclaredListRenderInput {
     record: SemanticRecordDto,
     column: DeclaredListColumn,
   ) => string | null;
+  /** SCREENS-UPGRADE-1: typing into the rows, where this person may. */
+  readonly typing?:
+    | {
+        readonly edit: RecordEdit;
+        /** Where the row's save goes: the Edit form's own address. */
+        readonly action: string;
+        readonly cell: string | null;
+        readonly saved: string | null;
+      }
+    | undefined;
   readonly unfilteredHref?: string | undefined;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
@@ -10085,14 +10118,201 @@ function listExportControl(
     : '';
 }
 
+/** The kinds one plain control in a cell can hold whole. */
+const TYPED_KINDS: ReadonlySet<string> = new Set([
+  'textFieldType',
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+  'dateFieldType',
+  'booleanFieldType',
+  'enumFieldType',
+]);
+
+/** The Edit form's field a List column shows, when a cell can hold it. */
+function typedField(
+  edit: RecordEdit,
+  column: DeclaredListColumn,
+): CompiledSurfaceField | null {
+  if (
+    column.relation ||
+    column.reference ||
+    column.role === 'status' ||
+    !edit.fieldIds.has(column.field)
+  )
+    return null;
+  const field = edit.form.fields?.find((f) => f.fieldId === column.field);
+  return field &&
+    TYPED_KINDS.has(field.kind) &&
+    field.logical?.logicalType !== 'longText'
+    ? field
+    : null;
+}
+
+type ListTyping = NonNullable<DeclaredListRenderInput['typing']>;
+
+const typedRowId = (record: SemanticRecordDto) => `type-${record.recordId}`;
+
+/** SCREENS-UPGRADE-1: one value of the open row, in its Edit form's control. */
+function typedCell(
+  { edit, cell }: ListTyping,
+  column: DeclaredListColumn,
+  record: SemanticRecordDto,
+): string {
+  const field = typedField(edit, column)!;
+  const inputField = edit.operation.inputFields?.find(
+    (f) => f.fieldId === column.field,
+  );
+  const stored = record.values[column.field];
+  const value =
+    STORED_DECIMAL_KINDS.has(field.kind) && typeof stored === 'string'
+      ? canonicalStoredDecimal(stored)
+      : stored;
+  return renderFormControl(field, inputField, column.field, 0, value, {
+    attributes: ` form="${escapeHtml(typedRowId(record))}" aria-label="${escapeHtml(column.label)}"${cell === column.field ? ' autofocus' : ''}${nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
+    currencyRecord: record,
+  }).html;
+}
+
+/**
+ * The open row's form: its Edit form's own update with its revision, for the
+ * values the row shows and no other. A blank optional value is cleared, as a
+ * cleared cell reads; a value the control could not hold is left as it is.
+ */
+function typedRowForm(
+  { edit, action }: ListTyping,
+  record: SemanticRecordDto,
+  columns: readonly DeclaredListColumn[],
+  title: string,
+  listAddress: string,
+): string {
+  const fields = columns.flatMap((column) => {
+    const field = typedField(edit, column);
+    const inputField = edit.operation.inputFields?.find(
+      (f) => f.fieldId === column.field,
+    );
+    if (!field) return [];
+    const held = renderFormControl(
+      field,
+      inputField,
+      column.field,
+      0,
+      record.values[column.field],
+    );
+    return [
+      {
+        fieldId: column.field,
+        intent:
+          !inputField || (inputField.required && field.kind !== 'textFieldType')
+            ? null
+            : inputField.required || held.storedValueUnavailable
+              ? 'nothing'
+              : 'clear',
+      },
+    ];
+  });
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
+  return `<form id="${escapeHtml(typedRowId(record))}" class="row-typing" method="post" action="${escapeHtml(action)}">${hidden('operationId', edit.operation.operationId)}${hidden('idempotencyKey', randomUUID())}${hidden('recordId', record.recordId)}${hidden('expectedRevision', String(record.revision))}${hidden(ROW_FIELDS, fields.map((f) => f.fieldId).join(' '))}${hidden(ROW_LIST, listAddress)}${fields
+    .map(({ fieldId, intent }) =>
+      intent ? hidden(`${FORM_EMPTY_INTENT_PREFIX}${fieldId}`, intent) : '',
+    )
+    .join(
+      '',
+    )}<button type="submit" class="primary-action" aria-label="${escapeHtml(`Save ${title}`)}">Save</button><a class="secondary-action" data-form-cancel href="${escapeHtml(`/?${listAddress}#row-${record.recordId}`)}">Cancel</a></form>`;
+}
+
+const typeRowHref = (
+  state: DeclaredListState,
+  base: URLSearchParams,
+  recordId: string,
+  fieldId: string,
+) => {
+  const parameters = declaredListParameters(state, base, { typing: recordId });
+  parameters.set('cell', fieldId);
+  // No row anchor: a browser that follows one skips the value's own focus.
+  return `/?${parameters.toString()}`;
+};
+
+/** A stored percentage as a bar's width, held between 0 and 100. */
+function percentShare(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const share = Number(value);
+  return Number.isFinite(share)
+    ? Math.round(Math.min(100, Math.max(0, share)) * 100) / 100
+    : null;
+}
+
+/**
+ * SCREENS-UPGRADE-1: how this person sees the List -- what groups its rows and
+ * which of its columns show. It is this page's address and nothing stored; the
+ * browser may remember it for the person (surface-client.ts).
+ */
+function listDisplayControl(
+  input: DeclaredListRenderInput,
+  offered: readonly DeclaredListColumn[],
+  shown: readonly DeclaredListColumn[],
+): string {
+  const { state, base } = input;
+  if (offered.length < 2) return '';
+  const groups = groupableColumns(offered);
+  const kept = [
+    ...declaredListParameters(state, base, {
+      page: 1,
+      group: undefined,
+      shown: undefined,
+    }).entries(),
+  ]
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const changed = state.group !== undefined || state.shown !== undefined;
+  const reset = `/?${declaredListParameters(state, base, { group: undefined, shown: undefined }).toString()}`;
+  return `<details class="list-display" data-list-display="${escapeHtml(String(base.get('surface') ?? ''))}"><summary class="secondary-action">Display${changed ? '<span class="sr-only">, changed</span><span class="list-display__mark" aria-hidden="true"></span>' : ''}</summary><form method="get" action="/">${kept}${
+    groups.length
+      ? `<label class="list-display__group"><span>Group by</span><select name="group"><option value="">Nothing</option>${groups
+          .map(
+            (column) =>
+              `<option value="${escapeHtml(column.columnId)}"${state.group === column.columnId ? ' selected' : ''}>${escapeHtml(column.label)}</option>`,
+          )
+          .join('')}</select></label>`
+      : ''
+  }<fieldset><legend>Columns</legend>${offered
+    .map((column) => {
+      const title = column.role === 'title';
+      return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}"${title || shown.includes(column) ? ' checked' : ''}${title ? ' disabled' : ''}> ${escapeHtml(column.label)}</label>`;
+    })
+    .join(
+      '',
+    )}</fieldset><div class="list-display__actions"><button type="submit">Show</button>${changed ? `<a class="secondary-action" data-list-display-reset href="${escapeHtml(reset)}">Reset</a>` : ''}</div></form></details>`;
+}
+
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const labelsWithheld = input.labelsWithheld ?? new Set<string>();
   // A withheld name is no order to offer: the rows' order would tell it.
-  const columns = orderedColumns(list, state.viewId).map((column) =>
+  const offered = orderedColumns(list, state.viewId).map((column) =>
     columnNameWithheld(column, labelsWithheld)
       ? { ...column, sortable: false }
       : column,
+  );
+  // SCREENS-UPGRADE-1: the columns this person chose, and what groups the rows.
+  const columns = state.shown
+    ? offered.filter((column) => state.shown!.includes(column.columnId))
+    : offered;
+  const groupColumn = offered.find(
+    (column) => column.columnId === state.group && column.sortable,
+  );
+  const typing = input.typing;
+  const typed = new Set(
+    typing
+      ? columns
+          .filter((column) => typedField(typing.edit, column) !== null)
+          .map((column) => column.columnId)
+      : [],
   );
   const cellText = (
     column: (typeof columns)[number],
@@ -10256,7 +10476,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     sendingFilter
       ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
       : '';
-  const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const display = listDisplayControl(input, offered, columns);
+  const typingControl =
+    typed.size > 0 && input.records.length > 0
+      ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
+      : '';
+  const controlBar = `<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -10357,6 +10582,27 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : '<span class="muted">—</span>'
     }</td>`;
   };
+  // A heading before the first row of each group. The rows come from the
+  // server in this order, so a group is never split within the List; its
+  // count is said only where the whole List is on this page.
+  const width =
+    columns.length +
+    (input.selectionCell ? 1 : 0) +
+    (rowActions ? 1 : 0) +
+    (state.typing && typed.size > 0 ? 1 : 0);
+  const groupOf = (record: SemanticRecordDto) =>
+    groupColumn ? (cellText(groupColumn, record) ?? '') : '';
+  let previousGroup: string | null = null;
+  const groupHeading = (record: SemanticRecordDto): string => {
+    if (!groupColumn) return '';
+    const group = groupOf(record);
+    if (group === previousGroup) return '';
+    previousGroup = group;
+    const role = declaredStatusRole(groupColumn, record);
+    const members = input.records.filter((row) => groupOf(row) === group);
+    return `<tr class="list-group" data-list-group><th scope="colgroup" colspan="${String(width)}"><span class="list-group__name"${role ? ` data-status-role="${escapeHtml(role)}"` : ''}>${escapeHtml(group || `No ${groupColumn.label.toLowerCase()}`)}</span>${pageCount === 1 ? ` <span class="list-group__count">${String(members.length)}</span>` : ''}</th></tr>`;
+  };
+  const listAddress = declaredListParameters(state, base).toString();
   const body = input.records
     .map((record) => {
       const judged = tones.length ? presentRow(tones, record.values) : null;
@@ -10382,6 +10628,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           const { column, late, tone, role } = value;
           const text = cellText(column, record);
           const pill = tone ? tonePill(tone) : '';
+          if (
+            typing &&
+            state.typing === record.recordId &&
+            typed.has(column.columnId) &&
+            !record.archived
+          )
+            return `<td data-column-label="${escapeHtml(column.label)}"${kind(column)}${sized(column)}${role ? ` data-cell-role="${role}"` : ''} data-column-id="${escapeHtml(column.columnId)}" data-cell-typing>${typedCell(typing, column, record)}</td>`;
           const card =
             list.compact === 'scrollTable'
               ? ''
@@ -10430,7 +10683,22 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           const split = input.chargeSplit?.(record, column) ?? null;
           if (split !== null && text !== null)
             return `<td ${label}>${escapeHtml(text)}<br><span class="muted" data-charge-split>${escapeHtml(split)}</span>${pill}</td>`;
-          return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
+          const shown =
+            text === null
+              ? '<span class="muted">—</span>'
+              : clipped(column, escapeHtml(text));
+          const share = sizing.get(column.field)?.bar
+            ? percentShare(record.values[column.field])
+            : null;
+          const bar =
+            share === null
+              ? ''
+              : `<svg class="cell-bar" aria-hidden="true" focusable="false"><rect class="cell-bar__track" width="100%" height="6" rx="3"></rect><rect width="${String(share)}%" height="6" rx="3"></rect></svg>`;
+          return `<td ${label}${bar ? ' data-cell-bar' : ''}>${bar}${
+            state.typing && typed.has(column.columnId) && !record.archived
+              ? `<a class="cell-edit" href="${escapeHtml(typeRowHref(state, base, record.recordId, column.field))}" aria-label="${escapeHtml(`Edit ${column.label}: ${text ?? 'blank'}`)}">${shown}</a>`
+              : shown
+          }${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
         })
         .join('');
       const title =
@@ -10438,7 +10706,22 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';
-      return `<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}">${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${actionCell(record, title)}</tr>`;
+      const open =
+        typing && state.typing === record.recordId && !record.archived;
+      const marks = state.typing
+        ? ` id="row-${escapeHtml(record.recordId)}"${typing?.saved === record.recordId ? ' data-row-saved' : ''}${open ? ' data-row-typing' : ''}`
+        : '';
+      const typingCell =
+        state.typing && typed.size > 0
+          ? `<td data-column-label="Save" data-cell-role="actions">${
+              open
+                ? typedRowForm(typing, record, columns, title, listAddress)
+                : typing?.saved === record.recordId
+                  ? '<span class="status-pill" data-status-role="success" role="status">Saved</span>'
+                  : ''
+            }</td>`
+          : '';
+      return `${groupHeading(record)}<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}"${marks}>${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${actionCell(record, title)}${typingCell}</tr>`;
     })
     .join('');
   const emptyViewHref =
@@ -10486,7 +10769,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
 }
 
 export function renderDocumentSection(

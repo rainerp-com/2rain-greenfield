@@ -36,6 +36,12 @@ const target = (ref: unknown) =>
 const live = (row: Row | undefined): row is Row =>
   !!row && row.lifecycle !== 'retired';
 
+const fieldKind = (def: PresentationSource, fieldId: string) =>
+  (
+    def.fields?.find((f) => f.fieldId === fieldId)?.fieldType as
+      { kind?: string } | undefined
+  )?.kind;
+
 /** A refusal that names the affected ID (rule 10). */
 export class PresentationProblem extends Error {
   constructor(
@@ -453,6 +459,17 @@ export function compilePresentation(
         throw new PresentationProblem(
           entry.fieldId,
           'The sized column is not on this list',
+        );
+      if (
+        entry.kind === 'listColumn' &&
+        entry.bar !== undefined &&
+        !['integerFieldType', 'exactDecimalFieldType'].includes(
+          String(fieldKind(def, entry.fieldId)),
+        )
+      )
+        throw new PresentationProblem(
+          entry.fieldId,
+          'Only a whole or decimal number shows as a percent bar',
         );
     });
   }

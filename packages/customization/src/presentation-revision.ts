@@ -151,6 +151,8 @@ export const PresentationDraftSchema = z.strictObject({
         fieldId: id,
         width: z.enum(COLUMN_WIDTHS),
         overflow: z.enum(COLUMN_OVERFLOWS).optional(),
+        /** The column is a percentage and shows as a bar. */
+        bar: z.literal('percent').optional(),
       }),
     )
     .max(MAX_SIZING_ENTRIES)
@@ -308,6 +310,7 @@ export function presentationMember(
         fieldId: column.fieldId,
         width: column.width,
         overflow: column.overflow ?? 'wrap',
+        ...(column.bar && { bar: column.bar }),
       };
     }),
   ];

@@ -2087,6 +2087,35 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   window.addEventListener('blur', end);
 })();
 (() => {
+  // SCREENS-UPGRADE-1: a list's Display choice (what groups it, which columns
+  // show) is its page's address. This browser remembers the last one, per
+  // person and list, and opens that list with it when the address names none.
+  const display = document.querySelector('details[data-list-display]');
+  if (!display) return;
+  const person = document.querySelector('nav[data-principal]')?.getAttribute('data-principal') || '';
+  const key = 'northstar-list:' + person + ':' + display.dataset.listDisplay;
+  const here = new URL(location.href);
+  const names = ['group', 'column'];
+  let kept = null;
+  try { kept = localStorage.getItem(key); } catch {}
+  if (kept && !names.some((name) => here.searchParams.has(name))) {
+    for (const [name, value] of new URLSearchParams(kept)) if (names.includes(name)) here.searchParams.append(name, value);
+    location.replace(here.href);
+    return;
+  }
+  const form = display.querySelector('form');
+  form.addEventListener('submit', () => {
+    const chosen = new URLSearchParams();
+    if (form.elements.group?.value) chosen.append('group', form.elements.group.value);
+    const columns = [...form.querySelectorAll('input[name=column]')];
+    if (columns.some((box) => !box.checked)) for (const box of columns) if (box.checked && !box.disabled) chosen.append('column', box.value);
+    try { if (chosen.size) localStorage.setItem(key, chosen.toString()); else localStorage.removeItem(key); } catch {}
+  });
+  display.querySelector('[data-list-display-reset]')?.addEventListener('click', () => { try { localStorage.removeItem(key); } catch {} });
+  document.addEventListener('click', (event) => { if (display.open && !display.contains(event.target)) display.open = false; });
+  display.addEventListener('keydown', (event) => { if (event.key === 'Escape' && display.open) { display.open = false; display.querySelector('summary').focus(); } });
+})();
+(() => {
   // NUMBER-OWN-1: after the person's press the page asks for the next part by
   // itself, until none is left, a fault stops it or the person leaves.
   const form = document.querySelector('form[data-numbers-go-on]');

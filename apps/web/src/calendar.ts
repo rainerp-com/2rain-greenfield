@@ -19,7 +19,10 @@ import type {
   RequestRuntimeView,
   ImmutableJsonValue,
 } from '@north-star/runtime/request-runtime-view';
-import type { CompiledSurfaceDefinition } from './surface-contract.js';
+import type {
+  CompiledSurfaceDefinition,
+  RecordEdit,
+} from './surface-contract.js';
 import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 import {
   findRelatedSurface,
@@ -686,10 +689,7 @@ async function resourceRowSlots(
   };
 }
 
-/**
- * SCREENS-UPGRADE-1: the Edit form of the bar's record, when this person may
- * use it and it holds both dates. A bar without one opens its record only.
- */
+/** SCREENS-UPGRADE-1: the bar's Edit form, when it holds both its dates. */
 async function dateForm(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -699,26 +699,47 @@ async function dateForm(
   gateways: SurfaceRuntimeGateways,
 ): Promise<CompiledSurfaceDefinition | null> {
   if (source.interval.start.granularity !== 'date') return null;
-  const form = findRelatedSurface(view, record, surfaces, 'form');
+  const edit = await recordEdit(view, surfaces, record, company, gateways);
+  return edit &&
+    [source.interval.start.fieldId, source.interval.end.fieldId].every((id) =>
+      edit.fieldIds.has(id),
+    )
+    ? edit.form
+    : null;
+}
+
+/**
+ * SCREENS-UPGRADE-1: the Edit form beside a surface, when this person may use
+ * it. A timeline bar and a list row change a record only through it, so they
+ * need no write binding or permission of their own.
+ */
+export async function recordEdit(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  beside: CompiledSurfaceDefinition,
+  company: string | null,
+  gateways: SurfaceRuntimeGateways,
+): Promise<RecordEdit | null> {
+  const form = findRelatedSurface(view, beside, surfaces, 'form');
   if (!form || !surfaceSupportsRuntimeIntent(view, form, surfaces, 'update'))
     return null;
-  const update = readCompiledSurfaceDataBinding(view, form).operations.find(
+  const operation = readCompiledSurfaceDataBinding(view, form).operations.find(
     (o) => o.intent === 'update',
   );
-  const shown = new Set(formFieldIds(form));
-  const dates = [source.interval.start.fieldId, source.interval.end.fieldId];
-  if (
-    !update ||
-    !dates.every(
-      (id) =>
-        shown.has(id) &&
-        (update.inputFields === null ||
-          update.inputFields.some((f) => f.fieldId === id)),
-    )
-  )
-    return null;
+  if (!operation) return null;
   const allowed = await gateways.operationGateway
-    .previewTaskEligibility(view, [update.operationId], company)
+    .previewTaskEligibility(view, [operation.operationId], company)
     .catch(() => 'ineligible');
-  return allowed === 'eligible' ? form : null;
+  if (allowed !== 'eligible') return null;
+  return {
+    form,
+    operation,
+    fieldIds: new Set(
+      formFieldIds(form).filter(
+        (id) =>
+          operation.inputFields === null ||
+          operation.inputFields.some((f) => f.fieldId === id),
+      ),
+    ),
+  };
 }

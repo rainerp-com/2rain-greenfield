@@ -1272,6 +1272,33 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-notes{display:flex;flex-wrap:wrap;gap:4px 12px;flex:1 0 100%;order:-1}
 .list-notes>p{margin:0}
 [data-declared-list]>.panel__heading{min-height:0}
+.list-tools{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-left:auto}
+.list-tools>.secondary-action,.list-display>summary{display:inline-flex;align-items:center;gap:6px;height:var(--ctl-h);min-height:var(--ctl-h)}
+.list-tools>.list-export--refused{height:auto;margin:0}
+.list-display{position:relative}
+.list-display>summary{list-style:none;cursor:pointer}
+.list-display>summary::-webkit-details-marker{display:none}
+.list-display__mark{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.list-display>form{position:absolute;z-index:20;top:calc(100% + 6px);right:0;display:grid;gap:12px;width:max-content;min-width:220px;max-width:min(320px,86vw);padding:14px;border:1px solid var(--rule-2);border-radius:var(--r-lg);background:var(--sheet);box-shadow:var(--shadow-pop,0 8px 24px rgb(0 0 0/.16))}
+.list-display__group select{min-height:var(--ctl-h);padding:0 8px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit}
+.list-display__group{display:grid;gap:4px;font-size:var(--t-small);color:var(--muted)}
+.list-display fieldset{display:grid;gap:2px;max-height:min(50vh,360px);margin:0;padding:0;border:0;overflow:auto}
+.list-display legend{padding:0 0 4px;font-size:var(--t-small);color:var(--muted)}
+.list-display fieldset label{display:flex;align-items:center;gap:8px;min-height:30px}
+.list-display__actions{display:flex;gap:8px}
+.data-table-wrap .list-group th{padding-block:10px 6px;border-bottom:1px solid var(--rule-2);background:var(--sunk);color:var(--ink);font-size:var(--t-small);font-weight:600;text-align:left;text-transform:none;letter-spacing:0}
+.list-group__name[data-status-role]::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:currentColor}
+.list-group__name[data-status-role=success]::before{background:var(--success)}.list-group__name[data-status-role=attention]::before{background:var(--attention)}.list-group__name[data-status-role=blocked]::before{background:var(--blocked)}.list-group__name[data-status-role=inProgress]::before{background:var(--accent)}
+.list-group__count{margin-left:6px;color:var(--muted);font-weight:500}
+.cell-edit{display:inline-block;min-width:3ch;padding:2px 6px;margin:-3px -7px;border:1px solid transparent;border-radius:var(--r-sm);color:inherit;text-decoration:none}
+.cell-edit:hover,.cell-edit:focus-visible{border-color:var(--field-border);background:var(--sheet)}
+td[data-cell-typing] :is(input,select){width:100%;min-width:9ch;height:32px;min-height:32px;padding:0 8px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit}
+td[data-cell-typing][data-cell-kind=number] input{text-align:right}
+td[data-cell-typing] .form-empty-intent{display:none}
+tr[data-row-typing]>td{background:var(--accent-soft)}
+.row-typing{display:flex;gap:6px;margin:0}.row-typing :is(button,a){min-height:32px;height:32px}
+.cell-bar{display:inline-block;width:64px;height:6px;margin-right:8px;vertical-align:middle;fill:var(--accent)}
+.cell-bar__track{fill:var(--rule)}
 /* Record summary blocks: quiet figures (empty, or a zero nobody has moved)
    wait behind "Show all fields"; one type scale and one grid for every
    field block, so labels and values share baselines across columns. */
@@ -1332,7 +1359,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-controls .form-field:not(.list-controls__search){flex:1 1 40%}
 .list-controls .form-field:not(.list-controls__search)>select{flex:1;width:100%}
 .list-controls :is(input,select,button,.secondary-action){height:44px;min-height:44px}
-.list-bar>.list-export{margin-left:0;height:44px;min-height:44px}
+.list-bar>.list-tools{flex:1 0 100%;margin:0 0 8px}.list-tools :is(.secondary-action,summary,button,select){height:44px;min-height:44px}.list-display>form{right:auto;left:0}.list-display fieldset label{min-height:44px}.data-table-wrap tr.list-group{display:block}.data-table-wrap .list-group th{display:block;position:static;clip:auto;width:auto;height:auto}td[data-cell-typing] :is(input,select),.row-typing :is(button,a){height:44px;min-height:44px;font-size:16px}
 .data-table-wrap td[data-cell-role=actions]:empty{display:none}
 }
 /* ---------- NARROW-SCREENS-1: one hand, a thumb, a phone or small tablet ----

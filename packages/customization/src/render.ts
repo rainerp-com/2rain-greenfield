@@ -2530,7 +2530,12 @@ export function renderReleaseDiff(input: {
         target: { kind: string; fieldId?: string };
         when: ValidationPredicate;
       }[];
-      sizing: { kind: string; fieldId?: string; width?: string }[];
+      sizing: {
+        kind: string;
+        fieldId?: string;
+        width?: string;
+        bar?: string;
+      }[];
       density: string | null;
       viewDensity?: { viewId: string; density: string }[];
     };
@@ -2571,7 +2576,7 @@ export function renderReleaseDiff(input: {
         for (const entry of presented.sizing)
           if (entry.kind === 'listColumn')
             lines.push(
-              `${on}, make column ${label(String(entry.fieldId))} ${String(entry.width)}.`,
+              `${on}, make column ${label(String(entry.fieldId))} ${String(entry.width)}${entry.bar ? ' and draw it as a percent bar' : ''}.`,
             );
         const views = new Set(
           (presented.viewDensity ?? []).map((view) => view.viewId),

@@ -249,7 +249,10 @@ import {
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
 import { compilePresentation } from '../../canonical-model/src/surface-presentation.js';
-import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
+import {
+  PRESENTATION_BAR_READER,
+  PRESENTATION_READER,
+} from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   DATE_TIME_FIELD_READER,
   LINE_DATE_TIME_FIELD_READER,
@@ -2404,6 +2407,16 @@ function surfaceManifestPayload(
       (surface) => 'presentation' in surface && surface.presentation,
     )
       ? PRESENTATION_READER
+      : 0,
+    // SCREENS-UPGRADE-1: a column drawn as a bar.
+    original.surfaces.some((surface) =>
+      (
+        surface as {
+          presentation?: { sizing?: readonly { bar?: unknown }[] };
+        }
+      ).presentation?.sizing?.some((entry) => entry.bar !== undefined),
+    )
+      ? PRESENTATION_BAR_READER
       : 0,
     // X6 W5: an older reader would compare the operand as a literal value.
     original.surfaces.some((surface) =>

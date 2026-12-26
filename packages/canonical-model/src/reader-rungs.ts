@@ -350,7 +350,10 @@ import {
   RECORD_IMPORT_QUERY_READER,
 } from './record-import.js';
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
-import { PRESENTATION_READER } from './surface-presentation-schema.js';
+import {
+  PRESENTATION_BAR_READER,
+  PRESENTATION_READER,
+} from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
 import { STATED_TOTAL_OPERATION_READER } from './stated-total.js';
 import { CALENDAR_READER } from './calendar-view.js';
@@ -496,6 +499,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   SHOWN_TOTAL_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
   TIMELINE_DETAIL_READER,
+  PRESENTATION_BAR_READER,
   WORK_PLAN_READER,
   STATEMENT_SURFACE_READER,
   STOCK_NUMBERS_SURFACE_READER,
