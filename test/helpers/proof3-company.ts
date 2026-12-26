@@ -29,7 +29,7 @@ import {
   required,
   rule,
 } from './proof-hire-stock.js';
-import { N, ZONE, entity, field, relation, type Json } from './proof-names.js';
+import { N, entity, field, relation, type Json } from './proof-names.js';
 import { FEE_STEPS } from './proof2-hire-money-steps.js';
 import { LATER_STEPS } from './proof2-hire-stock-steps.js';
 import {
@@ -46,6 +46,7 @@ import {
   taxed,
   withTax,
 } from './proof2-repair-stock-steps.js';
+import { paper } from './proof3-paper.js';
 import { opening } from './returned-unit-setup.js';
 import {
   link,
@@ -399,42 +400,6 @@ const taskClock: Step = {
 };
 /** (f) What an agreed hire leads to, and where it is signed. */
 export const PAPER = `${N}template.custom_hire_paper`;
-export const paper = (
-  type: string,
-  label: string,
-  fields: readonly (readonly [label: string, fieldId: string])[],
-  table?: Json,
-) => ({
-  kind: 'addDocumentTemplateRevision',
-  schemaVersion: 'northstar.document-template-revision/v1',
-  templateId: `${N}template.${type}_paper`,
-  revisionId: `${N}revision.${type}_paper_1`,
-  previousRevisionId: null,
-  entityId: entity(type),
-  label,
-  documentKind: 'quote',
-  headerQueryId: `${N}query.${type}_get`,
-  identityFieldId: field(`${type}_name`),
-  currencyFieldId: null,
-  format: {
-    locale: 'en-CA',
-    timeZone: ZONE,
-    currency: 'CAD',
-    dateStyle: 'medium',
-    numberGrouping: true,
-    pageSize: 'LETTER',
-  },
-  layout: [
-    { kind: 'heading', text: label },
-    ...fields.map(([one, fieldId]) => ({
-      kind: 'field',
-      label: one,
-      fieldId,
-    })),
-    ...(table ? [table] : []),
-  ],
-  pageNumbers: true,
-});
 /** Who reads or signs is a contact named by a link made for it. */
 const contact = (type: string, label: string) => ({
   ...link(entity(type), label, entity('party'), false),
