@@ -1,3 +1,45 @@
+Verdict: ACCEPT
+cce70b7be681eba77bb3783c9b16ecd5e164fe0f
+
+Independent reread of this piece's own difference since 1a813d5fe (71a3af96e and what its merges resolved by hand), against the rulings of 58967f6c3 and the notes of d21a3b24f. Code reading only: nothing was run, no case below was reproduced, and the record's gates still say GATES. `P` = `packages/postgres-provider/src`.
+C1, C3, C4 and the build-ins are cured. C2 is cured where goods go out; what comes back is counted the wrong way round. That errs to the safe side (a refusal too many, no wrong bill), so it does not block, but it is **owed before BUILT**, both halves together. No further read is needed if it is done as written here.
+
+## Owed before BUILT: what came back (C2)
+1. **The sign.** A row of a document that gives back is stored NEGATIVE (0149: "Originals: consume > 0, reduce < 0"; `progress_allocations_sign`). `countedFor` (`link-rests.ts`) subtracts it: 12 - (-12) = 24. So 12 received and 12 sent back to supplier A never lets the order go to supplier B, and "take that one back first" is refused as well while the return stands. The ruled figure "12 and 12 nothing" does not hold. `link-later-counted.test.ts` is green because it feeds a positive 12 for the return, a row the table refuses.
+2. **The doubles.** In 0348 the arm `UNION ALL SELECT 'counted'` is followed by two plain `UNION`s, and those remove equal rows from everything before them. Two lines of one delivery that count the same order line with 6 each come out as ONE row of 6. Harmless today, only because of 1. **With the sign put right alone it becomes wrong money:** 6 + 6 delivered to Maple Farm, 6 back: 6 - 6 = 0, nothing stands, the order goes to Oak Hill, and the 6 pieces Maple Farm still has, 51.00 at 8.50, are billed to him.
+
+*Cure, in one commit:* in 0348 `sum(c.quantity)::text ... GROUP BY c.link_id, c.source_line_id, c.target_header_id`; in `countedFor` `one.left += units` for every row, and only a link that does not reduce puts its document into `on`.
+*Test:* the unit rows with the sign the table has; on PostgreSQL, with a document that really gives back (`cap: { kind: 'reduce' }`, as "goods back to the supplier" makes it): 12 and 5 stands, 12 and 12 free, 6 + 6 on one delivery with 6 back stands.
+
+## The four points
+- **C1 cured.** What the record counts for is read before the first write, and asked once at the end if the customer differs or the amount rises, whichever link was changed. 102.00 to 108.00 with 105.00 allowed is refused, to 96.00 is not. It stands outside the tries that let an old price stay, so a refusal undoes everything. Lines cannot have such a link, so no amount goes around it.
+- **C2** as above. Movements that name the record as what they are for are read too.
+- **C3 cured.** A link to a type that is billed, priced for, sent to or ordered from asks everything; what it is copied into or starts is walked to the end; the exchange's record counts as an opened one, its three own links are `never`. The quote signed for 102.00 stays with Maple Farm.
+- **C4 cured.** `linesFollowing` takes the lines of the link and of every link that followed, each line once; the review shows 102.00 and 108.00 by the same run.
+- **Build-ins.** Hand-typed invoices make a type billed (450.00 stands). A "submit files" link ends with the change and is counted; `contact_live_grant` asks it at each use.
+- **The four silent rules** of d21a3b24f hold in the code: lines without a rule of the order's own; `linkedAt` reads `startedLinks` first; the stop after a refusal, "Since then" and the entry; two equal prices refuse.
+- **Rights cure of LINK-START-1:** merged whole. The review shows only fields that the person's own read answers with.
+
+## What the join into batch 278 on top of 277 must watch
+Wrong without a conflict, and perhaps without a red test:
+1. **`contact_version_allowed` (rights).** 277's 0349 (PAPER-NAMES-1) states it again and checks `linkedNames` against what the customer link may disclose. This piece's migration states it from 0324's text. Renumbered behind 0349 as it is, it takes that check away: a customer's link opens a paper that prints a linked record's field nobody disclosed. Write it from 0349's text plus the one line `NOT platform.contact_paper_ended(v)`. Do the same for any function that LOST-SAYS-1 or another piece states later. Test both at once: an undisclosed linked name refuses, a paper of the old customer refuses.
+2. **Do not let 277's text replace `linesFollowing`,** as the record says. 277's loop knows only prices by party. It drops line fields that start from a link of the order (the gate note), would write a line twice that two links price, and has no guard that such a record is a line at all. Keep this piece's `linesPricedBy`, `linesFollowing`, `above` and the `through` test in `startFromPlaces`, and let the joined save of 277 call them with all links that changed. Correct that sentence of the record.
+3. **A quote that prints its customer's name closes "Change customer".** PAPER-NAMES-1 brings the paths `documentTemplateRevisions[].layout[].via[].relationId` and `...columns[].via[].relationId` (also under `lines`). No list rules on them, so the link is "unclassified": the choice is not offered, and where it is on already such a paper is refused. Rule on them in `LATER_RULES`: `confirm`, with `sent` and `signed`. Test: the shop's order with such a paper, then the 102.00 to 108.00.
+4. **The reader number.** `LINK_LATER_OPERATION_READER` is 256 in a file 277 does not have; there 256 is BILL-PRICE-1 and 259 the last. It must be above all of them, or an older server takes a design with such links and asks nothing.
+5. **The limit after a joined save.** The before-figure is read in `prepareLinkSet` and the limit asked at the end of the write. Whatever 277 or 278 adds to one save must stand between the two, and `following` must never be on for a save that has no question at its end.
+6. **Order of locks.** Raise holds its source FOR SHARE, the issue of held money holds the record first. LOST-SAYS-1 changes `lockStepKeys` (booked units before the company). Look at the three together, with the two-session tests of both pieces.
+
+Will be red, so only do it: the migration's number, and with it the paths in five controls; the schema picture (at this head it still shows `contact_change_stops` with four arguments and `link_rests` without `amount`); the shards.
+
+## Filed
+- By ruling C3 a salesperson, driver or worker kept in the same list as customers asks everything and ends open papers too: Ann cannot be put right to Bob once the order is billed. People in a list of their own are not touched. Say it in Customize when somebody asks.
+- A supplier's bill typed with a link to a job makes that job "billed" for used bookings: a refusal too many.
+- As before: the mark's secret is one process's; a draft of held money saved in the same moment; records an automation makes; links to outside systems and message threads.
+
+---
+
+# Code review of 1a813d5fe (kept)
+
 Verdict: REVISE
 1a813d5feae89b1578c3f7c474c8587c3e9a2696
 
