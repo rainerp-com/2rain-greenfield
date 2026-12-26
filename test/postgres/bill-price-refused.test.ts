@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { UUID } from 'node:crypto';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { stockCosts } from '../helpers/stock-cost-world.js';
 import {
   press,
@@ -149,6 +150,62 @@ test('BILL-PRICE-1: who may, and what is refused in words', async (t) => {
         assert.deepEqual(await told(item), ['10', 'CAD 130.00', 'CAD 13']);
       },
     );
+
+    await t.test(
+      'a take dated before a cheaper bill was made void',
+      async () => {
+        const item = await w.item('CHEAPVOID');
+        const early = dayOf(ago(4));
+        const lot = await w.lot(item, '10', '12', ago(4));
+        const bill = await w.drafted(lot, '10', '11', { document_date: early });
+        await w.confirm(bill, issue);
+        await w.voidIt(T.bill, bill);
+        assert.deepEqual(await told(item), ['10', 'CAD 120.00', 'CAD 12']);
+        // On that day the books held 110.00: 120.00 cannot leave them.
+        const { slip } = await w.slipAt(item, '10', ago(2));
+        await same(() =>
+          assert.rejects(
+            w.confirm(slip, op.takeOut),
+            new RegExp(
+              `was made void on ${dayOf()}, and the goods cost what they came in at only from that day\\. Date this ${dayOf()} or later\\.`,
+              'u',
+            ),
+          ),
+        );
+        await w.world.invoke(`${T.sale}_lines_stock_slip_action_discard`, {
+          recordId: slip,
+          expectedRevision: await w.revision(
+            `${T.sale}_lines_stock_slip`,
+            slip,
+          ),
+        });
+        const { job } = await w.takeAt(item, '10', new Date());
+        assert.equal(await w.onRecord(job), 12000);
+        assert.deepEqual(await told(item), ['0', '0.00', null]);
+        await w.agree('taken after the void');
+      },
+    );
+
+    await t.test('a job archived since it took the goods', async () => {
+      const item = await w.item('GONEJOB');
+      const lot = await w.lot(item, '10', '12');
+      const job = await w.takeOut(item, '10');
+      const archived = (at: string) =>
+        w.pool.query(
+          `UPDATE north_star_module.${physicalNameFor('table', `northstar.app:entity.${T.sale}`)}
+              SET archived_at=${at} WHERE record_id=$1`,
+          [job],
+        );
+      await archived('clock_timestamp()');
+      const bill = await w.drafted(lot, '10', '13');
+      await refused(
+        bill,
+        /Some of these goods were taken for a record that is archived, .*Restore the record, or ask for access to it, then issue the bill\./u,
+      );
+      await archived('NULL');
+      await w.confirm(bill, issue);
+      assert.equal(await w.onRecord(job), 13000);
+    });
 
     await t.test(
       'freight on the same goods stays when the bill is void',

@@ -163,7 +163,11 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
           const issue = billFirst
             ? seen
             : await w.review(
-                await w.drafted(await w.lot(item, '1', '12'), '1', '13'),
+                await w.drafted(
+                  await w.lot(item, '1', '12', new Date()),
+                  '1',
+                  '13',
+                ),
                 op.issueBill,
               );
           const acts = [

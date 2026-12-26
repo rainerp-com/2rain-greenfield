@@ -7,6 +7,7 @@
  * entry with the same digest as before this packet.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
@@ -16,6 +17,7 @@ import { dayOf, T } from '../helpers/supplier-credit-world.js';
 test('BILL-PRICE-1: every cent has one place', async (t) => {
   await withBillPrice('bill-price-cents', async (w) => {
     const { operation: op, changed, told } = w;
+    await w.account('1000', 'cash');
 
     await t.test('three pieces, one gone, both ways', async () => {
       // [price of one, cents that stay in stock, cents that are gone].
@@ -109,6 +111,65 @@ test('BILL-PRICE-1: every cent has one place', async (t) => {
         await w.agree('after the month was open again');
       },
     );
+
+    await t.test('an item merged into another since', async () => {
+      const [old, kept] = [await w.item('MERGEOLD'), await w.item('MERGENEW')];
+      const lot = await w.lot(old, '10', '12');
+      const { bill } = await w.billed(lot, '10', '13');
+      const payment = await w.create(
+        T.payment,
+        {
+          name: 'Paid',
+          currency: 'CAD',
+          document_date: dayOf(),
+          amount: '130',
+        },
+        { supplier: lot.supplierId },
+      );
+      await w.confirm(
+        payment,
+        `northstar.app:operation.${T.payment}_action_issue`,
+      );
+      const used = await w.world.invoke('custom_supplier_payment_uses_create', {
+        recordId: payment,
+        expectedRevision: await w.revision(T.payment, payment),
+        arguments: {
+          lines: [{ applicationId: randomUUID(), target: bill, amount: '130' }],
+        },
+      });
+      assert.equal(used.outcome, 'succeeded', JSON.stringify(used));
+      await w.move(T.order, lot.order, 'close');
+      const pair = {
+        entityId: 'northstar.app:entity.item',
+        duplicateId: old,
+        keepId: kept,
+      };
+      const merged = await w.runtime.entry.run(w.manager, async (view) => {
+        const seen = await w.runtime.recordMerges.preview(view, pair);
+        assert.ok(
+          seen.kind === 'preview' && seen.confirmation,
+          JSON.stringify(seen),
+        );
+        return w.runtime.recordMerges.confirm(view, {
+          ...pair,
+          ...seen.confirmation!,
+          requestKey: randomUUID(),
+        });
+      });
+      assert.equal(merged.kind, 'merged', JSON.stringify(merged));
+      // The difference went along with the goods.
+      assert.deepEqual(await told(kept), ['10', 'CAD 130.00', 'CAD 13']);
+      await w.agree('merged');
+      // Even were the bill not paid, its void could not take it out again.
+      await assert.rejects(
+        w.scoped(
+          `SELECT north_star_internal.bill_price_void_ready($1,entry_id,accounting_date) FROM platform.ledger_entries
+            WHERE record_id=$2 AND reason_code='openItem.issue'`,
+          [w.keys[2], bill],
+        ),
+        /billPrice\.mergedSince/u,
+      );
+    });
 
     await t.test('at the same price nothing is new', async () => {
       const lot = await w.lot(await w.item('SAMEPRICE'), '10', '12');

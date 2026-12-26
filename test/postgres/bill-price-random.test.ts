@@ -211,7 +211,7 @@ test(
             line.model.cents -
             before.cleared -
             (line.model.sentCents - line.dueCents);
-          const quantity = pick(3) ? left : BigInt(1 + pick(Number(left)));
+          const quantity = pick(2) ? left : BigInt(1 + pick(Number(left)));
           const cleared =
             quantity === left ? leftCents : halfUp(leftCents * quantity, left);
           const price = pick(5)
@@ -312,7 +312,13 @@ test(
               items[l.item]!.model.onHand > 0n &&
               l.model.sent < l.model.quantity,
           );
-          const line = open[pick(open.length || 1)];
+          // Often an arrival billed in part: there two costs lie side by side.
+          const partly = open.filter((l) => {
+            const { units } = billedOf(l);
+            return units > 0n && units + l.model.sent < l.model.quantity;
+          });
+          const from = partly.length && pick(3) ? partly : open;
+          const line = from[pick(from.length || 1)];
           if (!line) return false;
           const { model } = items[line.item]!;
           const { units, cents: whole, cleared } = billedOf(line);
