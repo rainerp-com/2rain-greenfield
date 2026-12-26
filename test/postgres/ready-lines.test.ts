@@ -156,10 +156,13 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
               [`${N}permission.${right}`],
             );
           assert.ok((await set('now()')).rowCount, right);
-          const page = await seen();
-          assert.match(page, /you may not see both/u, right);
-          assert.doesNotMatch(page, /Job \w+|CAD|49\.50|99\.99/u, right);
-          await set('NULL');
+          try {
+            const page = await seen();
+            assert.match(page, /you may not see both/u, right);
+            assert.doesNotMatch(page, /Job \w+|CAD|49\.50|99\.99/u, right);
+          } finally {
+            await set('NULL');
+          }
         }
       });
 
