@@ -485,6 +485,8 @@ export function repeatRefusalWords(
       return 'That month is before the journal began to repeat. Set up another one for the earlier months.';
     case 'repeatRunOff':
       return 'Nobody asks any more that it is prepared by itself, or it was changed since.';
+    case 'repeatRunEarlier':
+      return 'It is asked that it is prepared by itself only from a later month on. A person makes the earlier ones.';
     case 'repeatRunRight':
       return 'Whoever asked that it is prepared by itself may not make journal drafts here any more.';
     case 'repeatNotDue':

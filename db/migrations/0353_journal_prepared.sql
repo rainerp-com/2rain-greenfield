@@ -6,7 +6,9 @@
 --   2. The run is DAILY-STEP's, under an owner's signed authority. It takes a month through the very
 --      function a press takes it through (0310), which now also asks whether the accounts are active and
 --      the sums equal. The maker's column still names a person and refuses a robot: who ticked it.
---   3. One item of the run is one draft and its lines, each accepted once under a key given out here.
+--      It takes no month before the one the yes was given in: those stay for a press.
+--   3. One item of the run is one draft and its lines, each accepted once under a key given out here, the
+--      header as the draft that was taken and each line on it. While it only lists, it writes nothing.
 CREATE TABLE platform.ledger_journal_repeat_runs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   repeat_id uuid NOT NULL,
@@ -15,6 +17,8 @@ CREATE TABLE platform.ledger_journal_repeat_runs (
   -- What the person read.
   version integer NOT NULL,
   prepares boolean NOT NULL,
+  -- The month the word was given in, by the company's own day: a yes counts from here.
+  from_month date NOT NULL CHECK (extract(day FROM from_month) = 1),
   principal_id uuid NOT NULL,
   written_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, environment_id, repeat_id, said),
@@ -31,18 +35,21 @@ CREATE TRIGGER ledger_journal_repeat_runs_immutable BEFORE UPDATE OR DELETE OR T
 CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ledger_journal_repeat_runs
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
--- A draft the run made: its item, and the step and the keys its lines are written under.
+-- A draft the run made: its item, the step and the keys its lines are written under, and where a line is
+-- kept with the draft it belongs to.
 ALTER TABLE platform.ledger_journal_repeat_drafts
   ADD COLUMN item_id uuid, ADD COLUMN line_step text, ADD COLUMN line_keys uuid[],
-  ADD CONSTRAINT ledger_journal_repeat_drafts_run CHECK (num_nonnulls(item_id, line_step, line_keys) IN (0, 3)),
+  ADD COLUMN line_table text, ADD COLUMN line_parent text,
+  ADD CONSTRAINT ledger_journal_repeat_drafts_run CHECK (num_nonnulls(item_id, line_step, line_keys, line_table, line_parent) IN (0, 5)),
   ADD CONSTRAINT ledger_journal_repeat_drafts_item UNIQUE (tenant_id, environment_id, item_id),
   ADD FOREIGN KEY (tenant_id, environment_id, item_id) REFERENCES platform.daily_items (tenant_id, environment_id, item_id);
 
 -- The journal draft of a release and its line, in that order: what reads each and what creates it.
 CREATE FUNCTION north_star_internal.ledger_repeat_doors(released uuid)
-RETURNS TABLE (part integer, entity text, read_permission text, create_step text, create_permission text)
+RETURNS TABLE (part integer, entity text, read_permission text, create_step text, create_permission text,
+  stored_in text, parent_column text)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE operations jsonb; queries jsonb; storage jsonb; binding jsonb; BEGIN
+DECLARE operations jsonb; queries jsonb; storage jsonb; binding jsonb; link jsonb; BEGIN
   operations := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations';
   queries := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog')->'queries';
   storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
@@ -50,9 +57,12 @@ DECLARE operations jsonb; queries jsonb; storage jsonb; binding jsonb; BEGIN
     WHERE o#>>'{documentPosting,engine}' = 'northstar.ledger:capability.general_ledger' AND o->>'lifecycle' = 'active'
     ORDER BY o->>'operationId' COLLATE "C" LIMIT 1;
   IF binding IS NULL THEN RETURN; END IF;
-  FOR part IN 1..2 LOOP
-    entity := CASE part WHEN 1 THEN binding#>>'{header,entity}' ELSE (SELECT r->>'sourceEntityId' FROM jsonb_array_elements(storage->'relations') r
-      WHERE r->>'relationId' = binding#>>'{lines,relation}') END;
+  link := (SELECT r FROM jsonb_array_elements(storage->'relations') r WHERE r->>'relationId' = binding#>>'{lines,relation}');
+  FOR n IN 1..2 LOOP
+    part := n;
+    entity := CASE part WHEN 1 THEN binding#>>'{header,entity}' ELSE link->>'sourceEntityId' END;
+    stored_in := (SELECT x->>'physicalTableName' FROM jsonb_array_elements(storage->'entities') x WHERE x->>'entityId' = entity);
+    parent_column := CASE part WHEN 2 THEN link#>>'{relationColumn,physicalName}' END;
     read_permission := (SELECT q->>'permissionId' FROM jsonb_array_elements(queries) q
       WHERE q->>'sourceEntityId' = entity AND q->>'queryType' = 'get' AND q->>'lifecycle' = 'active' AND NOT (q ? 'readModel')
       ORDER BY q->>'queryId' COLLATE "C" LIMIT 1);
@@ -158,8 +168,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO last FROM platform.ledger_journal_repeat_runs r WHERE (r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated)
     ORDER BY r.said DESC LIMIT 1;
   IF coalesce(last.prepares, false) = answer AND (NOT answer OR (last.version, last.principal_id) = (read_version, person)) THEN RETURN answer; END IF;
-  INSERT INTO platform.ledger_journal_repeat_runs (tenant_id, environment_id, company_id, repeat_id, said, version, prepares, principal_id)
-    VALUES (t, e, company, repeated, coalesce(last.said, 0) + 1, read_version, answer, person);
+  INSERT INTO platform.ledger_journal_repeat_runs (tenant_id, environment_id, company_id, repeat_id, said, version, prepares, from_month, principal_id)
+    VALUES (t, e, company, repeated, coalesce(last.said, 0) + 1, read_version, answer,
+      date_trunc('month', north_star_internal.ledger_business_day(company, north_star_internal.ledger_reversal_clock()))::date, person);
   RETURN answer; END $$;
 
 -- 0310's text, with what was said, the accounts that are not active and how the run stands.
@@ -180,7 +191,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           'made', coalesce((SELECT jsonb_object_agg(to_char(d.month, 'YYYY-MM-DD'), d.record_id)
             FROM platform.ledger_journal_repeat_drafts d WHERE (d.tenant_id, d.environment_id, d.repeat_id) = (t, e, x.repeat_id)), '{}'),
           'byRun', (SELECT jsonb_build_object('state', north_star_internal.ledger_repeat_run_state(released, company, x.repeat_id),
-              'by', north_star_internal.ledger_repeat_name(s.principal_id), 'since', to_char(s.written_at, 'YYYY-MM-DD'))
+              'by', north_star_internal.ledger_repeat_name(s.principal_id), 'since', to_char(s.written_at, 'YYYY-MM-DD'),
+              'from', to_char(s.from_month, 'YYYY-MM-DD'))
             FROM platform.ledger_journal_repeat_runs s WHERE (s.tenant_id, s.environment_id, s.repeat_id) = (t, e, x.repeat_id)
             ORDER BY s.said DESC LIMIT 1),
           'prepared', coalesce((SELECT jsonb_object_agg(d.record_id, jsonb_build_object('by', north_star_internal.ledger_repeat_name(d.principal_id)))
@@ -202,14 +214,16 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   person uuid; earlier uuid; speaks platform.ledger_journal_repeats; booked date; books platform.ledger_companies;
   run boolean := nullif(current_setting('north_star.standing_authority_id', true), '') IS NOT NULL;
-  authority platform.standing_authorities; item platform.daily_items; doors text[]; keys uuid[]; stuck text; BEGIN
+  authority platform.standing_authorities; item platform.daily_items; header text; line text[]; yes platform.ledger_journal_repeat_runs;
+  keys uuid[]; stuck text; BEGIN
   IF run THEN
     -- 0245's locks come first. The item is this very draft's and its step the draft's own create.
     authority := north_star_internal.standing_open_here(true);
-    SELECT array_agg(d.create_step ORDER BY d.part) INTO doors FROM north_star_internal.ledger_repeat_doors(released) d;
+    SELECT d.create_step INTO header FROM north_star_internal.ledger_repeat_doors(released) d WHERE d.part = 1;
+    SELECT ARRAY[d.create_step, d.stored_in, d.parent_column] INTO line FROM north_star_internal.ledger_repeat_doors(released) d WHERE d.part = 2;
     SELECT i.* INTO item FROM platform.daily_items i JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
       WHERE (i.tenant_id, i.environment_id, i.company_id, i.authority_id, i.record_id, i.step, s.kind) =
-          (t, e, company, authority.authority_id, made_as, doors[1], 'ledger.repeat')
+          (t, e, company, authority.authority_id, made_as, header, 'ledger.repeat')
         AND i.item_id = north_star_internal.daily_item_named(current_setting('north_star.standing_work', true));
     IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unavailable'; END IF; END IF;
   person := north_star_internal.ledger_repeat_access(released, company, true);
@@ -221,10 +235,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- A run makes only what a person ticked who may still make it; the draft's row names that person.
   IF run THEN
     CASE north_star_internal.ledger_repeat_run_state(released, company, repeated)
-      WHEN 'on' THEN SELECT r.principal_id INTO STRICT person FROM platform.ledger_journal_repeat_runs r
+      WHEN 'on' THEN SELECT * INTO STRICT yes FROM platform.ledger_journal_repeat_runs r
         WHERE (r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated) ORDER BY r.said DESC LIMIT 1;
       WHEN 'right' THEN RAISE EXCEPTION 'ledger.repeatRunRight';
-      ELSE RAISE EXCEPTION 'ledger.repeatRunOff'; END CASE; END IF;
+      ELSE RAISE EXCEPTION 'ledger.repeatRunOff'; END CASE;
+    IF for_month < yes.from_month THEN RAISE EXCEPTION 'ledger.repeatRunEarlier'; END IF;
+    person := yes.principal_id; END IF;
   SELECT * INTO speaks FROM platform.ledger_journal_repeats r
     WHERE (r.tenant_id, r.environment_id, r.company_id, r.repeat_id) = (t, e, company, repeated) AND r.from_month <= for_month
     ORDER BY r.version DESC LIMIT 1;
@@ -245,29 +261,51 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(speaks.journal->'lines') l) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'ledger.repeatUnbalanced'; END IF;
   IF run THEN SELECT array_agg(gen_random_uuid()) INTO keys FROM jsonb_array_elements(speaks.journal->'lines'); END IF;
   INSERT INTO platform.ledger_journal_repeat_drafts (tenant_id, environment_id, company_id, repeat_id, month, version, record_id, principal_id,
-      item_id, line_step, line_keys)
-    VALUES (t, e, company, repeated, for_month, speaks.version, made_as, person, item.item_id, CASE WHEN run THEN doors[2] END, keys);
+      item_id, line_step, line_keys, line_table, line_parent)
+    VALUES (t, e, company, repeated, for_month, speaks.version, made_as, person, item.item_id, line[1], keys, line[2], line[3]);
+
   RETURN jsonb_build_object('day', to_char(booked, 'YYYY-MM-DD'), 'journal', speaks.journal, 'lineKeys', to_jsonb(keys)); END $$;
 
--- 0255's two guards of an item's accepted write. An item of `ledger.repeat` writes the draft it took and
--- that draft's lines, and nothing before it took one; every other item its one step, as before.
+-- 0255's two guards of a run's accepted write. A run of `ledger.repeat` writes nothing while it only lists,
+-- and as an item the draft it took and that draft's lines, nothing before it took one. Every other run and
+-- item is asked what it was asked before.
 CREATE OR REPLACE FUNCTION north_star_internal.standing_step_guard() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE work text := current_setting('north_star.standing_work', true); BEGIN
+  IF work IS NULL OR work NOT LIKE 'item:%' THEN
+    IF EXISTS (SELECT FROM platform.standing_authorities a JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
+        WHERE (a.tenant_id, a.environment_id, a.authority_id, s.kind) = (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, 'ledger.repeat'))
+      THEN RAISE EXCEPTION 'standing.onlyLists'; END IF;
+    RETURN NEW; END IF;
   IF NOT EXISTS (SELECT FROM platform.daily_items i JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
       LEFT JOIN platform.ledger_journal_repeat_drafts d USING (tenant_id, environment_id, item_id)
       WHERE (i.tenant_id, i.environment_id) = (NEW.tenant_id, NEW.environment_id)
-      AND i.item_id = north_star_internal.daily_item_named(current_setting('north_star.standing_work', true))
+      AND i.item_id = north_star_internal.daily_item_named(work)
       AND CASE WHEN s.kind = 'ledger.repeat' THEN d.item_id IS NOT NULL AND NEW.action_id IN (i.step, d.line_step)
         ELSE i.step = NEW.action_id END)
     THEN RAISE EXCEPTION 'standing.otherStep'; END IF;
   RETURN NEW; END $$;
+DROP TRIGGER standing_step_guard ON platform.trust_action_invocations;
+CREATE TRIGGER standing_step_guard BEFORE INSERT ON platform.trust_action_invocations FOR EACH ROW
+  WHEN (NEW.outcome = 'SUCCEEDED' AND (current_setting('north_star.standing_work', true) LIKE 'item:%'
+    OR current_setting('north_star.standing_authority_id', true) <> ''))
+  EXECUTE FUNCTION north_star_internal.standing_step_guard();
+-- The receipt also names the record that was written: the draft that was taken, or a line that stands on it.
+-- What the header and the lines say comes from the application, which reads it from what take gave it.
 CREATE OR REPLACE FUNCTION north_star_internal.standing_receipt_guard() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF NOT EXISTS (SELECT FROM platform.daily_items i LEFT JOIN platform.ledger_journal_repeat_drafts d USING (tenant_id, environment_id, item_id)
-      WHERE (i.tenant_id, i.environment_id) = (NEW.tenant_id, NEW.environment_id)
-      AND i.item_id = north_star_internal.daily_item_named(current_setting('north_star.standing_work', true))
-      AND ((i.step, i.request_key) = (NEW.action_id, NEW.idempotency_key)
-        OR (d.line_step = NEW.action_id AND NEW.idempotency_key = ANY (d.line_keys))))
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE i platform.daily_items; d platform.ledger_journal_repeat_drafts; on_it boolean; BEGIN
+  SELECT * INTO i FROM platform.daily_items x WHERE (x.tenant_id, x.environment_id) = (NEW.tenant_id, NEW.environment_id)
+    AND x.item_id = north_star_internal.daily_item_named(current_setting('north_star.standing_work', true));
+  SELECT * INTO d FROM platform.ledger_journal_repeat_drafts x
+    WHERE (x.tenant_id, x.environment_id, x.item_id) = (NEW.tenant_id, NEW.environment_id, i.item_id);
+  IF d.line_step = NEW.action_id AND NEW.idempotency_key = ANY (d.line_keys) THEN
+    EXECUTE format('SELECT %I = $4 FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND record_id = $3',
+      d.line_parent, d.line_table) INTO on_it USING NEW.tenant_id, NEW.environment_id, (NEW.mutation_result->>'recordId')::uuid, d.record_id;
+  ELSE
+    on_it := (i.step, i.request_key) = (NEW.action_id, NEW.idempotency_key)
+      AND (d.record_id IS NULL OR NEW.mutation_result->>'recordId' = d.record_id::text); END IF;
+  IF on_it IS NOT TRUE
     THEN RAISE EXCEPTION 'standing.otherRequest'; END IF;
   RETURN NEW; END $$;
 

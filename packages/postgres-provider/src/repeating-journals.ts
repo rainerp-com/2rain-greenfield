@@ -161,6 +161,8 @@ export interface RepeatingJournal {
     readonly state: 'on' | 'off' | 'changed' | 'right';
     readonly by: string | null;
     readonly since: string;
+    /** The month the word was given in. The run makes none before it. */
+    readonly from: string;
   } | null;
   /** The drafts the daily run prepared, and who had asked for it. */
   readonly prepared: Readonly<Record<string, { readonly by: string | null }>>;
@@ -408,8 +410,8 @@ export function repeatingJournals(
       };
     },
 
-    /** The months the daily run may make now: asked for by a person, their day
-     * come, and nothing in the way. Read as the run; a person gets the same. */
+    /** The months the daily run may make now: asked for by a person, none before
+     * the month they asked in, their day come, and nothing in the way. Read as the run; a person gets the same. */
     async toPrepare(
       view: RequestRuntimeView,
       company: string,
@@ -422,7 +424,12 @@ export function repeatingJournals(
         : all.repeats.flatMap(({ repeatId, byRun, months }) =>
             byRun?.state === 'on'
               ? months
-                  .filter((m) => m.state === 'due' && m.waits === undefined)
+                  .filter(
+                    (m) =>
+                      m.state === 'due' &&
+                      m.waits === undefined &&
+                      m.month >= byRun.from,
+                  )
                   .map(({ month, version }) => ({
                     repeatId,
                     month,

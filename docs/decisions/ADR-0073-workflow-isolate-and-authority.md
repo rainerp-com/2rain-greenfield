@@ -407,9 +407,12 @@ prepare a repeating journal as a draft"). A run may also make the draft of one m
 journal that a person ticked for it, in its authority's one company, through the function
 a person's press uses. Two people stand behind it, both asked anew for every draft: the
 owner who signed the authority, and whoever ticked the journal, who must still be able to
-read and make such drafts. The item is that draft: the database takes its header under the
-item's key and its lines under keys it gave out with the month, and refuses every other
-write of the run, whatever the signed list says. Changing, marking ready, posting, voiding
+read and make such drafts. A yes counts from the month it is given in; earlier months stay
+for a press. The item is that draft: the database takes its header under the item's key and
+as the record of the month it gave out, and its lines under keys it gave out with it and on
+that record only. It refuses every other write of the run, also while the run only lists,
+whatever the signed list says. What the lines say (accounts, sides, amounts) it does not
+compare: the application writes them from what the database handed it. Changing, marking ready, posting, voiding
 and archiving stay a person's. The row of the month names the person who ticked it, never
 the robot. Nothing opens in the signed-in application: the same host refuses there.
 

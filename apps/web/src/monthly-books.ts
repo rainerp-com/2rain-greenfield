@@ -278,7 +278,7 @@ export function byRunWords({ byRun }: RepeatingJournal): string | null {
   if (!byRun || byRun.state === 'off') return null;
   const who = somebody(byRun.by);
   return {
-    on: `The daily run prepares its draft on its day. Set up by ${who} on ${dayWords(byRun.since)}. A person marks it ready and posts it.`,
+    on: `The daily run prepares its draft on its day, from ${monthWords(byRun.from)} on. A month before that stays for a press. Set up by ${who} on ${dayWords(byRun.since)}. A person marks it ready and posts it.`,
     changed:
       'It is not prepared by itself any more: it was changed since somebody asked for that. Ask for it again below “Change or stop”.',
     right: `It is not prepared by itself any more: ${who}, who asked for it, may not make journal drafts in this company now. Somebody who may has to ask for it again below “Change or stop”.`,
