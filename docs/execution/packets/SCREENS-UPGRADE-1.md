@@ -43,7 +43,6 @@ button; a line is coloured, never hidden, so its amounts add up in sight.
 Decision — ADR-0036 gains behaviours 8 (dragging) and 9 (how a page is shown);
 ADR-0086 is amended: a drop prefills, never saves.
 Decision — new readers 248 to 253, so an older runtime refuses these designs.
-Other open branches hold 235 to 238; 236 also changes `resource-timeline.ts`.
 Decision — staff may not open `declareCompanyLook` until it is ruled on.
 Decision — any button that opens a task may stand on a row, a form or behind a
 field; a link to another record stays on the page that names it.
@@ -62,12 +61,14 @@ node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-sta
 
 ## Evidence
 
-The tests above, and `test/postgres/{board-policy,first-page-clicks,presentation-list}.test.ts`. The full CI run has not been made: this
-branch is not pushed.
+The tests above, and `test/postgres/{board-policy,first-page-clicks,presentation-list}.test.ts`. Full CI runs on
+the pull request.
 
 Measured at `152faf628` on the laptop, one at a time, all green: presentation-list, board-policy, first-page-clicks,
 timeline-view-tenant-shared, form-fill, calendar-view, report-company-reader-invoice-report, dispatch-day (in two runs), and
 board-held-money: 996 s there against its own 900 s limit, so it was run from a copy with a longer one; its CI estimate is 515 s, and the
 other files also ran 2 to 3 times over their estimates. One isolated compile takes 4.6 to 5.4 s at base and at head alike; a whole go-live
-was not timed at base. Owed: the full CI run, the AI cases P06 and P07 against a live model, and the merge with main
-(12 files conflict at `0f43a8347`).
+was not timed at base.
+
+Main was merged in at `135f330ca4`: 18 conflicts, nearly all additions on both sides; readers renumbered by the script. Types, lint,
+the compiled release and 29 unit and architecture files are green after it. Owed: P06 and P07 against a live model.
