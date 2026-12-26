@@ -271,6 +271,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'the rate row is matched at each press (docgen-time.ts)',
   },
+  'operations[].timeClock.openWork.relationId': {
+    class: 'emit',
+    reason: 'open work is looked for at each Clock in (time-clock.ts)',
+  },
   // GREEN-TAG-1: a step that also opens a record.
   'operations[].opens.links[].relationId': {
     class: 'never',

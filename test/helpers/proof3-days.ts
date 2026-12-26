@@ -434,7 +434,7 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(d) a passed day: a fixed one is said; A GAP: “not before” a passed day says nothing of having slipped',
+    '(d) a passed day is said, a fixed one and since OPENED-FILLS-1 a “not before” one',
     async () => {
       const saw = await station('Saw 3');
       const passed = workDayAfter(TODAY, -3);
@@ -446,28 +446,37 @@ export async function longRun(t: TestContext, c: Company) {
       assert.deepEqual(line('F').marks, ['fixedPassed']);
       for (const name of ['F', 'G'])
         assert.ok(line(name).start! >= TODAY, `${name} on a day gone by`);
-      // Expected: a mark that it slipped from the day it stood on.
-      assert.deepEqual(line('G').marks, []);
+      assert.deepEqual(line('G').marks, ['earliestPassed']);
       const shown = await s.page(surfaceId.split('surface.')[1]!, {
         [`${N}parameter.${TASK}_list_legal_entity_scope`]: s.company,
       });
       assert.match(shown, /F Its fixed date has passed/u);
-      assert.doesNotMatch(shown, /slipped/iu);
+      assert.match(
+        shown,
+        /G Its “not before” day has passed and nothing has begun/u,
+      );
     },
   );
 
   await t.test(
-    '(e) A GAP: a clock starts on a job with two open tasks and nobody asks which one',
+    '(e) since OPENED-FILLS-1 a job with two open tasks asks which one, and takes time itself once both are done',
     async () => {
       const { id } = await s.job('With tasks', []);
-      const [drain] = [
-        await s.create(JOB_TASK, { name: 'Drain' }, { job: id }),
-        await s.create(JOB_TASK, { name: 'Weld' }, { job: id }),
-      ];
-      // Expected: refused, or asked for the task. The hour stands on the job.
+      const drain = await s.create(JOB_TASK, { name: 'Drain' }, { job: id });
+      const weld = await s.create(JOB_TASK, { name: 'Weld' }, { job: id });
+      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
+      const asked = await text(JOB, id);
+      assert.match(
+        asked,
+        /goes on its Job tasks while one is open\. Which one do you work on\? Open it to clock in there: (?:Drain Weld|Weld Drain)/u,
+      );
+      assert.doesNotMatch(asked, /Clock in as/u);
+      await s.clocked(drain, 30, JOB_TASK);
+      await s.move(JOB_TASK, drain, 'finish');
+      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
+      await s.move(JOB_TASK, weld, 'finish');
       await s.clocked(id, 30);
       assert.match(await text(JOB, id), /Labour \(not posted\) CAD 15\.00/u);
-      await s.clocked(drain, 30, JOB_TASK);
     },
   );
 
@@ -507,17 +516,17 @@ export async function longRun(t: TestContext, c: Company) {
     );
   };
   await t.test(
-    '(f) TODAY WRONG: agreeing a hire opens a check, but the check never names the thing',
+    '(f) since OPENED-FILLS-1 confirming a hire opens a check that names the hire and the pump',
     async () => {
       await hire.move('agree');
-      assert.equal((await checks()).length, 1);
       await hire.hold(s1);
+      assert.equal((await checks()).length, 0);
       await hire.confirm();
-      const [check] = await checks();
+      const [check, ...more] = await checks();
+      assert.equal(more.length, 0);
       assert.equal(check!.state, 'new');
       assert.match(check!.page, new RegExp(`Hire Hire from ${start}`, 'u'));
-      // Expected: "Pump S-1", at the latest once the hire holds it.
-      assert.doesNotMatch(check!.page, /S-1/u);
+      assert.match(check!.page, /Pump S-1/u);
     },
   );
   await t.test(

@@ -395,6 +395,16 @@ const taskClock: Step = {
     timeEntriesChange(authored as never, { entityId: entity(JOB_TASK) }),
 };
 /** (f) What an agreed hire leads to, and where it is signed. */
+/** OPENED-FILLS-1: while a task of a job is open, time goes on the task. */
+const timeOnTasks: Step = {
+  name: 'Time on a job goes on its open tasks',
+  draft: () => ({
+    kind: 'declareClockStages',
+    entity: entity(JOB),
+    of: entity(JOB_TASK),
+    states: [`${N}state.${JOB_TASK}_open`],
+  }),
+};
 export const PAPER = `${N}template.custom_hire_paper`;
 export const paper = (
   type: string,
@@ -440,7 +450,8 @@ const contact = (type: string, label: string) => ({
 const agreed: readonly Step[] = [
   opening({
     from: HIRE,
-    action: 'Agree',
+    // OPENED-FILLS-1: at Agree nothing is booked, so the check named no pump.
+    action: /^Confirm/u,
     opens: CHECK,
     copies: { Name: 'Name' },
   }),
@@ -759,6 +770,7 @@ export const COMPANY_STEPS: readonly Step[] = [
   onHold,
   customers,
   taskClock,
+  timeOnTasks,
   taxed,
   lessTen,
   withTax,

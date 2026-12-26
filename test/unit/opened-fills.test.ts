@@ -1,20 +1,49 @@
 /**
  * OPENED-FILLS-1, without a database: which steps may open a record that names
- * what is booked, the words of it, and what is refused. The presses are in
- * test/postgres/opened-fills.test.ts.
+ * what is booked, and when the clock of a record asks for its open tasks; the
+ * words, and what is refused. The presses are in
+ * test/postgres/opened-fills.test.ts and clock-open-work.test.ts.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { openedRecordForms } from '../../apps/web/src/customize-screen.js';
+import {
+  CLOCK_OPEN_WORK_OPERATION_READER,
+  clockStagesProblem,
+} from '../../packages/canonical-model/src/clock-stages.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { OPENING_CONFIRM_OPERATION_READER } from '../../packages/canonical-model/src/opened-record-schema.js';
 import {
   openedRecordsProblem,
   SET_AND_OPENED_RECORD,
 } from '../../packages/canonical-model/src/opened-record.js';
-import { openedRecordTargets } from '../../packages/customization/src/index.js';
+import {
+  clockStagesKind,
+  clockStagesOffers,
+} from '../../packages/customization/src/change-kinds/declare-clock-stages.js';
+import { clockStageChangeSentences } from '../../packages/customization/src/clock-stage-words.js';
+import {
+  applyCustomizationPatches,
+  openedRecordTargets,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
 import { openedRecordLines } from '../../packages/customization/src/opened-record.js';
+import {
+  clockStages,
+  stageOf,
+  TASK_DONE,
+} from '../helpers/clock-stages-fixture.js';
+import {
+  JOB,
+  JOB_ID,
+  lineTypes,
+  patch,
+  TASK,
+  TASK_ID,
+  withClocks,
+} from '../helpers/line-host-fixture.js';
 import { CONFIRM_OPENS } from '../helpers/opened-fills-steps.js';
 import { CHECK, CHECK_STEPS, HIRE } from '../helpers/proof-hire-stock-steps.js';
 import { N, entity } from '../helpers/proof-names.js';
@@ -22,6 +51,9 @@ import { opening } from '../helpers/returned-unit-setup.js';
 import { composeSteps, normalized } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
+const app = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Row;
 const composed = (...more: Parameters<typeof composeSteps>[0]) =>
   normalized(composeSteps([...CHECK_STEPS, ...more]).authored);
 const before = composed();
@@ -108,4 +140,82 @@ test('a Confirm that a set presses for its members opens nothing, so it is refus
     rule: SET_AND_OPENED_RECORD,
   });
   assert.equal(offerOf(inSet(before)), undefined);
+});
+
+const TIME = [...withClocks(app, lineTypes, [TASK_ID, JOB_ID]), TASK_DONE];
+const timed = (...more: readonly CustomizationPatch[]) =>
+  applyCustomizationPatches(app, [...TIME, ...more]);
+const design = (...more: readonly CustomizationPatch[]) => {
+  const made = timed(...more);
+  assert.equal(made.status, 'applied', JSON.stringify(made).slice(0, 600));
+  return (made as { authored: Row }).authored;
+};
+const no = (...more: readonly CustomizationPatch[]) => {
+  const made = timed(...more);
+  assert.equal(made.status, 'refused');
+  return (made as { message: string }).message;
+};
+const OPEN = ['to_do', 'doing'].map((stage) => stageOf(TASK, stage));
+const ON_TASKS = clockStages(JOB_ID, TASK_ID, OPEN);
+
+test('time goes on the open tasks of a job: offered, said, and taken off to the same bytes', () => {
+  const plain = design();
+  const offer = clockStagesOffers(plain).find((one) => one.openWork);
+  assert.deepEqual(
+    [offer?.entityId, offer?.of, offer?.now],
+    [JOB_ID, TASK_ID, []],
+  );
+  assert.equal(
+    clockStagesKind.builder.offerLabel!(offer),
+    'Job: time goes on its Tasks while one is open',
+  );
+  const ruled = design(ON_TASKS);
+  assert.deepEqual(clockStageChangeSentences(plain, ruled), [
+    'While one of the Tasks of a Job is To do or Doing, a clock starts on one of them and not on the Job: the page of the Job asks which.',
+    'Time clocked on Tasks is not time of the Job itself: it has no pay rate, and what bills the time of the Job does not bill it. A clock that already runs on a Job goes on until its person stops it, and “Correct time” asks nothing.',
+  ]);
+  const off = design(ON_TASKS, clockStages(JOB_ID, TASK_ID, []));
+  assert.equal(JSON.stringify(off), JSON.stringify(plain));
+  assert.deepEqual(clockStageChangeSentences(ruled, off), [
+    'People can clock in on Job again also while one of its Tasks is open.',
+  ]);
+  // Only this choice asks for the new reader; the other rules stay beside it.
+  const asks = (one: Row) =>
+    readers(normalized(one)).includes(CLOCK_OPEN_WORK_OPERATION_READER);
+  assert.deepEqual([asks(plain), asks(ruled)], [false, true]);
+  assert.equal(
+    clockStagesProblem(
+      design(ON_TASKS, clockStages(JOB_ID, JOB_ID, [stageOf(JOB, 'open')])),
+    ),
+    null,
+  );
+});
+
+test('a choice under which nobody could clock in, or a step would be refused, is refused in words', () => {
+  const onlyDoing = clockStages(TASK_ID, TASK_ID, [stageOf(TASK, 'doing')]);
+  assert.match(
+    no(onlyDoing, ON_TASKS),
+    /No clock can start on Tasks at To do, so nobody could clock in while one is there\./u,
+  );
+  // The other order: the compiler says it.
+  assert.match(
+    clockStagesProblem(design(ON_TASKS, onlyDoing))?.rule ?? '',
+    /No clock can start on Tasks at To do/u,
+  );
+  const step = patch({
+    kind: 'addLinkedStep',
+    entity: JOB_ID,
+    action: 'Resume',
+    operation: JOB_ID.replace(':entity.', ':operation.') + '_clock_in',
+  });
+  assert.match(
+    no(step, ON_TASKS),
+    /“Resume” also clocks the person in on Job, which is refused while work that belongs to it is open\./u,
+  );
+  assert.match(no(ON_TASKS, ON_TASKS), /already goes on its Tasks/u);
+  assert.match(no(clockStages(JOB_ID, TASK_ID, [])), /nothing to take off/u);
+  assert.match(
+    no(clockStages(JOB_ID, TASK_ID, [stageOf(JOB, 'open')])),
+    /Choose each stage once, from the stages of Tasks/u,
+  );
 });
