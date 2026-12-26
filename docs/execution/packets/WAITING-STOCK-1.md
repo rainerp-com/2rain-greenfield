@@ -1,7 +1,7 @@
 # WAITING-STOCK-1 — Free stock goes to the line that waits longest
 
 Status: BUILT (code accepted; the record finished by the joining lane of BATCH-272; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/WAITING-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel. No migration, permission, grant, role or account. One operation reader rung, **230** on the joined tree (227 here).
 
 ## What was wrong, what it does now

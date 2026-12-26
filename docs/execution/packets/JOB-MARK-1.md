@@ -1,7 +1,7 @@
 # JOB-MARK-1 — A cost keeps its job: over months, and when part of the goods comes back
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/JOB-MARK-1` from `packet/BATCH-270` b07ff7aaa. Critical: money, one migration (0319, the join renumbers). "Job" is any record type a company marks as one that collects costs: a repair, a hire, an installation. No trade word is in the code.
 
 ## What a person gets

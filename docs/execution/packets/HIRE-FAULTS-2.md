@@ -1,7 +1,7 @@
 # HIRE-FAULTS-2 — a hand-over taken back goes out again after the agreed end; how a month is counted
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 
 ## Question to the owner: what is one month, for a price per month for the time used?
 Today it runs from the day the time begins to the same date of the next month, and a part of it costs its share. That is written in ADR-0083 ("How a line earns its amount", 2) and the program does exactly that; no rule is broken. But nobody asked you, and PROOF-2's S11 expects calendar months. Nothing is built; the preview now says how a month is counted. At 930.00 a month:
