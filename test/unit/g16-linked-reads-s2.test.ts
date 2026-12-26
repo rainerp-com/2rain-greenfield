@@ -1077,6 +1077,9 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
+    // by their operation, key and time only.
+    'packages/postgres-provider/src/press-steps.ts',
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
@@ -1191,6 +1194,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.doesNotMatch(source('stock-number-trace'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.
   assert.doesNotMatch(source('step-postings'), /\bchanges\b/u);
+  // LOST-UNIT-1B: which press, its key, person and moment, no value.
+  assert.doesNotMatch(source('press-steps'), /\bchanges\b/u);
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
   // document of its own: its keys and the instant, no value.
   assert.doesNotMatch(source('return-credit-plan'), /\bchanges\b/u);

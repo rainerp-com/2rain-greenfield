@@ -7,6 +7,11 @@ import {
   isGenerateCharges,
 } from '../../canonical-model/src/charge-stages.js';
 
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
+
 /**
  * BOOKED-STAGES-1 (review B2): in which stages of a record its charges may be
  * generated. Where a booking is limited to stages, the record is agreed only
@@ -32,6 +37,54 @@ const machineOf = (source: unknown, entityId: string) =>
   rows(source, 'stateMachines').find(
     (m) => m.lifecycle !== 'retired' && target(m.entity) === entityId,
   );
+
+/**
+ * LOST-UNIT-1B: the stages an action brings the record to that generates its
+ * charges as one of its own steps. It bills there by the owner's choice, so
+ * Generate charges works there also by itself, such as after a void.
+ */
+function stagesBilledByAction(source: unknown, entityId: string): string[] {
+  const generates = new Set(
+    rows(source, 'operations').flatMap((o) =>
+      o.lifecycle !== 'retired' && isGenerateCharges(o) ? [o.operationId] : [],
+    ),
+  );
+  const design = mergedSteps(source);
+  return rows(machineOf(design, entityId), 'transitions').flatMap((t) =>
+    t.meaning !== 'cancels' &&
+    stepsOfMove(design, t).some(
+      (step) => !step.relationId && generates.has(step.operationId),
+    )
+      ? [target(t.toState)]
+      : [],
+  );
+}
+
+/** Keeps the stored limit in step with an action, after a step that generates
+ * charges was put on it or taken off. No other stage changes. */
+export function followBilledStage(
+  authored: Row,
+  entityId: string,
+  operationId: unknown,
+  stage: string,
+): void {
+  const generate = rows(authored, 'operations').find(
+    (o) => o.operationId === operationId && isGenerateCharges(o),
+  );
+  const now = generate && chargeStagesOf(generate.precondition);
+  const allowed = now && chargeStagesFor(authored, entityId);
+  if (!generate || !now || !allowed) return;
+  const states = rows(machineOf(authored, entityId), 'states')
+    .map((s) => String(s.stateId))
+    .filter((state) =>
+      (state === stage ? allowed : now).states.includes(state),
+    );
+  if (states.length)
+    generate.precondition = chargeStagesPrecondition({
+      stateField: allowed.stateField,
+      states,
+    });
+}
 
 /** The stages, in the lifecycle's own order; null when nothing limits them,
  * none when the stages of its bookings lead to no common one. */
@@ -63,9 +116,13 @@ export function chargeStagesFor(
       (after.has(state) &&
         ![...reach([state])].some((next) => booking.includes(next)));
   });
+  const billed = stagesBilledByAction(source, entityId);
   const states = rows(machine, 'states')
     .map((s) => String(s.stateId))
-    .filter((state) => allowed.every((allows) => allows(state)));
+    .filter(
+      (state) =>
+        allowed.every((allows) => allows(state)) || billed.includes(state),
+    );
   return { stateField: first.stateField, states };
 }
 

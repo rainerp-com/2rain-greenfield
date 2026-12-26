@@ -210,6 +210,7 @@ import {
 } from './booking-task.js';
 import {
   ownerExchangeNotes,
+  ownerLossNotes,
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
@@ -1597,6 +1598,11 @@ export async function loadSurfaceComposition(
           invokeRead,
           isText,
         ).catch(() => [])
+      : []),
+    ...(exchanged
+      ? await ownerLossNotes(view, exchanged, scope, invokeRead, isText).catch(
+          () => [],
+        )
       : []),
     await unitExchangeNote(
       view,
@@ -10290,12 +10296,15 @@ export function stepFiguresHtml(
 /**
  * STEPS-2: a finished record says how what its action posted is undone: each
  * step by its own button, the last one first, which is the order the engines
- * allow. Nothing undoes a whole list at once. It goes by what the press really
+ * allow. Only an action of the owner’s own takes a whole list back at once
+ * (LOST-UNIT-1B), and it is named first. It goes by what the press really
  * posted and what of it still stands (`readStepPostings`), never by the stage.
  */
 export function stepUndoHtml(
   postings: readonly {
     readonly action: string;
+    /** The action that takes all of it back. */
+    readonly takenBackBy?: string | undefined;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
       readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
@@ -10305,7 +10314,7 @@ export function stepUndoHtml(
   }[],
 ): string {
   if (!postings.length) return '';
-  const told = postings.map(({ action, posted }) => {
+  const told = postings.map(({ action, posted, takenBackBy }) => {
     const undo = posted.toReversed().map(({ kind, type, name }) => {
       const what = name
         ? `${type} ${name}`
@@ -10319,7 +10328,7 @@ export function stepUndoHtml(
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;
     });
-    return `<p>${h(`“${action}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
+    return `<p>${h(`“${action}” also posted. ${takenBackBy ? `“${takenBackBy}” takes all of it back at once. By hand it goes` : 'No button undoes all of it at once. Undo it'} step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
   });
   return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }
@@ -10342,12 +10351,15 @@ export function stepDraftPages(
   /** COMPANY-RULES-1: steps a rule asks for; their record's own fields are
    * shown as well, because the rule's yes is about one figure of it. */
   ruled: ReadonlySet<string> = new Set(),
+  /** LOST-UNIT-1B: steps that may add to what an earlier step made. It is then
+   * shown as it stands after the last of them, once. */
+  adding: ReadonlySet<string> = new Set(),
 ): {
   readonly describe: DescribeStepDraft;
   readonly html: () => string;
   readonly made: ReadonlyMap<string, string>;
 } {
-  const parts: string[] = [];
+  let drawnParts: { readonly of: string; readonly html: string }[] = [];
   const made = new Map<string, string>();
   const described = new Set<string>();
   const serial = {
@@ -10372,7 +10384,13 @@ export function stepDraftPages(
     // STEPS-2: a step that posts it shows its figures, not the lines again.
     const drawn = draft.recordIds.every((id) => described.has(id));
     for (const id of draft.recordIds) described.add(id);
-    if (drawn && draft.recordIds.length) return undefined;
+    if (drawn && draft.recordIds.length && !adding.has(draft.stepId))
+      return undefined;
+    const of = draft.recordIds.join(' ');
+    if (of) drawnParts = drawnParts.filter((part) => part.of !== of);
+    const parts = {
+      push: (html: string) => drawnParts.push({ of, html }),
+    };
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
     if (!surface?.composition) {
@@ -10478,5 +10496,9 @@ export function stepDraftPages(
     // STEPS-2 (c): the same tables, for the approver of what is issued.
     return whole ? { tables, queryIds: [...queryIds] } : undefined;
   };
-  return { describe, html: () => parts.join(''), made };
+  return {
+    describe,
+    html: () => drawnParts.map(({ html }) => html).join(''),
+    made,
+  };
 }

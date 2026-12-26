@@ -98,13 +98,15 @@ export function actionKind(
   documentGenerations: unknown,
 ): StepActionKind | null {
   return (
+    step.acts ??
     linkableAction(
       { operations, documentGenerations } as unknown as Parameters<
         typeof linkableAction
       >[0],
       step.operationId,
       step.targetEntityId,
-    )?.kind ?? null
+    )?.kind ??
+    null
   );
 }
 
@@ -149,8 +151,15 @@ export function actionInput(
     case 'issueBill':
       // Its input is its button's own review, of the record a step made.
       return null;
+    case 'endLost':
+    case 'moveBooked':
+    case 'addLine':
+    case 'takeBack':
+      // LOST-UNIT-1B: worked out in the list's own transaction (`pressStep`).
+      return null;
     case 'makeRecord':
     case 'billLines':
+    case 'billTime':
       return revision === null
         ? null
         : { recordId, expectedRevision: revision };
@@ -160,11 +169,14 @@ export function actionInput(
 /** STEPS-2 (a): whether what a person read is still what the design says. A day
  * was fixed when they read it; a value the owner chose is that value. */
 export const reviewedValueStands = (
-  step: Pick<CompiledLinkedStep, 'setField'>,
+  step: Pick<CompiledLinkedStep, 'setField' | 'acts'>,
   value: string | boolean | undefined,
 ): boolean =>
   step.setField === undefined
-    ? value === undefined
+    ? // LOST-UNIT-1B: the moment a booking ends, as the person read it.
+      step.acts === 'endLost'
+      ? typeof value === 'string' && value.length > 0
+      : value === undefined
     : step.setField.value.kind === 'today'
       ? typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
       : value === step.setField.value.value;

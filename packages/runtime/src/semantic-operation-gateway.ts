@@ -189,6 +189,7 @@ import {
   type LinkedStepRefusal,
   isReviewedLinkedAction,
   linkableBooking,
+  postsItsRecord,
   postsWhatItMakes,
   ReviewedLinkedSteps,
   runsStep,
@@ -213,6 +214,7 @@ import {
   issuedPartsMoved,
   joinedStepNotes,
   nothingToPost,
+  StepNothingToPost,
   reviewedValueStands,
   StepActionRefusal,
   stepRequestId,
@@ -932,6 +934,38 @@ export interface SemanticOperationExecutor {
     readonly requestKey: string;
   }): Promise<number | null>;
   /**
+   * LOST-UNIT-1B: what a step without a button of its own sends, worked out
+   * when its turn comes, in the list's transaction; null when this very press
+   * was carried out before.
+   */
+  pressStep?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly step: CompiledLinkedStep;
+    readonly recordId: string;
+    readonly requestKey: string;
+    readonly press: { readonly key: string; readonly operationId: string };
+    readonly given: Readonly<Record<string, ImmutableJsonValue>>;
+    /** The moment the person read (`PressStepAnswer.moment`). */
+    readonly moment?: string;
+  }): Promise<PressStepAnswer | null>;
+  /** LOST-UNIT-1B: all that the last press of an action did and that stands. */
+  takeBackPlan?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly step: CompiledLinkedStep;
+    readonly recordId: string;
+    readonly press: { readonly key: string; readonly operationId: string };
+  }): Promise<TakeBackPlan | null>;
+  /** LOST-UNIT-1B: the locks of both opposite entries, before the first. */
+  planTakeBack?(
+    view: IssuedRequestRuntimeView,
+    context: TrustedRequestContext,
+    plan: TakeBackPlan,
+  ): Promise<void>;
+  /** The words of a refusal of the plan of an undo, or null. */
+  takeBackRefusal?(error: unknown): string | null;
+  /**
    * STEPS-1 (c): runs one step of `runTogether`'s work under a request of its
    * own, in the same commit and without a savepoint.
    */
@@ -1257,9 +1291,53 @@ export interface StepDraft {
   readonly digest: string;
   /** The same request did this before: what stands there now is not compared. */
   readonly before?: true;
+  /** LOST-UNIT-1B: there was nothing for it to do, and the action goes on. */
+  readonly nothing?: true;
   /** STEPS-2: the company of the one record made, and its day there. */
   readonly company?: string;
   readonly day?: string | null;
+}
+
+/** LOST-UNIT-1B: the input of a step, and what the person reads of it. */
+export interface PressStepAnswer {
+  readonly input: Record<string, ImmutableJsonValue>;
+  /** Of what the person read; the yes binds it. */
+  readonly digest: string;
+  /** In the review. A record stands as `‹type ID›`; the page names it to who
+   * may open it. */
+  readonly notes: readonly string[];
+  /** After the press, without any record's name. */
+  readonly done?: readonly string[];
+  /** The moment it counts to. The yes uses the one the person read, so a clock
+   * that goes on meanwhile changes nothing. */
+  readonly moment?: string;
+}
+interface TakenBack {
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+}
+/** LOST-UNIT-1B: what one press did, with the buttons that undo it. */
+export interface TakeBackPlan {
+  readonly digest: string;
+  readonly company: string;
+  readonly invoices: readonly (TakenBack & { readonly number: string })[];
+  readonly slips: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly draftOperationId: string;
+    readonly confirmOperationId: string;
+    readonly transactionId: string;
+  }[];
+  readonly moves: readonly (TakenBack & { readonly label: string })[];
+  readonly removes: readonly TakenBack[];
+  readonly loss?: {
+    readonly operationId: string;
+    readonly expectedRevision: number;
+    readonly unit: { readonly entityId: string; readonly recordId: string };
+    readonly arguments: Readonly<Record<string, ImmutableJsonValue>>;
+  };
 }
 
 /** COMPANY-RULES-1: a record that a rule's step made once, and that stands. */
@@ -1660,6 +1738,8 @@ export interface ConfirmationGrantStore {
   ): Promise<StoredConfirmationGrantClaims | undefined>;
 }
 
+/** LOST-UNIT-1B: room for a list of ten steps, each with its digest and IDs. */
+const CONFIRMATION_TOKEN_LIMIT = 8192;
 const STORED_GRANT_PREFIX = 'g2.';
 const STORED_GRANT_PATTERN = /^g2\.[A-Za-z0-9_-]{43}$/u;
 
@@ -1962,7 +2042,12 @@ export class SemanticOperationMediationAuthority {
       return stored;
     }
     const [payload, signature, extra] = token.split('.');
-    if (!payload || !signature || extra !== undefined || token.length > 4096) {
+    if (
+      !payload ||
+      !signature ||
+      extra !== undefined ||
+      token.length > CONFIRMATION_TOKEN_LIMIT
+    ) {
       throw new SemanticOperationConfirmationGrantError(
         'confirmation grant has an invalid envelope',
       );
@@ -2313,7 +2398,7 @@ export class SemanticOperationGateway {
    * the live booking in the step's role on B, read-only, and returns the
    * display lines; only when every step can run does it also return the
    * reviewed grant, whose `reviewedInput.linkedSteps` carry ids, revisions
-   * and the expected outcome -- never a label or a sentence (token cap 4096).
+   * and the expected outcome -- never a label or a sentence (CONFIRMATION_TOKEN_LIMIT).
    * Only a person on the page reviews such a move: any channel but UI is
    * refused here (and again on the confirm side).
    */
@@ -4738,6 +4823,7 @@ export class SemanticOperationGateway {
       result: SemanticOperationResultEnvelope,
       draft: StepDraft,
       figures?: StepFigures,
+      moment?: string,
     ) => Promise<void>,
   ): Promise<SemanticOperationResultEnvelope> {
     const executor = this.executor;
@@ -4787,13 +4873,48 @@ export class SemanticOperationGateway {
               throw new StepActionRefusal('stale', step);
             if (!operation || !kind)
               throw new StepActionRefusal('refused', step);
+            const maker = step.madeBy ? drafts.get(step.madeBy) : undefined;
+            // LOST-UNIT-1B: nothing was made, so there is nothing to post.
+            if (maker?.nothing) {
+              if (maker.before) return;
+              if (rehearse) await rehearse(step, NOTHING_DONE, maker);
+              else if (maker.digest !== told.shown)
+                throw new StepActionRefusal('stale', step);
+              return;
+            }
+            if (kind === 'takeBack') {
+              const taken = await this.#takeBack(view, invocation, {
+                definition,
+                request,
+                step,
+                recordId: told.targetRecordId,
+              });
+              if (!taken) return;
+              if (rehearse)
+                await rehearse(
+                  step,
+                  { ...NOTHING_DONE, capabilityResult: { notes: taken.notes } },
+                  taken.draft,
+                  taken.figures,
+                );
+              else if (taken.draft.digest !== told.shown)
+                throw new StepActionRefusal(
+                  'stale',
+                  step,
+                  new StepOutcomeChanged('What is taken back'),
+                );
+              return;
+            }
             if (stepPosts(kind)) {
+              refuseTwoInvoices(steps, drafts, step);
               const { made, draft, figures } = await this.#postMade(
                 view,
                 invocation,
                 { definition, request, step, operation, kind },
-                step.madeBy === undefined ? undefined : drafts.get(step.madeBy),
+                maker,
               );
+              if (figures && steps.some(({ acts }) => acts === 'endLost'))
+                refuseUnknownCost(step, figures);
               done.push({
                 label: operation.label ?? 'A step',
                 result: made?.capabilityResult,
@@ -4816,11 +4937,14 @@ export class SemanticOperationGateway {
               request.idempotencyKey,
               step.stepId,
             );
-            if (!reviewedValueStands(step, told.value))
+            // The review itself is what reads the moment.
+            if (
+              !(rehearse && step.acts === 'endLost') &&
+              !reviewedValueStands(step, told.value)
+            )
               throw new StepActionRefusal('stale', step);
             // STEPS-2: a field of the record an earlier step made. The very
             // press done before made and set it already.
-            const maker = step.madeBy ? drafts.get(step.madeBy) : undefined;
             if (maker?.before) return;
             const [madeId, ...others] = maker?.recordIds ?? [];
             if (step.madeBy && (!madeId || others.length))
@@ -4830,21 +4954,52 @@ export class SemanticOperationGateway {
                 nothingToPost(kind, maker?.recordIds.length ?? 0),
               );
             const recordId = madeId ?? told.targetRecordId;
-            const input = actionInput(
-              kind,
-              { ...told, targetRecordId: recordId },
-              STEP_CATALOG[kind].takesRevision
-                ? await stepRevision({
-                    view,
-                    context,
-                    step,
-                    recordId,
-                    reviewedRevision: told.targetRevision,
-                    requestKey,
-                  })
-                : null,
-              step,
-            );
+            const press = {
+              key: request.idempotencyKey,
+              operationId: definition.operationId,
+            };
+            let own: PressStepAnswer | null | undefined;
+            if (step.acts && step.acts !== 'billTime') {
+              const given =
+                isRecord(request.input) && isRecord(request.input.arguments)
+                  ? (request.input.arguments as Record<
+                      string,
+                      ImmutableJsonValue
+                    >)
+                  : {};
+              own = await inWords(step, () =>
+                executor!.pressStep!({
+                  view,
+                  context,
+                  step,
+                  recordId,
+                  requestKey,
+                  press,
+                  given,
+                  ...(typeof told.value === 'string'
+                    ? { moment: told.value }
+                    : {}),
+                }),
+              );
+              if (!own) return;
+            }
+            const input =
+              own?.input ??
+              actionInput(
+                kind,
+                { ...told, targetRecordId: recordId },
+                STEP_CATALOG[kind].takesRevision
+                  ? await stepRevision({
+                      view,
+                      context,
+                      step,
+                      recordId,
+                      reviewedRevision: told.targetRevision,
+                      requestKey,
+                    })
+                  : null,
+                step,
+              );
             if (!input)
               throw new StepActionRefusal(
                 kind === 'clockOut' ? 'notOut' : 'unavailable',
@@ -4882,6 +5037,23 @@ export class SemanticOperationGateway {
               if (made.outcome !== 'succeeded')
                 throw new SemanticOperationExecutionFailedError();
             } catch (error) {
+              if (step.whenNothing && nothingLeft(error)) {
+                // No line to bill beside the time: that invoice is posted.
+                const nothing: StepDraft = {
+                  ...(chargedBefore(steps, drafts, step) ??
+                    nothingToDo(step.stepId)),
+                  // One commit: where one step was done before, all were.
+                  ...([...drafts.values()].some(({ before }) => before)
+                    ? { before: true }
+                    : {}),
+                };
+                drafts.set(step.stepId, nothing);
+                if (rehearse) await rehearse(step, NOTHING_DONE, nothing);
+                // Asked again, it is answered as it was: nothing is compared.
+                else if (!nothing.before && nothing.digest !== told.shown)
+                  throw new StepActionRefusal('stale', step);
+                return;
+              }
               throw new StepActionRefusal(
                 error instanceof SemanticOperationPolicyDeniedError
                   ? 'permission'
@@ -4892,19 +5064,37 @@ export class SemanticOperationGateway {
                 error,
               );
             }
-            const draft = await readStepDraft({
+            const read = await readStepDraft({
               view,
               context,
               step,
               requestKey,
-              press: {
-                key: request.idempotencyKey,
-                operationId: definition.operationId,
-              },
+              press,
               result: made,
             });
+            const draft: StepDraft = own
+              ? { ...read, digest: own.digest }
+              : {
+                  ...read,
+                  ...(step.whenNothing && !read.before && !read.recordIds.length
+                    ? { nothing: true as const }
+                    : {}),
+                  // What is told beside the lines, such as time billed too
+                  // far, is part of what the person says yes to.
+                  ...(step.acts === 'billTime'
+                    ? { digest: toldDigest(read.digest, made) }
+                    : {}),
+                };
+            if (own)
+              made = {
+                ...made,
+                capabilityResult: {
+                  notes: [...(rehearse ? own.notes : (own.done ?? []))],
+                },
+              };
             drafts.set(step.stepId, draft);
-            if (rehearse) await rehearse(step, made, draft);
+            if (rehearse)
+              await rehearse(step, made, draft, undefined, own?.moment);
             else if (!draft.before && draft.digest !== told.shown)
               throw new StepActionRefusal(
                 'stale',
@@ -4918,7 +5108,10 @@ export class SemanticOperationGateway {
           };
           // STEPS-2 (a): fields first, before the action leaves the stage its
           // record can be edited in; everything is locked and compared by then.
-          const first = steps.filter((step) => step.setField && !step.madeBy);
+          const first = steps.filter(
+            (step) =>
+              (step.setField && !step.madeBy) || step.acts === 'endLost',
+          );
           if (first.length) {
             const opened = await this.#openStepList(
               view,
@@ -5103,6 +5296,193 @@ export class SemanticOperationGateway {
         error,
       );
     }
+  }
+
+  /**
+   * LOST-UNIT-1B: takes back what an earlier press did, each part through the
+   * button that undoes it: its right, its checks and its receipt. Both
+   * opposite entries are planned before the first of them; a refusal of any
+   * part undoes all of it. Null: this very press was carried out before.
+   */
+  async #takeBack(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    list: {
+      readonly definition: RegisteredTransitionOperationDefinition;
+      readonly request: SemanticOperationRequestEnvelope;
+      readonly step: CompiledLinkedStep;
+      readonly recordId: string;
+    },
+  ): Promise<{
+    readonly draft: StepDraft;
+    readonly notes: string[];
+    readonly figures?: StepFigures;
+  } | null> {
+    const { definition, request, step, recordId } = list;
+    const executor = this.executor!;
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!executor.takeBackPlan || !executor.planTakeBack)
+      throw new StepActionRefusal('refused', step);
+    const plan = await inWords(
+      step,
+      () =>
+        executor.takeBackPlan!({
+          view,
+          context,
+          step,
+          recordId,
+          press: {
+            key: request.idempotencyKey,
+            operationId: definition.operationId,
+          },
+        }),
+      executor.takeBackRefusal?.bind(executor),
+    );
+    if (!plan) return null;
+    const catalog = readPinnedOperationCatalog(view);
+    const asksPerson = (operationId: string) =>
+      catalog.find((op) => op.operationId === operationId)?.confirmation ===
+      'humanRequired';
+    let part = 0;
+    const press = (
+      operationId: string,
+      work: Record<string, ImmutableJsonValue> | { readonly reviewed: string },
+    ) => {
+      const id = `${step.stepId}:${String((part += 1))}`;
+      return inWords(
+        step,
+        () =>
+          executor.withStepRequest!(
+            view,
+            stepRequestId(request.idempotencyKey, id),
+            async (own) => {
+              const review =
+                'reviewed' in work
+                  ? (
+                      await this.prepareIssueConfirmation(
+                        own,
+                        operationId,
+                        String(work.reviewed),
+                        plan.company,
+                        undefined,
+                        undefined,
+                        false,
+                      )
+                    ).review
+                  : undefined;
+              const input = (review?.input ?? work) as ImmutableJsonValue;
+              const made = await this.#invokeOne(
+                own,
+                Object.freeze({
+                  confirmationGrant: asksPerson(operationId)
+                    ? this.mediation.issueConfirmationGrant(
+                        own,
+                        operationId,
+                        input,
+                        review ? reviewedGrant : undefined,
+                      )
+                    : null,
+                  idempotencyKey: stepRequestKey(request.idempotencyKey, id),
+                  input,
+                  operationId,
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                }),
+                this.mediation.issueInvocation(
+                  own,
+                  invocation.channel,
+                  invocation.recordCompanyId,
+                ),
+              );
+              if (made.outcome !== 'succeeded')
+                throw new SemanticOperationExecutionFailedError();
+              return { made, review };
+            },
+          ),
+        executor.takeBackRefusal?.bind(executor),
+      );
+    };
+    const backs: { readonly operationId: string; readonly recordId: string }[] =
+      [];
+    for (const slip of plan.slips) {
+      const { made } = await press(slip.draftOperationId, {
+        recordId: slip.recordId,
+      });
+      const drafted = made.readBack?.recordId;
+      if (!drafted)
+        throw new StepActionRefusal(
+          'rule',
+          step,
+          new StepNothingToPost(
+            'You may not open what puts stock back, so you cannot confirm it. Nothing was changed. Ask somebody who may.',
+          ),
+        );
+      backs.push({ operationId: slip.confirmOperationId, recordId: drafted });
+    }
+    await inWords(
+      step,
+      () => executor.planTakeBack!(view, context, plan),
+      executor.takeBackRefusal?.bind(executor),
+    );
+    const notes: string[] = [];
+    for (const invoice of plan.invoices) {
+      await press(invoice.operationId, {
+        recordId: invoice.recordId,
+        expectedRevision: invoice.expectedRevision,
+        arguments: {},
+      });
+      notes.push(
+        `Invoice ${invoice.number} is made void, dated today; it keeps its number, and nothing is owed on it.`,
+      );
+    }
+    let figures: StepFigures | undefined;
+    for (const back of backs) {
+      const { review } = await press(back.operationId, {
+        reviewed: back.recordId,
+      });
+      figures = review && {
+        summary: review.summary,
+        columns: review.columns,
+        rows: review.rows,
+      };
+      if (review)
+        notes.push(
+          `What was taken out of stock comes back at the cost it left at: ${review.summary}`,
+        );
+    }
+    if (plan.loss) {
+      await press(plan.loss.operationId, {
+        recordId,
+        expectedRevision: plan.loss.expectedRevision,
+        arguments: plan.loss.arguments as Record<string, ImmutableJsonValue>,
+      });
+      notes.push(
+        `The booking goes on: ‹${plan.loss.unit.entityId} ${plan.loss.unit.recordId}› is out again, as before.`,
+      );
+    }
+    for (const move of plan.moves) {
+      await press(move.operationId, {
+        recordId: move.recordId,
+        expectedRevision: move.expectedRevision,
+      });
+      notes.push(
+        `‹${move.entityId} ${move.recordId}› becomes ${move.label} again.`,
+      );
+    }
+    for (const line of plan.removes)
+      await press(line.operationId, {
+        recordId: line.recordId,
+        expectedRevision: line.expectedRevision,
+      });
+    return {
+      draft: {
+        stepId: step.stepId,
+        entityId: null,
+        recordIds: [],
+        digest: plan.digest,
+      },
+      notes,
+      ...(figures ? { figures } : {}),
+    };
   }
 
   /** STEPS-2 (c): the invoice as the person may read it, just before Issue. */
@@ -5501,6 +5881,7 @@ export class SemanticOperationGateway {
     const notes = new Map<string, readonly string[]>();
     const posts = new Map<string, StepFigures>();
     const lines = new Map<string, StepDraftLines>();
+    const moments = new Map<string, string>();
     const { linkedSteps, ...told } = review;
     try {
       await this.#invokeActionList(
@@ -5519,8 +5900,9 @@ export class SemanticOperationGateway {
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         },
         invocation,
-        async (step, result, draft, figures) => {
+        async (step, result, draft, figures, moment) => {
           shown.set(step.stepId, draft.digest);
+          if (moment) moments.set(step.stepId, moment);
           // STEPS-2 (c): the lines its draft was made with go with its figures.
           const drafted = step.madeBy ? lines.get(step.madeBy) : undefined;
           if (figures)
@@ -5606,6 +5988,9 @@ export class SemanticOperationGateway {
           ? ({
               ...step,
               shown: shown.get(step.stepId)!,
+              ...(moments.has(step.stepId)
+                ? { value: moments.get(step.stepId)! }
+                : {}),
               ...(posts.get(step.stepId)?.issued
                 ? { parts: issuedParts(posts.get(step.stepId)!) }
                 : {}),
@@ -8709,4 +9094,126 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   }
   const prototype = Object.getPrototypeOf(value) as unknown;
   return prototype === Object.prototype || prototype === null;
+}
+
+/** LOST-UNIT-1B: the result of a step that found nothing to do. */
+const NOTHING_DONE = Object.freeze({
+  capabilityResult: { drafted: 0 },
+}) as unknown as SemanticOperationResultEnvelope;
+const nothingToDo = (stepId: string): StepDraft => ({
+  stepId,
+  entityId: null,
+  recordIds: [],
+  digest: createHash('sha256').update('nothing to do').digest('hex'),
+  nothing: true,
+});
+const nothingLeft = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.name === 'LineStockDraftRefusal'
+    ? /is left to take from stock\.$/u.test(error.message)
+    : // The one sentence alone: with another beside it something is refused.
+      /^(?:Every line on [^\n]+ is 0\.00 or blank; nothing was billed|Nothing on this record was billed|Nothing new to bill on [^\n]+)\.$/u.test(
+        error.message,
+      ));
+/** The invoice of the kind a step would have made that the charges of this
+ * list stand on already. */
+function chargedBefore(
+  steps: readonly CompiledLinkedStep[],
+  drafts: ReadonlyMap<string, StepDraft>,
+  step: CompiledLinkedStep,
+): StepDraft | undefined {
+  const type = steps.find(
+    (one) => one.madeBy === step.stepId && postsItsRecord(one),
+  )?.targetEntityId;
+  const charged = steps.find(
+    ({ stepId, acts }) =>
+      acts === 'billTime' &&
+      !!type &&
+      drafts.get(stepId)?.entityId === type &&
+      drafts.get(stepId)?.recordIds.length === 1,
+  );
+  const draft = charged && drafts.get(charged.stepId);
+  return draft && { ...draft, stepId: step.stepId };
+}
+
+/** LOST-UNIT-1B: a digest of what a step drafted and of what it told. A record
+ * made in the review has another ID at the yes. */
+const toldDigest = (
+  drafted: string,
+  { capabilityResult }: SemanticOperationResultEnvelope,
+): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        drafted,
+        isRecord(capabilityResult) ? (capabilityResult.notes ?? []) : [],
+      ]).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, 'made'),
+    )
+    .digest('hex');
+
+/** A refusal in words stops the list as the step's own rule. */
+async function inWords<T>(
+  step: CompiledLinkedStep,
+  work: () => Promise<T>,
+  words?: (error: unknown) => string | null,
+): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof StepActionRefusal) throw error;
+    const said = words?.(error);
+    throw new StepActionRefusal(
+      error instanceof SemanticOperationPolicyDeniedError
+        ? 'permission'
+        : !said && isPassingFault(error)
+          ? 'tryAgain'
+          : 'rule',
+      step,
+      said ? new StepNothingToPost(said) : error,
+    );
+  }
+}
+
+/** LOST-UNIT-1B: charges a step of the list drafted that would stand on an
+ * invoice the list does not issue: nobody would know. */
+function refuseTwoInvoices(
+  steps: readonly CompiledLinkedStep[],
+  drafts: ReadonlyMap<string, StepDraft>,
+  issuing: CompiledLinkedStep,
+): void {
+  const document = drafts.get(issuing.madeBy ?? '');
+  for (const step of steps) {
+    const charged = drafts.get(step.stepId);
+    if (
+      step.acts === 'billTime' &&
+      document?.entityId === step.makes &&
+      charged?.recordIds[0] &&
+      charged.recordIds[0] !== document?.recordIds[0] &&
+      !steps.some(({ madeBy }) => madeBy === step.stepId)
+    )
+      throw new StepActionRefusal(
+        'rule',
+        issuing,
+        new StepNothingToPost(
+          'The charges and the lines of this record would stand on two invoices, and only one is issued here. Issue or remove the draft invoice this record has, then try again.',
+        ),
+      );
+  }
+}
+
+/** LOST-UNIT-1B, rule 9: a lost one leaves at a cost that is known. */
+function refuseUnknownCost(
+  step: CompiledLinkedStep,
+  { columns, rows }: StepFigures,
+): void {
+  const at = columns.indexOf('Coverage');
+  const open = at < 0 ? undefined : rows.find((row) => row[at] !== 'complete');
+  if (open)
+    throw new StepActionRefusal(
+      'rule',
+      step,
+      new StepNothingToPost(
+        `The cost of ${open[0] ?? 'what is lost'} in stock is not fully known (${open[at]!}), so it cannot leave stock at its cost. Enter the missing cost on the receipt it came with, then try again.`,
+      ),
+    );
 }

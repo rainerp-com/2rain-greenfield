@@ -538,6 +538,23 @@ export function continuousCover(
   return { price: winner.price, blocks: blocks.reverse() };
 }
 
+/** When a minimum duration that counts from a window's opening ends. */
+export function durationEnd(
+  calendar: BillingCalendar,
+  day: number,
+  endDay: number | null,
+  monthDays: number,
+  duration: NonNullable<TimeComponent['minimumDuration']>,
+): number {
+  return duration.period === 'hour'
+    ? calendar.day(day) + duration.count * hourMs
+    : calendar.day(
+        endDay === null && duration.period === 'month'
+          ? calendar.monthDay(duration.count)
+          : day + periodDays(duration.period, monthDays) * duration.count,
+      );
+}
+
 /** `endDay` null: a continuous window, which any minimum duration fits. */
 export function durationFloor(
   calendar: BillingCalendar,
@@ -554,14 +571,7 @@ export function durationFloor(
   const duration = component.minimumDuration;
   if (duration) {
     const start = calendar.day(day);
-    const end =
-      duration.period === 'hour'
-        ? start + duration.count * hourMs
-        : calendar.day(
-            endDay === null && duration.period === 'month'
-              ? calendar.monthDay(duration.count)
-              : day + periodDays(duration.period, monthDays) * duration.count,
-          );
+    const end = durationEnd(calendar, day, endDay, monthDays, duration);
     if (endDay !== null && end > calendar.day(endDay))
       throw new Error('Minimum duration exceeds the pricing window');
     const span = [{ start, end }];

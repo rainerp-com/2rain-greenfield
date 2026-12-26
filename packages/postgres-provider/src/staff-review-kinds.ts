@@ -208,8 +208,17 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
-    extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
-    addLinkedStep: ['madeBy'],
+    // LOST-UNIT-1B: an action that asks, and shares a right that is there.
+    extendLifecycle: ['stock', 'cancels', 'waitsFrom', 'asks', 'right'],
+    // ... and what is worked out at the press: a booking, stock and money.
+    addLinkedStep: [
+      'madeBy',
+      'booked',
+      'onDay',
+      'addLine',
+      'whenNothing',
+      'undoes',
+    ],
     declareLineStock: ['beforeApproval'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
@@ -225,7 +234,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addMeasureRevision: ['kind=chart'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
-    addBookingSlotTasks: ['corrections', 'dates'],
+    addBookingSlotTasks: ['corrections', 'dates', 'losses'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.

@@ -5316,7 +5316,10 @@ function validateTransferCommand(
 }
 
 export function documentStockCompanionId(
-  binding: DocumentStockBinding,
+  binding: {
+    readonly block: Pick<DocumentStockBinding['block'], 'engine'>;
+    readonly header: { readonly entityId: string };
+  },
   entity: string,
   source: string,
 ) {

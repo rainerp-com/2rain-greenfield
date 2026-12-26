@@ -30,7 +30,10 @@ import {
   TAX_CODE_PATTERN,
   TAX_KIND_LIMIT,
 } from '../../canonical-model/src/document-tax.js';
-import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import {
+  StepFieldValue,
+  StepLine,
+} from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -331,6 +334,11 @@ const extendLifecycle = z
           from: label,
           to: label,
           cancels: z.literal(true).optional(),
+          /** LOST-UNIT-1B: fields of the record the person fills in for it. */
+          asks: z.array(canonicalId).min(1).max(8).optional(),
+          /** LOST-UNIT-1B: the right it asks, one the record type has already;
+           * absent, it gets one of its own, as every action does. */
+          right: canonicalId.optional(),
         }),
       )
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
@@ -513,6 +521,12 @@ const addLinkedStep = z
      * makes: that step's operation; `link` is then that step's link.
      */
     madeBy: canonicalId.optional(),
+    /** LOST-UNIT-1B: what a step of its kinds acts on, says or fills in. */
+    booked: canonicalId.optional(),
+    onDay: canonicalId.optional(),
+    addLine: StepLine.optional(),
+    undoes: canonicalId.optional(),
+    whenNothing: z.literal('goOn').optional(),
     remove: z.literal(true).optional(),
     /** GREEN-TAG-1: the step (`operation`) opens this record instead of
      * doing a step on a linked one; `remove` with `operation` takes it off. */
@@ -535,6 +549,12 @@ const addLinkedStep = z
           // STEPS-1: a step without a link is one on the record itself.
           (patch.link === undefined || patch.opens === undefined) &&
           (patch.whenRefused === undefined || patch.opens === undefined) &&
+          (patch.opens === undefined ||
+            (patch.booked ??
+              patch.onDay ??
+              patch.addLine ??
+              patch.undoes ??
+              patch.whenNothing) === undefined) &&
           // STEPS-2: a record that a step opens sets no field and posts nothing.
           (patch.setField === undefined || patch.opens === undefined) &&
           (patch.madeBy === undefined || patch.opens === undefined) &&

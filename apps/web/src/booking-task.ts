@@ -35,6 +35,7 @@ import {
   BookingIntervalValue,
   ResourceAvailabilityAnswer,
   type BookingExchange,
+  type BookingLost,
   type BookingRecorded,
   type BookingPauses,
   type LiveBooking,
@@ -82,6 +83,8 @@ export type LiveBookings =
       readonly titles: ReadonlyMap<string, string>;
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
+      /** LOST-UNIT-1B: its bookings that ended because what they had is lost. */
+      readonly lost?: readonly BookingLost[];
       /** HIRE-RIGHT-1: bookings that ended without a hand-over, and the Tasks
        * that may still record one. */
       readonly lapsed?: {
@@ -309,6 +312,7 @@ export async function loadLiveBookings(
       slots: live,
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
+      ...(answer.lost && { lost: answer.lost }),
       ...(lapsed.size && {
         lapsed: {
           slots: lapsed,
