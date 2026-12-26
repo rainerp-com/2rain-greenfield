@@ -93,7 +93,12 @@
         {
           "file": "test/postgres/billing-rhythm-ahead.test.ts",
           "name": "written down late: 90.00 back, also when it is not billed ahead now",
-          "expected": "90"
+          "expected": "that needs a credit"
+        },
+        {
+          "file": "test/postgres/billing-rhythm-ahead.test.ts",
+          "name": "back after 10 days: 240.00 given back, whatever is said since",
+          "expected": "that needs a credit"
         }
       ]
     },

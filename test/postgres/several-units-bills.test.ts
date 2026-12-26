@@ -82,11 +82,7 @@ test('one order, one bill', { timeout: 1_200_000 }, async (t) => {
         );
         const [invoice] = await invoicesOf(y.line);
         assert.equal(
-          await w.issue(
-            INVOICE,
-            invoice!,
-            new Date().toISOString().slice(0, 10),
-          ),
+          await w.issue(INVOICE, invoice!, wall(Date.now()).slice(0, 10)),
           'succeeded',
         );
       },
