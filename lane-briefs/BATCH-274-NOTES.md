@@ -1,3 +1,11 @@
+# NOW (25 December, 18:15 Edmonton), for the session that finishes this batch
+1. The join review is ACCEPT at abbfa803b (origin/claude/review-BATCH-274). Do not change that code without a reason you name.
+2. Merge `origin/packet/BATCH-273` at 17b01ef274 (or its newer head by "BATCH-273"): it holds 271, 272 with every cure, and all of 273. Tried: the only conflict is `.github/workflows/ci.yml`, which is generated: take 273's shard tags, `scripts/pack-postgres-shards.mjs --repack`, then `scripts/regen-shared.mjs`. Read what git merged by itself where both changed the same function: record-follows-host.ts, billed-line-removal.ts, line-stock-hold.ts, open-item-voids.ts, linked-paper.ts, surface-runtime.ts. The ONE lock order of the review (coverage row and bookings, company, draft row) must still hold beside 273's locks.
+3. Crossings with 273 worth one database test each, if none stands: a unit removed whose line is on a draft that MONEY-ASKS-1's void just freed; a linked job that follows (RECORD-FOLLOWS-1) while a declined approval waits; a paper that prints a section's lines after a line was removed; the plan's dates with a part held by TAKEN-LINE-1.
+4. Delete or name in the record the control `ci9-shard-estimate-table-drift` (CI-TIMES-1's review).
+5. Then the quick checks, all: types, the REAL build (`tsc --project tsconfig.build.json --outDir <temp>`), lint, `regen-shared --check`, `validate`, architecture, unit, compiler and integration tests, `test/performance/page-budget.test.ts`, the database snapshot check, `check:demo-release`, `check:app-release`, and every PostgreSQL file of a piece or a crossing.
+6. The record: at most 80 lines, `Status: BUILT (gates green in lane; full CI rides the orchestrator batch)`; last commit "docs(BATCH-274): record BUILT, code final". Push after every step. Do not wait for anybody: nothing else is coming.
+
 # BATCH-274: notes of the orchestrator (binding; read again after each piece)
 
 ## JOIN REVIEW (25 December, 22:30Z): REVISE at 2d55460ef, ONE blocking point (origin/claude/review-BATCH-274, read it whole)
