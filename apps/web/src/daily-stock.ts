@@ -63,7 +63,41 @@ export interface DailyStockGateway {
       readonly itemId: string;
       readonly lot: string;
       readonly expires: string | null;
+      readonly reason?: string;
     },
+  ): Promise<string | null>;
+  /** LOT-EXPIRY-1: the lots a Task brings in that have, or may have, a day. */
+  arriving(
+    view: never,
+    company: string,
+    task: {
+      readonly operationIds: readonly string[];
+      readonly recordId: string;
+      readonly typed: readonly {
+        readonly itemId: string;
+        readonly lot: string;
+      }[];
+    },
+  ): Promise<readonly ArrivingLotView[]>;
+  /** The days of several lots, all or none; in words when none was kept. */
+  setDates(
+    view: never,
+    company: string,
+    lots: readonly {
+      readonly itemId: string;
+      readonly lot: string;
+      readonly expires: string;
+    }[],
+  ): Promise<string | null>;
+  setRule(
+    view: never,
+    company: string,
+    rule: { readonly refuse: boolean; readonly days: number },
+  ): Promise<string | null>;
+  fromFile(
+    view: never,
+    company: string,
+    rows: readonly LotDayRow[],
   ): Promise<string | null>;
   allow(
     view: never,
@@ -79,7 +113,7 @@ export interface DailyStockGateway {
   page(
     view: never,
     company: string,
-    asked: { readonly days: number; readonly itemId: string | null },
+    asked: { readonly days: number | null; readonly itemId: string | null },
   ): Promise<LotExpiryView | 'withheld'>;
   readonly pick: {
     types(view: never, company: string): Promise<readonly PickTypeView[]>;
@@ -95,9 +129,25 @@ export interface DailyStockGateway {
     ): Promise<PickListView>;
   };
 }
+export interface ArrivingLotView {
+  readonly itemId: string;
+  readonly item: string;
+  readonly lot: string;
+  readonly expires: string | null;
+}
+interface LotDayRow {
+  readonly row: number;
+  readonly item: string;
+  readonly lot: string;
+  readonly expires: string;
+}
 interface LotExpiryView {
   readonly today: string;
   readonly mayDate: boolean;
+  readonly rule: { readonly refuse: boolean; readonly days: number };
+  readonly days: number;
+  readonly valueUnread?: true;
+  readonly undated: number;
   readonly lots: readonly {
     readonly itemId: string;
     readonly item: string;
@@ -106,6 +156,8 @@ interface LotExpiryView {
     readonly quantity: string;
     readonly expires: string | null;
     readonly expired: boolean;
+    /** Absent for who may not see costs; null when it is not known. */
+    readonly value?: string | null;
   }[];
   readonly item: {
     readonly id: string;
@@ -116,6 +168,7 @@ interface LotExpiryView {
     readonly dates: readonly {
       readonly lot: string;
       readonly expires: string | null;
+      readonly reason: string | null;
       readonly by: string | null;
       readonly at: string;
     }[];
@@ -180,7 +233,8 @@ interface PageHead {
 }
 export interface LotExpiryShown extends PageHead {
   readonly kind: 'expiry';
-  readonly days: number;
+  /** What was pasted, when it was refused. */
+  readonly pasted: string;
   readonly read: LotExpiryView | 'withheld';
 }
 export interface PickListShown extends PageHead {
@@ -245,6 +299,81 @@ export async function dailyStockPage(
     : pickPage(view, url, context, form, shown, company);
 }
 
+/** Most rows of one paste. */
+const MAXIMUM_PASTED = 500;
+/**
+ * LOT-EXPIRY-1: rows "item, lot, day" from a spreadsheet, between tabs, or
+ * else semicolons, or else commas. Nothing is guessed: a heading, a missing
+ * cell or a day written another way is named by its row.
+ */
+export function readLotDays(
+  text: string,
+): { readonly rows: readonly LotDayRow[] } | { readonly problem: string } {
+  const lines = text
+    .split(/\r\n|\r|\n/u)
+    .map((line, index) => ({ line, row: index + 1 }))
+    .filter(({ line }) => line.trim());
+  if (!lines.length)
+    return { problem: 'Paste at least one row. Nothing was changed.' };
+  if (lines.length > MAXIMUM_PASTED)
+    return {
+      problem: `Paste at most ${String(MAXIMUM_PASTED)} rows at a time. Nothing was changed.`,
+    };
+  const rows: LotDayRow[] = [];
+  for (const { line, row } of lines) {
+    const between = ['\t', ';', ','].find((mark) => line.includes(mark));
+    const cells = between
+      ? line.split(between).map((cell) => cell.trim())
+      : [line.trim()];
+    const [item, lot, expires] = cells;
+    if (cells.length !== 3 || !item || !lot || !expires)
+      return {
+        problem: `Row ${String(row)} is not three cells: item, lot, day. Nothing was changed.`,
+      };
+    if (!realDay(expires))
+      return {
+        problem: `Row ${String(row)}: “${expires}” is not a day such as 2027-01-31. Leave out a heading. Nothing was changed.`,
+      };
+    rows.push({ row, item, lot, expires });
+  }
+  return { rows };
+}
+
+/** The box beside an arriving lot, named by the lot itself. */
+export const arrivalDayName = (lot: {
+  readonly itemId: string;
+  readonly lot: string;
+}) => `${ARRIVAL_DAY}${lot.itemId}~${lot.lot}`;
+export const ARRIVAL_DAY = 'lotDay~';
+/**
+ * The days typed beside arriving lots. A lot that got a day since the page was
+ * shown is sent along all the same: the database says when the two differ.
+ */
+export function typedLotDays(
+  lots: readonly ArrivingLotView[],
+  form: Form,
+):
+  | {
+      readonly days: readonly {
+        readonly itemId: string;
+        readonly lot: string;
+        readonly expires: string;
+      }[];
+    }
+  | { readonly problem: string } {
+  const days = [];
+  for (const { itemId, lot } of lots) {
+    const typed = (form[arrivalDayName({ itemId, lot })] ?? '').trim();
+    if (!typed) continue;
+    if (!realDay(typed))
+      return {
+        problem: `“${typed}” is not a day lot ${lot} can be good to. Nothing was done.`,
+      };
+    days.push({ itemId, lot, expires: typed });
+  }
+  return { days };
+}
+
 async function expiryPage(
   view: never,
   url: URL,
@@ -257,8 +386,25 @@ async function expiryPage(
   const askedItem = url.searchParams.get('item');
   const itemId = askedItem && UUID.test(askedItem) ? askedItem : null;
   let problem: string | null = null;
-  if (form) {
-    if (!itemId) return { kind: 'absent' };
+  if (form && !itemId) {
+    if (form.act === 'rule')
+      problem = !/^\d{1,4}$/u.test(form.soonDays ?? '')
+        ? 'Enter a number of days from 1 to 3650. Nothing was changed.'
+        : form.expired !== 'ask' && form.expired !== 'refuse'
+          ? 'Choose what happens with an expired lot. Nothing was changed.'
+          : await gateway.setRule(view, company, {
+              refuse: form.expired === 'refuse',
+              days: Number(form.soonDays),
+            });
+    else if (form.act === 'file') {
+      const read = readLotDays(form.rows ?? '');
+      problem =
+        'problem' in read
+          ? read.problem
+          : await gateway.fromFile(view, company, read.rows);
+    } else return { kind: 'absent' };
+    if (problem === null) return { kind: 'go', to: lotExpiryHref(company) };
+  } else if (form && itemId) {
     const { act } = form;
     const at = { company, itemId, lot: form.lot ?? '' };
     if (act === 'on' || act === 'off')
@@ -275,6 +421,7 @@ async function expiryPage(
           : await gateway.setDate(view, {
               ...at,
               expires: form.expires || null,
+              reason: form.reason ?? '',
             });
     else if (act === 'allow')
       problem = !/^\d{1,18}(?:\.\d{1,9})?$/u.test(form.quantity ?? '')
@@ -292,7 +439,7 @@ async function expiryPage(
       return { kind: 'go', to: lotExpiryHref(company, itemId) };
   }
   const typed = url.searchParams.get('days') ?? '';
-  const days = /^\d{1,4}$/u.test(typed) ? Number(typed) : 30;
+  const days = /^\d{1,4}$/u.test(typed) ? Number(typed) : null;
   const read = await gateway.page(view, company, { days, itemId });
   return {
     kind: 'expiry',
@@ -302,7 +449,7 @@ async function expiryPage(
     company,
     owner: shown.owner,
     problem,
-    days,
+    pasted: problem !== null && form?.act === 'file' ? (form.rows ?? '') : '',
     read,
   };
 }

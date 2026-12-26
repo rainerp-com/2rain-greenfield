@@ -264,14 +264,15 @@ export async function anotherShop(w: W) {
   assert.deepEqual(await together(w, id), ['0.00', '120.00', '120.00']);
   assert.equal((await margin(w, id))[2], '0.00');
 }
-/** S33: billed at 110.00, cheaper than the 120.00 ordered. */
+/** S33: billed at 110.00, cheaper than the 120.00 ordered. The bill names no
+ * quantity, so the other 10.00 is still to come (ORDERED-PARTS-1). */
 export async function cheaperShop(w: W) {
   const { id, ordered, line } = await orderedOut(w, 'S33 cheaper');
   await w.outside(id, '110', ordered);
-  assert.deepEqual(await together(w, id), ['110.00', '0.00', '110.00']);
+  assert.deepEqual(await together(w, id), ['110.00', '10.00', '120.00']);
   assert.match(
     await w.recordPage(JOB, id),
-    /ordered 120\.00, billed 110\.00 CAD, 10\.00 less\./u,
+    /ordered 120\.00, billed 110\.00 CAD\. The other 10\.00 still counts as ordered\./u,
   );
   // Not billed to the customer yet: the cost is put right, the price stays,
   // and the line says what it would be.

@@ -164,12 +164,13 @@ export function postingRuleRefusalMessage(
     case 'ledger.unknownCurrency':
       return 'The currency is not one the books know.';
     // POSTING-RULES-3 (review M-1): the two guards a reverse step meets
-    // beside the kernel (0199/0211, 0191/0206/0211/0212). Neither names the
-    // deposit or the asset: the person reversing may not see the books.
+    // beside the kernel (0199/0211, 0344). Neither names the deposit; the
+    // asset's number stands there only for who may read the register.
     case 'bank.receiptDeposited':
       return "This record's money is in a bank deposit. Void the deposit first, then take this step.";
     case 'fixedAsset.sourceCapitalized':
-      return "This record's cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.";
+    case 'fixedAsset.sourceDisposed':
+      return detail;
     case 'postingRule.linkedStep':
       return "A linked step may not take a posting rule's post or reverse step, or move a record into or out of the rule's posted state: the posting would be skipped.";
     case 'ledger.oneEntryPerTransaction':

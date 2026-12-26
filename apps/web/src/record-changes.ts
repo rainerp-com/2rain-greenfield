@@ -102,6 +102,7 @@ export function changeWords(
   view: RequestRuntimeView,
   found: RecordChanges,
   show: ShowValue,
+  typeLabel: (entityId: string) => string = () => '',
 ): ChangeWords {
   const when = (at: string) =>
     displayInstant(at, found.zone) + (found.zone === 'UTC' ? ' UTC' : '');
@@ -137,6 +138,27 @@ export function changeWords(
           on ? `${on}: ${what.label}` : what.label,
           say(what.from, what.fromValues),
           say(what.to, what.toValues),
+        ] as const,
+      };
+    }
+    // LOST-UNIT-2: a loss, or that it is taken back: what was said with it,
+    // and each record it made or moved, by the name this person may read.
+    if (what.kind === 'press') {
+      const told = what.told.map(
+        ({ fieldId, label, value }) =>
+          ` ${label}: ${valueWords(show, view, change, fieldId, value, what.values, undefined)}.`,
+      );
+      const made = what.made.map(({ entityId, name }) =>
+        [typeLabel(entityId), name].filter(Boolean).join(': '),
+      );
+      return {
+        at: change.at,
+        cells: [
+          at,
+          who,
+          `${what.label}.${told.join('')}${made.length ? ` Done with it: ${made.join('; ')}.` : ''}`,
+          '',
+          '',
         ] as const,
       };
     }

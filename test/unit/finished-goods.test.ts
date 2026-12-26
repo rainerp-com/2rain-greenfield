@@ -30,6 +30,7 @@ import {
   staffLineReferenceTargets,
 } from '../../packages/customization/src/index.js';
 import { publishedPostingRoles } from '../../packages/customization/src/published-posting-requirements.js';
+import { allMigrations } from '../helpers/last-function-text.js';
 import { finishBase, finishDesign, IDS } from '../helpers/finish-designs.js';
 import {
   entity,
@@ -345,9 +346,8 @@ test('MAKE-STOCK-1: a cost after the last finish is named on the record', () => 
   ]);
 });
 
-test('MAKE-STOCK-1: every refusal of the ledger has its words', async () => {
-  const { readFileSync } = await import('node:fs');
-  const sql = readFileSync('db/migrations/0288_stock_finish.sql', 'utf8');
+test('MAKE-STOCK-1: every refusal of the ledger has its words', () => {
+  const sql = allMigrations();
   const codes = new Set(
     [...sql.matchAll(/stockFinish\.([A-Za-z]+)/gu)].map((m) => m[1]!),
   );

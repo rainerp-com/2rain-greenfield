@@ -2,10 +2,14 @@
  * BILL-TAKEN-1: an order billed by what was taken, with a credit note of its
  * bills that names a quantity, for the two credit test files.
  */
+import assert from 'node:assert/strict';
+
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
+  applyCustomizationPatches,
   deriveLineStockIds,
   draftSettlement,
+  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { withPartReturns } from './part-return-design.js';
 import {
@@ -30,6 +34,11 @@ export async function withCreditedBills(
   run: (company: ReturnType<typeof credited>) => Promise<void>,
   /** Rules the owner adds afterwards, or how one is drafted. */
   rules: readonly unknown[] = [],
+  /** PRICES-HOME-1: the same company on another application, and more. */
+  on?: {
+    readonly authored: Record<string, unknown>;
+    readonly more: readonly CustomizationPatch[];
+  },
 ): Promise<void> {
   const { authored: billed } = recorded([], takenOrderChange());
   let at = recorded(
@@ -48,6 +57,16 @@ export async function withCreditedBills(
         ? (rule as (authored: unknown) => unknown)(at.authored)
         : rule,
     );
+  if (on) {
+    const moved = applyCustomizationPatches(
+      on.authored,
+      [...at.patches, ...on.more],
+      undefined,
+      true,
+    );
+    assert.ok(moved.status === 'applied', JSON.stringify(moved).slice(0, 900));
+    at = { ...at, authored: moved.authored };
+  }
   const design = withPartReturns(
     at.authored as Record<string, unknown>,
     `${NS}entity.${ORDER}_lines`,

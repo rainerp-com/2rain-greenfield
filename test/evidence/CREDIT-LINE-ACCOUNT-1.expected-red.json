@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "CREDIT-LINE-ACCOUNT-1",
+  "entries": [
+    {
+      "name": "cla-each-line-its-own-account",
+      "claim": "Each credited line lowers the account its own line was billed to, not the one account of the credit's rule.",
+      "file": "db/migrations/0338_credit_line_accounts.sql",
+      "original": "coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')",
+      "replacement": "l->>'role'",
+      "test": {
+        "files": ["test/postgres/credit-line-accounts.test.ts"],
+        "namePattern": "a credit lowers the account each of its lines was billed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-line-accounts.test.ts",
+          "name": "a credit lowers the account each of its lines was billed to",
+          "expected": "a credit did not lower the accounts its lines were billed to"
+        }
+      ]
+    },
+    {
+      "name": "cla-entry-has-the-last-word",
+      "claim": "What a line says is believed only where the invoice's entry bears it out to the cent.",
+      "file": "db/migrations/0338_credit_line_accounts.sql",
+      "original": "IF ours IS DISTINCT FROM books THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/credit-line-accounts.test.ts"],
+        "namePattern": "a credit lowers the account each of its lines was billed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-line-accounts.test.ts",
+          "name": "a credit lowers the account each of its lines was billed to",
+          "expected": "a credit believed a line its entry does not bear out"
+        }
+      ]
+    },
+    {
+      "name": "cla-marks-as-issued",
+      "claim": "A credit lowers the shop, department or place its invoice was booked for, also after the owner took that kind back.",
+      "file": "db/migrations/0338_credit_line_accounts.sql",
+      "original": "links := issued#>'{counterRole,dimensionLinks}';",
+      "replacement": "links := invoice->'dimensionLinks';",
+      "test": {
+        "files": ["test/postgres/result-marks-taken-back.test.ts"],
+        "namePattern": "the owner takes “Result by: Shop” back: a credit still lowers the shop of its invoice"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-taken-back.test.ts",
+          "name": "the owner takes “Result by: Shop” back: a credit still lowers the shop of its invoice",
+          "expected": "a credit left the income on the shop it was booked for"
+        }
+      ]
+    },
+    {
+      "name": "cla-asset-line-refused",
+      "claim": "A credit never lowers a fixed asset's account beside the asset register, which keeps and writes down the full cost.",
+      "file": "db/migrations/0338_credit_line_accounts.sql",
+      "original": "WHERE lines#>>ARRAY[l.value, 'role'] = 'northstar.ledger:role.fixed_asset')",
+      "replacement": "WHERE false)",
+      "test": {
+        "files": ["test/postgres/credit-line-accounts.test.ts"],
+        "namePattern": "a credit lowers the account each of its lines was billed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-line-accounts.test.ts",
+          "name": "a credit lowers the account each of its lines was billed to",
+          "expected": "a credit took a fixed asset off its account"
+        }
+      ]
+    }
+  ]
+}

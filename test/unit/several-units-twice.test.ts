@@ -381,20 +381,26 @@ test('a renewed charge goes on from the line of its own unit', () => {
   assert.equal(chargeGoesOnFrom(now, ['a', 'b'], [a, b]), undefined);
 });
 
-test('no step of another press removes a line, agrees a price or generates charges', () => {
+test('no step of another press agrees a price; the one that generates charges takes their coverage with the keys', () => {
   // Such a step would hold records before it takes the coverage rows, which
-  // Generate takes first: it has to take them in `lockStepKeys`.
+  // Generate takes first: `billTime` has them taken in `lockStepKeys`, and in
+  // `lockFollows` (LOST-UNIT-2; `lost-of-several-locks` on PostgreSQL).
   assert.deepEqual(Object.keys(STEP_CATALOG).sort(), [
+    'addLine',
     'billLines',
+    'billTime',
     'clockIn',
     'clockOut',
+    'endLost',
     'handOver',
     'issueBill',
     'makeRecord',
     'makeSlip',
     'move',
+    'moveBooked',
     'return',
     'setField',
+    'takeBack',
     'takeStock',
   ]);
 });

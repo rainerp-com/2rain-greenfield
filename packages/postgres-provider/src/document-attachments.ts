@@ -75,6 +75,7 @@ import {
   type CompanyDocumentBrandResolver,
 } from './document-company-brand.js';
 import { renderDocumentPdf } from './document-pdf.js';
+import { lotDaysOfLines } from './lot-lines.js';
 import {
   printsTax,
   readPrintedTax,
@@ -852,6 +853,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
           preview,
           deadline.signal,
           () => openItems().definition,
+          (...lines) =>
+            lotDaysOfLines(
+              this.pool,
+              view,
+              storage,
+              target.companyId,
+              ...lines,
+            ),
         ),
         brand: await this.companyBrand.resolve(view, target.companyId, context),
       }),

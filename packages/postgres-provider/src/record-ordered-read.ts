@@ -7,13 +7,19 @@
  * bills is told nothing: a part would read as the whole. Anything refused,
  * withheld or incomplete answers `withheld`, never 0. It writes nothing.
  */
-import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
-  type BoundOrderedCost,
+  decimalUnits,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
+import {
   type BilledLine,
+  type BilledPart,
+  type BoundOrderedCost,
+  type CountedIn,
   type OrderedCostLine,
   orderedCostsFor,
   type RecordOrdered,
+  stillOrdered,
 } from '../../canonical-model/src/ordered-cost.js';
 import {
   requireSharedListResult,
@@ -24,6 +30,7 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
@@ -40,6 +47,8 @@ interface RecordKey {
   readonly entityId: string;
   readonly recordId: string;
 }
+type Once = (key: RecordKey) => Promise<SemanticRecordDto>;
+type Credit = NonNullable<BoundOrderedCost['credits']>[number];
 /** More ordered lines, or lines of the record, are said to be too many. */
 export const MAXIMUM_ORDERED_LINES = 100;
 const SCALE = 2;
@@ -93,8 +102,8 @@ export function recordOrderedRead(queries: Queries) {
     if (read.listCoverage.hasMore) throw new TooMany();
     return read.records;
   };
-  /** One record with the records these links of it name. */
-  const read = async (
+  /** One record with the records at most so many links of it name. */
+  const readSome = async (
     view: RequestRuntimeView,
     company: string,
     { entityId, recordId }: RecordKey,
@@ -127,6 +136,38 @@ export function recordOrderedRead(queries: Queries) {
       ? row
       : unavailable();
   };
+  /** ORDERED-PARTS-1: the same for any number of links, asked in groups. */
+  const read = async (
+    view: RequestRuntimeView,
+    company: string,
+    key: RecordKey,
+    links: readonly string[] = [],
+  ): Promise<SemanticRecordDto> => {
+    const first = await readSome(
+      view,
+      company,
+      key,
+      links.slice(0, MAXIMUM_RELATION_TARGETS),
+    );
+    let { relationLabels } = first;
+    for (
+      let at = MAXIMUM_RELATION_TARGETS;
+      at < links.length;
+      at += MAXIMUM_RELATION_TARGETS
+    )
+      relationLabels = {
+        ...relationLabels,
+        ...(
+          await readSome(
+            view,
+            company,
+            key,
+            links.slice(at, at + MAXIMUM_RELATION_TARGETS),
+          )
+        ).relationLabels,
+      };
+    return relationLabels ? { ...first, relationLabels } : first;
+  };
   const target = (row: SemanticRecordDto, relationId: string) =>
     row.relationLabels?.[relationId]?.recordId ?? null;
   const name = (row: SemanticRecordDto, fieldId: string | undefined) =>
@@ -145,7 +186,10 @@ export function recordOrderedRead(queries: Queries) {
         ...(bound.recordLine ? [bound.recordLine.entityId] : []),
         bound.orderEntityId,
         bound.lineEntityId,
-        ...bound.bills.flatMap((bill) => [bill.entityId, bill.lineEntityId]),
+        ...[...bound.bills, ...(bound.credits ?? [])].flatMap((paper) => [
+          paper.entityId,
+          paper.lineEntityId,
+        ]),
       ]),
     );
     for (const entityId of types)
@@ -169,7 +213,54 @@ export function recordOrderedRead(queries: Queries) {
     return true;
   };
 
-  /** What standing bills say of one ordered line. */
+  /** The quantity of a line in this unit; null: it says none in it. */
+  const quantityIn = (
+    row: SemanticRecordDto,
+    counted: CountedIn | undefined,
+    unit: string | null,
+  ): bigint | null => {
+    const value = counted && cell(row, counted.fieldId);
+    const own = counted && cell(row, counted.unitFieldId)?.trim();
+    return value && own && own === unit ? decimalUnits(value) : null;
+  };
+
+  /** One line of a paper with the paper; null: that is not issued, or void. */
+  const standing = async (
+    view: RequestRuntimeView,
+    company: string,
+    paper: BoundOrderedCost['bills'][number] | Credit,
+    recordId: string,
+    links: readonly string[],
+    /** Lines share their paper: it is read once for the page. */
+    once: Once,
+  ) => {
+    const line = await read(
+      view,
+      company,
+      { entityId: paper.lineEntityId, recordId },
+      [paper.parentRelationId, paper.costRelationId, ...links],
+    );
+    const header = await once({
+      entityId: paper.entityId,
+      recordId: target(line, paper.parentRelationId) ?? unavailable(),
+    });
+    return paper.notStanding.includes(
+      cell(header, paper.stateFieldId) ?? unavailable(),
+    )
+      ? null
+      : {
+          line,
+          currency: cell(header, paper.currencyFieldId) ?? unavailable(),
+          amount: decimalUnits(
+            cell(line, paper.amountFieldId) ?? unavailable(),
+          ),
+          /** The first of these links that is set: a line stands for one. */
+          names: links.map((link) => target(line, link)).find(Boolean) ?? null,
+          forRecord: target(line, paper.costRelationId),
+        };
+  };
+
+  /** What standing bills, less their credits, say of one ordered line. */
   const billsFor = async (
     view: RequestRuntimeView,
     company: string,
@@ -177,15 +268,20 @@ export function recordOrderedRead(queries: Queries) {
     lineId: string,
     record: RecordKey,
     currency: string,
+    unit: string | null,
+    /** Credit lines that give nothing back, over the whole page. */
+    aside: Set<string>,
+    once: Once,
   ) => {
-    let units = 0n;
-    let here = false;
+    const parts: BilledPart[] = [];
+    let credited = 0n;
     let elsewhere = false;
     let otherCurrency = false;
+    let priceOnly = false;
     for (const bill of bound.bills) {
       const seen = new Set<string>();
       for (const relationId of bill.orderRelationIds)
-        for (const row of await naming(
+        for (const { recordId } of await naming(
           view,
           company,
           bill.lineEntityId,
@@ -193,39 +289,103 @@ export function recordOrderedRead(queries: Queries) {
           relationId,
           lineId,
         )) {
-          if (seen.has(row.recordId)) continue;
-          seen.add(row.recordId);
-          const line = await read(
+          if (seen.has(recordId)) continue;
+          seen.add(recordId);
+          const billed = await standing(
             view,
             company,
-            { entityId: bill.lineEntityId, recordId: row.recordId },
-            [bill.parentRelationId, bill.costRelationId],
+            bill,
+            recordId,
+            bill.orderRelationIds,
+            once,
           );
-          const header = await read(view, company, {
-            entityId: bill.entityId,
-            recordId: target(line, bill.parentRelationId) ?? unavailable(),
-          });
-          if (
-            bill.notStanding.includes(
-              cell(header, bill.stateFieldId) ?? unavailable(),
-            )
-          )
-            continue;
-          if (target(line, bill.costRelationId) !== record.recordId) {
+          if (!billed || billed.names !== lineId) continue;
+          if (billed.forRecord !== record.recordId) {
             elsewhere = true;
             continue;
           }
-          here = true;
-          // Another currency takes its place too; it is not compared.
-          if (cell(header, bill.currencyFieldId) !== currency)
-            otherCurrency = true;
-          else
-            units += decimalUnits(
-              cell(line, bill.amountFieldId) ?? unavailable(),
-            );
+          let { amount } = billed;
+          let quantity = quantityIn(billed.line, bill.quantity, unit);
+          const back = new Set<string>();
+          for (const credit of bound.credits ?? []) {
+            const links = credit.billRelations
+              .filter((link) => link.lineEntityId === bill.lineEntityId)
+              .map((link) => link.relationId);
+            for (const link of links)
+              for (const row of await naming(
+                view,
+                company,
+                credit.lineEntityId,
+                'referenceScope',
+                link,
+                recordId,
+              )) {
+                if (back.has(row.recordId)) continue;
+                back.add(row.recordId);
+                const given = await standing(
+                  view,
+                  company,
+                  credit,
+                  row.recordId,
+                  credit.billRelations.map((one) => one.relationId),
+                  once,
+                );
+                if (!given || given.names !== recordId) continue;
+                if (
+                  given.forRecord !== record.recordId ||
+                  given.currency !== billed.currency
+                ) {
+                  aside.add(row.recordId);
+                  continue;
+                }
+                amount -= given.amount;
+                if (billed.currency === currency) credited += given.amount;
+                // A credit that says no quantity in this unit is for the
+                // price: nothing came back, so nothing is ordered again.
+                const less = quantityIn(given.line, credit.quantity, unit);
+                if (less === null) priceOnly = true;
+                else if (quantity !== null) quantity -= less;
+              }
+          }
+          // Another currency takes its place too, while anything of it stands;
+          // the two are not compared.
+          if (billed.currency === currency) parts.push({ amount, quantity });
+          else if (amount !== 0n) otherCurrency = true;
         }
     }
-    return { here, elsewhere, otherCurrency, units };
+    return { parts, credited, elsewhere, otherCurrency, priceOnly };
+  };
+
+  /** Standing credit lines for the record that name no line of a bill. */
+  const looseCredits = async (
+    view: RequestRuntimeView,
+    company: string,
+    credits: readonly Credit[],
+    record: RecordKey,
+    aside: Set<string>,
+    once: Once,
+  ) => {
+    for (const credit of credits) {
+      const rows = await naming(
+        view,
+        company,
+        credit.lineEntityId,
+        'referenceScope',
+        credit.costRelationId,
+        record.recordId,
+      );
+      await inBatches(rows, async ({ recordId }) => {
+        const given = await standing(
+          view,
+          company,
+          credit,
+          recordId,
+          credit.billRelations.map((one) => one.relationId),
+          once,
+        );
+        if (given?.names === null) aside.add(recordId);
+      });
+    }
   };
 
   return async (
@@ -246,11 +406,13 @@ export function recordOrderedRead(queries: Queries) {
       let stocked = 0;
       let withoutAmount = 0;
       let billedElsewhere = 0;
+      const aside = new Set<string>();
+      const stages = new Map<string, Set<string>>();
       // One line may name the record by two links: it is ordered once.
       const counted = new Set<string>();
-      // Lines share their order and their item: each is read once.
+      // Lines share their order, their item and their bill: each is read once.
       const reads = new Map<string, Promise<SemanticRecordDto>>();
-      const once = (key: RecordKey) => {
+      const once: Once = (key) => {
         const known = reads.get(key.recordId) ?? read(view, company, key);
         reads.set(key.recordId, known);
         return known;
@@ -319,6 +481,10 @@ export function recordOrderedRead(queries: Queries) {
           const amount = cell(line, bound.amountFieldId);
           if (amount === null) return 'withoutAmount' as const;
           const currency = cell(order, bound.currencyFieldId) ?? unavailable();
+          const unit =
+            (bound.quantity &&
+              cell(line, bound.quantity.unitFieldId)?.trim()) ||
+            null;
           const bills = await billsFor(
             view,
             company,
@@ -326,16 +492,26 @@ export function recordOrderedRead(queries: Queries) {
             row.recordId,
             record,
             currency,
+            unit,
+            aside,
+            once,
           );
+          const whole = decimalUnits(amount);
           return {
             ...bills,
+            ...stillOrdered(
+              whole,
+              quantityIn(line, bound.quantity, unit),
+              bills.parts,
+            ),
+            unit,
             line: {
               orderEntityId: bound.orderEntityId,
               orderId: order.recordId,
               order: name(order, bound.orderNameFieldId) ?? 'Order',
               line: name(line, bound.lineNameFieldId),
               currency,
-              amount: money(decimalUnits(amount), SCALE),
+              amount: money(whole, SCALE),
             },
           };
         });
@@ -343,23 +519,57 @@ export function recordOrderedRead(queries: Queries) {
           if (fact === null) continue;
           if (fact === 'stocked') stocked += 1;
           else if (fact === 'withoutAmount') withoutAmount += 1;
-          else if (fact.here)
-            billed.push({
-              ...fact.line,
-              billed: money(fact.units, SCALE),
-              ...(fact.otherCurrency && { otherCurrency: true as const }),
-            });
           else {
+            // A bill in another currency takes the whole line's place.
+            const rest = fact.otherCurrency ? 0n : fact.rest;
+            const named = fact.otherCurrency || fact.parts.length > 0;
+            if (named)
+              billed.push({
+                ...fact.line,
+                billed: money(fact.billed, SCALE),
+                rest: money(rest, SCALE),
+                ...(fact.credited && {
+                  credited: money(fact.credited, SCALE),
+                }),
+                ...(fact.counted && {
+                  counted: {
+                    ordered: unitsDecimal(fact.counted.ordered),
+                    billed: unitsDecimal(fact.counted.billed),
+                    unit: fact.unit!,
+                    ...(fact.priceOnly && { priceOnly: true as const }),
+                  },
+                }),
+                ...(fact.otherCurrency && { otherCurrency: true as const }),
+              });
+            if (named && rest === 0n) continue;
             if (fact.elsewhere) billedElsewhere += 1;
-            lines.push(fact.line);
-            totals.set(
-              fact.line.currency,
-              (totals.get(fact.line.currency) ?? 0n) +
-                decimalUnits(fact.line.amount),
+            lines.push({ ...fact.line, amount: money(rest, SCALE) });
+            const { orderEntityId, currency } = fact.line;
+            totals.set(currency, (totals.get(currency) ?? 0n) + rest);
+            stages.set(
+              orderEntityId,
+              new Set([
+                ...(stages.get(orderEntityId) ?? []),
+                ...bound.stateIds,
+              ]),
             );
           }
         }
       }
+      const credits = new Map(
+        bounds.flatMap((bound) =>
+          (bound.credits ?? []).map((credit) => [credit.entityId, credit]),
+        ),
+      );
+      if (lines.length || billed.length)
+        await looseCredits(
+          view,
+          company,
+          [...credits.values()],
+          record,
+          aside,
+          once,
+        );
       return {
         status: 'ready',
         totals: [...totals]
@@ -373,6 +583,11 @@ export function recordOrderedRead(queries: Queries) {
         stocked,
         withoutAmount,
         billedElsewhere,
+        creditsAside: aside.size,
+        stages: [...stages].map(([orderEntityId, ids]) => ({
+          orderEntityId,
+          stateIds: [...ids],
+        })),
       };
     } catch (error) {
       return { status: error instanceof TooMany ? 'tooMany' : 'withheld' };

@@ -1,0 +1,7 @@
+{
+  "packet": "JOB-GAPS-276",
+  "rationale": {
+    "unobserved": "JOB-GAPS-276's optional fill key amounts (amounts copied with filled lines where both sides have the same currency) and the condition kind hasLine of a move are not authored by a shipped release; absent stays absent, so every recorded definition keeps its bytes. They are set only by the declareLineFill and guardMove members; test/postgres/job-gaps-276.test.ts fills lines in the same and in another currency and by a person who may not see the amount, and presses an action with and without a line, and test/unit/job-gaps-276.test.ts proves that form and assistant draft the same members and that what cannot be asked is refused before publish."
+  },
+  "obligationKinds": ["authoredLanguage:$.lineFills[].amounts.$presence"]
+}

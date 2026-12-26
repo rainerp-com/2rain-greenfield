@@ -34,26 +34,44 @@ import {
 } from './fulfillment.js';
 import { lineStockMachines } from './line-stock-guard.js';
 import { readActionTarget } from './linked-step-runner.js';
+import { actionLineIds } from './record-writer-transaction.js';
 
 const NOTHING = 'nothing drafted';
+/** A line the list itself added has a new ID at every press. */
 const digestOf = (value: unknown) =>
   createHash('sha256')
-    .update(canonicalize(value as never))
+    .update(
+      actionLineIds().reduce(
+        (text, id, at) => text.replaceAll(id, `line ${String(at)}`),
+        canonicalize(value as never),
+      ),
+    )
     .digest('hex');
 
 const GenerationsSchema =
   documentGenerationSchemas(CanonicalIdSchema).documentGenerations;
 
 /** The record type an action drafts, and the header fields it copies into it. */
-function draftedType(
+export function draftedType(
   view: RequestRuntimeView,
   kind: StepActionKind,
   operationId: string,
+  makes?: string,
 ): { readonly entityId: string; readonly header: readonly string[] } | null {
   if (kind === 'clockIn' || kind === 'clockOut' || kind === 'setField')
     return null;
   const catalog = view.projections.operation.payload;
   if (stepPosts(kind)) return null;
+  // LOST-UNIT-1B: what these wrote is told and bound by `pressStep` itself.
+  if (
+    kind === 'endLost' ||
+    kind === 'moveBooked' ||
+    kind === 'addLine' ||
+    kind === 'takeBack'
+  )
+    return null;
+  if (kind === 'billTime')
+    return makes ? { entityId: makes, header: [] } : null;
   if (kind === 'makeSlip') {
     const take = parsePinnedOperationCatalog(catalog).find(
       (op) => op.operationId === operationId,
@@ -91,7 +109,9 @@ async function draftedRecords(
     ?.raised;
   if (Array.isArray(raised)) return raised.map(String);
   const receipts = await client.query<{ made: string | null }>(
-    `SELECT coalesce(mutation_result->>'slipId',mutation_result->>'documentId',mutation_result->>'recordId') AS made
+    // Generate charges with nothing due names the record and no document.
+    `SELECT CASE WHEN mutation_result ? 'documentId' THEN mutation_result->>'documentId'
+              ELSE coalesce(mutation_result->>'slipId',mutation_result->>'recordId') END AS made
        FROM platform.semantic_operation_receipts
       WHERE (tenant_id,environment_id,idempotency_key)=($1,$2,$3)`,
     [view.tenantId, view.environmentId, requestKey],
@@ -155,6 +175,8 @@ export async function readStepDraft(
     readonly result: SemanticOperationResultEnvelope;
     readonly posted?: string | undefined;
     readonly entityId: string;
+    /** LOST-UNIT-1B: the invoice type Generate charges drafts. */
+    readonly makes?: string | undefined;
   },
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
 ): Promise<StepDraft> {
@@ -179,7 +201,7 @@ export async function readStepDraft(
   const { posted } = request;
   const type = posted
     ? { entityId: request.entityId, header: 'all' as const }
-    : draftedType(view, request.kind, request.operationId);
+    : draftedType(view, request.kind, request.operationId, request.makes);
   const recordIds = posted
     ? [posted]
     : type

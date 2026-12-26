@@ -23,6 +23,7 @@ import {
   postingRelease,
 } from '../helpers/step-posting-fixture.js';
 import { stepPostingWorld } from '../helpers/step-posting-world.js';
+import { pageText } from '../helpers/visible-text.js';
 
 test('a list issues into the books, or does nothing', async (t) => {
   const [posting, tax] = docgenBillPosting();
@@ -290,11 +291,7 @@ test('a list issues into the books, or does nothing', async (t) => {
     async () => {
       const { id } = await newOrder('B5', [['1', '20']], parts);
       const shown = await s.page(id);
-      const text = (html: string) =>
-        html
-          .replace(/<(script|style)[^>]*>.*?<\/\1>/gsu, '')
-          .replace(/<[^>]+>/gu, ' ')
-          .replace(/\s+/gu, ' ');
+      const text = pageText;
       const dir = process.env.STEP_PAGES;
       const keep = (name: string, html: string) =>
         dir ? writeFileSync(`${dir}/${name}.html`, html) : undefined;

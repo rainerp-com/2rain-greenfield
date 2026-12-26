@@ -74,8 +74,14 @@ test('a refused reversal is told in plain words, never by the name of the refusa
   );
   assert.match(
     told('ledger.reversalDeferred: P0001 fixedAsset.sourceCapitalized: x'),
-    /Withdraw or dispose of that asset first/u,
+    /Withdraw that asset first/u,
   );
+  // ASSET-VOID-GUARD-1: a stored reason may be cut short, so its words are fixed.
+  const gone = told(
+    'ledger.reversalDeferred: P0001 fixedAsset.sourceDisposed: The cost',
+  );
+  assert.match(gone, /sold or scrapped.*bookkeeper/u);
+  assert.doesNotMatch(gone, /[Ww]ithdraw/u);
   assert.match(told('ledger.reversalDeferred: 40P01 deadlock'), /busy/u);
   for (const reason of [
     'ledger.closedBooks',

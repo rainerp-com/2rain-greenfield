@@ -102,6 +102,10 @@ import {
 import type { TrustedRequestContext } from './request-context.js';
 import { calculatedDisplaysForQuery } from './calculated-display.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
+import {
+  ITEM_COST_RESULT,
+  ownCostReads,
+} from '../../canonical-model/src/item-costs.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   ownRecordsFor,
@@ -2278,6 +2282,14 @@ export class SemanticQueryGateway {
       definition.readModel?.capability.targetId === WORK_LOG_READ_CAPABILITY
     )
       await authorizeDependentReads(definition.readModel.queries);
+    // COST-HOME-1: what items cost is told to who may read every document that
+    // says so. The reader never lists an owner's own ones, so they are asked here.
+    if (
+      definition.queryType !== 'aggregate' &&
+      definition.readModel &&
+      Object.hasOwn(definition.readModel.resultFields, ITEM_COST_RESULT)
+    )
+      await authorizeDependentReads(ownCostReads(definition.readModel.queries));
     const rollups =
       definition.queryType === 'get'
         ? await authorizeRollups(

@@ -79,7 +79,7 @@
     {
       "name": "mark-credit-follows-the-books",
       "claim": "A credit of an invoice line goes back to the shop the invoice was booked for, also when its paper names another one since.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0338_credit_line_accounts.sql",
       "original": "      mark := booked->0; END IF;",
       "replacement": "      mark := mark; END IF;",
       "test": {
@@ -96,7 +96,7 @@
     {
       "name": "mark-credit-takes-its-line",
       "claim": "A credit of an invoice line is taken off the shop of that line. Without it the shop keeps income that was given back.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0338_credit_line_accounts.sql",
       "original": "jsonb_build_array(line || north_star_internal.ledger_dimension_split(mark)); END LOOP;",
       "replacement": "jsonb_build_array(line); END LOOP;",
       "test": {

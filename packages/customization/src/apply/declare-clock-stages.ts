@@ -1,8 +1,14 @@
 import {
   CLOCK_STAGE_SENTENCES,
+  clockWorkOwners,
   clockStageOwners,
+  clockStagesProblem,
 } from '../../../canonical-model/src/clock-stages.js';
-import type { ClockStageRule } from '../../../canonical-model/src/time-clock.js';
+import type { ClockWorkOwner } from '../../../canonical-model/src/clock-stages.js';
+import type {
+  ClockOpenWork,
+  ClockStageRule,
+} from '../../../canonical-model/src/time-clock.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -42,6 +48,13 @@ export function applyClockStages(
   });
   if (!clockIn)
     return refuse(`${type} has no time entries. Add Time entries to it first.`);
+  if (patch.of !== patch.entity) {
+    const line = clockWorkOwners(authored, patch.entity).find(
+      (one) => one.entityId === patch.of,
+    );
+    if (line)
+      return applyOpenWork(authored, clockIn, line, type, patch, refuse);
+  }
   const owners = clockStageOwners(authored, patch.entity);
   const owner = owners.find((one) => one.entityId === patch.of);
   if (!owner)
@@ -89,6 +102,55 @@ export function applyClockStages(
   left.sort((a, b) => order.indexOf(a.entityId) - order.indexOf(b.entityId));
   clockIn.timeClock = { ...bare, ...(left.length ? { stages: left } : {}) };
   return null;
+}
+
+/** OPENED-FILLS-1: the stages in which work that belongs to it is open. */
+function applyOpenWork(
+  authored: Json,
+  clockIn: Json,
+  line: ClockWorkOwner,
+  type: string,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareClockStages' }>,
+  refuse: (sentence: string) => Outcome,
+): Outcome | null {
+  const { openWork, ...bare } = clockIn.timeClock as Json;
+  const had = openWork as ClockOpenWork | undefined;
+  const stateIds = line.stages
+    .map((stage) => stage.id)
+    .filter((id) => patch.states.includes(id));
+  if (stateIds.length !== patch.states.length)
+    return refuse(
+      `Choose each stage once, from the stages of ${line.label}: ${line.stages
+        .filter((stage) => !stage.over)
+        .map((stage) => stage.label)
+        .join(', ')}.`,
+    );
+  if (stateIds.length && had && had.entityId !== line.entityId)
+    return refuse(
+      `Time on ${type} goes on other records already. Take that off first.`,
+    );
+  const now = had?.entityId === line.entityId ? had.stateIds : [];
+  if (stateIds.join() === now.join())
+    return refuse(
+      stateIds.length
+        ? `Time on ${type} already goes on its ${line.label} at these stages.`
+        : `Time on ${type} does not go on its ${line.label}, so there is nothing to take off.`,
+    );
+  clockIn.timeClock = {
+    ...bare,
+    ...(stateIds.length
+      ? {
+          openWork: {
+            entityId: line.entityId,
+            relationId: line.relationId,
+            stateFieldId: line.stateFieldId,
+            stateIds,
+          },
+        }
+      : {}),
+  };
+  const problem = stateIds.length ? clockStagesProblem(authored) : null;
+  return problem ? refuse(problem.rule) : null;
 }
 
 /**

@@ -16,6 +16,7 @@ import {
 } from '../../canonical-model/src/ledger-dimension.js';
 import {
   documentStockDependencies,
+  ownCostSources,
   receiveMembers,
 } from './document-stock-dependencies.js';
 import {
@@ -590,7 +591,12 @@ export function documentPostingReleaseProblem(
   // The confirmation uses the compiled get before the posting transaction
   // checks storage. Reject any ambiguous or substituted get at release.
   const gets = rows(queries, 'queries');
+  // COST-HOME-1: nothing brings goods in at a cost, so nobody could be asked
+  // whether they may see what a take costs.
+  const unsourced = ownCostSources(revision)?.length === 0;
   for (const o of expected?.operations ?? []) {
+    if (unsourced && o.block.costing === 'movingAverage')
+      return { operationId: o.operationId, reason: 'dependencies' };
     const receive = o.block.effect === 'receive';
     if (
       o.block.effect === 'transfer' &&

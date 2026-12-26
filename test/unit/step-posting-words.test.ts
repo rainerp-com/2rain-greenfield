@@ -497,4 +497,15 @@ test('how to undo it names what was posted, the last one first, and is silent wh
     ]),
     /<li>Void the invoice you cannot see, on its own page, or credit it\.<\/li><li>Put the parts back that are still out, from the Slip S-1\.<\/li>/u,
   );
+  // LOST-UNIT-1B: where the owner made an action that takes it all back.
+  assert.match(
+    stepUndoHtml([
+      {
+        action: 'Finish',
+        takenBackBy: 'Reopen',
+        posted: [{ kind: 'taken', type: 'Slip', name: 'S-1' }],
+      },
+    ]),
+    /“Reopen” takes all of it back at once\./u,
+  );
 });

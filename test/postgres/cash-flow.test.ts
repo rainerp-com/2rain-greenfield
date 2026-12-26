@@ -19,6 +19,7 @@ import {
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { withoutTags } from '../helpers/visible-text.js';
 
 type Line = readonly [account: string, side: 'D' | 'C', cents: number];
 
@@ -74,7 +75,7 @@ test(
           [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
             .map(([, row]) =>
               [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, c]) =>
-                c!.replace(/<[^>]+>/gu, ''),
+                withoutTags(c!),
               ),
             )
             .filter((cells) => cells.length);

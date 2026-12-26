@@ -166,6 +166,7 @@ export async function creditBench(
     amount: string,
     relations: Record<string, string> = {},
     number = 1,
+    values: Record<string, string> = {},
   ) => {
     const recordId = randomUUID();
     await b.invoke(
@@ -175,6 +176,12 @@ export async function creditBench(
         values: {
           [ns + 'field.' + type + '_lines_amount']: amount,
           [ns + 'field.' + type + '_lines_line_number']: String(number),
+          ...Object.fromEntries(
+            Object.entries(values).map(([name, value]) => [
+              ns + 'field.' + type + '_lines_' + name,
+              value,
+            ]),
+          ),
         },
         relations: {
           [ns + 'relation.' + type + '_lines_parent']: parent,
@@ -332,6 +339,7 @@ export async function creditBench(
     scope,
     customer,
     other,
+    line,
     bill,
     credit,
     review,

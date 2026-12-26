@@ -1,0 +1,10 @@
+{
+  "packet": "COST-HOME-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures contain no costed stock document without the built-in receipts, bills and purchase orders, the only release in which a read carries this mark. test/unit/cost-home-sources.test.ts verifies the mark on every costed action of such a release and its absence with the built-in records. The PostgreSQL test cost-home-rights reads its effect: who may not read an arrival takes stock only with the tick."
+  },
+  "obligationKinds": [
+    "loweredStorage:$.documentStock.operations[].reads[].costSource",
+    "loweredStorage:$.documentStock.operations[].reads[].costSource.$presence"
+  ]
+}

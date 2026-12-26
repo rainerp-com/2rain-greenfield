@@ -44,7 +44,9 @@ const SHOWN_OR_TYPED: Readonly<Record<keyof ReleasePayloads, RegExp>> = {
   formulaRule: /^$/u,
 };
 
-const FIELD_ID = /[a-z][a-z0-9.]*:field\.[a-z0-9_]+(?:[.-][a-z0-9_]+)*/gu;
+// The ID part is optional so that a run of letters with none is read once, not
+// again from each of its letters; a match without it names no candidate.
+const FIELD_ID = /[a-z][a-z0-9.]*(?::field\.[a-z0-9_]+(?:[.-][a-z0-9_]+)*)?/gu;
 
 /** Every field ID that stands in `payload` where words may not. */
 function readElsewhere(

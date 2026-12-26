@@ -6,6 +6,7 @@
  * and the row's steps run once for each number.
  */
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
+import { withoutTrailing } from '../../../packages/canonical-model/src/linear-text.js';
 import type { StockNumberTraceGateway } from './stock-number-page.js';
 
 export type StockNumberMode = 'none' | 'batch' | 'unit';
@@ -90,7 +91,7 @@ export function plainDecimal(value: string): string | null {
   const match = /^(\d+)(?:\.(\d+))?$/u.exec(value.trim());
   if (!match) return null;
   const whole = match[1]!.replace(/^0+(?=\d)/u, '');
-  const fraction = (match[2] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[2] ?? '', '0');
   return fraction ? `${whole}.${fraction}` : whole;
 }
 const POSITIVE = /^(?!0+(?:\.0+)?$)(?:0|[1-9]\d*)(?:\.\d{1,18})?$/u;

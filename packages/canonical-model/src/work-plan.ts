@@ -19,6 +19,8 @@ export interface WorkItem {
   readonly needed: number | null;
   /** Seconds already worked. */
   readonly done: number;
+  /** Somebody worked on it, whatever its stage says, or it is not known. */
+  readonly begun?: boolean;
   /** The work this waits for; `finished` when that work is done. */
   readonly after: { readonly id: string; readonly finished: boolean } | null;
   /** PLAN-DATES-1: the work it starts together with. */
@@ -96,6 +98,8 @@ export type WorkMark =
   | 'hoursUsed'
   /** Its fixed day has passed and it has not started. */
   | 'fixedPassed'
+  /** Without a fixed day: its "not before" day has passed and nothing began. */
+  | 'earliestPassed'
   /** It cannot start on its fixed day. */
   | 'fixedMissed'
   /** It is booked before the work it waits for ends. */
@@ -523,7 +527,14 @@ export function planWork(input: {
     if (w.phase !== 'started' && w.fixed !== null) {
       if (w.fixed < today) marks.push('fixedPassed');
       else if (startDay !== w.fixed) marks.push('fixedMissed');
-    }
+    } else if (
+      w.phase !== 'started' &&
+      w.earliest !== null &&
+      w.earliest < today &&
+      !w.begun &&
+      w.done === 0
+    )
+      marks.push('earliestPassed');
     const together =
       groupOf.get(w.id)!.length > 1 || begun.length > 0 || group !== undefined;
     const floor = group?.on ?? workDayAfter(today, b.first);

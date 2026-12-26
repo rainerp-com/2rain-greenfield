@@ -4,11 +4,24 @@
  * field that show it, not on the relation). A link no page shows falls back
  * to its target record type's label.
  */
-type Row = Record<string, unknown>;
+import { isParsedPackage } from '@north-star/canonical-model';
 
-export function relationLabels(
-  source: unknown,
-): (relationId: string) => string {
+type Row = Record<string, unknown>;
+type Labels = (relationId: string) => string;
+
+/** APP-SIZE-1: every form asks, and the answer walks every page: once for a
+ * parsed release, which never changes; each time for any other design. */
+const known = new WeakMap<object, Labels>();
+
+export function relationLabels(source: unknown): Labels {
+  if (typeof source !== 'object' || source === null || !isParsedPackage(source))
+    return readLabels(source);
+  let labels = known.get(source);
+  if (!labels) known.set(source, (labels = readLabels(source)));
+  return labels;
+}
+
+function readLabels(source: unknown): Labels {
   const root = (source ?? {}) as Row;
   const relations = Array.isArray(root.relations)
     ? (root.relations as Row[])

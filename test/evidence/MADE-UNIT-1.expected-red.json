@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "MADE-UNIT-1",
+  "entries": [
+    {
+      "name": "mu-undo-leaves-the-record",
+      "claim": "Goods of a finish leave stock only with the record made of that piece (silent harm: a unit that can be booked and is in no stock).",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          for (const piece of await host.pieces(asked))\n",
+      "replacement": "          for (const piece of (await host.pieces(asked)).slice(1))\n",
+      "test": {
+        "files": ["test/postgres/made-unit-gone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-unit-gone.test.ts",
+          "name": "MADE-UNIT-1: a kind that is gone keeps its piece in stock",
+          "expected": "T-1"
+        }
+      ]
+    },
+    {
+      "name": "mu-kind-gone-unsaid",
+      "claim": "A finish whose record is of a kind the application no longer has is not undone (silent harm: with the kind back, a unit stands without its stock).",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "  return { pieces: [], gone: rowCount !== 0 };\n",
+      "replacement": "  return { pieces: [], gone: rowCount === null };\n",
+      "test": {
+        "files": ["test/postgres/made-unit-gone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-unit-gone.test.ts",
+          "name": "MADE-UNIT-1: a kind that is gone keeps its piece in stock",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mu-record-of-loose-goods",
+      "claim": "Only an item followed by unit gets a record of its piece (silent harm: four bolts become one unit that can be booked).",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "    byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,\n",
+      "replacement": "    byUnit: true,\n",
+      "test": {
+        "files": ["test/postgres/made-unit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-unit.test.ts",
+          "name": "goods without numbers of their own",
+          "expected": "No Equipment record is made"
+        }
+      ]
+    },
+    {
+      "name": "mu-other-stock-than-the-piece",
+      "claim": "A record that is stock when it is booked names the item, place and number of the finished line (silent harm: a hire moves the stock of something else).",
+      "file": "packages/canonical-model/src/opened-record.ts",
+      "original": ").find(([to, from]) => to !== undefined && !filled(to, from));\n",
+      "replacement": ").find(([to]) => to === null);\n",
+      "test": {
+        "files": ["test/unit/made-unit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-unit.test.ts",
+          "name": "a unit that is stock is the finished piece: number, item and place",
+          "expected": "stock location of the finished line"
+        }
+      ]
+    },
+    {
+      "name": "mu-older-server-reads-it",
+      "claim": "An older server refuses a design whose finish makes a record (silent harm: goods go into stock and their record is left out).",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(FINISHED_PIECE_OPERATION_READER);\n",
+      "replacement": "    declared.push(OPENED_RECORD_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/made-unit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-unit.test.ts",
+          "name": "only a design with it needs a newer server, and nothing else changes",
+          "expected": "!=="
+        }
+      ]
+    },
+    {
+      "name": "mu-merged-forgotten",
+      "claim": "A made record that was merged into another one keeps its goods in stock (silent harm: the one that stayed can be booked and is in no stock).",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "      kept &&\n      (await",
+      "replacement": "      kept === '' &&\n      (await",
+      "test": {
+        "files": ["test/postgres/made-unit-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-unit-undo.test.ts",
+          "name": "merged into another record of a unit",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

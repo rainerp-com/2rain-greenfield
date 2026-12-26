@@ -52,9 +52,12 @@ import {
   documentStockCompanionId,
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
+  requireDocumentReads,
 } from './inventory-posting-service.js';
 import {
+  insidePress,
   recordWriterAttempt,
+  withPressWrite,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -189,10 +192,36 @@ export class DocumentStockExecutor {
     const image = await withRecordWrite(
       this.service.pool,
       request.context,
-      (client) =>
-        withModuleRuntimeRole(client, () =>
-          readDocumentStock(client, request.context, b, company, record, false),
-        ),
+      async (client) => {
+        const read = await withModuleRuntimeRole(client, () =>
+          readDocumentStock(
+            client,
+            request.context,
+            b,
+            company,
+            record,
+            false,
+          ).catch((error: unknown) => {
+            if (
+              b.original &&
+              error instanceof InventoryPostingError &&
+              error.code === 'INVENTORY_DOCUMENT_UNAVAILABLE'
+            )
+              return error;
+            throw error;
+          }),
+        );
+        if (!(read instanceof InventoryPostingError)) return read;
+        // LOST-UNIT-2: goods that come back are read with their cost.
+        await requireDocumentReads(
+          client,
+          request.context,
+          company,
+          b.dependencies.reads,
+          b.block.effect,
+        );
+        throw read;
+      },
     );
     if (visible.revision !== image.revision) {
       visible = await get(header, record);
@@ -976,7 +1005,8 @@ export class DocumentStockExecutor {
     );
     // STEPS-2 (b): a step of a confirmed list posts in the list's transaction,
     // on its connection; the list commits it, or undoes it with the rest.
-    const listed = recordWriterAttempt(this.service.pool, context)?.whole;
+    // MADE-UNIT-1: so does a finish beside the record of the piece it makes.
+    const listed = insidePress(this.service.pool, context);
     const post = (image: DocumentStockImage) => {
       const command = {
         image,
@@ -998,7 +1028,7 @@ export class DocumentStockExecutor {
         },
       } as const;
       return listed
-        ? withRecordWrite(this.service.pool, context, (client) =>
+        ? withPressWrite(this.service.pool, context, (client) =>
             kernel.postDocumentIssue(context, actor, command, client),
           )
         : kernel.postDocumentIssue(context, actor, command);

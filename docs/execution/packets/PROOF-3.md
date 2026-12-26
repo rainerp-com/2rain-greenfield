@@ -33,8 +33,8 @@ Branch `packet/PROOF-3` from `packet/BATCH-274` 2d55460ef. Tests and records onl
 | (h) put right to the second yard | **wrong** | “Kept at” of a saved pump cannot change; a transfer by hand: INVENTORY_STOCK_ACCOUNTING_INCOMPLETE; 0 and 3, expected 1 and 2 (10) |
 | (i) 2.5 x 40.00 | right | 100.00 worked out and billed |
 | (i) less 10 % with tax | right | 200.00: 180.00 + 9.00 = 189.00 |
-| (i) sections to their own account | right | 600.00 on 4500, on a bill of their own kind; in shares not offered on a bill of two accounts (11) |
-| (i) a bill with two accounts lowered | **wrong** | 30.00 + 15.00: 45.00 all off 4000; expected 30.00 off 4000, 15.00 off 4500 (12) |
+| (i) sections to their own account | right | 600.00 on 4500, on a bill of their own kind; in shares not offered on a bill of two accounts (11), offered since CREDIT-LINE-ACCOUNT-1 |
+| (i) a bill with two accounts lowered | **wrong** | 30.00 + 15.00: 45.00 all off 4000; expected 30.00 off 4000, 15.00 off 4500 (12). Cured by CREDIT-LINE-ACCOUNT-1: right now |
 | (i) the link to read | right for 24 h, **gap** | the link is taken; for days it is refused (13) |
 | HIRE S40 | right | 600.00 + 330.00 = 930.00 on one invoice; 1/2, 2/1, 3/0; void, again once |
 | HIRE S5 days to pay | right | 1 July: 31 July (30 days); 5 July: 19 July (14 days) |
@@ -51,7 +51,7 @@ Wrong:
 
 Gaps:
 - (1) a fill that copies an amount where both records have the same currency; (2) the count “has at least one line” for a move; (3) a mark where “not before” has passed and nothing began; (4) a choice “time goes on its tasks while one is open”; (6) one sentence at Hand over while a signature place is empty; (8) RECORD-FOLLOWS-1 for an exchange, one job each way; (9) the photo fields in the form of a rule; (11) shares are tried without an account: ask it as for a whole line; (13) LINK-DAYS-1 for a link to read, the owner's decision.
-- One application holds 55 record types of the owner's own (“modules count must not exceed 64”) and 4 MiB of design, of which the shipped part is most. All of PROOF-2's three designs together did not fit (`CANON_LIMIT_NORMALIZED_BYTES`).
+- One application holds 55 record types of the owner's own (“modules count must not exceed 64”) and 4 MiB of design, of which the shipped part is most. All of PROOF-2's three designs together did not fit (`CANON_LIMIT_NORMALIZED_BYTES`). Since APP-SIZE-1 about 150 fit, and 7,667,712 bytes.
 
 ## Set up by the test, not by an owner
 The clocks of bookings and of time; which person a signed-in user is; the two roles are taken by the form of a role, and given to the demo's second person as rows, one after the other, with the three rights that open the program. A rule goes live alone and takes as long to approve as the company (1 to 2 minutes here), so the three reasons of (b) are one rule with one sentence. Helpers changed: `proof-world.ts` sends more than 100 members as two changes and leaves button IDs to the service; `stocked` can take bought pumps.

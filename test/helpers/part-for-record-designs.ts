@@ -68,7 +68,12 @@ export function withoutOrderingFor(
   /** DROP-SHIP-1: the same jobs with more of the form's own choices. */
   more: Partial<Parameters<typeof draftLinkedDocument>[4]> = {},
 ): Json {
-  const jobs = drafted(application, 'Jobs', {
+  // COST-HOME-1: without the built-in receipts something must bring goods in at
+  // a cost before a job can take them at one: the arrivals come first.
+  const first = !(application as { entities: Json[] }).entities.some(
+    ({ entityId }) => entityId === entity('goods_receipt'),
+  );
+  const jobs = drafted(first ? withOrders(application) : application, 'Jobs', {
     ...more,
     linesLabel: 'Parts',
     valueLabel: 'Needed',
@@ -102,7 +107,7 @@ export function withoutOrderingFor(
         },
       })
     : reopened;
-  return withOrders(held);
+  return first ? held : withOrders(held);
 }
 
 /** Orders whose lines count as On order, and arrivals matched to them. */

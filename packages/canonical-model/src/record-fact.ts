@@ -8,9 +8,14 @@ import {
   oneLinksOf,
   type OneLink,
 } from './linked-record-facts.js';
-import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
+import {
+  builtInCreditReads,
+  compileCreditLimit,
+  creditLimitProblem,
+} from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
+import { isStartingValue } from './starting-value-schema.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
 
 /**
@@ -47,6 +52,31 @@ export const isBookedType = (revision: unknown, entityId: string): boolean =>
       (b?.resourceEntity === entityId || b?.memberEntity === entityId)
     );
   });
+
+/** SELL-HOME-1: where a record of a type that is also stock names its item and
+ * its place (`documentStock/v6`), or null for a type that is no stock. */
+export const stockOfType = (
+  operations: readonly unknown[],
+  entityId: string,
+): { readonly item: string; readonly location: string } | null => {
+  for (const operation of operations as readonly Json[]) {
+    const block = operation.documentPosting as
+      | {
+          readonly effect?: string;
+          readonly header?: { readonly entity?: string };
+          readonly roles?: { readonly item: string; readonly location: string };
+        }
+      | undefined;
+    if (
+      active(operation) &&
+      block?.effect === 'transfer' &&
+      block.header?.entity === entityId &&
+      block.roles
+    )
+      return block.roles;
+  }
+  return null;
+};
 
 export const stateFieldIdOf = (machine: Json) =>
   String(
@@ -465,6 +495,72 @@ export function givenTextsOf(
   );
 }
 
+/** JOB-GAPS-276: the optional numbers and amounts the owner built on a record
+ * type and a person fills in, one of which an action can ask for. */
+export function givenNumbersOf(
+  revision: unknown,
+  entityId: string,
+): { readonly fieldId: string; readonly label: string }[] {
+  const workedOut = new Set([
+    ...['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
+      rows(revision, section).map((one) => String(one.fieldId)),
+    ),
+    // LOOKUP-KEEP-1: what was looked up is written by the server alone.
+    ...rows(revision, 'resolvedValues')
+      .filter(isStartingValue)
+      .map((one) => String((one as Json).referenceValueFieldId)),
+  ]);
+  return rows(revision, 'fields').flatMap((f) =>
+    active(f) &&
+    target(f.entity) === entityId &&
+    ['integerFieldType', 'exactDecimalFieldType'].includes(
+      String((f.fieldType as Json | undefined)?.kind),
+    ) &&
+    f.presence !== 'required' &&
+    String(f.fieldId).includes(':field.custom_') &&
+    !f.numbering &&
+    !workedOut.has(String(f.fieldId))
+      ? [{ fieldId: String(f.fieldId), label: String(f.label) }]
+      : [],
+  );
+}
+const givenFieldOf = (revision: unknown, entityId: string, fieldId: string) =>
+  [
+    ...givenTextsOf(revision, entityId),
+    ...givenNumbersOf(revision, entityId),
+  ].find((one) => one.fieldId === fieldId);
+
+/** JOB-GAPS-276: the lists of a record type that people can read. */
+export interface LineList {
+  readonly relationId: string;
+  readonly lineEntityId: string;
+  readonly label: string;
+  readonly readQueryId: string;
+}
+export function lineListsOf(revision: unknown, entityId: string): LineList[] {
+  return rows(revision, 'relations').flatMap((r) => {
+    const lineEntityId = target(r.sourceEntity);
+    const get =
+      active(r) &&
+      r.ownership === 'parentScopedChild' &&
+      target(r.targetEntity) === entityId &&
+      rows(revision, 'entities').some(
+        (e) => active(e) && e.entityId === lineEntityId,
+      ) &&
+      getOf(revision, lineEntityId);
+    return get
+      ? [
+          {
+            relationId: String(r.relationId),
+            lineEntityId,
+            label: labelOf(revision, lineEntityId),
+            readQueryId: String(get.queryId),
+          },
+        ]
+      : [];
+  });
+}
+
 type Kind = MoveConditionDefinition['kind'];
 type Declared<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
 type Compiled<K extends Kind> = Extract<CompiledMoveCondition, { kind: K }>;
@@ -514,6 +610,35 @@ const compiledGet = (
   ) as Json | undefined;
   return get ? [{ of: entityId, queryId: String(get.queryId) }] : [];
 };
+
+/** SELL-HOME-1: the gets of the record types that may have one of these. */
+const holderReads = (entityId: string, catalogs: FactCatalogs): FactRead[] =>
+  (catalogs.operations as readonly Json[]).flatMap((operation) => {
+    if (!active(operation)) return [];
+    // The compiled action: its own steps and those of a company rule, joined.
+    const effect = operation.effect as {
+      readonly entity?: unknown;
+      readonly linkedSteps?: readonly {
+        readonly operationKind?: string;
+        readonly targetEntityId: string;
+      }[];
+    };
+    const opens = operation.opens as { readonly entityId: string } | undefined;
+    return [
+      ...(effect.linkedSteps?.some(
+        (step) =>
+          step.operationKind === 'move' && step.targetEntityId === entityId,
+      )
+        ? [
+            {
+              of: target(effect.entity),
+              queryId: String(operation.readBackQueryId),
+            },
+          ]
+        : []),
+      ...(opens ? compiledGet(catalogs, opens.entityId) : []),
+    ];
+  });
 
 /**
  * What "line 2 (SKU) has 3 not taken" is read from: the line that asks, the
@@ -660,14 +785,16 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   },
   /** No booking of this record is held, confirmed or in use. */
   notBooked: {
-    problem: (revision, entityId) =>
-      isBookedType(revision, entityId)
-        ? null
-        : 'only a record type that is booked can be booked',
+    problem: (revision, entityId, condition) =>
+      !isBookedType(revision, entityId)
+        ? 'only a record type that is booked can be booked'
+        : condition.stockLeaves && !condition.nobodyHas
+          ? 'how the stock leaves is said only beside "nothing has it"'
+          : null,
     compile: (_revision, _entityId, c) => ({ ...c }),
     // Each booking's own record type decides whether its record is named.
-    reads: (_c, entityId, { operations }) =>
-      (operations as readonly Json[]).flatMap((operation) => {
+    reads: (c, entityId, catalogs) => [
+      ...(catalogs.operations as readonly Json[]).flatMap((operation) => {
         const b = operation.booking as
           | {
               ownerEntity?: string;
@@ -686,6 +813,16 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
             ]
           : [];
       }),
+      // SELL-HOME-1: every type whose action moves it by a step, or that an
+      // action opens with a link to it: each may have it.
+      ...(c.nobodyHas ? holderReads(entityId, catalogs) : []),
+      // The item and the place of its stock.
+      ...(c.nobodyHas && stockOfType(catalogs.operations, entityId)
+        ? ['item', 'location'].flatMap((type) =>
+            compiledGet(catalogs, `${entityId.split(':')[0]!}:entity.${type}`),
+          )
+        : []),
+    ],
   },
   /** Every line, or every marked line, has one of these answers. */
   linesIn: {
@@ -871,15 +1008,11 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   /** A text of the record itself is filled in. */
   textGiven: {
     problem: (revision, entityId, condition) =>
-      givenTextsOf(revision, entityId).some(
-        (one) => one.fieldId === condition.fieldId,
-      )
+      givenFieldOf(revision, entityId, condition.fieldId)
         ? null
-        : 'an action asks for a text field of its own record that may be empty',
+        : 'an action asks for a text field or a number of its own record that a person fills in and that may be empty',
     compile: (revision, entityId, c) => {
-      const field = givenTextsOf(revision, entityId).find(
-        (one) => one.fieldId === c.fieldId,
-      );
+      const field = givenFieldOf(revision, entityId, c.fieldId);
       return field
         ? {
             kind: c.kind,
@@ -939,12 +1072,37 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         queryId: link.readQueryId,
       })),
   },
+  /** A named list of the record has at least one line. */
+  hasLine: {
+    problem: (revision, entityId, condition) =>
+      lineListsOf(revision, entityId).some(
+        (one) => one.relationId === condition.relationId,
+      )
+        ? null
+        : 'an action asks for a line in a list of its own record that people can read',
+    compile: (revision, entityId, c) => {
+      const list = lineListsOf(revision, entityId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      return list
+        ? {
+            kind: c.kind,
+            relationId: c.relationId,
+            lineEntityId: list.lineEntityId,
+            linesLabel: list.label,
+            readQueryId: list.readQueryId,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.lineEntityId, queryId: c.readQueryId }],
+  },
   /** The customer stays within the credit limit. */
   creditLimit: {
     problem: creditLimitProblem,
     compile: compileCreditLimit,
     // The customer's name comes from the get of the customer type itself.
-    reads: (c) => [
+    reads: (c, _entityId, { queries }) => [
       { of: c.customerEntityId, queryId: c.customerReadQueryId },
       ...c.works.flatMap(({ entityId, readQueryIds: [own, lines] }) => [
         { of: entityId, queryId: own! },
@@ -952,7 +1110,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       ]),
       ...[
         ...c.charges.flatMap((one) => one.readQueryId ?? []),
-        ...(c.builtIn?.readQueryIds ?? []),
+        ...builtInCreditReads(c, queries),
       ].map((queryId) => ({ of: queryId, queryId })),
     ],
   },

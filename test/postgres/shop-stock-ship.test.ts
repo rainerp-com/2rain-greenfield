@@ -220,7 +220,12 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
     await t.test(
       'an expired lot is shipped on a yes for as many, and only once',
       async () => {
-        await pressed({ act: 'date', lot: 'X', expires: yesterday });
+        await pressed({
+          act: 'date',
+          lot: 'X',
+          expires: yesterday,
+          reason: 'Read wrong on the box',
+        });
         const { at, task } = await ship('2', { X: '2' });
         const stopped = await (await task()).confirm();
         assert.match(
@@ -279,7 +284,12 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         // Said to another date than the lot has now.
         const before = await day(-2);
         await allow('2');
-        await pressed({ act: 'date', lot: 'X', expires: before });
+        await pressed({
+          act: 'date',
+          lot: 'X',
+          expires: before,
+          reason: 'Read wrong on the box',
+        });
         assert.match(
           await again(),
           new RegExp(`Lot X expired on ${before}`, 'u'),
@@ -343,7 +353,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         assert.match(
           await asked(
             person,
-            `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'])`,
+            `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'],NULL)`,
           ),
           /stockLot\.denied/u,
         );
@@ -368,7 +378,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         );
         for (const sql of [
           `SELECT platform.stock_expired_allow('${f.scope}','${paint}','X','${await day(-2)}',1,'because')`,
-          `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'])`,
+          `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'],NULL)`,
         ])
           assert.match(await asked(robot, sql), /stockLot\.denied/u);
         assert.match(
@@ -421,7 +431,12 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
       'who may cancel orders but not receive changes no date, and a plain edit is no right to',
       async () => {
         const before = await day(-2);
-        await pressed({ act: 'date', lot: 'X', expires: before });
+        await pressed({
+          act: 'date',
+          lot: 'X',
+          expires: before,
+          reason: 'Read wrong on the box',
+        });
         const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
         const buyer = await f.app.runtime.entry.run(BUYER, (view) =>
           Promise.resolve(view.principalId),
@@ -460,6 +475,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
           itemId: paint,
           lot: 'X',
           expires: '2098-12-31',
+          reason: 'Read wrong on the box',
         };
         const { dailyStock } = f.app.runtime;
         assert.match(

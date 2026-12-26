@@ -2651,6 +2651,7 @@ export function bindLineTotals(
           (generation.target.kind !== 'bill' &&
             generation.target.kind !== 'collect' &&
             generation.target.kind !== 'credit' &&
+            generation.target.kind !== 'takeBack' &&
             !givesTimeBack(generation.target) &&
             generation.target.lines?.toRelationId === total.relationId),
       ) ||
