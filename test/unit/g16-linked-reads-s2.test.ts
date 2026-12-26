@@ -1076,6 +1076,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // MONEY-ASKS-1: which action issued a hold; see below.
     'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    // SMALL-GAPS-275: the highest number of a series that was written over.
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
@@ -1321,8 +1323,29 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   assert.match(
     ready,
-    /`SELECT r\.id, to_char\(coalesce\(came\.at, made\.at\) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.MS"Z"'\) AS since\n\s+FROM unnest/u,
+    /`SELECT r\.id, to_char\(coalesce\(came\.at, made\.at\) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.US"Z"'\) AS since\n\s+FROM unnest/u,
     'Ready to bill returns something of a change document but an instant',
+  );
+  // SMALL-GAPS-275: the next number of a series looks at one field, the number
+  // itself, chosen by a parameter, in documents that made a move, and answers
+  // with the highest one of each company. Its caller gives the next one.
+  const series = source('module-runtime-interpreter');
+  assert.equal(series.match(/trust_business_change_documents/gu)?.length, 1);
+  assert.deepEqual(
+    [
+      series.match(/\bd\.changes\b[^\n]*/gu),
+      series.match(/\b[cm]->>'fieldId'[^\n]*/gu),
+    ],
+    [
+      ['d.changes) c', 'd.changes) m'],
+      ["c->>'fieldId' = $5", "m->>'fieldId' = $6)"],
+    ],
+    'the next number reads a change document’s values elsewhere',
+  );
+  assert.match(
+    series,
+    /`SELECT r\.company, max\(n\.digits::numeric\)::text AS highest\n\s+FROM unnest/u,
+    'the next number returns something of a change document but the highest',
   );
   // STEPS-1: a repeated request says again which step stayed undone: the one
   // member its own action stored under that step's ID, chosen by a parameter.
