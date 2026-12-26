@@ -1,7 +1,7 @@
 # CREDIT-LINE-ACCOUNT-1 — A credit lowers the account its line was billed to
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/CREDIT-LINE-ACCOUNT-1` from `packet/BATCH-274` 610cd3762. Critical: one migration, `0338_credit_line_accounts` (0327 in the lane). No question for the owner: no new role, permission, ledger role, account, tax rule, change kind or reader rung.
 
 ## What was wrong

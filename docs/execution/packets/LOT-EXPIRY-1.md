@@ -1,7 +1,7 @@
 # LOT-EXPIRY-1 — The day a lot is good to: asked when it arrives, the company's own rule, and what runs out soon
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/LOT-EXPIRY-1` from `packet/BATCH-274` at `610cd3762`. Critical: stock, one migration (`0339_lot_expiry_arrival.sql`, 0327 in the lane). No new role, permission, ledger role, account, tax rule, change kind or reader rung. No question for the owner, no STOP.
 
 ## Start

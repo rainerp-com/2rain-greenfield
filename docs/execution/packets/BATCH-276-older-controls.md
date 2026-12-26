@@ -1,7 +1,7 @@
 # BATCH-276: older controls that only name a migration of this batch now
 
 Status: BUILT (a list beside BATCH-276.md)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 In money, stock, bookings, rights and signing. Their function is stated again in 0335 to 0347, so each names the last text; the text it changes is the same. Not run here: for the orchestrator, on GitHub. The controls of the seventeen pieces are in their own records.
 
 - APPROVE-BY-AMOUNT-1: 0347: `aba-closed-database`

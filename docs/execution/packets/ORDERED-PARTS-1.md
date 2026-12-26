@@ -1,7 +1,7 @@
 # ORDERED-PARTS-1 — "Ordered cost" tells the truth when an order is billed in parts
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/ORDERED-PARTS-1` from `packet/BATCH-274` 610cd3762. All names and amounts are invented. No question for the owner. No new right, role, ledger role, account, tax rule or migration.
 
 ## What a company sees now

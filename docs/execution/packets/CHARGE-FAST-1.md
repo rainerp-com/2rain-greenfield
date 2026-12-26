@@ -1,7 +1,7 @@
 # CHARGE-FAST-1 — the charge so far of 25 rows in less than half the time
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/CHARGE-FAST-1` from 610cd3762 (`packet/BATCH-274`). Critical: migration 0336 (0327 in the lane), and money is read (nothing is written). No permission, role, ledger account, tax rule or dependency. No question for the owner.
 Review: ACCEPT at e6caa86d3, no blocking point (`origin/claude/review-CHARGE-FAST-1`). After it: a pause between two rows and an archived record in the test (the second session, 83bf1444d), and the register of settled plans moved out of the billing domain, for `module-press-law` refused a new import of it.
 

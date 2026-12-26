@@ -1,7 +1,7 @@
 # MADE-UNIT-1 — A finished piece becomes a record of its own, once, and the undo of the finish takes it off again
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/MADE-UNIT-1` from `packet/BATCH-274` 610cd3762. Critical by content: stock and what can be booked. No migration, table, permission, role, account, tax rule or change kind. No STOP. Reader 248 (operation; 240 in the lane). Two trades: a workshop (a trailer it builds for its own fleet), a repair or tool shop (a rebuilt pump, a tool with a tag), a rental yard (kits it assembles).
 
 ## What a person sees
