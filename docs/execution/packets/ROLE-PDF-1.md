@@ -1,6 +1,6 @@
 # ROLE-PDF-1 — A company ticks that a role may make and open papers of records it reads whole
 
-Status: BUILDING (code final at 05ab22513, ready for the full review; later commits are tests, controls and this record; last gates run)
+Status: BUILDING (code final at 05ab22513, ready for the full review; later commits are tests, controls and this record)
 CI tier: pending full
 Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical: migration `0353_role_papers` (rights). Operation reader 261. The owner's yes of 26 December: "a role may make PDFs of records it can already see", off until the company ticks it. Trades: a hire clerk's quote, a repair technician's job sheet. No question for the owner is open. **For the reviewer first: claim 6**, the one place where an older refusal gives way.
 
@@ -37,11 +37,18 @@ Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical
 - `Preview template` stands on the page of a person who may only make papers and answers with the refusal.
 
 ## Controls (`test/evidence/ROLE-PDF-1.expected-red.json`, 14)
-Red and restored here: `role-papers-type-by-type`, `-database-asks-the-tick`, `-company-name-asks-the-tick`, `-whole-in-the-database`, `-name-and-nothing-else`, `-own-company`, `-never-in-part`, `-never-by-email`, `-hidden-price`, `-wait-in-the-worker`, `-linked-still-refused`. Running: `-hidden-price-without-tick`, `-wait-in-sql`, `-signed-stays`.
-**Older controls that follow restated text to 0353, 32:** APPROVE-BY-AMOUNT-1, BATCH-268, BATCH-272, CLOCK-FIX-1, DOCS-1 (10), FILES-STAGING-1 (10), KIND-COUNT-1, LINK-DAYS-1, PREPAID-SPREAD-1, RHYTHM-CUSTOMER-1, ROLE-CHOICES-1 (2), SEVERAL-UNITS-1, SMALL-GAPS-275. Two follow changed code: `papers-linked-bundle-unasked`, `role-choices-attach-only-what-is-read`. New words, same claim: `generated-pdf-staging-stored-source`, `files-staging-c7-attach-authority`.
+All 14 red and restored here with the repository's runner, each name after `role-papers-`: `type-by-type`, `database-asks-the-tick`, `company-name-asks-the-tick`, `whole-in-the-database`, `name-and-nothing-else`, `own-company`, `never-in-part`, `never-by-email`, `hidden-price`, `hidden-price-without-tick`, `signed-stays`, `wait-in-sql`, `wait-in-the-worker`, `linked-still-refused`. `hidden-price-without-tick` first survived: the quote prints a linked name, so an older check refused it; the test now has a paper that only the new check can refuse.
+**Older controls that follow restated text to 0353, 32:** APPROVE-BY-AMOUNT-1, BATCH-268, BATCH-272, CLOCK-FIX-1, DOCS-1 (10), FILES-STAGING-1 (10), KIND-COUNT-1, LINK-DAYS-1, PREPAID-SPREAD-1, RHYTHM-CUSTOMER-1, ROLE-CHOICES-1 (2), SEVERAL-UNITS-1, SMALL-GAPS-275. Two follow changed code: `papers-linked-bundle-unasked`, `role-choices-attach-only-what-is-read`. New words, same claim: `generated-pdf-staging-stored-source`, `files-staging-c7-attach-authority`. Run here, red and restored: `role-choices-attach-only-what-is-read`, `files-staging-c7-attach-authority`, `papers-linked-bundle-unasked`; running: `generated-pdf-staging-stored-source`, `generated-pdf-company-brand-source-revocation`. The others: `validate` only (8089 entries, clean).
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-@@GATES@@
+- **Clean on the last tree:** typecheck, eslint and prettier on every touched file, `regen-shared --check`, `expected-red validate`; the schema snapshot written again from 353 migrations is the same byte for byte.
+- **PostgreSQL, green, the packet's own:** `role-papers` 8 (one of them clicked in a browser), `role-papers-later`, `contract-signatures` 28 (one longer), `role-choices-role`. **Neighbours:** `role-choices` 12, `-files` 9, `role-reads` 12, `paper-names` 18, `linked-paper` 12, `-signed` 6, `document-templates`, `document-attachments` 24, `document-form-staging` 28, `customer-link-days` 10, `customer-link-uploads`, `invoice-words` 19, `lot-expiry-paper` 3, `batch-277-paper-link`, `proof2-make-paper` 3, `owner-clicks-approve-by-amount`, `staff-finished-goods-closed`, `migrations` 10.
+- **Unit:** every file that names roles, papers, readers, drafters or closed parts (about 160 files), green; the pair lists: every refusal says what it said, and the 26 designs with the role ticks work. **Compiler and integration:** 51 files; five tests failed on time or processor limits while everything ran at once, and pass alone (`performance-budget`, `document-pdf`, `workflow-host`); so does `logistics-discovery`.
+- **Architecture:** all 47 files. Red as in earlier records, because they need Docker or a user who is not root: three of the matrix guard, one deadline (`matrix lock and legacy-process waits`), two leases.
+- **List of 32 papers of one record:** 2.3 s by the tick, 2.2 s for the manager, on a busy machine.
+
+## Not verified
+- The whole matrix, the other shares of `part-pairs`, the full-replay snapshot (it holds the module schema only, which this packet does not touch).
 
 ## Test it yourself
 1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" roleChoices rolePapers`. As the owner: Customize, "Staff role", type the role's name, tick its permissions and "May make and open papers of records it reads whole"; read the preview, send, approve and give the role on Decisions.
