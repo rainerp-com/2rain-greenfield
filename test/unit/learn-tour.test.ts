@@ -311,6 +311,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // end; several bills picked, read and paid. No step of a declared Task.
     '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="byRun">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,
