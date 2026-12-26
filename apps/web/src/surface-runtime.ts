@@ -3952,6 +3952,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 companyId: legalEntitySelection[0] ?? null,
               },
               gateways.documents.scannerLabel,
+              (await gateways.documents.takesFilesOff?.(view)) ?? false,
             ),
         };
       }

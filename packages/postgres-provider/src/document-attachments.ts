@@ -28,6 +28,8 @@ import {
   type DocumentMetadata,
   type DocumentTarget,
   type DocumentUpload,
+  type FileChanges,
+  type FileTurn,
   type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
 import { linkSetOpenLinksSentence } from '../../canonical-model/src/link-set-dependents.js';
@@ -100,6 +102,7 @@ import {
   mayReadLinkedNames,
 } from './document-linked-names.js';
 import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
   customerDecisionCandidates,
@@ -711,6 +714,89 @@ export class PostgresDocumentGateway implements DocumentGateway {
         deadline.remainingMilliseconds();
         deliver(row.metadata, row.bytes);
       },
+    );
+  }
+
+  /** FILE-OFF-1: the installer's word, `staff open-kinds takeOffFiles`. */
+  async takesFilesOff(view: RequestRuntimeView): Promise<boolean> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ open: boolean }>(
+            'SELECT platform.document_take_off_open() AS open',
+          )
+        ).rows[0]!.open,
+    );
+  }
+
+  async fileChanges(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    deadline = documentDeadline(),
+  ): Promise<FileChanges | null> {
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      deadline,
+      async (client, record) => {
+        const { changes } = (
+          await client.query<{ changes: Omit<FileChanges, 'zone'> | null }>(
+            'SELECT platform.document_link_changes($1,$2,$3) AS changes',
+            [record.scope, record.entity.entityId, record.recordId],
+          )
+        ).rows[0]!;
+        return (
+          changes && {
+            ...changes,
+            zone:
+              record.scope === 'shared'
+                ? 'UTC'
+                : (await companyAccountHorizon(client, record.scope)).zone,
+          }
+        );
+      },
+    );
+  }
+
+  /**
+   * Takes a file off its record, or puts it back. Who may, what holds the file
+   * and the reason are the database's own questions (0353): this reads the
+   * record as the person does, and holds it.
+   */
+  async turnFile(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    { linkId, off, reason, seen }: FileTurn,
+    deadline = documentDeadline(),
+  ): Promise<void> {
+    if (!uuid.test(linkId) || !Number.isInteger(seen) || seen < 0)
+      throw notFound();
+    await this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      deadline,
+      (client, record) =>
+        client.query(
+          'SELECT platform.turn_document_link($1,$2,$3,$4,$5,$6,$7,$8)',
+          [
+            record.scope,
+            record.entity.entityId,
+            record.recordId,
+            linkId,
+            off,
+            // One line in the list: a line break or a control is a space.
+            reason.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim(),
+            seen,
+            view.release.releaseId,
+          ],
+        ),
+      deadline.beginPublicationCommit
+        ? { onCommitStart: deadline.beginPublicationCommit }
+        : {},
     );
   }
 

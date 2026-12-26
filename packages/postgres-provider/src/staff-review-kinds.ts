@@ -325,6 +325,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
+ * and FILE-OFF-1, no part of a design, asked by its own door (migration 0353):
+ *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
  */
@@ -342,6 +344,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'lotExpiry',
   'pickList',
   'directDelivery',
+  'takeOffFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

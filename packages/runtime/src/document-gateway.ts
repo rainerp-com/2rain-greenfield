@@ -232,6 +232,42 @@ export interface EndedCustomerLink {
   /** Null when the record has changed since: a new document comes first. */
   readonly versionId: string | null;
 }
+/** FILE-OFF-1: one press: a file is taken off its record, or put back. */
+export interface FileTurn {
+  readonly linkId: string;
+  readonly off: boolean;
+  /** Why it is taken off; not kept of a file that is put back. */
+  readonly reason: string;
+  /** How many such presses the person saw on this file. */
+  readonly seen: number;
+}
+/** A file that was taken off at least once, with every press on it. */
+export interface TurnedFile {
+  readonly linkId: string;
+  readonly versionId: string;
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly off: boolean;
+  /** This person may turn it. */
+  readonly may: boolean;
+  readonly seen: number;
+  readonly turns: readonly {
+    readonly off: boolean;
+    readonly at: string;
+    /** Null: not known, or somebody of another company (`elsewhere`). */
+    readonly by: string | null;
+    readonly elsewhere: boolean;
+    readonly reason: string | null;
+  }[];
+}
+export interface FileChanges {
+  /** The files on the record that this person added; every one for an owner. */
+  readonly mayTakeOff: readonly string[];
+  readonly files: readonly TurnedFile[];
+  readonly older: boolean;
+  /** The company's time zone; UTC for a record of no company. */
+  readonly zone: string;
+}
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
   signatures?(
@@ -299,4 +335,18 @@ export interface DocumentGateway {
     signal: AbortSignal,
     deadline?: DocumentDeadline,
   ): Promise<DocumentMetadata>;
+  /** FILE-OFF-1: whether files are taken off and put back here at all. */
+  takesFilesOff?(view: RequestRuntimeView): Promise<boolean>;
+  /** Null while that is closed. */
+  fileChanges?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    deadline?: DocumentDeadline,
+  ): Promise<FileChanges | null>;
+  turnFile?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    turn: FileTurn,
+    deadline?: DocumentDeadline,
+  ): Promise<void>;
 }

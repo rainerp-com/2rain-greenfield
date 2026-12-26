@@ -7,6 +7,7 @@ import {
   documentDeadline,
   type DocumentGateway,
 } from '../../../packages/runtime/src/document-gateway.js';
+import { displayInstant } from './date-time-field.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 
 /** The header the page's script sends its form token in. */
@@ -60,6 +61,13 @@ export function mountDocumentHttp(
     const byteRead =
       request.method === 'GET' && (mode === 'download' || mode === 'preview');
     const list = request.method === 'GET' && mode === 'list';
+    // FILE-OFF-1: what was taken off, and the two presses.
+    const changes =
+      request.method === 'GET' && mode === 'changes' && gateway.fileChanges;
+    const turn =
+      request.method === 'POST' &&
+      (mode === 'take-off' || mode === 'put-back') &&
+      gateway.turnFile;
     const signatureReceipt =
       request.method === 'GET' &&
       mode === 'signature-receipt' &&
@@ -71,7 +79,7 @@ export function mountDocumentHttp(
     );
     response.setHeader('x-content-type-options', 'nosniff');
     const write =
-      upload || Boolean(generate || statementIssue || statementResume);
+      upload || Boolean(generate || statementIssue || statementResume || turn);
     const read =
       byteRead ||
       Boolean(
@@ -80,7 +88,7 @@ export function mountDocumentHttp(
         statementDownload ||
         signatureReceipt,
       );
-    if (!(write || read || list) || (write && !sameOrigin)) {
+    if (!(write || read || list || changes) || (write && !sameOrigin)) {
       documentError(
         response,
         write ? 403 : 405,
@@ -224,6 +232,48 @@ export function mountDocumentHttp(
             );
             return response.end(bytes);
           }
+          if (changes) {
+            const told = await changes.call(gateway, view, target, deadline);
+            if (!told)
+              throw new DocumentRequestError(
+                404,
+                'This attachment or record is unavailable.',
+              );
+            remainingMilliseconds();
+            const { zone, ...rest } = told;
+            return json(response, 200, {
+              ...rest,
+              files: told.files.map((file) => ({
+                ...file,
+                turns: file.turns.map(({ by, elsewhere, at, ...one }) => ({
+                  ...one,
+                  when:
+                    displayInstant(at, zone) + (zone === 'UTC' ? ' UTC' : ''),
+                  who:
+                    by ??
+                    (elsewhere
+                      ? 'somebody at another company'
+                      : 'name not known'),
+                })),
+              })),
+            });
+          }
+          if (turn) {
+            await turn.call(
+              gateway,
+              view,
+              target,
+              {
+                linkId: url.searchParams.get('link') ?? '',
+                off: mode === 'take-off',
+                seen: Number(url.searchParams.get('seen') ?? 'none'),
+                // Not in the address, which servers on the way write down.
+                reason: await reasonOf(request, remainingMilliseconds),
+              },
+              deadline,
+            );
+            return json(response, 200, {});
+          }
           if (generate) {
             const metadata = await generate.call(
               gateway,
@@ -364,6 +414,27 @@ export function mountDocumentHttp(
       if (read) reads--;
     }
   };
+}
+
+/** The reason as plain text: 500 characters are at most 2,000 bytes. */
+async function reasonOf(
+  request: IncomingMessage,
+  remainingMilliseconds: () => number,
+): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    remainingMilliseconds();
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += bytes.length;
+    if (size > 8_000)
+      throw new DocumentRequestError(
+        422,
+        'Say why the file is taken off, in 1 to 500 characters.',
+      );
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks, size).toString('utf8');
 }
 
 function json(response: ServerResponse, status: number, value: unknown) {

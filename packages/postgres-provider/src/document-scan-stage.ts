@@ -18,7 +18,7 @@ export function documentDatabaseError(
   if (error instanceof Error && 'code' in error) {
     if (
       typeof error.code === 'string' &&
-      /^D0(404|409|413|422)$/u.test(error.code)
+      /^D0(403|404|409|413|422)$/u.test(error.code)
     )
       throw new DocumentRequestError(
         Number(error.code.slice(2)),

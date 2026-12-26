@@ -10742,6 +10742,8 @@ export function renderDocumentSection(
     entityId: string;
   },
   scannerLabel: string | null,
+  /** FILE-OFF-1: files are taken off and put back here. */
+  takesFilesOff = false,
 ): string {
   const projection = view.projections.documents;
   const declaration = projection
@@ -10796,8 +10798,13 @@ export function renderDocumentSection(
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';
-  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>${takesFilesOff ? renderFilesTakenOff(path) : ''}`;
 }
+
+/** FILE-OFF-1: the question for the reason, and what was taken off. Hidden
+ * until there is either; the script fills it from the record's own answer. */
+const renderFilesTakenOff = (path: string): string =>
+  `<section class="panel" data-files-off="${escapeHtml(path)}" hidden><h2>Taken off</h2><form data-files-off-ask hidden><label><span data-files-off-question></span> <input type="text" name="reason" required maxlength="500" autocomplete="off"></label> <button type="submit">Take off</button> <button type="button" class="secondary-action" data-files-off-keep>Keep it</button></form><p role="status" data-files-off-status></p><ul data-files-off-list></ul></section>`;
 
 function renderAddressField(name: string, value: unknown, attributes: string) {
   const context = addressEditor.getStore();

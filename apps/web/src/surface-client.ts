@@ -878,6 +878,8 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         for (const file of files) {
           const item = document.createElement('li');
           item.textContent = file.fileName + ' ';
+          item.dataset.fileLink = file.linkId;
+          item.dataset.fileName = file.fileName;
           for (const mode of ['preview', 'download']) {
             const url = requestURL(mode);
             url.searchParams.set('link', file.linkId);
@@ -900,6 +902,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
           list.append(item);
         }
       }
+      document.dispatchEvent(new Event('files-listed'));
     };
     const showError = (error) => { status.textContent = error.message || 'Files are unavailable.'; };
     more.addEventListener('click', async () => {
@@ -908,6 +911,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       finally { more.disabled = false; }
     });
     panel.addEventListener('toggle', () => {
+      if (panel.open) void refresh().catch(showError);
+    });
+    document.addEventListener('files-turned', () => {
       if (panel.open) void refresh().catch(showError);
     });
     for (const form of panel.querySelectorAll('[data-document-generate]')) {
@@ -1184,6 +1190,8 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         save.href = endpoint('download', { link: record.linkId, version: record.versionId }).href;
         save.setAttribute('aria-label', 'Download ' + record.fileName);
         li.append(link, el('span', 'files-tile__name', record.fileName), save);
+        li.dataset.fileLink = record.linkId;
+        li.dataset.fileName = record.fileName;
         return li;
       };
       const paint = (item) => {
@@ -1323,6 +1331,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         storedTiles = stored.map(storedTile);
         local = withoutListed(local);
         render();
+        document.dispatchEvent(new Event('files-listed'));
       });
       if (!add || !input) continue;
       add.hidden = false;
@@ -1343,10 +1352,134 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         photo.addEventListener('change', () => { choose(photo.files); photo.value = ''; });
       }
     }
-    refresh().catch(() => {
+    const show = () => refresh().catch(() => {
       for (const status of root.querySelectorAll('[data-files-status]')) status.textContent = 'Files are unavailable for this record.';
     });
+    document.addEventListener('files-turned', () => void show());
+    void show();
   }
+})();
+(() => {
+  // FILE-OFF-1: a file is taken off with a reason, and put back.
+  const section = document.querySelector('[data-files-off]');
+  if (!section) return;
+  const ask = section.querySelector('[data-files-off-ask]');
+  const reason = ask.elements.namedItem('reason');
+  const status = section.querySelector('[data-files-off-status]');
+  const list = section.querySelector('[data-files-off-list]');
+  const endpoint = (mode, params) => {
+    const url = new URL(section.dataset.filesOff, window.location.origin);
+    url.searchParams.set('mode', mode);
+    for (const key of Object.keys(params || {})) url.searchParams.set(key, params[key]);
+    return url;
+  };
+  let told = { mayTakeOff: [], files: [], older: false };
+  let asked = null;
+  let generation = 0;
+  let busy = false;
+  const seenOf = (linkId) => (told.files.find((file) => file.linkId === linkId) || { seen: 0 }).seen;
+  const say = (text) => { status.textContent = text; section.hidden = !text && !told.files.length && ask.hidden; };
+  const button = (text, name, press) => {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'files-tile__action';
+    node.textContent = text;
+    node.setAttribute('aria-label', text + ' ' + name);
+    node.addEventListener('click', press);
+    return node;
+  };
+  const keep = () => { asked = null; ask.hidden = true; reason.value = ''; say(''); };
+  // The lists are drawn elsewhere; each file this person may take off gets its button.
+  const mark = () => {
+    for (const item of document.querySelectorAll('[data-file-link]')) {
+      const linkId = item.dataset.fileLink;
+      const has = item.querySelector('[data-file-take-off]');
+      if (told.mayTakeOff.indexOf(linkId) < 0) { if (has) has.remove(); continue; }
+      if (has) continue;
+      const press = button('Take off', item.dataset.fileName, () => {
+        asked = linkId;
+        section.querySelector('[data-files-off-question]').textContent = 'Why is “' + item.dataset.fileName + '” taken off?';
+        ask.hidden = false;
+        say('');
+        reason.focus();
+      });
+      press.dataset.fileTakeOff = '';
+      item.append(press);
+    }
+  };
+  const draw = () => {
+    list.replaceChildren(...told.files.map((file) => {
+      const item = document.createElement('li');
+      const open = document.createElement('a');
+      open.href = endpoint('preview', { link: file.linkId, version: file.versionId }).href;
+      open.target = '_blank';
+      open.rel = 'noopener';
+      open.textContent = file.fileName;
+      open.setAttribute('aria-label', 'Open ' + file.fileName);
+      item.append(open);
+      if (file.off && file.may) {
+        const press = button('Put back', file.fileName, () => void turn('put-back', file.linkId, '', file.fileName + ' is back on the record.'));
+        press.dataset.filePutBack = '';
+        item.append(' ', press);
+      }
+      const turns = document.createElement('ul');
+      for (const one of file.turns) {
+        const line = document.createElement('li');
+        line.textContent = one.when + ': ' + (one.off ? 'taken off' : 'put back') + ' by ' + one.who + (one.off ? ': ' + one.reason : '');
+        turns.append(line);
+      }
+      item.append(turns);
+      return item;
+    }));
+    if (told.older) {
+      const item = document.createElement('li');
+      item.textContent = 'Older ones are not listed.';
+      list.append(item);
+    }
+  };
+  const load = async () => {
+    const mine = ++generation;
+    const response = await fetch(endpoint('changes'), { cache: 'no-store' });
+    if (!response.ok) throw new Error('What was taken off could not be read.');
+    const next = await response.json();
+    if (mine !== generation) return;
+    told = next;
+    draw();
+    mark();
+    section.hidden = !told.files.length && ask.hidden && !status.textContent;
+  };
+  const turn = async (mode, linkId, why, done) => {
+    if (busy) return;
+    busy = true;
+    let words = done;
+    try {
+      const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
+      const response = await fetch(endpoint(mode, { link: linkId, seen: seenOf(linkId) }), {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain; charset=utf-8', ...(csrf ? { 'x-erp-csrf': csrf } : {}) },
+        body: why,
+      });
+      if (!response.ok) words = (await response.json()).message;
+      else if (mode === 'take-off') keep();
+    } catch { words = 'That did not go through. Try again.'; }
+    try { await load(); } catch (error) { words += ' ' + error.message; }
+    busy = false;
+    document.dispatchEvent(new Event('files-turned'));
+    say(words);
+  };
+  ask.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (asked) void turn('take-off', asked, reason.value, 'The file is taken off. It can be opened and put back here.');
+  });
+  section.querySelector('[data-files-off-keep]').addEventListener('click', keep);
+  document.addEventListener('files-listed', () => {
+    // A file added on this page is not known yet: it may be this person's own.
+    const known = Array.from(document.querySelectorAll('[data-file-link]')).every((item) => item.dataset.fileKnown);
+    for (const item of document.querySelectorAll('[data-file-link]')) item.dataset.fileKnown = '1';
+    mark();
+    if (!known) void load().catch(() => undefined);
+  });
+  void load().catch(() => undefined);
 })();
 (() => {
   const mapRegion = root => root.querySelector('[data-map-state]')?.closest('.surface-grid');
