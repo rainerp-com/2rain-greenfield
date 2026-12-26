@@ -149,6 +149,16 @@ export function declareLineFill(
     )
       return invalid(LINE_FILL_SENTENCES.map);
   }
+  // JOB-GAPS-276: amounts have rules of their own.
+  for (const pair of patch.amounts ?? []) {
+    if (filled.has(pair.to)) return invalid(LINE_FILL_SENTENCES.mapTwice);
+    filled.add(pair.to);
+    const from = field(pair.from, sourceLine),
+      to = field(pair.to, targetLine);
+    if (!from || !to) return invalid(LINE_FILL_SENTENCES.map);
+    const wrong = guarded.amountProblem(from, to);
+    if (wrong) return invalid(LINE_FILL_SENTENCES[wrong]);
+  }
   const machine = list(authored, 'stateMachines').find(
     (m) => targetOf(m.entity) === patch.recordType && active(m),
   );
@@ -187,6 +197,9 @@ export function declareLineFill(
     ...(append ? { mode: 'append' } : {}),
     ...(patch.round === 'up' ? { round: 'up' } : {}),
     ...(offset ? { offset: offset.to } : {}),
+    ...(patch.amounts
+      ? { amounts: patch.amounts.map(({ from, to }) => ({ from, to })) }
+      : {}),
   });
   return null;
 }

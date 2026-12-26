@@ -67,6 +67,10 @@ const WITHHELD: readonly RegExp[] = [
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  // JOB-GAPS-276: an amount a fill copies is asked for at the press, and
+  // whoever may not see it adds the lines without it. What it is copied into
+  // must be hidden as well (`copiedInto`).
+  /^lineFills\[\]\.amounts\[\]\.(?:from|to)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
 ];
@@ -394,7 +398,7 @@ export function roleSees(
 }
 
 /** What an item costs, and everything that tells it. */
-const costsOf = (definition: unknown) =>
+export const costsOf = (definition: unknown): ReadonlySet<string> =>
   hiddenWith(
     definition,
     rowsOf(definition, 'entities').flatMap((entity) =>
@@ -852,6 +856,18 @@ const ownRefusal = (
 ): string =>
   `“${role}” cannot be kept to its own records of ${type}: ${partName(definition, mention)} would still show, or use, those of others. Take that part off first, or give the role all records.`;
 
+/** JOB-GAPS-276: the first amount a fill copies `fieldId` into, by somebody
+ * who sees it, and that this role would then read. */
+const copiedInto = (
+  definition: unknown,
+  fieldId: string,
+  hidden: ReadonlySet<string>,
+): string | undefined =>
+  rowsOf(definition, 'lineFills')
+    .flatMap((fill) => rowsOf(fill, 'amounts'))
+    .filter(({ from, to }) => from === fieldId && !hidden.has(String(to)))
+    .map(({ to }) => String(to))[0];
+
 function hidingProblem(
   definition: unknown,
   { roleKey, entityId }: RoleReadDeclaration,
@@ -863,7 +879,18 @@ function hidingProblem(
     `“${label}” cannot be hidden from “${role}”: ${why}`;
   const names = fieldLabels(definition);
   const titles = takenTitles(definition);
-  for (const id of roleSees(definition, roleKey, [fieldId]).hidden)
+  for (const id of roleSees(definition, roleKey, [fieldId]).hidden) {
+    const copy = copiedInto(
+      definition,
+      id,
+      roleSees(definition, roleKey).hidden,
+    );
+    if (copy !== undefined) {
+      const type = typesOfFields(definition).get(copy) ?? '';
+      return refused(
+        `lines filled from a list copy it into “${names.get(copy) ?? copy}” of ${labels(definition, 'entities', 'entityId').get(type) ?? type}, which this role would still see. Hide that from the role first, or leave “${label}” visible.`,
+      );
+    }
     for (const mention of [
       ...mentions(definition, new Set([id])),
       // A text such a part chooses by itself: no list of paths has it.
@@ -887,6 +914,7 @@ function hidingProblem(
         `${partName(definition, mention)} would still show ${from}, or tell something of it. Take it out of that part first, or leave “${label}” visible.`,
       );
     }
+  }
   // An automatic step works with rights of its own and may write what it read
   // anywhere, or send it: one that may read the record, or another one with a
   // value worked out from the field, is refused beside it.

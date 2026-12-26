@@ -42,7 +42,9 @@ export {
  * - `linkedActive`, `linksAgree` (SMALL-GAPS-275): the linked record is still
  *   there, and two links lead to the same record (`linked-record-facts.ts`);
  * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
- *   as a reason. It belongs to the one action that asks for it.
+ *   as a reason, or a number of it, such as a price. It belongs to the one
+ *   action that asks for it;
+ * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -65,6 +67,9 @@ export const PARTS_SETTLED_OPERATION_READER = 218;
 /** CREDIT-LIMIT-2: a move stops at the customer's credit limit. Provisional:
  * renumbered at merge. */
 export const CREDIT_LIMIT_OPERATION_READER = 221;
+
+/** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
+export const HAS_LINE_OPERATION_READER = 246;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -158,6 +163,12 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     ownRelationId: id,
     /** And at every save that sets or changes one of its two links. */
     saves: z.literal(true).optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('hasLine'),
+    /** The line table's link to this record. */
+    relationId: id,
     otherwise,
   }),
   z.strictObject({
@@ -328,6 +339,15 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({
+    kind: z.literal('hasLine'),
+    relationId: id,
+    lineEntityId: id,
+    linesLabel: z.string().min(1).max(120),
+    /** The lines' own get: who may read it may be told there is none. */
+    readQueryId: id,
+    otherwise,
+  }),
+  z.strictObject({
     kind: z.literal('creditLimit'),
     relationId: id,
     customerEntityId: id,
@@ -448,6 +468,16 @@ export const declaresGivenText = (revision: unknown): boolean =>
       ),
   );
 
+/** JOB-GAPS-276: does any move ask for a line in a named list? */
+export const declaresHasLine = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'hasLine'),
+      ),
+  );
+
 /**
  * Why a declared condition cannot be decided, or null. `guardable` is the
  * compiler's census of machines only a person's generic move moves.
@@ -481,7 +511,9 @@ export function moveConditionProblem(
                       ? c.measureId
                       : c.kind === 'textGiven'
                         ? c.fieldId
-                        : c.kind,
+                        : c.kind === 'hasLine'
+                          ? `any:${c.relationId}`
+                          : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -875,6 +907,12 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** The same at a save: nothing was written. */
   notSaved: (fact: string) =>
     `${fact} Nothing was saved. Choose the two that belong together.`,
+  /** JOB-GAPS-276: a named list that must not be empty. `may`: the person may
+   * read its lines. */
+  noLine: (subject: string, lines: string, may: boolean) =>
+    may
+      ? `${subject} has no line under “${lines}” yet. Add one first.`
+      : `${subject} waits for something you cannot see.`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,

@@ -16,12 +16,15 @@ import {
 import type { MoveConditionDefinition } from '../../canonical-model/src/move-condition.js';
 import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
+  givenNumbersOf,
   givenTextsOf,
   lineCountsOf,
   linkedHereBy,
+  lineListsOf,
   linkedHereOf,
   MAX_LINKED_HERE,
   type LineCount,
+  type LineList,
   type LinkedHere,
 } from '../../canonical-model/src/record-fact.js';
 
@@ -81,9 +84,23 @@ export const LinksAgreeRequirement = z.strictObject({
   /** And at every save that sets or changes one of the two. */
   saves: z.literal(true).optional(),
 });
+/** JOB-GAPS-276: a number or an amount is filled in, for this one action. */
+export const NumberGivenRequirement = z.strictObject({
+  kind: z.literal('numberGiven'),
+  /** An optional number or amount (field ID) of the type itself. */
+  field: id,
+});
+/** JOB-GAPS-276: a named list of the record has at least one line. */
+export const HasLineRequirement = z.strictObject({
+  kind: z.literal('hasLine'),
+  /** A line table of the type (the line's link to the record). */
+  lines: id,
+});
 export type RecordFactRequirement =
   | z.infer<typeof LinkedActiveRequirement>
   | z.infer<typeof LinksAgreeRequirement>
+  | z.infer<typeof NumberGivenRequirement>
+  | z.infer<typeof HasLineRequirement>
   | z.infer<typeof LinkedHereRequirement>
   | z.infer<typeof CountedRequirement>
   | z.infer<typeof TextGivenRequirement>;
@@ -95,7 +112,8 @@ type RecordFactDefinition = Extract<
       | 'countedInFull'
       | 'textGiven'
       | 'linkedActive'
-      | 'linksAgree';
+      | 'linksAgree'
+      | 'hasLine';
   }
 >;
 
@@ -114,6 +132,13 @@ export interface RecordFactOffers {
     readonly fieldId: string;
     readonly label: string;
   }[];
+  /** Its numbers and amounts an action can ask for. */
+  readonly numbers?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /** Its lists, one of which an action can need a line in. */
+  readonly lists?: readonly LineList[];
 }
 export function recordFactOffers(
   source: unknown,
@@ -129,12 +154,16 @@ export function recordFactOffers(
   const texts = givenTextsOf(source, entityId);
   const activeLinks = oneLinksOf(source, entityId);
   const agreeing = agreeingLinksOf(source, entityId);
+  const numbers = givenNumbersOf(source, entityId);
+  const lists = lineListsOf(source, entityId);
   return {
     ...(activeLinks.length ? { activeLinks } : {}),
     ...(agreeing.length ? { agreeing } : {}),
     ...(linkedHere.length ? { linkedHere } : {}),
     ...(counts.length ? { counts } : {}),
     ...(texts.length ? { texts } : {}),
+    ...(numbers.length ? { numbers } : {}),
+    ...(lists.length ? { lists } : {}),
   };
 }
 
@@ -159,12 +188,20 @@ export function recordFactCondition(
     readonly stage: string;
   },
 ): RecordFactDefinition | string {
-  if (requires.kind === 'textGiven') {
-    const text = givenTextsOf(source, entityId).find(
-      (one) => one.fieldId === requires.field,
-    );
+  if (requires.kind === 'hasLine')
+    return lineListsOf(source, entityId).some(
+      (one) => one.relationId === requires.lines,
+    )
+      ? { kind: 'hasLine', relationId: requires.lines, otherwise }
+      : `${type} has no such list of lines.`;
+  if (requires.kind === 'textGiven' || requires.kind === 'numberGiven') {
+    const number = requires.kind === 'numberGiven';
+    const text = (number ? givenNumbersOf : givenTextsOf)(
+      source,
+      entityId,
+    ).find((one) => one.fieldId === requires.field);
     if (!text)
-      return `${type} has no text "${requires.field}" that may be empty and that an action could ask for. Add one first.`;
+      return `${type} has no ${number ? 'number or amount' : 'text'} "${requires.field}" that may be empty and that an action could ask for. Add one first.`;
     if (otherwise === 'warn')
       return `“${move.action}” on ${type} either needs “${text.label}” or it does not. A warning cannot ask for it.`;
     return writableIn(source, entityId, move.from)
@@ -268,6 +305,9 @@ export const TEXT_GIVEN_WORDS =
 export const agreeWords = (type: string, links: AgreeingLinks) =>
   `the ${links.theirs.label} of its ${links.through.label} is its own ${links.own.label}` +
   (type ? ` (${type})` : '');
+/** JOB-GAPS-276: the same for a number or an amount, such as a price. */
+export const NUMBER_GIVEN_WORDS =
+  'The person fills it in on the record first, then makes the action; 0 counts as filled in. Only this action asks for it: another action into the same stage does not. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant. Where the record can still be edited in the stage the action leads to, the figure can be changed or emptied afterwards.';
 /** The sentence the form, the assistant and the approver read. */
 export function recordFactSentence(
   source: unknown,
@@ -280,8 +320,14 @@ export function recordFactSentence(
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
       : 'is refused';
-  if (condition.kind === 'textGiven')
-    return `${moves} on ${type} is refused while “${givenTextsOf(source, entityId).find((one) => one.fieldId === condition.fieldId)?.label ?? condition.fieldId}” on the record is empty. ${TEXT_GIVEN_WORDS}`;
+  if (condition.kind === 'hasLine')
+    return `${moves} on ${type} ${ends} while it has no line under “${lineListsOf(source, entityId).find((one) => one.relationId === condition.relationId)?.label ?? 'its lines'}”. An archived line does not count. This is looked at when the action is made: the last line can still be archived afterwards where the ${type} can be edited.`;
+  if (condition.kind === 'textGiven') {
+    const number = givenNumbersOf(source, entityId).find(
+      (one) => one.fieldId === condition.fieldId,
+    );
+    return `${moves} on ${type} is refused while “${number?.label ?? givenTextsOf(source, entityId).find((one) => one.fieldId === condition.fieldId)?.label ?? condition.fieldId}” on the record is empty. ${number ? NUMBER_GIVEN_WORDS : TEXT_GIVEN_WORDS}`;
+  }
   if (condition.kind === 'linkedActive') {
     const link = oneLinksOf(source, entityId).find(
       (one) => one.relationId === condition.relationId,
@@ -351,16 +397,21 @@ export const DRAFTER_RECORD_FACTS = {
       saves: z.literal(true).optional(),
     })
     .optional(),
+  /** Or: a listed number or amount of the record, such as a price. */
+  numberGiven: id.optional(),
+  /** Or: a listed list of the record has at least one line. */
+  hasLine: id.optional(),
 } as const;
 
 export const RECORD_FACT_GUIDANCE =
   'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula. textGiven with a listed text field (add an optional text first if there is none) makes this one action need that text, for example a reason: refuse only, never warn. ' +
   TEXT_GIVEN_WORDS +
-  ' linkedActive with a listed link refuses the action once the record behind it is archived; line (lines, answers by field and label) also asks for a listed line of it ("the customer must still have an active Customer role"). linksAgree with a listed comparison refuses it unless both links lead to the same record ("only the customer\'s own machine"); saves true asks the same at every save.';
+  ' linkedActive with a listed link refuses the action once the record behind it is archived; line (lines, answers by field and label) also asks for a listed line of it ("the customer must still have an active Customer role"). linksAgree with a listed comparison refuses it unless both links lead to the same record ("only the customer\'s own machine"); saves true asks the same at every save.' +
+  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent").';
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
-  `${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}`;
+  `${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}`;
 
 const OTHER_CHOICES = [
   'link',
@@ -374,6 +425,7 @@ const OTHER_CHOICES = [
   'partsBilled',
   'creditLimit',
   'signature',
+  'filesGiven',
   'message',
 ];
 /** The assistant's choice as a requirement by labels; null when it asked for
@@ -382,8 +434,26 @@ export function draftedRecordFact(
   req: Readonly<Record<string, unknown>>,
   target: RecordFactOffers | undefined,
 ): RecordFactRequirement | null {
-  const { linkedHereIn, countedInFull, textGiven, linkedActive, linksAgree } =
-    req;
+  const {
+    linkedHereIn,
+    countedInFull,
+    textGiven,
+    numberGiven,
+    hasLine,
+    linkedActive,
+    linksAgree,
+  } = req;
+  const alone = (own: string) =>
+    [
+      ...OTHER_CHOICES,
+      'linkedHereIn',
+      'countedInFull',
+      'textGiven',
+      'numberGiven',
+      'hasLine',
+      'linkedActive',
+      'linksAgree',
+    ].every((key) => key === own || req[key] === undefined);
   if (linkedActive !== undefined || linksAgree !== undefined) {
     const there = linkedActive as
       Omit<z.infer<typeof LinkedActiveRequirement>, 'kind'> | undefined;
@@ -395,10 +465,8 @@ export function draftedRecordFact(
       (one) => agreeKey(one) === wanted?.compare,
     );
     if (
-      (wanted ? !links || linkedActive !== undefined : !active) ||
-      [...OTHER_CHOICES, 'linkedHereIn', 'countedInFull', 'textGiven'].some(
-        (key) => req[key] !== undefined,
-      )
+      (wanted ? !links : !active) ||
+      !alone(wanted ? 'linksAgree' : 'linkedActive')
     )
       throw new Error(
         'Choose one listed link, or one listed comparison of two links, and nothing else to wait for.',
@@ -416,14 +484,32 @@ export function draftedRecordFact(
   if (textGiven !== undefined) {
     if (
       !target?.texts?.some((one) => one.fieldId === textGiven) ||
-      [...OTHER_CHOICES, 'linkedHereIn', 'countedInFull'].some(
-        (key) => req[key] !== undefined,
-      )
+      !alone('textGiven')
     )
       throw new Error(
         'Choose one listed text of the record type, and nothing else to wait for.',
       );
     return { kind: 'textGiven', field: String(textGiven) };
+  }
+  if (numberGiven !== undefined) {
+    if (
+      !target?.numbers?.some((one) => one.fieldId === numberGiven) ||
+      !alone('numberGiven')
+    )
+      throw new Error(
+        'Choose one listed number or amount of the record type, and nothing else to wait for.',
+      );
+    return { kind: 'numberGiven', field: String(numberGiven) };
+  }
+  if (hasLine !== undefined) {
+    if (
+      !target?.lists?.some((one) => one.relationId === hasLine) ||
+      !alone('hasLine')
+    )
+      throw new Error(
+        'Choose one listed list of the record type, and nothing else to wait for.',
+      );
+    return { kind: 'hasLine', lines: String(hasLine) };
   }
   if (linkedHereIn === undefined && countedInFull === undefined) return null;
   const wanted = linkedHereIn as
@@ -471,6 +557,9 @@ const FACT_KINDS = new Set([
   'linkedHereIn',
   'countedInFull',
   'textGiven',
+  'numberGiven',
+  'hasLine',
+  'filesGiven',
   'creditLimit',
   'linkedActive',
   'linksAgree',

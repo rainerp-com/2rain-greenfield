@@ -240,12 +240,18 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     // SMALL-GAPS-275: and what the linked records are.
     // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
+    // JOB-GAPS-276: what an action needs on the record.
     guardMove: [
       'kind=creditLimit',
       'kind=linkedActive',
       'kind=linksAgree',
       'throughLines',
+      'kind=hasLine',
+      'kind=numberGiven',
+      'kind=filesGiven',
     ],
+    // JOB-GAPS-276: prices that come with a ready-made list.
+    declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
     addReportRevision: ['kind=chart'],
     addMeasureRevision: ['kind=chart'],

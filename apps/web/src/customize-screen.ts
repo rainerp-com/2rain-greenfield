@@ -272,6 +272,7 @@ import {
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import {
+  FILL_COST_WORDS,
   lineFillSentences,
   type LineFillOffer,
 } from '../../../packages/customization/src/line-fill.js';
@@ -6972,6 +6973,12 @@ export function ownWorkSubmission(
 ): GuardMovePatch['requires'] | null {
   const fact = recordFactSubmission(target, form);
   if (fact) return fact;
+  // JOB-GAPS-276: a place for files, such as photos.
+  const files =
+    form.requires === 'filesGiven'
+      ? target.files?.find((one) => one.fieldId === form.files)
+      : undefined;
+  if (files) return { kind: 'filesGiven', field: files.fieldId };
   const credit = creditLimitSubmission(target, form);
   if (credit) return credit;
   if (form.requires === 'partsTaken' && target.parts)
@@ -7009,9 +7016,20 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
     requires: string,
     body = '',
     alone = false,
+    refuses = alone,
   ) =>
-    `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)}${alone ? '' : ' Every action into the same stage is looked at too.'}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${alone ? '' : OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
+    `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)}${alone ? '' : ' Every action into the same stage is looked at too.'}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${refuses ? '' : OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
   return [
+    ...(target.files ?? []).map((files) =>
+      form(
+        `an action on ${target.label} needs a file under “${files.label}”`,
+        `The action is refused while “${files.label}” on the record holds no file, for example no photo.`,
+        'filesGiven',
+        `<input type="hidden" name="files" value="${escapeHtml(files.fieldId)}">`,
+        false,
+        true,
+      ),
+    ),
     ...(target.lineAnswers ?? []).flatMap((table) =>
       table.choices.map((choice) =>
         form(
@@ -7151,7 +7169,7 @@ export function lineFillEditor(offer: LineFillOffer): string {
   const pairs = offer.pairs
     .map(
       (p, i) =>
-        `<label>${escapeHtml(p.label)} <select name="pair${String(i)}"><option value="copy"${p.number ? '' : ' selected'}>Copy</option>${p.number ? '<option value="multiply" selected>Multiply</option>' : ''}<option value="skip">Leave out</option></select></label>`,
+        `<label>${escapeHtml(p.label)} <select name="pair${String(i)}"><option value="copy"${p.number ? '' : ' selected'}>${p.amount ? 'Copy where the currency is the same' : 'Copy'}</option>${p.number ? '<option value="multiply" selected>Multiply</option>' : ''}<option value="skip">Leave out</option></select></label>${p.cost ? `<p class="hint">${escapeHtml(FILL_COST_WORDS(p.label, offer.recordLabel))}</p>` : ''}`,
     )
     .join('');
   const states = offer.states
@@ -7377,7 +7395,12 @@ export function lineFillSubmission(
   const states = offer.states.filter(
     (s, i) => form['state' + String(i)] === s.id,
   );
-  if (!chosen.length) return 'Choose at least one field to copy.';
+  const copied = chosen.filter((c) => !c.pair.amount);
+  const amounts = chosen.filter((c) => c.pair.amount).map((c) => c.pair);
+  if (!copied.length)
+    return amounts.length
+      ? 'Choose at least one field to copy beside the amounts.'
+      : 'Choose at least one field to copy.';
   if (!states.length) return 'Choose at least one state.';
   const append = form.mode === 'append';
   const roundUp = form.round === 'up';
@@ -7390,7 +7413,7 @@ export function lineFillSubmission(
     sourceLines: offer.sourceLines,
     quantity: quantity.id,
     ...(batch ? { batch: batch.id } : {}),
-    map: chosen.map(({ pair, scaled }) => ({
+    map: copied.map(({ pair, scaled }) => ({
       from: pair.from,
       to: pair.id,
       scaled,
@@ -7398,6 +7421,9 @@ export function lineFillSubmission(
     states: states.map((s) => s.id),
     ...(append ? { mode: 'append' } : {}),
     ...(roundUp ? { round: 'up' } : {}),
+    ...(amounts.length
+      ? { amounts: amounts.map(({ from, id }) => ({ from, to: id })) }
+      : {}),
   });
   if (member.status !== 'parsed') return 'This fill cannot be drafted.';
   return {
@@ -7408,7 +7434,9 @@ export function lineFillSubmission(
       quantityLabel: quantity.label,
       batchLabel: batch?.label ?? null,
       multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
-      copied: chosen.filter((c) => !c.scaled).map((c) => c.pair.label),
+      copied: copied.filter((c) => !c.scaled).map((c) => c.pair.label),
+      amounts: amounts.map((one) => one.label),
+      costs: amounts.filter((one) => one.cost).map((one) => one.label),
       stateLabels: states.map((s) => s.label),
       append,
       roundUp,

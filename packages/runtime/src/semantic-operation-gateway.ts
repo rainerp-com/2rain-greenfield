@@ -13,6 +13,7 @@ import {
 } from '../../canonical-model/src/credit-limit.js';
 import {
   emptiedUnseen,
+  fieldsWithheldFrom,
   readBackWithoutGuardedFields,
 } from './agreed-prices.js';
 import {
@@ -54,6 +55,7 @@ import { declaresDocumentStock } from '../../canonical-model/src/inventory-docum
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   LINE_FILL_CAPABILITY,
+  amountFieldIds,
   LineFillBinding,
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
@@ -774,7 +776,8 @@ export interface LineFillRequest {
   readonly create: RegisteredRecordOperationDefinition;
   readonly readBack: RegisteredQueryDefinition;
   readonly parentGuards: readonly SemanticOperationParentGuard[];
-  readonly authorize: (company: string) => Promise<void>;
+  /** Throws unless the person may fill; else the amounts they may not see. */
+  readonly authorize: (company: string) => Promise<readonly string[]>;
 }
 export interface LineFillPreview {
   readonly rows: readonly {
@@ -786,6 +789,8 @@ export interface LineFillPreview {
     expectedRevision: number;
     arguments: { previewDigest: string };
   };
+  /** JOB-GAPS-276: the amounts that stay empty, and why, in words. */
+  readonly notes?: readonly string[];
 }
 export interface SemanticOperationExecutor {
   /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
@@ -3855,6 +3860,20 @@ export class SemanticOperationGateway {
             kind: 'registeredSemanticQueryPolicyInput',
           });
         }
+        // JOB-GAPS-276: every reason for which a read would keep an amount, or
+        // the currency it is in, from this person: a role, a cost, a price.
+        const amounts = binding.amounts?.flatMap(amountFieldIds) ?? [];
+        return amounts.length
+          ? [
+              ...(await fieldsWithheldFrom(
+                this.currentPolicy,
+                view,
+                amounts,
+                undefined,
+                [company],
+              )),
+            ]
+          : [];
       },
     };
   }

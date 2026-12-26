@@ -538,7 +538,7 @@
       "name": "credit-limit-open-for-staff",
       "claim": "The rule is closed for a signed-in owner.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    guardMove: [\n      'kind=creditLimit',\n      'kind=linkedActive',\n      'kind=linksAgree',\n      'throughLines',\n    ],\n",
+      "original": "      'kind=creditLimit',\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/credit-limit.test.ts"]
@@ -547,7 +547,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "it is closed for a signed-in owner until its own review",
-          "expected": "\\+ undefined"
+          "expected": "-   'kind=creditLimit'"
         }
       ]
     },

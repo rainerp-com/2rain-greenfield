@@ -279,6 +279,44 @@ const linesFact: Answer<'linesIn'> = async ({
   );
 };
 
+/** JOB-GAPS-276: a named list that must hold a line, as it is when the move is
+ * made. Where the record can still be edited afterwards, so can its lines. */
+const hasLineFact: Answer<'hasLine'> = async ({
+  client,
+  storage,
+  given,
+  condition,
+  names,
+}) => {
+  const lines = storage.entities.find(
+    (e) => e.entityId === condition.lineEntityId,
+  );
+  const parent = storage.relations.find(
+    (r) =>
+      r.relationId === condition.relationId &&
+      r.sourceEntityId === condition.lineEntityId,
+  );
+  if (!lines || !parent)
+    throw new Error(`move condition ${condition.relationId} has no storage`);
+  const { rows } = await client.query(
+    `SELECT 1 FROM north_star_module.${q(lines.physicalTableName)} l
+      WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+        AND l.environment_id = north_star_internal.trusted_environment_id()
+        AND l.${q(parent.relationColumn.physicalName)} = $1
+        AND l.${q(lines.archive.archivedAtColumn)} IS NULL
+      LIMIT 1`,
+    [given.recordId],
+  );
+  if (rows.length) return null;
+  const may = names.mayRead(condition.readQueryId);
+  const sentence = MOVE_CONDITION_SENTENCES.noLine(
+    given.subject,
+    condition.linesLabel,
+    may,
+  );
+  return may ? tells(sentence, condition.lineEntityId, 0) : hidden(sentence);
+};
+
 /** GREEN-TAG-1: lines whose parts were asked for and not taken, or taken and
  * no longer asked for, by the same read the Take draft decides by. */
 const partsFact: Answer<'partsTaken'> = async ({
@@ -826,6 +864,7 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   linkedHereIn: linkedHereFact,
   countedInFull: countedFact,
   textGiven: textFact,
+  hasLine: hasLineFact,
   partsBack: partsOutFact,
   partsBilled: partsOutFact,
   creditLimit: creditLimitFact,

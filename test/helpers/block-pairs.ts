@@ -2199,6 +2199,9 @@ export const CHOICES = {
     textGiven: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
+    numberGiven: ['record+rule', 'stage+rule'],
+    hasLine: ['line+rule', 'stage+rule'],
+    filesGiven: ['rule+paper', 'stage+paper'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
@@ -2222,6 +2225,7 @@ export const CHOICES = {
     textGiven: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
+    hasLine: ['line+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What a linked step does to the linked record or its booking. */
