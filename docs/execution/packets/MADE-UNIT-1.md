@@ -1,6 +1,6 @@
 # MADE-UNIT-1 — A finished piece becomes a record of its own, once, and the undo of the finish takes it off again
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/MADE-UNIT-1` from `packet/BATCH-274` 610cd3762. Critical by content: stock and what can be booked. No migration, table, permission, role, account, tax rule or change kind. No STOP. Reader 240 (operation, provisional). Two trades: a workshop (a trailer it builds for its own fleet), a repair or tool shop (a rebuilt pump, a tool with a tag), a rental yard (kits it assembles).
 
@@ -35,5 +35,26 @@ Taking an opened record off a step that is no action of a lifecycle (a finish, a
 - "Rents out at" and other places the kind requires come from the work order or the finish; empty there, the finish is refused in words.
 - The names in a refusal are shown only to a person who may read those records; others read the kind alone.
 - Turning a made unit into own equipment on the books needs the owner's word on accounts; not here.
+- After the undo somebody can restore the archived record by hand; it then has no stock and its hand-over is refused.
 
-NOTE: the first session is still at work here (05:15 UTC): it writes the follower test and finishes the gates. A second session need not start.
+## Beside a record that follows (RECORD-FOLLOWS-1), as the review asked
+A made unit with a "Check" that follows it: the page asks once more, "Nothing is saved yet. This also changes records that follow", then one press makes both, once, the check on the day the unit was made. The undo waits for the check by name; once it is archived the unit goes with its goods, 1 at 80.00 back to 0 and 0.00 (`made-unit-follower`, clicked).
+
+## Review
+Code review ACCEPT at e5a8bb501 (`origin/claude/review-MADE-UNIT-1`), nothing blocking. After it only tests and this record changed, no product code. Filed there, not built: a finish that loses a deadlock fails once and is pressed again; a unit typed by hand earlier with the same number is not noticed; two sentences.
+
+## Gates (Node 22.24.0 and 22.22.2, PostgreSQL 16 in the sandbox)
+- Types, ESLint, Prettier, boundaries, `regen-shared --check`, `check:app-release`, release lineage, expected-red validate: green. No migration, so no new database picture; `check:schema` not run.
+- PostgreSQL, own: `made-unit` 9, `-undo` 7, `-rights` 3, `-gone` 1, `-clicks` 1, `-follower` 1 (the last two in Chromium), `proof2-make-build` 19 with MAKE 41 cured: 0 failed.
+- PostgreSQL, neighbours, 0 failed: `stock-finish` and its eight others, `mirror-undo-made`, `document-stock-*` (6 files), `unit-stock-*` (4), `booked-number*` (3), `record-follows`, `-steps`, `-posting`, `returned-unit-check`, `-exchange`, `-stock`, `delivered-unit`, `step-posting-books`, `waiting-stock-steps`, `proof-hire-stock`, `batch-271-joined`. Some of these ran before the last product commits (a merged record, a date of the work order), which touch only made records.
+- Unit, compiler, integration: all 539 files. 7,727 passed, 6 failed at first: two closed lists wanted this packet's entries (added), three met a full machine and one another Node version; each passes now, run again by itself.
+- Architecture: every file but what this sandbox cannot run, for the orchestrator: `dependency-boundaries` (the tests that kill a container), `repository-hygiene` ("matrix lock and legacy-process waits", needs Docker), `test-lock-observability` ("cannot record its lease", two tests, needs a user who is not root).
+- Controls, `test/evidence/MADE-UNIT-1.expected-red.json`: `mu-undo-leaves-the-record`, `mu-kind-gone-unsaid`, `mu-record-of-loose-goods`, `mu-other-stock-than-the-piece`, `mu-older-server-reads-it`, `mu-merged-forgotten`: 6 of 6 red and restored. Two older ones name moved text and are red and restored: `gt-opened-about-the-signed-unit`, `hire-right-delete-says-why`.
+- Not run: hosted CI, the whole PostgreSQL suite, a real model call, a phone.
+
+## Test it yourself
+1. Customize: jobs that take parts at cost with "What it makes goes into stock"; units that move stock when booked; a link from the unit to Finished goods.
+2. Customize, "Put into stock on Finished goods also opens Equipment": number, item and place are chosen; choose the rest, approve, activate.
+3. An item with Tracking "By unit", a job for 2: finish SN-1 and SN-2. Two units stand there, and each can be booked.
+4. Make a repair that names SN-1, then undo its finish: you read why not. Archive the repair and undo again: unit and goods are gone.
+5. Or: `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/made-unit.test.ts`
