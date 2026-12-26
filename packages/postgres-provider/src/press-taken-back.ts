@@ -839,6 +839,7 @@ export async function previewTakeBack(
   asked: Asked,
   request: At & {
     readonly context: Parameters<typeof withRecordWrite>[1];
+    readonly company: string;
     readonly expectedRevision: number;
     readonly retryOf?: string;
   },
@@ -856,7 +857,12 @@ export async function previewTakeBack(
   )
     return null;
   const plan = await planTakeBack(asked, request);
-  if (!plan || plan.revision !== request.expectedRevision)
+  // The right was asked in the company that was named: the record's own.
+  if (
+    !plan ||
+    plan.company !== request.company ||
+    plan.revision !== request.expectedRevision
+  )
     return { kind: 'refused', message: TAKE_BACK_STALE };
   if (plan.refusal !== null) return { kind: 'refused', message: plan.refusal };
   const count = plan.records.length;

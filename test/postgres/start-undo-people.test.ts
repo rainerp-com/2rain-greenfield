@@ -219,6 +219,26 @@ test('the press a person made, by a person who may', (t) =>
         }
       },
     );
+    await t.test(
+      'the right is asked in the company of the record, before a word is said',
+      async () => {
+        const q = await started('Q12');
+        const { revision } = await w.stored('quote', q.recordId);
+        const shown = await w.as('manager', (view) =>
+          w.app.runtime.operationGateway.previewTaskStep(view, UNDO.jobs, {
+            recordId: q.recordId,
+            expectedRevision: revision,
+            company: w.time.companyB,
+          }),
+        );
+        assert.equal(shown?.kind, 'refused');
+        assert.doesNotMatch(
+          JSON.stringify(shown),
+          /Q12/u,
+          'a press was told in a company it does not belong to',
+        );
+      },
+    );
     // From here on the buyer loses one right after the other.
     await t.test(
       'without the right to see clocked time no figure is told',
@@ -287,6 +307,22 @@ test('the press a person made, by a person who may', (t) =>
           ],
           'what stands on hidden jobs could be told apart',
         );
+      },
+    );
+    await t.test(
+      'without the right to press it the undo says nothing at all',
+      async () => {
+        const q = await started('Q13');
+        await w.take('quote_job_generate');
+        const words = await w.confirm('quote', q.recordId, UNDO.jobs, {
+          actor: 'buyer',
+          read: 'x',
+        });
+        assert.doesNotMatch(words, /Undo this start|Q13|may not see/u, words);
+        assert.deepEqual(await w.stages(q.phases), [
+          'Q13 North new',
+          'Q13 South new',
+        ]);
       },
     );
   }, 'start-undo-people'));

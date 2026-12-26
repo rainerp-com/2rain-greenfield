@@ -4312,6 +4312,15 @@ export class SemanticOperationGateway {
             // The ordinary door says it as of any record that is not there.
             if (!before) return this.#invokeOne(view, requestInput, invocation);
             const { company } = before;
+            // Before a word of it is said: the undo's own right, there.
+            if (
+              (await this.previewTaskEligibility(
+                view,
+                [operationId],
+                company,
+              )) !== 'eligible'
+            )
+              throw new SemanticOperationPolicyDeniedError(operationId, view);
             const opened = await host.open(view, {
               operationId,
               idempotencyKey: request.idempotencyKey,
