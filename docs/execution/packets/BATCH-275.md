@@ -36,3 +36,6 @@ Shards @@SH@@. The evidence downloads failed from 602 shards; the orchestrator a
 ## The general rule: does a compile check become stricter for something that could be live?
 - **MARKUP-1: yes, cured here.** It refuses a price shown to a role without its cost when the role sees all that the cost is worked out from. The compiler asked that of recorded designs too, so a company with such a price live could never save in Customize again (red: the design before MARKUP-1 compiles, with it not). Now it is asked only of the change being saved, and not where it was so before (`role-reads.ts`, `compiler.ts`, `apply.ts`; `batch-275-older-price`).
 - **The others: no.** Each new refusal needs the piece's own new choice. RECORD-FOLLOWS-2 refuses a date with a time outside its new list; such a copy was refused before too. PRICE-DAYS-1 asks its new question only of a plan the change being saved brings in.
+
+## Controls
+- **Deleted, outside the five areas, their test stays:** `executed-file-prior-attempt` (CI-EVIDENCE-ATTEMPT-1), `evidence-download-gap`, `evidence-download-twice`, `evidence-download-unbounded` (CI-EVIDENCE-DOWNLOADS-1): they named download patterns that were split.
