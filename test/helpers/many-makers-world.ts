@@ -648,6 +648,12 @@ export async function arranged(
       legalEntity: { column: 'legal_entity_id' },
     });
     try {
+      // As a press asks it: in the trusted tenant and environment.
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        [scope[0], scope[1]],
+      );
       return await linkedRows(
         client,
         {
@@ -668,6 +674,7 @@ export async function arranged(
         [],
       );
     } finally {
+      await client.query('ROLLBACK');
       client.release();
     }
   };
