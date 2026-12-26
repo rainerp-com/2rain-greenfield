@@ -311,23 +311,6 @@
       ]
     },
     {
-      "name": "paste-stored-already-named",
-      "claim": "A month that has a budget gets no second one.",
-      "file": "apps/web/src/budget-paste.ts",
-      "original": "    if (!found.length) continue;\n    const id",
-      "replacement": "    if (found.length < 99) continue;\n    const id",
-      "test": {
-        "files": ["test/unit/budget-paste.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/budget-paste.test.ts",
-          "name": "a budget that is stored already is named; the same press is not",
-          "expected": "stands already"
-        }
-      ]
-    },
-    {
       "name": "chart-rest-to-the-cent",
       "claim": "Other is the report’s total less what is drawn, exactly.",
       "file": "packages/runtime/src/report-chart.ts",

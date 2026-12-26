@@ -31,6 +31,16 @@
           "file": "test/postgres/supplier-tax-cost.test.ts",
           "name": "no tax number for the place: nothing claimed, all of it cost",
           "expected": "openItem\\.totalChanged"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "a tax whose name holds a comma and a semicolon can be typed too",
+          "expected": "openItem\\.totalChanged"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "a typed credit takes the printed cent back",
+          "expected": "openItem\\.totalChanged"
         }
       ]
     },
