@@ -308,6 +308,13 @@ import {
   type StockDifferencesGateway,
 } from './stock-difference.js';
 import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
+import {
+  moveLinesAnswers,
+  moveLinesProblems,
+  moveLinesShown,
+  movesLines,
+  offerMoveLines,
+} from './move-lines.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -4632,6 +4639,8 @@ interface TaskSession {
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
   } | null;
+  /** LINES-MOVE-1: the lines and records to choose from, as first read. */
+  offers?: TaskInputOffers;
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
@@ -5539,12 +5548,13 @@ async function submitTaskStage(
               .catch(() => null))) ||
           {};
         displayOffers =
-          (!preparation &&
+          session.offers ??
+          ((!preparation &&
             !session.confirmed &&
             (await gateways.taskInputReview
               ?.offers?.(view, session.action, session.data.record.recordId)
               .catch(() => null))) ||
-          null;
+            null);
         const defaults = { ...inputs };
         for (const input of session.action.inputs)
           if (!(input.inputId in defaults) && input.type === 'reference')
@@ -6022,10 +6032,22 @@ async function submitTaskStage(
           ),
         stockNumbers,
       ));
-    if (boxes) {
-      session.action = boxes.action;
-      session.inputs = boxes.inputs;
+    // LINES-MOVE-1: the lines to tick and the records they can go to.
+    const moving = boxes
+      ? null
+      : await offerMoveLines(
+          view,
+          gateways.operationGateway,
+          action,
+          scope,
+          data.record,
+        );
+    const asked = moving ?? boxes;
+    if (asked) {
+      session.action = asked.action;
+      session.inputs = asked.inputs;
     }
+    if (moving?.offers) session.offers = moving.offers;
     sessions.set(token, session);
   }
   const current = session;
@@ -6599,7 +6621,8 @@ async function submitTaskStage(
     return only &&
       !others.length &&
       (asksOnlyFoundCosts(current.action) ||
-        takesBack(view, only.operation.targetId)) &&
+        takesBack(view, only.operation.targetId) ||
+        movesLines(view, only.operation.targetId)) &&
       current.data.scope
       ? gateways.operationGateway
           .previewTaskStep(view, only.operation.targetId, {
@@ -6608,7 +6631,9 @@ async function submitTaskStage(
             company: current.data.scope,
             ...(retryOf !== undefined && { retryOf }),
             ...(current.action.inputs.length && {
-              answers: foundCostAnswers(current.inputs),
+              answers:
+                moveLinesAnswers(current.action, current.inputs) ??
+                foundCostAnswers(current.inputs),
             }),
           })
           .catch((error: unknown) => {
@@ -6939,6 +6964,7 @@ async function submitTaskStage(
         current.data.record,
         collected,
       )),
+      ...moveLinesProblems(current.action, collected),
     ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
@@ -7377,7 +7403,7 @@ async function submitTaskStage(
       if (stepPreview?.kind === 'refused')
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${'asks' in stepPreview && stepPreview.asks ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
         );
       const opened = opensSentence(
         view,
@@ -7538,7 +7564,9 @@ async function submitTaskStage(
         shown:
           reviewed?.kind === 'reviewed'
             ? Object.freeze({ ...reviewed.shown })
-            : null,
+            : current.offers
+              ? Object.freeze(moveLinesShown(current.offers, inputs))
+              : null,
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
         ...(exchangeFollow ?? {}),
@@ -7844,6 +7872,8 @@ async function submitTaskStage(
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
       Object.assign(object, typedShares(current.action, values));
+      const moved = moveLinesAnswers(current.action, values);
+      if (moved) object.arguments = moved;
       Object.assign(object, current.prepared?.stepCarries);
       return object;
     };
@@ -9230,6 +9260,8 @@ export interface TaskInputOffers {
         readonly options: readonly {
           readonly value: string;
           readonly label: string;
+          /** LINES-MOVE-1: why it cannot be ticked; it is shown all the same. */
+          readonly stop?: string;
         }[];
       }
     >
@@ -9262,7 +9294,7 @@ export function renderOfferedInput(
   if (!offered.many)
     return `<label class="field">${h(input.label)}<select name="${h(input.inputId)}"${required ? ' required' : ''}${attributes}><option value="">Select…</option>${offered.options.map((option) => `<option value="${h(option.value)}"${option.value === value ? ' selected' : ''}>${h(option.label)}</option>`).join('')}</select></label>`;
   const ticked = new Set(value.split(',').map((one) => one.trim()));
-  return `<fieldset data-task-offers${attributes}><legend>${h(input.label)}</legend><ul class="choice-list">${offered.options.map((option) => `<li><label><input type="checkbox" name="${h(offerField(input.inputId, option.value))}" value="yes"${ticked.has(option.value) ? ' checked' : ''}> ${h(option.label)}</label></li>`).join('')}</ul></fieldset>`;
+  return `<fieldset data-task-offers${attributes}><legend>${h(input.label)}</legend><ul class="choice-list">${offered.options.map((option) => `<li><label><input type="checkbox" name="${h(offerField(input.inputId, option.value))}" value="yes"${option.stop ? ' disabled' : ticked.has(option.value) ? ' checked' : ''}> ${h(option.label)}${option.stop ? ` <small>stays: ${h(option.stop)}</small>` : ''}</label></li>`).join('')}</ul></fieldset>`;
 }
 
 export interface TaskInputReviewGateway {
