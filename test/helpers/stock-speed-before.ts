@@ -1,6 +1,6 @@
 /**
  * STOCK-SPEED-1: the functions of a stock press as they stood before 0311 and
- * 0327 made them fast, to the letter (0100, 0288, 0299, 0301, 0311). Only a test runs
+ * 0327 made them fast, to the letter (0100, 0288, 0299, 0301, 0311, 0326). Only a test runs
  * them, to ask whether the fast ones still say the same.
  */
 export const STOCK_BEFORE = String.raw`CREATE OR REPLACE FUNCTION north_star_internal.stock_read_held(c uuid,need jsonb,effect text) RETURNS boolean
@@ -237,4 +237,29 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     ON (legacy.tenant_id,legacy.environment_id,legacy.company_id,legacy.grant_id)=(p.tenant_id,p.environment_id,p.company_id,p.grant_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c);
   RETURN CASE WHEN answer IS NOT NULL THEN jsonb_build_object('stockJournal',enrolled,'facts',answer,'minorUnits',
-    (SELECT jsonb_object_agg(currency_code,minor_unit) FROM platform.ledger_currencies)) END; END $$;`;
+    (SELECT jsonb_object_agg(currency_code,minor_unit) FROM platform.ledger_currencies)) END; END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_mark_copied(company uuid, kind text, provenance jsonb, member jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN kind = 'recognition' AND provenance->>'sourceTypeId' = 'northstar.ledger:source.recognition_run' THEN
+      EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+        WHERE (s.tenant_id, s.environment_id, s.company_id) = (north_star_internal.trusted_tenant_id(),
+            north_star_internal.trusted_environment_id(), company) AND s.marks @> jsonb_build_array(member))
+    WHEN kind = 'posting' AND provenance->>'sourceTypeId' = 'northstar.stock:transaction' THEN
+      EXISTS (SELECT FROM platform.inventory_movement_facts back
+        JOIN platform.inventory_movement_facts issued ON (issued.tenant_id, issued.environment_id, issued.company_id, issued.movement_id)
+          = (back.tenant_id, back.environment_id, back.company_id, back.reversal_of_movement_id)
+        JOIN platform.stock_accounting_outcomes o ON (o.tenant_id, o.environment_id, o.company_id, o.transaction_id)
+          = (issued.tenant_id, issued.environment_id, issued.company_id, issued.transaction_id)
+        LEFT JOIN platform.stock_accounting_releases r ON (r.tenant_id, r.environment_id, r.company_id, r.transaction_id)
+          = (o.tenant_id, o.environment_id, o.company_id, o.transaction_id)
+        JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.entry_id)
+          = (o.tenant_id, o.environment_id, o.company_id, coalesce(o.entry_id, r.entry_id))
+        JOIN platform.ledger_dimension_sets d ON (d.tenant_id, d.environment_id, d.company_id, d.set_id)
+          = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
+        WHERE (back.tenant_id, back.environment_id, back.company_id, back.transaction_id, back.effect)
+            = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company,
+              (provenance->>'recordId')::uuid, 'return')
+          AND d.members @> jsonb_build_array(member))
+    ELSE false END $$;`;

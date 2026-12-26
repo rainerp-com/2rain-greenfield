@@ -280,3 +280,37 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 --    without a key every yes the company ever gave was read.
 CREATE INDEX inventory_document_grants_transaction ON platform.inventory_document_grants(tenant_id,environment_id,company_id,transaction_id)
   WHERE transaction_id IS NOT NULL;
+
+-- 7. 0326 whole: the marks a stock entry copies from the issue it puts back. It
+--    is asked for each line of the entry. A document that puts nothing back has no
+--    row to begin with, but in a company not counted yet PostgreSQL began at the
+--    other end: 117 ms for ten lines. As in 4, the order is held.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_mark_copied(company uuid, kind text, provenance jsonb, member jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN kind = 'recognition' AND provenance->>'sourceTypeId' = 'northstar.ledger:source.recognition_run' THEN
+      EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+        WHERE (s.tenant_id, s.environment_id, s.company_id) = (north_star_internal.trusted_tenant_id(),
+            north_star_internal.trusted_environment_id(), company) AND s.marks @> jsonb_build_array(member))
+    WHEN kind = 'posting' AND provenance->>'sourceTypeId' = 'northstar.stock:transaction' THEN
+      EXISTS (SELECT FROM platform.inventory_movement_facts back
+        CROSS JOIN LATERAL (SELECT issued.transaction_id FROM platform.inventory_movement_facts issued
+          WHERE (issued.tenant_id, issued.environment_id, issued.company_id, issued.movement_id)
+            = (back.tenant_id, back.environment_id, back.company_id, back.reversal_of_movement_id) OFFSET 0) issued
+        CROSS JOIN LATERAL (SELECT o.entry_id FROM platform.stock_accounting_outcomes o
+          WHERE (o.tenant_id, o.environment_id, o.company_id, o.transaction_id)
+            = (back.tenant_id, back.environment_id, back.company_id, issued.transaction_id) OFFSET 0) o
+        LEFT JOIN LATERAL (SELECT r.entry_id FROM platform.stock_accounting_releases r
+          WHERE (r.tenant_id, r.environment_id, r.company_id, r.transaction_id)
+            = (back.tenant_id, back.environment_id, back.company_id, issued.transaction_id) OFFSET 0) r ON true
+        CROSS JOIN LATERAL (SELECT l.dimension_set_id FROM platform.ledger_lines l
+          WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id)
+            = (back.tenant_id, back.environment_id, back.company_id, coalesce(o.entry_id, r.entry_id)) OFFSET 0) l
+        CROSS JOIN LATERAL (SELECT FROM platform.ledger_dimension_sets d
+          WHERE (d.tenant_id, d.environment_id, d.company_id, d.set_id)
+            = (back.tenant_id, back.environment_id, back.company_id, l.dimension_set_id)
+            AND d.members @> jsonb_build_array(member) OFFSET 0) d
+        WHERE (back.tenant_id, back.environment_id, back.company_id, back.transaction_id, back.effect)
+            = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company,
+              (provenance->>'recordId')::uuid, 'return'))
+    ELSE false END $$;

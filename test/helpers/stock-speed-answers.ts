@@ -43,7 +43,8 @@ CREATE FUNCTION stock_speed.state() RETURNS jsonb
     'outcomes',(SELECT jsonb_agg(to_jsonb(x)-'entry_id' ORDER BY x.transaction_id)
       FROM platform.stock_accounting_outcomes x),
     'journal',(SELECT jsonb_agg(line ORDER BY line) FROM (
-      SELECT jsonb_build_array(l.company_id,l.line_number,l.account_id,l.side,l.amount) AS line
+      SELECT jsonb_build_array(l.company_id,l.line_number,l.account_id,l.side,l.amount,
+        (SELECT d.members FROM platform.ledger_dimension_sets d WHERE d.set_id=l.dimension_set_id)) AS line
         FROM platform.ledger_lines l) y),
     'locks',(SELECT jsonb_agg(DISTINCT jsonb_build_array(
         k.locktype,k.relation::regclass::text,k.classid,k.objid,k.mode))
