@@ -38,7 +38,7 @@ Scratch test on PostgreSQL, not kept: in a company with stock in its books, with
 
 ## Known and left
 - Loose pieces of the same item without numbers beside the units at the old place: 3 units and 2 loose, one moved, leaves 4, and the change stays refused. The refusal says to follow the item by number or move the piece back.
-- A record sold, lost or written off that is not archived still counts as standing at its place.
+- A record sold, lost or written off that is not archived still counts as standing at its place. Where more units are written down than pieces exist, only the new place decides.
 - With more places than one page of the picker holds, the page says it cannot list them, as every link picker does.
 - The two at once (transfer and change) are tested in four rounds, not with a held lock.
 

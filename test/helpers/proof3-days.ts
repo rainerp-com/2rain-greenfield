@@ -602,7 +602,7 @@ export async function longRun(t: TestContext, c: Company) {
     async () => {
       const yard = await s.place('YARD2');
       const worth = (await s.ledger())['1200'];
-      // Its place alone: refused while its stock stands in the first yard.
+      // Its place alone: refused while no stock was moved.
       const change = async (stage: Record<string, string>) => {
         const url = new URL('/', w.app.baseUrl);
         url.searchParams.set('surface', `${N}surface.${PUMP}_detail`);
@@ -641,7 +641,9 @@ export async function longRun(t: TestContext, c: Company) {
       };
       const early = await confirmed();
       assert.equal(early.status, 422);
-      assert.match(early.html, /Its stock still stands at the old place/u);
+      // Six pumps are written down here for three pieces, so what stops it is
+      // that no piece stands in the second yard.
+      assert.match(early.html, /No stock of it stands free at the new place/u);
       assert.match(await text(PUMP, big), /Kept at MAIN/u);
 
       await openStockDifferences(w.pool as never, true, 'stockTransfers');
