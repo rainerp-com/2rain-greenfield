@@ -153,7 +153,12 @@ export async function openLinkStartShop(
   ) => {
     const asked = input(
       type,
-      { ...(type === 'party' ? {} : { name: 'Test' }), ...values },
+      {
+        ...(type === 'party' || type.endsWith('_lines')
+          ? {}
+          : { name: 'Test' }),
+        ...values,
+      },
       links,
       company,
       leftEmpty,
@@ -165,7 +170,7 @@ export async function openLinkStartShop(
   const read = async (
     type: string,
     id: string,
-    { who = w.ana, company = COMPANY } = {},
+    { who = w.ana, company = COMPANY }: { who?: Person; company?: string } = {},
   ) =>
     (
       await w.run(who.actor, (view) =>
@@ -284,6 +289,7 @@ export async function openLinkStartShop(
     relink,
     act,
     archived,
+    tableOf,
     person,
     customer,
     site,

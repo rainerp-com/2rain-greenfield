@@ -17,7 +17,6 @@ import {
   JOBS,
   leadRule,
   PEOPLE,
-  relation,
   SALESPERSON,
   salesRule,
   SITES,
@@ -285,5 +284,4 @@ test('an old record gets nothing at an unrelated edit, an emptied one stays empt
   await s.relink(CONTRACTS, full, 'site', await s.site(SITE_VALUES));
   assert.equal(await at(full, 'access_note'), 'Mine');
   assert.equal(await at(full, 'terms'), null);
-  assert.ok(relation && SALESPERSON);
 });

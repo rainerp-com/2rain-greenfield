@@ -1,3 +1,5 @@
+import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import { leftEmptyOf } from './starting-value-words.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
@@ -13547,6 +13549,7 @@ async function submitSurfaceRuntimeIntentInContext(
                     >,
                   }
                 : {}),
+              ...leftEmptyShown(input),
             },
           },
         );
@@ -15166,8 +15169,11 @@ function operationInput(
     // discriminating -- on the provider, by name -- instead of turning it into
     // a uuid-parse failure on an empty string.
     const systemInput = createSystemInput(operation, legalEntitySelection);
+    // LINK-START-1: blank is filled in; ticked "leave empty" is not.
+    const leftEmpty = leftEmptyOf(submission);
     return {
       recordId: submission.recordId ?? '',
+      ...(leftEmpty.length ? { [LEFT_EMPTY_INPUT]: leftEmpty } : {}),
       relations: relationInput(submission),
       ...systemInput,
       values,
@@ -15490,6 +15496,7 @@ type FormFieldRefusal = {
   message: string;
   proposedValues: Readonly<Record<string, unknown>>;
   proposedRelations?: Readonly<Record<string, unknown>>;
+  leftEmpty?: readonly string[];
 };
 
 function formFieldRefusal(
@@ -15509,8 +15516,17 @@ function formFieldRefusal(
     ...(relations && typeof relations === 'object' && !Array.isArray(relations)
       ? { proposedRelations: relations as Readonly<Record<string, unknown>> }
       : {}),
+    ...leftEmptyShown(input),
   };
 }
+
+/** LINK-START-1: a refused form comes back with its boxes as they were. */
+const leftEmptyShown = (
+  input: SurfaceOperationInput,
+): { readonly leftEmpty?: readonly string[] } =>
+  Array.isArray(input[LEFT_EMPTY_INPUT])
+    ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
+    : {};
 
 /** The required text fields a create states as blank, refused by name. */
 function blankRequiredTextRefusal(
@@ -15542,6 +15558,7 @@ function dateTimeEntryRefusal(
   fieldIds: readonly string[];
   message: string;
   proposedValues: Readonly<Record<string, unknown>>;
+  leftEmpty?: readonly string[];
 } | null {
   if (
     !(error instanceof Error) ||
@@ -15570,6 +15587,7 @@ function dateTimeEntryRefusal(
           : {}),
       },
     },
+    ...leftEmptyShown(input),
   };
 }
 

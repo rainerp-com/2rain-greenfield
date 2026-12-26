@@ -3,7 +3,7 @@ import {
   type TaxReasons,
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
-import { startsAsNote } from './starting-value-words.js';
+import { leaveEmptyBox, startsAsNote } from './starting-value-words.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -1009,6 +1009,8 @@ interface SurfaceValidationRefusal {
     readonly message: string;
     readonly proposedValues: Readonly<Record<string, unknown>>;
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
+    /** LINK-START-1: what was ticked "leave empty". */
+    readonly leftEmpty?: readonly string[];
   };
 }
 
@@ -8164,8 +8166,26 @@ function renderRelationPicker(
         `<option value="${escapeHtml(option.recordId)}"${proposed === option.recordId ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,
     )
     .join('');
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label></div>`;
+  // LINK-START-1: a blank one is filled in; "none" is a box of its own.
+  const note = startsAsNote(context.view, picker.relationId);
+  const starts = note
+    ? `<p class="form-field__hint" data-starts-as>${escapeHtml(note)}</p>${leaveEmptyBox(
+        context.view,
+        picker.relationId,
+        label,
+        { checked: wasLeftEmpty(context, picker.relationId) },
+      )}`
+    : '';
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}</div>`;
 }
+
+const wasLeftEmpty = (
+  { feedback }: Pick<SurfaceComponentContext, 'feedback'>,
+  id: string,
+): boolean =>
+  !!feedback &&
+  'validation' in feedback &&
+  feedback.validation.leftEmpty?.includes(id) === true;
 
 function renderRelationFreeze(
   context: SurfaceComponentContext,
@@ -9110,7 +9130,7 @@ function renderFormFields(
         inline === null
           ? ''
           : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
+      const html = `<div class="form-field" id="${domId}"${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${record ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
