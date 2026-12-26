@@ -14,6 +14,7 @@ import {
 } from '../helpers/billed-stands-fixture.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
 import { answering } from '../helpers/credit-frees-world.js';
+import { field } from '../helpers/proof-names.js';
 import { BILL } from '../helpers/proof2-make-contract.js';
 import { day } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
@@ -33,23 +34,25 @@ test('hours and shares of a price', { timeout: 900_000 }, (t) =>
       await o.move(REPAIR, one.id, 'open');
       return one;
     };
-    /** All of a bill's one line taken back, billed again. */
+    /** All of a bill taken back, line by line, billed again. */
     const credited = async (bill: string, answer: 'bill' | 'notBilled') => {
-      const [line] = await w.linesOf(`${BILL}_lines`, bill);
       const id = await w.create(
         CREDIT,
         { name: 'Credit', currency: 'CAD', document_date: day() },
         { customer: o.customer, invoice: bill },
       );
-      await w.create(
-        `${CREDIT}_lines`,
-        {
-          line_number: '1',
-          item: 'Back',
-          amount: String(Number(await o.draftTotal(bill))),
-        },
-        { parent: id, invoice_line: line!.recordId },
-      );
+      for (const [k, line] of (
+        await w.linesOf(`${BILL}_lines`, bill)
+      ).entries())
+        await w.create(
+          `${CREDIT}_lines`,
+          {
+            line_number: String(k + 1),
+            item: 'Back',
+            amount: String(Number(line.values[field(`${BILL}_lines_amount`)])),
+          },
+          { parent: id, invoice_line: line.recordId },
+        );
       const words = await said(issued(id, answer));
       return { id, words };
     };
@@ -117,6 +120,31 @@ test('hours and shares of a price', { timeout: 900_000 }, (t) =>
             `hours stand on two bills: ${total} ${JSON.stringify(undone)}`,
           );
         }
+      },
+    );
+
+    await t.test(
+      'hours: two credits voided one after the other, with one entry more on the second bill',
+      async () => {
+        const { id } = await opened('Two credits', []);
+        await o.clocked(id, 120);
+        const first = await o.issue((await o.billTime(id)).documentId);
+        const one = await credited(first, 'bill');
+        await o.clocked(id, 60);
+        const second = await o.issue((await o.billTime(id)).documentId);
+        assert.equal(await o.draftTotal(second), '192.00');
+        const two = await credited(second, 'bill');
+        assert.equal(two.words, 'done');
+        assert.equal(await voidCredit(one.id), 'done');
+        assert.match(
+          await voidCredit(two.id),
+          /would be billed twice/u,
+          'two hours stand on two bills',
+        );
+        assert.equal(
+          await o.draftTotal((await o.billTime(id)).documentId),
+          '64.00',
+        );
       },
     );
 

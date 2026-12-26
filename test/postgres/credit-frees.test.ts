@@ -71,7 +71,7 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
         await w.issue(again.bill);
         assert.match(
           await c.voidCredit(credit),
-          /billed again since, on issued bill B-/u,
+          /is billed on issued bill B-/u,
         );
       },
     );
@@ -143,7 +143,7 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
         await w.issue(again!.bill);
         assert.match(
           await c.voidCredit(credit),
-          /billed again since, on issued bill B-\S+, so it would be billed twice\. Void that bill first/u,
+          /is billed on issued bill B-\S+, so it would be billed twice\. Void that bill first/u,
         );
         assert.equal(
           await w.tried(
@@ -258,6 +258,100 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
         );
         assert.match(said.text, /Only a credit of all of a line can say/u);
         assert.match(said.html, /confirmationGrant/u);
+      },
+    );
+
+    await t.test(
+      'two credits voided one after the other never bill it twice',
+      async () => {
+        const { job, bill, lines } = await billed('Two credits');
+        const first = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        await c.issued(first, 'bill');
+        const again = (await c.pressed(job.id))!.bill;
+        await w.issue(again);
+        const second = await c.draft(again, {
+          [(await c.lines(again))['270.00']!]: '270.00',
+        });
+        await c.issued(second, 'bill');
+        // Nothing is billed now: the first may go, the second no more.
+        assert.equal(await c.voidCredit(first), 'done');
+        assert.match(
+          await c.voidCredit(second),
+          /is billed on issued bill B-\S+, so it would be billed twice/u,
+          'the same work was billed twice',
+        );
+        assert.equal(await c.pressed(job.id), null);
+      },
+    );
+
+    await t.test(
+      'billed again on a bill that was voided and is not to be billed: the way out is said',
+      async () => {
+        const { job, bill, lines } = await billed('Waived since');
+        const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        await c.issued(credit, 'bill');
+        const again = (await c.pressed(job.id))!.bill;
+        await w.issue(again);
+        await w.press(
+          `${BILL}_action_void`,
+          await w.onRecord(BILL, again, {
+            reason: 'A favour',
+            again: 'notBilled',
+          }),
+        );
+        assert.match(
+          await c.voidCredit(credit),
+          /on bill B-\S+, which was voided and answered with “Do not bill it again”.+Choose “Bill it again” on that bill first/u,
+        );
+        await w.press(
+          `${BILL}_action_void.bill_again`,
+          await w.onRecord(BILL, again, { reason: 'They pay' }),
+        );
+        assert.equal(await c.voidCredit(credit), 'done');
+        assert.equal(
+          await c.pressed(job.id),
+          null,
+          'billed twice after the void',
+        );
+      },
+    );
+
+    await t.test(
+      'two parts make the whole: 270.00 is due once, and the question says so',
+      async () => {
+        const { job, bill, lines } = await billed('Two parts');
+        const line = lines['270.00']!;
+        await c.issued(await c.draft(bill, { [line]: '60.00' }), 'ask');
+        const rest = await c.draft(bill, { [line]: '210.00' });
+        await assert.rejects(
+          c.review(rest, 'ask'),
+          (error: unknown) =>
+            error instanceof CreditAgainChoiceNeeded &&
+            /^CAD 60\.00 of it was credited before this credit/u.test(
+              error.earlier,
+            ),
+        );
+        await c.issued(rest, 'bill');
+        assert.deepEqual((await c.pressed(job.id))?.amounts, ['270.00']);
+      },
+    );
+
+    await t.test(
+      'a part when it was read, the whole when it is issued: read again',
+      async () => {
+        const { job, bill, lines } = await billed('Part first');
+        const line = lines['270.00']!;
+        const mine = await c.draft(bill, { [line]: '210.00' });
+        const read = await c.review(mine, 'ask');
+        await c.issued(await c.draft(bill, { [line]: '60.00' }), 'ask');
+        await assert.rejects(
+          c.confirm(read),
+          // Where the books started, the entry's own review says it first.
+          /creditDueChanged|previewChanged/u,
+          'a whole credit was never asked about',
+        );
+        await c.issued(mine, 'bill');
+        assert.deepEqual((await c.pressed(job.id))?.amounts, ['270.00']);
       },
     );
 

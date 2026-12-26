@@ -114,5 +114,48 @@ test('a repeating bill of two lines', { timeout: 900_000 }, (t) =>
         assert.deepEqual(await billed(on), ['70000', '8400']);
       },
     );
+
+    await t.test(
+      '300.00 by the button, 700.00 by hand: 700.00 is due again, not 1,000.00',
+      async () => {
+        const on = await w.late(AHEAD, 10);
+        const { confirm } = await w.review(on);
+        await confirm();
+        await w.issueCredit(on);
+        await credit(
+          on,
+          [
+            [on.time.line, '700'],
+            [on.fee.line, '84'],
+          ],
+          'bill',
+        );
+        await on.generate();
+        assert.deepEqual(await billed(on), ['70000', '8400']);
+      },
+    );
+
+    await t.test(
+      'two periods billed, the first credited and never billed again: its credit may go',
+      async () => {
+        const on = await w.late(AHEAD, 55, undefined, { periods: 2 });
+        const lines = (await on.lines()).filter(
+          ({ invoice }) => invoice === on.invoices[0],
+        );
+        const id = await credit(
+          on,
+          lines.map(({ line, cents }) => [line, String(Number(cents) / 100)]),
+          'bill',
+        );
+        assert.deepEqual(await billed(on), ['100000', '12000']);
+        await w.voidUnused(id);
+        assert.deepEqual(await billed(on), [
+          '100000',
+          '100000',
+          '12000',
+          '12000',
+        ]);
+      },
+    );
   }),
 );

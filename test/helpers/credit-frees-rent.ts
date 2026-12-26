@@ -30,12 +30,17 @@ export function rentAgain(m: Money) {
     const invoice = await one.issue('2027-06-04');
     return { one, invoice };
   };
-  const credit = async (invoice: string, amount: string, answer: Answer) => {
-    await w.clock('2027-06-05T20:00');
+  const credit = async (
+    invoice: string,
+    amount: string,
+    answer: Answer,
+    day = '2027-06-05',
+  ) => {
+    await w.clock(`${day}T20:00`);
     const [line] = await w.linesOf(INVOICE, invoice);
     const id = await w.create(
       CREDIT,
-      { name: 'Wrong', currency: 'CAD', document_date: '2027-06-05' },
+      { name: 'Wrong', currency: 'CAD', document_date: day },
       { customer: alder, invoice },
     );
     await w.create(
@@ -91,7 +96,7 @@ export async function creditVoided({ w, h, rented, credit, voidCredit }: Rent) {
   const again = await (w.clock('2027-06-06T20:00'), one.issue('2027-06-06'));
   assert.match(
     await voidCredit(second.id),
-    /billed again since, on issued .+, so it would be billed twice/u,
+    /is billed on issued .+, so it would be billed twice/u,
   );
   assert.equal(await w.voided(INVOICE, again), 'succeeded');
   assert.equal(await voidCredit(second.id), 'done');
@@ -138,4 +143,24 @@ export async function paidBefore({ m, w, h, rented, credit, use }: Rent) {
   assert.equal(await use(id, again, '270.00'), 'succeeded');
   assert.equal(await m.balance(INVOICE, again), '0.00');
   assert.equal(await m.balance(CREDIT, id), '0.00');
+}
+
+/** Two credits voided one after the other: the second is refused, or the same
+ * three days would stand on two invoices, 540.00 for 270.00. */
+export async function twoCredits({ w, h, rented, credit, voidCredit }: Rent) {
+  const { one, invoice } = await rented();
+  const first = await credit(invoice, '270.00', 'bill');
+  await h.billed(one, ['270.00']);
+  await w.clock('2027-06-06T20:00');
+  const again = await one.issue('2027-06-06');
+  await w.clock('2027-06-07T20:00');
+  const second = await credit(again, '270.00', 'bill', '2027-06-07');
+  assert.deepEqual(await one.amounts(), []);
+  assert.equal(await voidCredit(first.id), 'done');
+  assert.match(
+    await voidCredit(second.id),
+    /is billed on issued .+, so it would be billed twice/u,
+    'the same days stand on two invoices',
+  );
+  assert.deepEqual(await one.amounts(), ['270.00']);
 }

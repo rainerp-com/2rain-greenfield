@@ -273,8 +273,9 @@ export async function handOverWrong(s: Stock) {
 }
 
 /**
- * S22, S38 as written: 330.00 credited whole frees the time, and the next bill
- * is 270.00. No button bills it: the page tells a person to do it by hand.
+ * S22, S38 as written: 330.00 credited whole, and the next bill is 270.00. Left
+ * as billed, the page tells a person to do it by hand; with "Bill it again" at
+ * the credit (CREDIT-FREES-1) the button bills it.
  */
 export async function creditedWhole(s: Stock) {
   const { w, alder, corrected, billed } = s;
@@ -296,6 +297,25 @@ export async function creditedWhole(s: Stock) {
     /No charge bills what was credited again: bill CAD 270\.00 by hand, and write “[0-9A-F]+” in the text of that invoice line, so that it is counted here\./u,
   );
   await billed(one, ['330.00']);
+
+  // CREDIT-FREES-1: "Bill it again" at that credit frees the time, and one
+  // press drafts the 270.00 it costs now, once.
+  const two = await y.booked(alder, y.p2, y.d(1), y.d(5));
+  await two.out(iso(y.d(1)));
+  await two.back(iso(y.d(5)));
+  await w.clock(Date.now());
+  await billed(two, ['330.00']);
+  const [wrong] = await w.charges(two.id);
+  assert.equal(await w.issue(INVOICE, wrong!.invoice, day), 'succeeded');
+  await corrected(two.id, 'handOver', y.d(2));
+  await s.credit(alder, wrong!.invoice, '330', day, true, 'bill');
+  await w.clock(Date.now());
+  assert.equal(await s.balance(INVOICE, wrong!.invoice), '0.00');
+  await billed(two, ['270.00']);
+  const [right] = await w.charges(two.id);
+  assert.notEqual(right!.invoice, wrong!.invoice);
+  assert.equal(await w.issue(INVOICE, right!.invoice, day), 'succeeded');
+  await billed(two, ['270.00']);
 }
 
 /** S23 it never left. */

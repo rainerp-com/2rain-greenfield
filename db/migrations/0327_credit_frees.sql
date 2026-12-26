@@ -10,6 +10,9 @@ CREATE TABLE platform.open_item_freed_lines (
   -- Every issued credit that made the line whole, this one included: without
   -- any one of them the line is billed again as it was.
   credits uuid[] NOT NULL CHECK (credit_id = ANY (credits)),
+  -- Live lines on the same work that stood beside it then (a later share is refused, a
+  -- correction of the hours is not): they are no second bill of it.
+  beside uuid[] NOT NULL,
   recorded_by uuid NOT NULL, recorded_by_name text,
   freed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- The company's own day, or without its calendar the UTC day.
@@ -85,12 +88,25 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       'northstar.compiler:projection-family.operation-catalog')->'operations') op
     WHERE op->>'operationId' = operation $$;
 
+-- The bill lines a credit names, by its own live lines.
+CREATE FUNCTION north_star_internal.open_item_credit_named(released uuid,operation text,credit uuid) RETURNS uuid[]
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE n record; own jsonb; named uuid[]; BEGIN
+  SELECT * INTO n FROM north_star_internal.open_item_note_of(released,operation);
+  IF n.note IS NULL OR NOT n.note ? 'credits' THEN RETURN '{}'; END IF;
+  own := north_star_internal.open_item_credit_names(n.storage,n.note#>>'{lines,entityId}');
+  EXECUTE format('SELECT array_agg(DISTINCT l.%I) FROM north_star_module.%I l
+      WHERE (l.tenant_id,l.environment_id,l.%I)=($1,$2,$3) AND l.archived_at IS NULL',
+    own#>>ARRAY['at',n.note#>>'{credits,lineRelationId}'],own->>'table',own#>>ARRAY['at',n.note#>>'{lines,relationId}'])
+    INTO named USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),credit;
+  RETURN coalesce(named,'{}'); END $$;
+
 -- The billed lines that this credit, with the issued credits before it, takes back whole:
 -- a live claim, named by a line that a person wrote. A line made by the button for time
 -- not used or corrected (it is supplied itself) says what is due again without this; goods
 -- that are all back leave nothing to bill.
 CREATE FUNCTION north_star_internal.open_item_credit_whole(note jsonb,storage jsonb,credit uuid)
-RETURNS TABLE (line_id uuid,item_id uuid,company uuid,credits uuid[])
+RETURNS TABLE (line_id uuid,item_id uuid,company uuid,credits uuid[],earlier numeric)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   own jsonb; billed jsonb; one jsonb; head jsonb; line jsonb; named uuid[]; mine jsonb; found jsonb; taken jsonb := '[]'; BEGIN
@@ -118,28 +134,109 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       INTO found USING t,e,credit,named,ARRAY(SELECT jsonb_array_elements_text(one->'live'));
     taken := taken || found; END LOOP;
   billed := north_star_internal.open_item_credit_names(storage,note#>>'{credits,invoice,lines,entityId}');
-  RETURN QUERY EXECUTE format('SELECT s.line_id,s.item_id,s.legal_entity_id,k.credits
+  RETURN QUERY EXECUTE format('SELECT s.line_id,s.item_id,s.legal_entity_id,k.credits,k.earlier
       FROM platform.open_item_supplied_lines s
       JOIN north_star_module.%I b ON (b.tenant_id,b.environment_id,b.record_id)=(s.tenant_id,s.environment_id,s.line_id)
-      CROSS JOIN LATERAL (SELECT sum((x->>''amount'')::numeric) AS amount,array_agg(DISTINCT (x->>''credit'')::uuid) AS credits
+      CROSS JOIN LATERAL (SELECT sum((x->>''amount'')::numeric) AS amount,array_agg(DISTINCT (x->>''credit'')::uuid) AS credits,
+          coalesce(sum((x->>''amount'')::numeric) FILTER (WHERE (x->>''credit'')::uuid<>$5),0) AS earlier
         FROM jsonb_array_elements($4) x WHERE (x->>''line'')::uuid=s.line_id) k
       WHERE (s.tenant_id,s.environment_id)=($1,$2) AND s.line_id=ANY($3) AND s.issued_at IS NOT NULL AND s.released_at IS NULL
         AND b.%I>0 AND k.amount>=b.%2$I
         AND (s.quantity_line_id IS NULL
           OR (SELECT o.quantity_out FROM north_star_internal.stock_line_out(s.legal_entity_id,ARRAY[s.quantity_line_id]) o)>0)
       ORDER BY 1',billed->>'table',billed#>>ARRAY['at',note#>>'{credits,invoice,lines,amountFieldId}'])
-    USING t,e,named,taken; END $$;
+    USING t,e,named,taken,credit; END $$;
 
--- What the question before the Issue is about: only which lines, no word and no amount.
+-- What the question before the Issue is about: which lines, and what earlier credits took of them.
 CREATE FUNCTION platform.open_item_credit_due(released uuid,operation text,record uuid,company uuid)
-RETURNS TABLE (line_id uuid,item_id uuid)
+RETURNS TABLE (line_id uuid,item_id uuid,earlier numeric)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT w.line_id,w.item_id FROM north_star_internal.open_item_note_of(released,operation) n
+  SELECT w.line_id,w.item_id,w.earlier FROM north_star_internal.open_item_note_of(released,operation) n
     CROSS JOIN LATERAL north_star_internal.open_item_credit_whole(n.note,n.storage,record) w
     WHERE w.company = open_item_credit_due.company $$;
 
--- "Bill it again" at a credit, in the issue confirmed in THIS transaction. The lines freed
--- are exactly those the person was shown.
+-- The days a charge of a rate rule is for, as `coverSpans` reads them: time stored without
+-- its days counts for every day up to its end.
+CREATE FUNCTION north_star_internal.billing_days_kind(occurrence text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT substring(occurrence FROM '^\["(?:pct","\[\\")?(time|fee)\\?"') $$;
+CREATE FUNCTION north_star_internal.billing_line_days(l platform.billing_charge_lines) RETURNS tstzmultirange
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN l.covers IS NOT NULL THEN (SELECT range_agg(tstzrange((c->>0)::timestamptz,(c->>1)::timestamptz)) FROM jsonb_array_elements(l.covers) c)
+    WHEN north_star_internal.billing_days_kind(l.occurrence)='time' THEN tstzmultirange(tstzrange(NULL,l.period_end))
+    ELSE tstzmultirange(tstzrange(l.period_start,l.period_end)) END $$;
+
+-- Every other live line, on a draft or issued, whenever it was supplied, that bills the work
+-- this line billed. A charge of a rate rule: the same record and days, by the same part of the
+-- rule or by another rule. Clocked time: a shared entry. Goods: the same slip line, or the same
+-- order line while it has less out than was billed. All else: the same record line.
+-- A credit made by a button bills nothing.
+CREATE FUNCTION north_star_internal.open_item_same_work(line uuid) RETURNS TABLE (line_id uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH s AS (SELECT * FROM platform.open_item_supplied_lines o WHERE (o.tenant_id,o.environment_id,o.line_id)
+      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),line)),
+  charge AS (SELECT cs.service_entity,cs.service_record,cs.plan_id,l.component_id,l.occurrence,north_star_internal.billing_line_days(l) AS days,
+      s.tenant_id,s.environment_id,s.legal_entity_id FROM s
+      JOIN platform.billing_charge_lines l USING (tenant_id,environment_id,line_id)
+      JOIN platform.billing_charge_sets cs USING (tenant_id,environment_id,charge_set_id))
+  SELECT n.line_id FROM charge c
+    JOIN platform.billing_charge_sets cs ON (cs.tenant_id,cs.environment_id,cs.legal_entity_id,cs.service_entity,cs.service_record)
+      =(c.tenant_id,c.environment_id,c.legal_entity_id,c.service_entity,c.service_record)
+    JOIN platform.billing_charge_lines l ON (l.tenant_id,l.environment_id,l.charge_set_id)=(cs.tenant_id,cs.environment_id,cs.charge_set_id)
+    JOIN platform.open_item_supplied_lines n ON (n.tenant_id,n.environment_id,n.line_id)=(l.tenant_id,l.environment_id,l.line_id)
+    WHERE n.released_at IS NULL AND n.line_id<>line
+      AND CASE WHEN cs.plan_id=c.plan_id THEN l.component_id=c.component_id
+        ELSE (l.occurrence LIKE '["pct"%')=(c.occurrence LIKE '["pct"%') END
+      -- A reading or a fee for a hand-over is for no days: its own key says which one it is.
+      AND CASE WHEN num_nulls(north_star_internal.billing_days_kind(c.occurrence),north_star_internal.billing_days_kind(l.occurrence))=0 THEN north_star_internal.billing_line_days(l) && c.days
+        ELSE l.occurrence=c.occurrence END
+  UNION
+  SELECT n.line_id FROM s CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
+    JOIN platform.open_item_supplied_lines n ON (n.tenant_id,n.environment_id,n.legal_entity_id)=(s.tenant_id,s.environment_id,s.legal_entity_id)
+      AND n.released_at IS NULL AND n.line_id<>line
+      AND (n.sources @> jsonb_build_array(jsonb_build_object('recordId',x->>'recordId'))
+        OR n.origin_line_id::text=x->>'recordId' OR n.origin_line_id=s.origin_line_id)
+    WHERE NOT EXISTS (SELECT FROM charge)
+      AND left(n.supply_key,11)<>'["$unused",' AND left(n.supply_key,13)<>'["$timeback",'
+      AND CASE WHEN s.quantity_line_id IS NOT NULL THEN
+          n.quantity_line_id=s.quantity_line_id
+          OR (n.quantity_line_id IS NULL AND n.sources @> jsonb_build_array(jsonb_build_object('recordId',s.origin_line_id::text)))
+          OR (n.origin_line_id=s.origin_line_id AND s.quantity>(SELECT o.quantity_out
+            FROM north_star_internal.stock_line_out(s.legal_entity_id,ARRAY[s.quantity_line_id]) o))
+        ELSE n.origin_line_id::text=x->>'recordId'
+          OR EXISTS (SELECT FROM jsonb_array_elements(n.sources) y WHERE y->>'recordId'=x->>'recordId'
+            AND CASE WHEN x ? 'entries' OR y ? 'entries' THEN x ? 'entries' AND y ? 'entries'
+              AND EXISTS (SELECT FROM jsonb_object_keys(x->'entries') k WHERE y->'entries' ? k) ELSE true END) END $$;
+
+-- The locks of both presses, in the order every press that bills takes them. First the
+-- coverage rows Generate holds: the record's own, then its units by ID.
+CREATE FUNCTION platform.open_item_credit_coverage(released uuid,operation text,record uuid,company uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); named uuid[]; BEGIN
+  named := north_star_internal.open_item_credit_named(released,operation,record);
+  PERFORM FROM platform.billing_service_coverage c
+    JOIN (SELECT x->>'recordId' AS id,bool_or(cs.service_record::text=x->>'recordId' AND jsonb_array_length(s.sources)>1) AS unit
+        FROM platform.open_item_supplied_lines s
+        JOIN platform.billing_charge_lines l USING (tenant_id,environment_id,line_id)
+        JOIN platform.billing_charge_sets cs USING (tenant_id,environment_id,charge_set_id)
+        CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
+        WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(named) GROUP BY 1) r ON r.id=c.service_record::text
+    WHERE (c.tenant_id,c.environment_id,c.legal_entity_id)=(t,e,company)
+    ORDER BY r.unit,c.service_record,c.plan_id COLLATE "C" FOR UPDATE OF c; END $$;
+-- Last, after every document row: the origin keys (0262), all of them in one order.
+CREATE FUNCTION platform.open_item_credit_origins(released uuid,operation text,record uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); named uuid[]; BEGIN
+  named := north_star_internal.open_item_credit_named(released,operation,record);
+  PERFORM north_star_internal.open_item_lock_origins(ARRAY(
+    SELECT s.origin_line_id::text FROM platform.open_item_supplied_lines s
+      WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(named)
+    UNION SELECT x->>'recordId' FROM platform.open_item_supplied_lines s,jsonb_array_elements(s.sources) x
+      WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(named))); END $$;
+
+-- The answer at a credit, in the issue confirmed in THIS transaction. The lines it takes
+-- back whole are exactly those the person was shown, whatever was answered: a part that
+-- became the whole in between was never asked about.
 CREATE FUNCTION platform.open_item_credit_free(grant_key uuid,record uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -148,22 +245,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()
      OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'
      OR g.input->>'recordId' IS DISTINCT FROM record::text THEN RAISE EXCEPTION 'openItem.supplyUnbound'; END IF;
-  IF g.input#>>'{arguments,again}' IS DISTINCT FROM 'bill' THEN RETURN 0; END IF;
+  -- A step of another press or an older client says nothing: the lines stay billed.
+  IF g.input#>'{arguments,dueLines}' IS NULL THEN RETURN 0; END IF;
   SELECT * INTO n FROM north_star_internal.open_item_note_of(g.release_id,g.operation_id);
   shown := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(g.input#>'{arguments,dueLines}') x ORDER BY 1);
-  PERFORM north_star_internal.open_item_lock_origins(ARRAY(
-    SELECT s.origin_line_id::text FROM platform.open_item_supplied_lines s
-      WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(shown)
-    UNION SELECT x->>'recordId' FROM platform.open_item_supplied_lines s,jsonb_array_elements(s.sources) x
-      WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(shown)));
   SELECT coalesce(array_agg(w.line_id ORDER BY w.line_id),'{}'),min(w.company::text)::uuid INTO whole,company
     FROM north_star_internal.open_item_credit_whole(n.note,n.storage,record) w;
-  IF cardinality(whole) = 0 OR whole <> shown THEN RAISE EXCEPTION 'openItem.creditDueChanged'; END IF;
+  IF whole <> shown THEN RAISE EXCEPTION 'openItem.creditDueChanged'; END IF;
+  IF g.input#>>'{arguments,again}' IS DISTINCT FROM 'bill' THEN RETURN 0; END IF;
+  IF cardinality(whole) = 0 THEN RAISE EXCEPTION 'openItem.creditDueChanged'; END IF;
   SELECT a.display_name INTO person FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,g.human_id);
   company_day := north_star_internal.open_item_send_today(t,e,company);
   INSERT INTO platform.open_item_freed_lines
-    (tenant_id,environment_id,line_id,item_id,credit_id,company_id,credits,recorded_by,recorded_by_name,recorded_on,own_day,invocation_id)
-    SELECT t,e,w.line_id,w.item_id,record,w.company,w.credits,g.human_id,person,
+    (tenant_id,environment_id,line_id,item_id,credit_id,company_id,credits,beside,recorded_by,recorded_by_name,recorded_on,own_day,invocation_id)
+    SELECT t,e,w.line_id,w.item_id,record,w.company,w.credits,ARRAY(SELECT b.line_id FROM north_star_internal.open_item_same_work(w.line_id) b
+          WHERE b.line_id<>ALL(whole)),g.human_id,person,
         coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date),company_day IS NOT NULL,g.invocation_id
       FROM north_star_internal.open_item_credit_whole(n.note,n.storage,record) w;
   UPDATE platform.open_item_supplied_lines s SET released_at = clock_timestamp()
@@ -172,68 +268,42 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF freed <> cardinality(whole) THEN RAISE EXCEPTION 'openItem.creditDueChanged'; END IF;
   RETURN freed; END $$;
 
--- What bills the work of these freed lines again. A charge of a rate rule names only its
--- record: any charge of that record made since stands in its place. "gone": on a draft that
--- somebody removed, or a removed line of one, which the next press would clear away.
-CREATE FUNCTION north_star_internal.open_item_freed_billed(note jsonb,storage jsonb,lines uuid[])
+-- What bills the work of the lines this credit set free, whichever way it came to: billed
+-- again, or taken back by another void. "gone": on a draft that somebody removed, or a
+-- removed line of one, which the next press would clear away. Read, never locked.
+CREATE FUNCTION north_star_internal.open_item_freed_billed(note jsonb,storage jsonb,credit uuid)
 RETURNS TABLE (line_id uuid,item_id uuid,issued boolean,gone boolean)
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   head jsonb; line jsonb; one record; BEGIN
-  IF note IS NULL OR NOT note ? 'credits' THEN RAISE EXCEPTION 'openItem.supplyUnbound'; END IF;
+  IF note IS NULL OR NOT note ? 'credits' THEN RETURN; END IF;
   head := north_star_internal.open_item_credit_names(storage,note#>>'{credits,invoice,entityId}');
   line := north_star_internal.open_item_credit_names(storage,note#>>'{credits,invoice,lines,entityId}');
   FOR one IN SELECT DISTINCT n.line_id,n.item_id,n.issued_at IS NOT NULL AS stands
-      FROM platform.open_item_freed_lines f
-      JOIN platform.open_item_supplied_lines s USING (tenant_id,environment_id,line_id)
-      CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
-      JOIN platform.open_item_supplied_lines n ON (n.tenant_id,n.environment_id,n.legal_entity_id)
-          =(s.tenant_id,s.environment_id,s.legal_entity_id) AND n.released_at IS NULL AND n.line_id<>s.line_id
-        AND n.supplied_at>f.freed_at
-        AND left(n.supply_key,11)<>'["$unused",' AND left(n.supply_key,13)<>'["$timeback",'
-        AND CASE WHEN s.quantity_line_id IS NOT NULL THEN
-            n.quantity_line_id=s.quantity_line_id
-            OR (n.quantity_line_id IS NULL AND n.sources @> jsonb_build_array(jsonb_build_object('recordId',s.origin_line_id::text)))
-            OR (n.origin_line_id=s.origin_line_id AND s.quantity>(SELECT o.quantity_out
-              FROM north_star_internal.stock_line_out(s.legal_entity_id,ARRAY[s.quantity_line_id]) o))
-          ELSE n.origin_line_id::text=x->>'recordId'
-            OR EXISTS (SELECT FROM jsonb_array_elements(n.sources) y WHERE y->>'recordId'=x->>'recordId'
-              AND (NOT (x ? 'entries' AND y ? 'entries')
-                OR EXISTS (SELECT FROM jsonb_object_keys(x->'entries') k WHERE y->'entries' ? k))) END
-      WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.taken_back_at IS NULL AND f.line_id=ANY(lines) ORDER BY 1 LOOP
+      FROM platform.open_item_freed_lines f CROSS JOIN LATERAL north_star_internal.open_item_same_work(f.line_id) w
+      JOIN platform.open_item_supplied_lines n ON (n.tenant_id,n.environment_id,n.line_id)=(f.tenant_id,f.environment_id,w.line_id)
+      WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.taken_back_at IS NULL AND f.credits @> ARRAY[credit]
+        AND w.line_id<>ALL(f.beside) ORDER BY 1 LOOP
     line_id := one.line_id; item_id := one.item_id; issued := one.stands; gone := false;
     -- A line that this type of bill does not hold stands: nothing is judged by a guess.
     IF NOT one.stands THEN
       EXECUTE format('SELECT h.archived_at IS NOT NULL OR l.archived_at IS NOT NULL FROM north_star_module.%I h JOIN north_star_module.%I l
           ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.%I)
-          WHERE (l.tenant_id,l.environment_id,l.record_id)=($1,$2,$3) FOR NO KEY UPDATE OF h',
+          WHERE (l.tenant_id,l.environment_id,l.record_id)=($1,$2,$3)',
         head->>'table',line->>'table',line#>>ARRAY['at',note#>>'{credits,invoice,lines,relationId}'])
         INTO gone USING t,e,one.line_id;
       gone := coalesce(gone,false); END IF;
     RETURN NEXT; END LOOP; END $$;
 
--- Before the void of a credit: the turn of the work it set free, then what billed it since.
--- Generate holds the coverage row of its record, every other press the origins (0262).
+-- Asked before the void of a credit locks those drafts, and again behind the origin keys.
 CREATE FUNCTION platform.open_item_credit_billed_since(released uuid,operation text,record uuid,company uuid)
-RETURNS TABLE (line_id uuid,item_id uuid,issued boolean)
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); freed uuid[]; BEGIN
-  freed := ARRAY(SELECT f.line_id FROM platform.open_item_freed_lines f
-    WHERE (f.tenant_id,f.environment_id,f.company_id)=(t,e,open_item_credit_billed_since.company)
-      AND f.taken_back_at IS NULL AND f.credits @> ARRAY[record] ORDER BY 1);
-  IF cardinality(freed) = 0 THEN RETURN; END IF;
-  PERFORM FROM platform.billing_service_coverage c WHERE (c.tenant_id,c.environment_id)=(t,e)
-      AND (c.legal_entity_id,c.service_entity,c.service_record) IN (SELECT cs.legal_entity_id,cs.service_entity,cs.service_record
-        FROM platform.billing_charge_lines l JOIN platform.billing_charge_sets cs USING (tenant_id,environment_id,charge_set_id)
-        WHERE (l.tenant_id,l.environment_id)=(t,e) AND l.line_id=ANY(freed))
-    ORDER BY c.service_entity,c.service_record,c.plan_id FOR UPDATE;
-  PERFORM north_star_internal.open_item_lock_origins(ARRAY(
-    SELECT s.origin_line_id::text FROM platform.open_item_supplied_lines s
-      WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(freed)
-    UNION SELECT x->>'recordId' FROM platform.open_item_supplied_lines s,jsonb_array_elements(s.sources) x
-      WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(freed)));
-  RETURN QUERY SELECT b.line_id,b.item_id,b.issued FROM north_star_internal.open_item_note_of(released,operation) n
-    CROSS JOIN LATERAL north_star_internal.open_item_freed_billed(n.note,n.storage,freed) b WHERE NOT b.gone ORDER BY 1; END $$;
+RETURNS TABLE (line_id uuid,item_id uuid,issued boolean,gone boolean)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT b.* FROM north_star_internal.open_item_note_of(released,operation) n
+    CROSS JOIN LATERAL north_star_internal.open_item_freed_billed(n.note,n.storage,record) b
+    WHERE EXISTS (SELECT FROM platform.open_item_freed_lines f WHERE (f.tenant_id,f.environment_id,f.company_id)
+      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),open_item_credit_billed_since.company)
+        AND f.taken_back_at IS NULL AND f.credits @> ARRAY[record]) ORDER BY 1 $$;
 
 -- In the void confirmed in THIS transaction: what the credit set free is billed as it was.
 CREATE FUNCTION platform.open_item_credit_take_back(grant_key uuid,record uuid) RETURNS integer
@@ -249,7 +319,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF cardinality(freed) = 0 THEN RETURN 0; END IF;
   SELECT * INTO n FROM north_star_internal.open_item_note_of(g.release_id,g.operation_id);
   SELECT array_agg(b.line_id) FILTER (WHERE b.gone),count(*) FILTER (WHERE NOT b.gone) INTO drafted,back
-    FROM north_star_internal.open_item_freed_billed(n.note,n.storage,freed) b;
+    FROM north_star_internal.open_item_freed_billed(n.note,n.storage,record) b;
   IF back > 0 THEN RAISE EXCEPTION 'openItem.creditVoidBilledAgain'; END IF;
   UPDATE platform.open_item_supplied_lines s SET released_at = clock_timestamp()
     WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.line_id=ANY(drafted) AND s.issued_at IS NULL AND s.released_at IS NULL;
@@ -292,15 +362,33 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WHERE (f.tenant_id,f.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
       AND f.company_id=ANY(companies) AND (f.credit_id=ANY(documents) OR f.item_id=ANY(documents)) ORDER BY 1,3 $$;
 
+-- For the button that bills a share again: what of a deposit belonged to a share that a
+-- credit set free. It may have been taken off that bill, and the button proposes it anew.
+CREATE FUNCTION platform.open_item_freed_deposits(company uuid,lines uuid[])
+RETURNS TABLE (share_line_id uuid,item_id uuid,deposit_minor bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.share_line_id,s.item_id,s.share_deposit_minor FROM platform.open_item_supplied_lines s
+    JOIN platform.open_item_freed_lines f USING (tenant_id,environment_id,line_id)
+    WHERE (s.tenant_id,s.environment_id,s.legal_entity_id)
+        =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company)
+      AND s.share_line_id=ANY(lines) AND s.share_deposit_minor>0 AND f.taken_back_at IS NULL ORDER BY f.freed_at,s.line_id $$;
+
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.open_item_freed_forward()','north_star_internal.open_item_note_of(uuid,text)',
-      'north_star_internal.open_item_credit_whole(jsonb,jsonb,uuid)','north_star_internal.open_item_freed_billed(jsonb,jsonb,uuid[])',
-      'north_star_internal.open_item_time_taken_back()','platform.open_item_credit_due(uuid,text,uuid,uuid)',
-      'platform.open_item_credit_free(uuid,uuid)','platform.open_item_credit_billed_since(uuid,text,uuid,uuid)',
-      'platform.open_item_credit_take_back(uuid,uuid)','platform.open_item_freed_of(uuid[],uuid[])'] LOOP
+      'north_star_internal.open_item_credit_named(uuid,text,uuid)','north_star_internal.billing_days_kind(text)',
+      'north_star_internal.billing_line_days(platform.billing_charge_lines)',
+      'north_star_internal.open_item_same_work(uuid)','north_star_internal.open_item_credit_whole(jsonb,jsonb,uuid)',
+      'north_star_internal.open_item_freed_billed(jsonb,jsonb,uuid)','north_star_internal.open_item_time_taken_back()',
+      'platform.open_item_credit_coverage(uuid,text,uuid,uuid)','platform.open_item_credit_origins(uuid,text,uuid)',
+      'platform.open_item_credit_due(uuid,text,uuid,uuid)','platform.open_item_credit_free(uuid,uuid)',
+      'platform.open_item_credit_billed_since(uuid,text,uuid,uuid)','platform.open_item_credit_take_back(uuid,uuid)',
+      'platform.open_item_freed_of(uuid[],uuid[])','platform.open_item_freed_deposits(uuid,uuid[])'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',routine); END LOOP; END $access$;
+GRANT EXECUTE ON FUNCTION platform.open_item_credit_coverage(uuid,text,uuid,uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.open_item_credit_origins(uuid,text,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_credit_due(uuid,text,uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_credit_free(uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_credit_billed_since(uuid,text,uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_credit_take_back(uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_freed_of(uuid[],uuid[]) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.open_item_freed_deposits(uuid,uuid[]) TO north_star_runtime;

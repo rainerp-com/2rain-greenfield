@@ -11,10 +11,17 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
-import { controls, HOUR, UNITS, withHires } from '../helpers/rate-hires.js';
+import {
+  controls,
+  HOUR,
+  UNITS,
+  withHires,
+  words,
+} from '../helpers/rate-hires.js';
 import {
   CREDIT,
   INVOICE,
+  issueTaxed,
   paper,
   salesTax,
   TAX_ON,
@@ -167,6 +174,43 @@ test(
               '570.00',
               '570.00',
             ]);
+          },
+        );
+
+        await t.test(
+          'CREDIT-FREES-1: credited whole and billed again, income and tax stand once',
+          async () => {
+            const before = await tax.balances();
+            const credit = await tax.creditOf(
+              { invoice: draft.invoice, party },
+              '2026-02-02',
+              [[draft.line, '500']],
+            );
+            const { said, html } = await tax.press(CREDIT, credit);
+            assert.match(said, /Nothing is issued yet\..+CAD 500\.00/u);
+            const review = await tax.post(CREDIT, credit, {
+              ...controls(html, 'voidAgain'),
+              voidAgain: 'bill',
+            });
+            assert.match(words(review.html), /Total CAD 570\.00/u);
+            const done = await tax.post(
+              CREDIT,
+              credit,
+              controls(review.html, 'confirmationGrant'),
+            );
+            assert.ok(done.status < 400, words(done.html));
+            await draft.generate();
+            const [again] = (await draft.lines()).filter(
+              ({ invoice }) => invoice !== draft.invoice,
+            );
+            assert.ok(again, 'the time was not free');
+            assert.deepEqual(
+              await issueTaxed(tax, books.date, [again], '2026-02-03'),
+              ['500.00', '70.00', '570.00', '570.00'],
+            );
+            const now = await tax.balances();
+            // The receivable too: 570.00 is owed once.
+            assert.deepEqual(now, before, 'income or tax stands twice');
           },
         );
 

@@ -12055,7 +12055,7 @@ async function submitSurfaceRuntimeIntentInContext(
             reason: '',
             again: null,
             problem: null,
-            credit: true,
+            credit: { earlier: error.earlier },
           }),
           'Nothing is issued yet.',
         );

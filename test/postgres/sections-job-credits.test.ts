@@ -23,6 +23,7 @@ import {
   PRICE,
   TYPES,
 } from '../helpers/proof2-make-build.js';
+import { answering } from '../helpers/credit-frees-world.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { day, workshop } from '../helpers/proof2-make-world.js';
 import { N, entity, field, relation } from '../helpers/proof-names.js';
@@ -268,8 +269,30 @@ test(
                 'succeeded',
               );
               await reads(whole);
-              await w.posted(`${credit}_action_issue`, await credited('600'));
+              const all = await credited('600');
+              await w.posted(`${credit}_action_issue`, all);
               await reads('0.00 127.00 85.50 212.50 -212.50');
+              // CREDIT-FREES-1: credited whole and billed again counts once.
+              assert.equal(
+                await w.tried(
+                  `${credit}_action_void`,
+                  await w.onRecord(credit, all, {}),
+                ),
+                'succeeded',
+              );
+              await answering(w.app.runtime, credit).issued(
+                await credited('600'),
+                'bill',
+              );
+              const again = (
+                await w.press(press, {
+                  ...(await w.onRecord(JOB, job.id)),
+                  shares: [{ lineId: price, upTo: '100' }],
+                })
+              ).capabilityResult as { documentId: string };
+              await w.edit(invoice, again.documentId, { document_date: day() });
+              await w.posted(`${invoice}_action_issue`, again.documentId);
+              await reads(whole);
             },
           );
       },

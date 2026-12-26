@@ -95,7 +95,7 @@
     {
       "name": "el-figures-not-frozen",
       "claim": "The figures of a bill are those of the press that made it: percent, agreed amount, amount and deposit part of a supplied line never change.",
-      "file": "db/migrations/0280_supplied_shares.sql",
+      "file": "db/migrations/0327_credit_frees.sql",
       "original": "     AND (NEW.share_line_id, NEW.share_from, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)\n       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_from, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)\n",
       "replacement": "",
       "test": {

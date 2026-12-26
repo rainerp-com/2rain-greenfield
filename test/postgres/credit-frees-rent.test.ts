@@ -21,6 +21,9 @@ test('rent credited whole is billed again', { timeout: 1_200_000 }, (t) =>
       'the credit voided, before and after the days were billed again',
       () => rent.creditVoided(r),
     );
+    await t.test('two credits voided one after the other', () =>
+      rent.twoCredits(r),
+    );
     await t.test('pressed at once: the days stand on one invoice', () =>
       rent.atOnce(r),
     );

@@ -12380,7 +12380,7 @@ export function voidQuestionHtml(input: {
   readonly again: VoidAgain | null;
   readonly problem: string | null;
   /** CREDIT-FREES-1: at a credit, whose own lines say what it is for. */
-  readonly credit?: true;
+  readonly credit?: { readonly earlier: string };
 }): string {
   const choice = (again: VoidAgain, words: string) =>
     `<p><label><input type="radio" name="${VOID_AGAIN_FIELD}" value="${again}"${input.again === again ? ' checked' : ''} required> ${VOID_AGAIN_LABEL[again]}</label><br><small>${words}</small></p>`;
@@ -12388,7 +12388,7 @@ export function voidQuestionHtml(input: {
     (input.problem ? `<p role="alert">${escapeHtml(input.problem)}</p>` : '') +
     voidDueHtml(input.due) +
     (input.credit
-      ? '<p>This credit takes back all of what these lines billed.</p>'
+      ? `<p>With this credit all of these lines is taken back.${input.credit.earlier ? ` ${escapeHtml(input.credit.earlier)}` : ''}</p>`
       : `<div class="form-fields"><label><span>Why is it voided?</span><input name="${VOID_REASON_FIELD}" maxlength="${String(VOID_REASON_MAXIMUM)}" autocomplete="off" value="${escapeHtml(input.reason)}" required></label></div>`) +
     (input.due.status === 'none'
       ? ''

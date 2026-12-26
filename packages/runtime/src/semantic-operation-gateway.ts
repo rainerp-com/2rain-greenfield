@@ -2096,6 +2096,8 @@ export class CreditAgainChoiceNeeded extends Error {
     readonly invoiceEntityId: string,
     readonly invoiceId: string,
     readonly lineIds: readonly string[],
+    /** What earlier credits took of them, in words; empty for nothing. */
+    readonly earlier: string,
   ) {
     super('openItem.creditAgainOpen');
   }
