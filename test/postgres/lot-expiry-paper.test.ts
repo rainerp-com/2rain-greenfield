@@ -1,4 +1,4 @@
-// postgres-suite: postgres-593 (estimate 160 s)
+// postgres-suite: postgres-593 (estimate 290 s)
 /**
  * LOT-EXPIRY-1 on PostgreSQL: a paper prints the day a lot is good to beside
  * the lot, on the lines of the record itself and on the lines of a record that
@@ -95,8 +95,7 @@ test('LOT-EXPIRY-1 paper', { timeout: 900_000 }, async (t) => {
         documents: true,
       });
       try {
-        await w.ship(delivery);
-        await w.ship(order);
+        await w.ship({ kind: 'changeSet', patches: [delivery, order] });
         const scope = {
           tenantId: w.app.runtime.identity.tenantId,
           environmentId: w.app.runtime.identity.environmentId,

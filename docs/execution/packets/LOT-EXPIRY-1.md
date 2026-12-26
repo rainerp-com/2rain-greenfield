@@ -5,7 +5,7 @@ CI tier: pending full
 Branch `packet/LOT-EXPIRY-1` from `packet/BATCH-274` at `610cd3762`. Critical: stock, one migration (`0327_lot_expiry_arrival.sql`). No new role, permission, ledger role, account, tax rule, change kind or reader rung. No question for the owner.
 
 ## What exists and is reused (SHOP-STOCK-1, migration 0306; the brief's "LOT-SERIAL-2 left it out" was cured in part by it)
-- The switch for one item of one company, off by default, set by the owner. The day of each lot and its history. Every form that offers lots (Take, shipment, Reserve, transfer, counter sale) shows the day, the oldest first, those without a day next, those past it last. The yes with a reason, one for one posting. A list of what ends within a number of days.
+- The switch for one item of one company, off by default, set by the owner. The day of each lot and its history. Every form that offers lots (Take, shipment, Reserve, counter sale) shows the day, the oldest first, those without a day next, those past it last. The yes with a reason, one for one posting. A list of what ends within a number of days.
 - All of it is closed in the real sign-in and in the demo behind the word `lotExpiry` (0277); everything new here stands behind the same word, then behind the company's own switch.
 
 ## What is missing and is built
