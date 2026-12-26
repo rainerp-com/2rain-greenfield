@@ -6,7 +6,7 @@
       "name": "drafter-template-listed-field",
       "claim": "A drafted template shows only fields the target lists (no unlisted field reaches a customer document).",
       "file": "packages/customization/src/document-template-draft.ts",
-      "original": "    if (!field) throw new Error('Choose a field from the selected source.');\n    return { fieldId: field.fieldId, label: field.label };",
+      "original": "    if (!field) throw new Error('Choose a field from the selected source.');\n    return placeOf(field);",
       "replacement": "    return { fieldId: fieldId!, label: field?.label ?? fieldId! };",
       "test": {
         "files": ["test/unit/document-template-draft.test.ts"],
