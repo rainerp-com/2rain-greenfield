@@ -15,8 +15,8 @@
 --    button made is not over for its source while one of them stands: docgen_raised_over (0308) keeps its
 --    text under the name docgen_raised_ended and is asked with that beside it, so its three callers are
 --    asked it without being stated again.
--- 5. staff_member_closed_part and staff_part_waits, each from its last text (0347): the button, and a
---    button whose lines join an open record, stay closed for a signed-in owner until their own review.
+-- 5. staff_member_closed_part and staff_part_waits, each from its last text (0347): the button stays
+--    closed for a signed-in owner until their own review.
 --    staff-review-kinds.ts holds the same.
 -- The new functions only read, in the trusted tenant and environment and the company the server names.
 -- No table, right, role or grant to a person.
@@ -159,9 +159,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareNumbering','$.**.onMoves'),
       -- START-UNDO-1: one yes that calls off all that a press made.
       ('declareDocumentGeneration','$.**.kind ? (@ == "takeBack")'),
-      -- LINES-MOVE-1: lines with their hours and held stock on another record; a button's lines on an open one.
+      -- LINES-MOVE-1: lines with their hours and held stock on another record.
       ('declareDocumentGeneration','$.**.kind ? (@ == "moveLines")'),
-      ('declareDocumentGeneration','$.**.joins'),
       ('bindRatePlan','$.**.taxCode'),
       ('addRatePlanVersion','$.**.taxCode'),
       ('requireApproval','$.**.argumentFields'),
@@ -253,7 +252,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
         || @.kind == "unusedTime" || @.kind == "correctedTime"
         || @.kind == "ready" || @.kind == "takeBack"
-        || @.kind == "moveLines" || exists(@.joins))')
+        || @.kind == "moveLines")')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
       ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
         || exists(@.asks) || exists(@.placeChanges) || exists(@.losses))')
