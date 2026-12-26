@@ -7065,7 +7065,7 @@ export function creditLimitForms(target: GuardMoveTarget): string[] {
 const nobodyHasBoxes = (target: GuardMoveTarget): string =>
   `<label><input type="checkbox" name="nobodyHas" value="yes"> Also while anything else has it now (for selling it or writing it off)</label><p class="hint">${escapeHtml(target.holders ?? '')}</p>${
     target.stocked
-      ? `<label>With that box: its stock leaves by <select name="stockLeaves"><option value="">Not said: the person reads both</option><option value="sale">The slip of a sale</option><option value="adjustment">A stock adjustment</option></select></label><p class="hint">The action takes nothing out of stock. The person reads that before the yes, and which slip does.</p>`
+      ? `<label>With that box: its stock leaves by <select name="stockLeaves"><option value="">It stays: nothing is said</option><option value="sale">The slip of a sale</option><option value="adjustment">A stock adjustment</option></select></label><p class="hint">The action itself takes nothing out of stock. If it leaves for good, choose the slip: the person then reads before the yes that it is still to be made.</p>`
       : ''
   }`;
 export function notBookedRequirement(

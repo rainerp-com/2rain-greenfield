@@ -206,7 +206,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
         const sale = await notes('sell', y.p1);
         assert.equal(
           sale,
-          `P-1-S4 is also stock: 1 of ${'Pump-S4'} kept at ${'DEPOT-S4'}. “Sell” does not change the stock. The slip of the sale takes it out of stock, at its cost. If that is not done yet, it is still to be done.`,
+          'P-1-S4 is also stock: 1 of Pump-S4 kept at DEPOT-S4 by its own record. “Sell” takes nothing out of stock. If no slip of the sale has taken this one out yet, make one. If one has, do not make a second.',
         );
         assert.match(
           await notes('scrap', y.p1),
@@ -265,15 +265,16 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
       async () => {
         const y = await three();
         const one = await outSince(y, y.p1);
+        await w.clock(Date.now());
         const [check] = await opened(CHECK, () => one.back());
         assert.ok(check);
         const two = await outSince(y, y.p2);
+        const { host, port, database } = w.pool.options;
         const reader = new pg.Pool({
-          connectionString: String(
-            Object.assign(new URL(w.world.databaseUrl), {
-              username: 'north_star_runtime',
-            }),
-          ),
+          host,
+          port,
+          database,
+          user: 'north_star_runtime',
         });
         reader.on('error', () => undefined);
         try {

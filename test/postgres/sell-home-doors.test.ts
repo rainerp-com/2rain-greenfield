@@ -1,4 +1,4 @@
-// postgres-suite: postgres-594 (estimate 200 s)
+// postgres-suite: postgres-594 (estimate 260 s)
 /**
  * SELL-HOME-1 in a repair shop: a unit goes to repair only while nothing has
  * it. The Task page, the list of approvals and the assistant say who has it
@@ -83,7 +83,7 @@ test('a Task and the list of approvals say the refusal before the yes', async ()
   assert.equal(await w.state(TYPES.unit, unit), 'available');
 });
 
-test('a repair takes a free unit by its own step, and a second repair does not', async () => {
+test('a repair takes a free unit by its own step, and is not refused for having it', async () => {
   const w = await shared();
   const make = await w.setting('D2');
   const unit = (await make.unit('Loader D2')).recordId;

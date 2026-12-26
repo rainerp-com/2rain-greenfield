@@ -125,7 +125,7 @@ test('it is offered only where it means something', () => {
   assert.match(JSON.stringify(noStock), /is not stock here/u);
   assert.doesNotMatch(
     lines(bare as never, made(bare as never, free('Sell'))),
-    /slip/u,
+    /stock/u,
   );
 });
 
@@ -303,6 +303,9 @@ test('which slip: only from the rule, whatever the stages are called or marked',
   };
   assert.deepEqual(says(sell, stock, sell, back), ['leaves', 'sale']);
   assert.deepEqual(says(back, stock, sell, back), ['returns', 'sale']);
+  // Not said, as for a unit that only goes to repair: nothing is told.
+  const unsaid = effect('free', 'repair', [rule()]);
+  assert.equal(says(unsaid, stock, unsaid), null);
   // Two ways into one stage: the program does not choose.
   assert.deepEqual(says(back, stock, sell, lose, back), ['returns', null]);
   assert.equal(says(plain, stock, sell, plain), null);

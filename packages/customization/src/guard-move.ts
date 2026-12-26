@@ -1192,13 +1192,9 @@ export function moveConditionSentence(
       holdersSentence(source, entityId),
       ...(stockOfType(source.operations ?? [], entityId)
         ? [
-            `This takes nothing out of stock. Before the yes the person reads that, and which slip does: ${
-              condition.stockLeaves === 'sale'
-                ? 'that of the sale'
-                : condition.stockLeaves === 'adjustment'
-                  ? 'a stock adjustment'
-                  : 'that of the sale, or a stock adjustment'
-            }.`,
+            condition.stockLeaves
+              ? `This takes nothing out of stock. Before the yes the person reads that, and which slip does: ${condition.stockLeaves === 'sale' ? 'that of the sale' : 'a stock adjustment'}.`
+              : 'This takes nothing out of stock, and it is not said by which slip the stock leaves, so the person reads nothing about stock.',
           ]
         : []),
       ...stillBookable(source, entityId, actions).map(
