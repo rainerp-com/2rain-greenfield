@@ -292,13 +292,13 @@ const and = (all: readonly string[], word = 'and') =>
     : `${all.slice(0, -1).join(', ')} ${word} ${all.at(-1)!}`;
 /** What stops a change of the link, as the approver reads it. */
 const RESTS_SAID: Readonly<Record<LinkRest, string>> = {
-  made: 'another record was made out of it',
+  from: 'a button made it out of another record and wrote this link',
+  made: 'another record was made out of it, or belongs to it and names the same one',
   billed: 'it is billed',
-  paid: 'money was taken for it',
+  paid: 'money is held for it',
   posted: 'it stands in the books',
   sent: 'it was sent by email',
   signed: 'the customer signed or decided on it',
-  agreed: 'an approval brought it to its stage',
   booked: 'something is booked, out or held for it',
   stock: 'stock was taken or is kept for it',
 };

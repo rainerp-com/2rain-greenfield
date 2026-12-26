@@ -11,6 +11,8 @@ import { escapeHtml } from './html.js';
 export const LINK_CHANGE_PARAMETER = 'changeLink';
 /** In the address: leave it empty. */
 const EMPTY = 'none';
+/** In the address: what is suggested with it stays as it is. */
+const LEAVE = 'stay';
 
 interface Side {
   readonly recordId: string;
@@ -44,12 +46,29 @@ export type LinkChangePageAnswer =
       readonly changes: RecordChanges | null;
       readonly more: boolean;
       readonly waits: number;
+      readonly agreed: boolean;
       readonly stops: number;
+      readonly papers: number;
+      readonly suggested: readonly {
+        readonly relationId: string;
+        readonly from: Side | null;
+        readonly to: Side;
+        readonly taken: boolean;
+        readonly closed?: true;
+      }[];
+      readonly stays: readonly {
+        readonly relationId: string;
+        readonly now: Side;
+      }[];
+      readonly opensFor: readonly string[];
+      readonly followers: readonly string[];
       readonly billed: boolean;
       readonly confirmation: {
         readonly token: string;
         readonly digest: string;
         readonly revision: number;
+        readonly follows: readonly string[];
+        readonly takes: readonly string[];
       };
     }
   | {
@@ -64,6 +83,7 @@ export interface LinkChangePageAsk {
   readonly relationId: string;
   readonly company: string | null;
   readonly to?: string | null;
+  readonly leave?: true | undefined;
 }
 export interface LinkChangePageGateway {
   preview(view: never, ask: LinkChangePageAsk): Promise<LinkChangePageAnswer>;
@@ -73,6 +93,8 @@ export interface LinkChangePageGateway {
       readonly token: string;
       readonly digest: string;
       readonly revision: number;
+      readonly follows: readonly string[];
+      readonly takes: readonly string[];
       readonly requestKey: string;
     },
   ): Promise<LinkChangePageAnswer>;
@@ -101,6 +123,7 @@ export function readLinkChangeAsk(
   const company = one('company');
   const to = one('to');
   const search = one('find');
+  const others = one('others');
   return recordId !== undefined &&
     UUID.test(recordId) &&
     entityId !== undefined &&
@@ -111,6 +134,7 @@ export function readLinkChangeAsk(
     (company === '' || UUID.test(company)) &&
     to !== undefined &&
     (to === '' || to === EMPTY || UUID.test(to)) &&
+    (others === '' || others === LEAVE) &&
     search !== undefined
     ? {
         entityId,
@@ -118,6 +142,7 @@ export function readLinkChangeAsk(
         relationId,
         company: company || null,
         ...(to && { to: to === EMPTY ? null : to }),
+        ...(others === LEAVE && { leave: true as const }),
         search: search.trim().slice(0, 64),
       }
     : null;
@@ -130,6 +155,7 @@ export function linkChangeHref(ask: LinkChangePageAsk): string {
     link: ask.relationId,
     ...(ask.company && { company: ask.company }),
     ...(ask.to !== undefined && { to: ask.to ?? EMPTY }),
+    ...(ask.to !== undefined && ask.leave && { others: LEAVE }),
   }).toString()}`;
 }
 
@@ -175,6 +201,14 @@ const REFUSED: Readonly<Record<string, string>> = {
 const RESTS: Readonly<
   Record<string, (what: string, seen: boolean, own: string) => string>
 > = {
+  from: (what, seen, own) =>
+    seen
+      ? `It was made from ${what}, for the one named there. Cancel this ${own} and make it from the right one.`
+      : `It was made from another record, one that you may not open, for the one named there. Cancel this ${own} and make it from the right one.`,
+  named: (what, seen, own) =>
+    seen
+      ? `${what} belongs to it and names the same one as now. Change, cancel or archive that one first, or leave this ${own} and make a new one.`
+      : `Another record belongs to it and names the same one as now, one that you may not open. Somebody who may has to change or cancel it first.`,
   made: (what, seen, own) =>
     seen
       ? `${what} was made from it. Cancel or archive that one first, or leave this ${own} and make a new one.`
@@ -183,27 +217,29 @@ const RESTS: Readonly<
     seen
       ? `${what} is drafted from it. Take its lines off or archive the draft first, then change this and bill it again.`
       : 'A bill is drafted from it, one that you may not open. Somebody who may has to archive that draft first.',
-  billed: (what, seen) =>
+  billed: (what, seen, own) =>
     seen
-      ? `It is billed on ${what}. Void that bill first; then change this and bill it again.`
+      ? `It is billed on ${what}. Void that bill first; then change this and bill it again. If the bill cannot be voided any more, cancel this ${own} and make a new one.`
       : 'It is billed. Somebody who may see the bill has to void it first.',
   paid: (what, seen) =>
     seen
-      ? `Money was taken for it: ${what}. Give it back or void it first.`
-      : 'Money was taken for it. Somebody who may see it has to give it back or void it first.',
+      ? `Money is held for it: ${what}. Give it back or void it first.`
+      : 'Money is held for it. Somebody who may see it has to give it back or void it first.',
+  paying: (what, seen) =>
+    seen
+      ? `Money is about to be held for it: ${what} is a draft. Archive that draft first.`
+      : 'Money is about to be held for it. Somebody who may see that draft has to archive it first.',
   posted: (_what, _seen, own) =>
     `It stands in the books. Take the posting back first, or make a new ${own}.`,
   sent: (_what, _seen, own) =>
     `It was sent by email already. Cancel this ${own} and make a new one.`,
   signed: (_what, _seen, own) =>
     `The customer signed or approved it. Void the signature first, or cancel this ${own} and make a new one.`,
-  agreed: (_what, _seen, own) =>
-    `An approval brought it to the stage it is in, for the one it names now. Move this ${own} back to an earlier stage first, change it, and ask for the approval again; where no action leads back, cancel it and make a new one.`,
   booked: () => 'Something is booked for it. Cancel the booking first.',
   out: () =>
     'Something is out on it now. Take it back first; what was used until then belongs to the one it names now.',
-  returned: (_what, _seen, own) =>
-    `Something was out on it and came back, for the one it names now. Make a new ${own} for the other one.`,
+  used: (_what, _seen, own) =>
+    `It was booked and used, and whoever had it owes for it: that is not billed yet. Bill it first, to the one it names now, and make a new ${own} for the other one.`,
   held: (what, seen) =>
     seen
       ? `${what} is held for it. Let it go first.`
@@ -224,6 +260,8 @@ export function linkChangeBody(input: {
   readonly answer: LinkChangePageAnswer;
   /** What the link is called on its forms. */
   readonly label: string;
+  /** What another link of the record is called there. */
+  readonly linkLabel: (relationId: string) => string;
   readonly typeName: (entityId: string) => string;
   readonly link: (entityId: string, recordId: string) => string | null;
   readonly found: readonly {
@@ -250,7 +288,7 @@ export function linkChangeBody(input: {
       ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
       : escapeHtml(side.label);
   };
-  const { to: _chosen, ...start } = ask;
+  const { to: _chosen, leave: _left, ...start } = ask;
   const again = `<p><a href="${escapeHtml(linkChangeHref(start))}">Choose another one</a></p>`;
   const record = about ? to(about.record.entityId, about.record) : null;
   const back = record ? `<p>Back to ${record}</p>` : '';
@@ -324,18 +362,36 @@ export function linkChangeBody(input: {
         )
         .join('')}</tr>`,
   );
+  const { suggested, confirmation } = answer;
+  const count = (many: number, one: string, more: string) =>
+    many === 1 ? `1 ${one}` : `${String(many)} ${more}`;
   const notes = [
     ...(answer.more
-      ? ['Something else changes with it that you may not see.']
+      ? ['You may not see everything that follows this change.']
       : []),
+    ...answer.followers,
+    ...answer.opensFor.map(
+      (relationId) =>
+        `Who may open this ${own} goes by ${lower(relationId === ask.relationId ? label : input.linkLabel(relationId))}: whoever sees only their own records may lose it or get it with this change.`,
+    ),
     ...(answer.stops
       ? [
-          `${answer.stops === 1 ? '1 open customer link of this record stops' : `${String(answer.stops)} open customer links of this record stop`} working. Send a new one afterwards.`,
+          `${count(answer.stops, 'open customer link of this record stops', 'open customer links of this record stop')} working. Send a new one afterwards.`,
+        ]
+      : []),
+    ...(answer.papers
+      ? [
+          `${count(answer.papers, 'paper was made for the one it names now. It stays here, but no customer link shows it any more', 'papers were made for the one it names now. They stay here, but no customer link shows them any more')}. Make a new one afterwards.`,
         ]
       : []),
     ...(answer.waits
       ? [
-          `${answer.waits === 1 ? '1 approval that was asked for or given for this record falls' : `${String(answer.waits)} approvals that were asked for or given for this record fall`} away. Ask for it again.`,
+          `${count(answer.waits, 'approval that was not used yet falls', 'approvals that were not used yet fall')} away. Ask for it again.`,
+        ]
+      : []),
+    ...(answer.agreed
+      ? [
+          'An approval brought it to the stage it is in. It stays approved, now for the new one.',
         ]
       : []),
     ...(answer.billed
@@ -345,11 +401,41 @@ export function linkChangeBody(input: {
       : []),
     'What a person typed stays as it is.',
   ];
+  const offered = suggested.map((one) => {
+    const name = input.linkLabel(one.relationId);
+    const shown = `${escapeHtml(name)}: ${one.from ? escapeHtml(one.from.label) : 'empty'}, and for the new one ${escapeHtml(one.to.label)}.`;
+    return `<li data-link-suggested="${one.taken ? 'taken' : 'left'}">${shown} ${
+      one.closed
+        ? 'It stays as it is: it cannot change with this, or you may not change it.'
+        : one.taken
+          ? `Your yes changes it too. <a href="${escapeHtml(linkChangeHref({ ...ask, leave: true }))}">Leave it as it is</a>`
+          : `It stays as it is. <a href="${escapeHtml(linkChangeHref({ ...ask, leave: undefined }))}">Change it too</a>`
+    }</li>`;
+  });
+  const stays = answer.stays.map(
+    (one) =>
+      `<li>${escapeHtml(input.linkLabel(one.relationId))}: ${escapeHtml(one.now.label)}</li>`,
+  );
+  const hidden = Object.entries({
+    Token: confirmation.token,
+    Digest: confirmation.digest,
+    Revision: String(confirmation.revision),
+    Follows: confirmation.follows.join(','),
+    Takes: confirmation.takes.join(','),
+    Key: input.requestKey,
+  }).map(
+    ([name, value]) =>
+      `<input type="hidden" name="linkChange${name}" value="${escapeHtml(value)}">`,
+  );
   return page(
     `<dl class="record-fields"><div><dt>Record</dt><dd>${record!}</dd></div><div><dt>${escapeHtml(label)} now</dt><dd>${from}</dd></div><div><dt>${escapeHtml(label)} after</dt><dd>${answer.to ? to(about!.targetEntityId, answer.to) : 'empty'}</dd></div></dl><h2>What changes</h2>${
       rows.length
         ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${heads.map((head) => `<th scope="col" role="columnheader">${head}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
         : ''
-    }<ul data-link-notes>${notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul><form method="post" action="${escapeHtml(linkChangeHref(ask))}"><input type="hidden" name="linkChangeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="linkChangeDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="linkChangeRevision" value="${String(answer.confirmation.revision)}"><input type="hidden" name="linkChangeKey" value="${escapeHtml(input.requestKey)}"><button type="submit" class="primary-action">${escapeHtml(title)}</button></form>${again}${back}`,
+    }${offered.length ? `<h2>Suggested with it</h2><ul>${offered.join('')}</ul>` : ''}<ul data-link-notes>${notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>${
+      stays.length
+        ? `<h2>What stays</h2><p>Check that these still fit. Each is changed by itself.</p><ul data-link-stays>${stays.join('')}</ul>`
+        : ''
+    }<form method="post" action="${escapeHtml(linkChangeHref(ask))}">${hidden.join('')}<button type="submit" class="primary-action">${escapeHtml(title)}</button></form>${again}${back}`,
   );
 }

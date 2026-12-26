@@ -700,6 +700,7 @@ import type {
 import {
   registeredSemanticQueryFromPinnedView,
   totalsRead,
+  MAXIMUM_RELATION_TARGETS,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryResultEnvelope,
@@ -20760,22 +20761,30 @@ async function linkChangePanel(
   if (!offered.length) return '';
   // What each names now, as this person's own read of the record says it.
   const scope = detail.query.legalEntityScope?.operand.parameterId;
-  const read = await gateways.queryGateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId: detail.query.queryId,
-    arguments: {
-      recordId: record.recordId,
-      ...(scope && { [scope]: company }),
-      relationTargets: [...offered],
-    },
-  });
-  const now = read.records.find((one) => one.recordId === record.recordId);
+  const names = new Map<
+    string,
+    NonNullable<SemanticRecordDto['relationLabels']>[string]
+  >();
+  for (let from = 0; from < offered.length; from += MAXIMUM_RELATION_TARGETS) {
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: detail.query.queryId,
+      arguments: {
+        recordId: record.recordId,
+        ...(scope && { [scope]: company }),
+        relationTargets: offered.slice(from, from + MAXIMUM_RELATION_TARGETS),
+      },
+    });
+    const now = read.records.find((one) => one.recordId === record.recordId);
+    for (const [id, one] of Object.entries(now?.relationLabels ?? {}))
+      names.set(id, one);
+  }
   return linkChangesPanel(
     offered.map((relationId) => {
-      const names = now?.relationLabels?.[relationId];
+      const named = names.get(relationId);
       return {
         label: type.fields.find(({ id }) => id === relationId)?.label ?? 'Link',
-        now: names?.recordId ? (names.label ?? NAME_NOT_SHOWN) : null,
+        now: named?.recordId ? (named.label ?? NAME_NOT_SHOWN) : null,
         href: linkChangeHref({
           entityId: record.entityId,
           recordId: record.recordId,
@@ -20812,6 +20821,8 @@ export async function renderLinkChange(
         token: submission.linkChangeToken ?? '',
         digest: submission.linkChangeDigest ?? '',
         revision: Number(submission.linkChangeRevision),
+        follows: (submission.linkChangeFollows ?? '').split(','),
+        takes: (submission.linkChangeTakes ?? '').split(',').filter(Boolean),
         requestKey: submission.linkChangeKey ?? '',
       })
     : await changes.preview(view as never, ask);
@@ -20830,10 +20841,13 @@ export async function renderLinkChange(
         })
       : [];
   const link = mergeRecordLink(view, selection.surfaces, ask.company);
+  const linkLabel = (relationId: string) =>
+    type.fields.find(({ id }) => id === relationId)?.label ?? 'Link';
   const { title, html } = linkChangeBody({
     ask,
     answer,
-    label: type.fields.find(({ id }) => id === ask.relationId)?.label ?? 'Link',
+    label: linkLabel(ask.relationId),
+    linkLabel,
     typeName: (entityId) =>
       entityId === ask.entityId
         ? type.label

@@ -423,7 +423,7 @@ export function withPressWrite<T>(
 
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the
  * database never lets commit (0105). */
-const rehearsing = (): boolean =>
+export const rehearsingRecordWrite = (): boolean =>
   held.getStore()?.attempt?.mode === 'rehearsal';
 
 /**
@@ -434,7 +434,7 @@ const rehearsing = (): boolean =>
 export const rehearsedForApproval = (definition: {
   readonly effect: object;
 }): boolean =>
-  rehearsing() &&
+  rehearsingRecordWrite() &&
   postsWhatItMakes(
     (
       definition.effect as {

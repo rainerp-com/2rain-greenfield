@@ -16,7 +16,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome } from './billing-drafts-world.js';
 import { BILL, HELD, MONEY_STEPS, PAYMENT } from './money-asks-design.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
-import { N, ZONE, field, relation, type Json } from './proof-names.js';
+import { N, ZONE, entity, field, relation, type Json } from './proof-names.js';
 import { composeSteps, initialOf, type Step } from './three-in-one-setup.js';
 import { visibleText } from './visible-text.js';
 
@@ -303,6 +303,35 @@ async function office(
       ...formsOf(html).find((one) => one.operationId ?? one.voidAction)!,
       ...answers,
     });
+  /** The table of a record type, quoted. */
+  const tableOf = async (local: string) =>
+    `"${
+      (
+        await pool.query<{ name: string }>(
+          `SELECT DISTINCT e->>'physicalTableName' AS name
+             FROM platform.active_release_pointers p,
+                  jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') e
+            WHERE e->>'entityId'=$1`,
+          [entity(local)],
+        )
+      ).rows[0]!.name
+    }"`;
+  /** Held money goes back to its payment, and what held it is void. */
+  const freeHeld = async (payment: string, held: string) => {
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT a.record_id::text AS id FROM north_star_module.${await tableOf(`${HELD}_uses`)} a
+        WHERE a.archived_at IS NULL AND to_jsonb(a)::text LIKE '%' || $1 || '%'`,
+      [held],
+    );
+    await press(`${HELD}_uses_archive`, {
+      ...(await onRecord(PAYMENT, payment)),
+      arguments: { applicationIds: rows.map(({ id }) => id) },
+    });
+    await press(
+      `${HELD}_action_void`,
+      await onRecord(HELD, held, { reason: 'Paid back' }),
+    );
+  };
   /** "Review held money", then "Confirm use of held money", on the payment's
    * own page. */
   const useHeld = async (payment: string, bill: string, amount: string) => {
@@ -380,6 +409,8 @@ async function office(
     booked,
     without,
     useHeld,
+    tableOf,
+    freeHeld,
     page: async (type: string, id: string) =>
       (await visit(urlOf(type, id))).text,
   };

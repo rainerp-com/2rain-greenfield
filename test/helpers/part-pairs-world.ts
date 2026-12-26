@@ -1083,5 +1083,6 @@ export async function worldOn(
     table,
     relation,
     issueDraft,
+    press,
   };
 }

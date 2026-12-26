@@ -88,6 +88,35 @@ export async function requireAgreedWithinLimit(
     }
 }
 
+/**
+ * LINK-SET-LATER S3: agreed work that is another customer's now. Everything
+ * that follows him is written already, so what stands is what is asked: once,
+ * with his prices, never line by line on the way there.
+ */
+export async function requireLinkedWithinLimit(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: unknown,
+  linked: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly relationId: string;
+    readonly company: string | null;
+  },
+  asks: Asks,
+): Promise<void> {
+  const { entityId, recordId: id, company } = linked;
+  for (const rule of creditLimitRules(catalog))
+    for (const work of rule.works)
+      if (
+        work.entityId === entityId &&
+        work.customerRelationId === linked.relationId &&
+        (await ownAmount(client, storage, rule, entityId, { id, company }, {}))
+          .agreed
+      )
+        await asks(rule, entityId, id, {});
+}
+
 /** Whether what will stand counts for more than what stands. */
 function raises(now: OwnAmount, next: OwnAmount): boolean {
   if (next.customer !== now.customer || next.currency !== now.currency)

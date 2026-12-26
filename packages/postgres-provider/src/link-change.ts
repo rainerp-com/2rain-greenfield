@@ -5,14 +5,19 @@
  * it: the assistant, an import, an automation or a plain call finds none and
  * is refused (`docs/design-notes/LINK-SET-LATER.md`, B3).
  *
- * The same write is run twice. The first time it is taken back whole, always,
- * and only what it did is kept: that is what a person reads. The second time,
- * after the yes, it must do exactly that again, or it is taken back too.
+ * The same write is run twice. The first time in a rehearsal, which no commit
+ * can follow, and only what it did is kept: that is what a person reads. The
+ * second time, after the yes, it must do exactly that again, or it is undone.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import type { FoundRest } from './link-rests.js';
+
+/** The row a change leaves in its own document when the papers of a record
+ * were made for somebody else: no customer's link shows them again (0348). */
+export const PAPERS_ENDED = 'paper.ended';
 
 /** One value the change writes, as the history keeps it. */
 export interface LinkedValueChange {
@@ -23,13 +28,16 @@ export interface LinkedValueChange {
   readonly newState: unknown;
 }
 export interface LinkChangeDone {
-  readonly company: string | null;
   readonly from: string | null;
   readonly changes: readonly LinkedValueChange[];
   /** Approvals asked for or given, and not used yet. */
   readonly waits: number;
+  /** An approval that was used brought it to its stage, and stays. */
+  readonly agreed: boolean;
   /** Open customer links that stop. */
   readonly stops: number;
+  /** Papers that no customer's link shows any more. */
+  readonly papers: number;
 }
 interface Asked {
   readonly operationId: string;
@@ -37,15 +45,15 @@ interface Asked {
   readonly target: string | null;
 }
 export interface LinkChange extends Asked {
-  /** Null: only looked at. Otherwise what the person said yes to. */
-  readonly agreed: string | null;
-  /** What the write found on the way; it stands also when it is taken back. */
-  found: {
-    from?: string | null;
-    waits?: number;
-    stops?: number;
-    rests?: readonly FoundRest[];
-  };
+  /** Only looked at: refused anywhere but in a rehearsal. */
+  readonly look: boolean;
+  /** What stood in the way. */
+  rests?: readonly FoundRest[];
+  /** What the write found on the way. */
+  found?: Omit<LinkChangeDone, 'changes'>;
+  /** While the values follow, no limit is asked: it is asked once, of what
+   * will stand. */
+  following?: boolean;
   done?: LinkChangeDone;
 }
 
@@ -61,14 +69,9 @@ export function activeLinkChange(write: Asked): LinkChange | undefined {
     ? change
     : undefined;
 }
-
-/** Thrown to take a look back: nothing of it is ever committed. */
-export class LinkChangeLookedAt extends Error {
-  constructor() {
-    super('a change of a link was looked at and taken back');
-    this.name = 'LinkChangeLookedAt';
-  }
-}
+/** Whether what is written now only follows a link that is being changed. */
+export const followingLinkChange = (): boolean =>
+  changing.getStore()?.following === true;
 
 /** A saved address gets a mark of its own at each write; it says nothing. */
 const told = (value: unknown): unknown => {
@@ -90,50 +93,67 @@ const told = (value: unknown): unknown => {
 };
 
 /** Everything a yes is given to, also what this person may not see. */
-export const linkChangeDigest = (
-  asked: Asked & { readonly expectedRevision: number },
-  done: LinkChangeDone,
-): string =>
+const digestOf = (changes: readonly LinkChange[], revision: number): string =>
   canonicalizeAndHash({
-    schema: 'northstar.link-change/v1',
-    operationId: asked.operationId,
-    recordId: asked.recordId,
-    revision: asked.expectedRevision,
-    from: done.from,
-    to: asked.target,
-    waits: done.waits,
-    stops: done.stops,
-    changes: done.changes
-      .map((one) => [
-        `${one.recordId} ${one.fieldId}`,
-        told(one.oldState),
-        told(one.newState),
-      ])
-      .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)) as never,
+    schema: 'northstar.link-change/v2',
+    revision,
+    links: changes.map(({ operationId, recordId, target, done }) => ({
+      operationId,
+      recordId,
+      from: done!.from,
+      to: target,
+      waits: done!.waits,
+      agreed: done!.agreed,
+      stops: done!.stops,
+      papers: done!.papers,
+      changes: done!.changes
+        .map((one) => [
+          `${one.recordId} ${one.fieldId}`,
+          told(one.oldState),
+          told(one.newState),
+        ])
+        .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)) as never,
+    })),
   }).contentHash;
 
+/** Of this server alone. After a restart a page that was read before it is
+ * read again. */
+const secret = randomBytes(32);
+const SEAL_MS = 60 * 60 * 1000;
+const SEAL = /^(\d{13})\.([A-Za-z0-9_-]{43})$/u;
+const sealed = (person: string, at: string, digest: string) =>
+  createHmac('sha256', secret)
+    .update(JSON.stringify(['northstar.link-change/v2', person, at, digest]))
+    .digest('base64url');
+
 /**
- * At the end of the write, in its transaction. A look ends here; a yes goes on
- * only when the write did what was read.
+ * What the page carries of it: nobody can work out from it what is hidden, nor
+ * see whether two looks found the same (B6). It names who looked and when.
  */
-export function settleLinkChange(
-  change: LinkChange,
-  expectedRevision: number,
-  company: string | null,
-  changes: readonly LinkedValueChange[],
-  moved: () => Error,
-): void {
-  change.done = {
-    company,
-    from: change.found.from ?? null,
-    waits: change.found.waits ?? 0,
-    stops: change.found.stops ?? 0,
-    changes,
-  };
-  if (change.agreed === null) throw new LinkChangeLookedAt();
-  if (
-    linkChangeDigest({ ...change, expectedRevision }, change.done) !==
-    change.agreed
-  )
-    throw moved();
+export function sealLinkChange(
+  person: string,
+  changes: readonly LinkChange[],
+  revision: number,
+): string {
+  const at = String(Date.now());
+  return `${at}.${sealed(person, at, digestOf(changes, revision))}`;
+}
+/** Whether the write did what this person read. */
+export function agreedLinkChange(
+  person: string,
+  changes: readonly LinkChange[],
+  revision: number,
+  seal: string,
+): boolean {
+  const parts = SEAL.exec(seal);
+  if (!parts || changes.some(({ done }) => !done)) return false;
+  const age = Date.now() - Number(parts[1]);
+  return (
+    age >= 0 &&
+    age <= SEAL_MS &&
+    timingSafeEqual(
+      Buffer.from(parts[2]!),
+      Buffer.from(sealed(person, parts[1]!, digestOf(changes, revision))),
+    )
+  );
 }

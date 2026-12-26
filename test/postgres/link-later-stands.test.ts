@@ -11,7 +11,7 @@ import test from 'node:test';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { NS } from '../agent/agent-world.js';
-import { JOB, ORDER } from '../helpers/part-pairs-company.js';
+import { BILL, JOB, ORDER } from '../helpers/part-pairs-company.js';
 import {
   linkLaterPages,
   mayChange,
@@ -24,8 +24,8 @@ import { timeWorld } from '../helpers/time-clock-world.js';
 const STANDS: Readonly<Record<string, readonly [string, string]>> = {
   bill: ['billed', 'preview'],
   take: ['taken', 'preview'],
-  // Used by the one it was booked for, and billed to him.
-  handOver: ['out', 'returned'],
+  // Whoever had it owes for it, also once it is back (B2).
+  handOver: ['out', 'used'],
   makeJob: ['made', 'preview'],
   fee: ['billed', 'preview'],
 };
@@ -33,7 +33,7 @@ const STANDS: Readonly<Record<string, readonly [string, string]>> = {
 test('what stands on an order keeps its customer', async (t) => {
   const { authored, release } = pairsReleaseWith([
     mayChange(ORDER, ['customer']) as CustomizationPatch,
-    mayChange(JOB, ['worker']) as CustomizationPatch,
+    mayChange(JOB, ['customer', 'worker']) as CustomizationPatch,
   ]);
   const w = await worldOn(authored, await timeWorld('link-later', release));
   const pages = linkLaterPages({
@@ -93,4 +93,139 @@ test('what stands on an order keeps its customer', async (t) => {
       assert.equal(reasonOf(await pages.look(at)), said[1]);
     });
   }
+
+  const jobsOf = async (order: string) =>
+    (
+      await w.admin.query<{ id: string; customer: string }>(
+        `SELECT record_id::text AS id, ${w.relation(`${JOB}_customer`)}::text AS customer
+           FROM ${w.table(JOB)} WHERE ${w.relation(`${JOB}_order`)}=$1 AND archived_at IS NULL`,
+        [order],
+      )
+    ).rows;
+  const action = (id: string) => w.actions.find((one) => one.id === id)!;
+
+  await t.test(
+    'B4: a job that a button made keeps its customer; one typed by hand may change',
+    async () => {
+      const on = await w.start();
+      await action('makeJob').press(on);
+      const [made] = await jobsOf(on.order);
+      const kept = await pages.look(pages.ask(JOB, 'customer', made!.id, oak));
+      assert.equal(reasonOf(kept), 'from', JSON.stringify(kept));
+      assert.ok(kept.kind === 'refused');
+      assert.equal(kept.rests![0]!.record?.recordId, on.order);
+      assert.equal(
+        reasonOf(await pages.change(pages.ask(JOB, 'customer', on.job, oak))),
+        'changed',
+      );
+    },
+  );
+
+  /** Runs while a table is closed for new rows, then lets both go on. */
+  const whileClosed = async <T>(
+    lock: string,
+    args: readonly unknown[],
+    run: (waiting: (many: number) => Promise<void>) => Promise<T>,
+  ): Promise<T> => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(lock, [...args]);
+      const waiting = async (many: number) => {
+        for (let tries = 0; tries < 400; tries++) {
+          const { rows } = await client.query<{ n: number }>(
+            `SELECT count(*)::integer AS n FROM pg_locks WHERE NOT granted`,
+          );
+          if (rows[0]!.n >= many) return;
+          await new Promise((done) => setTimeout(done, 25));
+        }
+        throw new Error(`fewer than ${String(many)} wait`);
+      };
+      return await run(waiting);
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  };
+  const settled = (run: Promise<unknown>) =>
+    run.then(
+      (value) => ({ ok: true, value }),
+      (error: unknown) => ({ ok: false, value: String(error) }),
+    );
+
+  await t.test(
+    'B3: the button is first: the change finds what it made',
+    async () => {
+      const on = await w.start();
+      const at = pages.ask(ORDER, 'customer', on.order, oak);
+      const seen = await pages.look(at);
+      assert.ok(seen.kind === 'preview');
+      const [raise, change] = await whileClosed(
+        `LOCK TABLE ${w.table(JOB)} IN EXCLUSIVE MODE`,
+        [],
+        async (waiting) => {
+          const pressed = settled(action('makeJob').press(on));
+          await waiting(1);
+          const changed = pages.yes(at, seen);
+          await Promise.race([changed, waiting(2)]);
+          return [pressed, changed] as const;
+        },
+      ).then(([one, other]) => Promise.all([one, other]));
+      assert.equal(raise.ok, true, JSON.stringify(raise));
+      assert.equal(reasonOf(change), 'made', JSON.stringify(change));
+      assert.deepEqual(
+        (await jobsOf(on.order)).map(({ customer }) => customer),
+        [on.customer],
+      );
+      assert.equal(await customerOf(on.order), on.customer);
+    },
+  );
+
+  await t.test(
+    'B3: the change is first: the button makes nothing for the old customer',
+    async () => {
+      const on = await w.start();
+      const elm = await party(`Elm ${randomUUID().slice(0, 6)}`);
+      const at = pages.ask(ORDER, 'customer', on.order, elm);
+      const seen = await pages.look(at);
+      assert.ok(seen.kind === 'preview');
+      const [raise, change] = await whileClosed(
+        `SELECT FROM ${w.table('party')} WHERE record_id=$1 FOR UPDATE`,
+        [elm],
+        async (waiting) => {
+          const changed = pages.yes(at, seen);
+          await waiting(1);
+          const pressed = settled(action('makeJob').press(on));
+          await Promise.race([pressed, waiting(2)]);
+          return [pressed, changed] as const;
+        },
+      ).then(([one, other]) => Promise.all([one, other]));
+      assert.equal(reasonOf(change), 'changed', JSON.stringify(change));
+      assert.equal(raise.ok, false, 'a job was made for the old customer');
+      assert.deepEqual(await jobsOf(on.order), []);
+      assert.equal(await customerOf(on.order), elm);
+    },
+  );
+
+  await t.test('a bill and a change at once: one of them wins', async () => {
+    const bills = async (customer: string) =>
+      (
+        await w.admin.query(
+          `SELECT FROM ${w.table(BILL)} WHERE ${w.relation(`${BILL}_customer`)}=$1`,
+          [customer],
+        )
+      ).rowCount;
+    const on = await w.start();
+    const at = pages.ask(ORDER, 'customer', on.order, oak);
+    const seen = await pages.look(at);
+    assert.ok(seen.kind === 'preview');
+    const [bill, change] = await Promise.all([
+      settled(w.press(ORDER, 'bills_generate', on.order)),
+      pages.yes(at, seen),
+    ]);
+    const won = reasonOf(change) === 'changed';
+    assert.notEqual(won, bill.ok, JSON.stringify([bill, change]));
+    assert.equal(await bills(on.customer), won ? 0 : 1);
+    assert.equal(await customerOf(on.order), won ? oak : on.customer);
+  });
 });

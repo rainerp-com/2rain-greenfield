@@ -20,13 +20,13 @@ import { stockPlaceRelations } from './link-set.js';
 
 /** What may stand on a record, in the order a person is told. */
 export const LINK_RESTS = [
+  'from',
   'made',
   'billed',
   'paid',
   'posted',
   'sent',
   'signed',
-  'agreed',
   'booked',
   'stock',
 ] as const;
@@ -117,6 +117,9 @@ const RESTS_OF_OLDER: Readonly<Record<string, readonly LinkRest[]>> =
     // PRICE-LIST-ANY-1: whose price it is, of a customer or a supplier.
     'resolvedValues[].prices.party.relationId': ALL,
     'documentGenerations[].target.header[].from': ['made', 'billed'],
+    // What a button or a step wrote keeps, on the records it made.
+    'documentGenerations[].target.header[].to': ['from'],
+    'operations[].opens.header[].to': ['from'],
   });
 
 const RULES: Readonly<Record<string, LinkDependentRule>> = Object.freeze({
@@ -249,4 +252,43 @@ export function laterLinkProblem(
       return `“${nameOf(relationId)}” may be changed on saved records now, and with this change it could not: ${why}. Take “May be changed later” off for it first, or leave this change out.`;
   }
   return null;
+}
+
+/**
+ * The fields of a record and its lines that CAN follow one of its links in
+ * this design, whatever is in them: what starts from it or is priced by it,
+ * and what is worked out from that. A person is told by this, never by the
+ * values, whether something may be kept from them.
+ */
+export function followersOfLink(
+  catalog: readonly unknown[],
+  relationId: string,
+  entityIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const rules = catalog.flatMap((op) => {
+    const { effect, inputContract, lifecycle } = op as {
+      readonly lifecycle?: string;
+      readonly effect?: { readonly entity?: unknown };
+      readonly inputContract?: {
+        readonly resolvedValues?: readonly { readonly fieldId?: string }[];
+        readonly derivedFields?: readonly { readonly fieldId?: string }[];
+      };
+    };
+    return lifecycle === 'active' && entityIds.has(target(effect?.entity))
+      ? [
+          ...(inputContract?.resolvedValues ?? []),
+          ...(inputContract?.derivedFields ?? []),
+        ].map((rule) => [rule.fieldId ?? '', JSON.stringify(rule)] as const)
+      : [];
+  });
+  const found = new Set<string>();
+  const next = [relationId];
+  for (let id = next.pop(); id !== undefined; id = next.pop())
+    for (const [fieldId, rule] of rules)
+      if (fieldId !== id && !found.has(fieldId) && rule.includes(`"${id}"`)) {
+        found.add(fieldId);
+        next.push(fieldId);
+      }
+  found.delete(relationId);
+  return found;
 }

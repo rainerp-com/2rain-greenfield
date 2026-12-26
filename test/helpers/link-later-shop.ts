@@ -69,7 +69,7 @@ const starts = (of: string, id: string, from: string) => ({
 const ofCustomer = relation(`${ORDERS}_customer`);
 
 /** Everything but the choice that a link may change. */
-export const SHOP_STEPS: readonly Step[] = [
+const shopSteps = (salesperson: Json): readonly Step[] => [
   ...PRICE_SETUP,
   step(
     'What a customer brings along',
@@ -111,11 +111,14 @@ export const SHOP_STEPS: readonly Step[] = [
     'What starts from the customer',
     changeSet([
       starts(ORDERS, field(`${ORDERS}_delivery`), `${ofCustomer} ${CHARGE}`),
-      starts(
-        ORDERS,
-        relation(`${ORDERS}_salesperson`),
-        `${ofCustomer} ${relation('custom_party_salesperson')}`,
-      ),
+      {
+        ...starts(
+          ORDERS,
+          relation(`${ORDERS}_salesperson`),
+          `${ofCustomer} ${relation('custom_party_salesperson')}`,
+        ),
+        ...salesperson,
+      },
       starts(
         LINES,
         field(`${LINES}_gate_note`),
@@ -123,6 +126,34 @@ export const SHOP_STEPS: readonly Step[] = [
       ),
     ]),
   ),
+];
+export const SHOP_STEPS = shopSteps({});
+/** The same trade, where the salesperson is a person's own choice, only
+ * suggested, and agreed orders count against the customer's limit. */
+export const CREDIT_STEPS: readonly Step[] = [
+  ...shopSteps({ suggest: 'yes' }),
+  step('An order is a draft, then open', {
+    kind: 'declareLifecycle',
+    entity: entity(ORDERS),
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Open' }],
+    transitions: [{ label: 'Open', from: 'Draft', to: 'Open' }],
+  }),
+  step('Open orders count against the limit', {
+    kind: 'guardMove',
+    entity: entity(ORDERS),
+    action: 'Open',
+    requires: {
+      kind: 'creditLimit',
+      customer: ofCustomer,
+      limit: field('party_credit_limit'),
+      amount: {
+        field: field(`${LINES}_amount`),
+        lines: relation(`${LINES}_parent`),
+      },
+      agreed: ['Open'],
+    },
+  }),
 ];
 export const MAY_CHANGE: readonly Step[] = [
   step('The links of an order', mayChange(ORDERS, ['customer', 'salesperson'])),
@@ -135,8 +166,11 @@ export const MAY_CHANGE: readonly Step[] = [
   }),
 ];
 
-export async function openLinkLaterShop(slug: string) {
-  const { authored } = composeSteps([...SHOP_STEPS, ...MAY_CHANGE]);
+export async function openLinkLaterShop(
+  slug: string,
+  steps: readonly Step[] = SHOP_STEPS,
+) {
+  const { authored } = composeSteps([...steps, ...MAY_CHANGE]);
   authored.package = (
     JSON.parse(
       readFileSync('apps/web/release/app.authored.json', 'utf8'),

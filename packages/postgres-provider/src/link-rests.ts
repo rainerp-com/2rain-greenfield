@@ -10,12 +10,18 @@
  */
 import type { PoolClient } from 'pg';
 
+import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
 import type { LinkRest } from '../../canonical-model/src/link-later.js';
-import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
+import {
+  isHeldMoney,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import { sourceStateFieldId } from './docgen-bill.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { billingPlansIn } from './billing-quote.js';
 import { overStates, standsSql } from './docgen-per-linked.js';
 import {
   fulfillmentTable,
@@ -32,29 +38,83 @@ import {
 type Entity = StorageTargetPayloadV1['entities'][number];
 type View = Pick<RequestRuntimeView, 'projections'>;
 
+/**
+ * Every kind, and what of it the reads below can find. A kind the design asks
+ * for has a row here or this does not compile: none is ever taken as "nothing
+ * stands" because nobody looked.
+ */
+const READS = {
+  /** This record as what a button or a step made, writing this very link:
+   * `docgen_raised_records`, or its filled link back. */
+  from: ['from'],
+  /** Made out of it (`docgen_raised_records`, records a step opened), drafts
+   * of bills, and any live record that names it and the one it names now. */
+  made: ['made', 'drafted', 'named'],
+  /** `open_item_supplied_lines`, and bills that name it. */
+  billed: ['billed'],
+  /** Money held for it, issued or in draft. */
+  paid: ['paid', 'paying'],
+  /** `ledger_entries` without a reversal. */
+  posted: ['posted'],
+  /** Emails handed over, sent or unknown. */
+  sent: ['sent'],
+  /** Complete signatures, a customer's approval. */
+  signed: ['signed'],
+  /** `booking_commitments` and `record_holds`. */
+  booked: ['booked', 'out', 'used', 'held'],
+  /** Movements that are not back, slips, stock kept for a line. */
+  stock: ['taken', 'waiting', 'kept'],
+} as const satisfies Readonly<Record<LinkRest, readonly string[]>>;
+type How = (typeof READS)[LinkRest][number];
+const KIND_OF = new Map<How, LinkRest>(
+  (Object.keys(READS) as LinkRest[]).flatMap((kind) =>
+    READS[kind].map((how) => [how, kind] as const),
+  ),
+);
+
 /** One thing that stands there. The record is named only by who may open it. */
 export interface FoundRest {
-  readonly kind: LinkRest;
-  /** What of that kind, for the way out. */
-  readonly how:
-    | 'made'
-    | 'drafted'
-    | 'billed'
-    | 'paid'
-    | 'posted'
-    | 'sent'
-    | 'signed'
-    | 'agreed'
-    | 'booked'
-    | 'out'
-    | 'returned'
-    | 'held'
-    | 'taken'
-    | 'waiting'
-    | 'kept';
+  readonly how: How;
   readonly entityId?: string;
   readonly recordId?: string;
 }
+/** The link that is about to change, and what it names now. */
+export interface ChangedLink {
+  readonly relationId: string;
+  readonly targetEntityId: string;
+  readonly now: string | null;
+}
+
+const GenerationsSchema =
+  documentGenerationSchemas(CanonicalIdSchema).documentGenerations.unwrap();
+const generationsOf = (view: View) => {
+  const { documentGenerations } = view.projections.surface.payload as {
+    readonly documentGenerations?: unknown;
+  };
+  return documentGenerations === undefined
+    ? []
+    : GenerationsSchema.parse(documentGenerations);
+};
+
+/** Whether anything in this design bills records of this type: a button, a
+ * collected bill or a rate plan. What nothing bills was free. */
+const billsRecordsOf = (view: View, types: ReadonlySet<string>): boolean =>
+  generationsOf(view).some(
+    ({ sourceEntityId, target }) =>
+      (target.kind === 'bill' && types.has(sourceEntityId)) ||
+      (target.kind === 'collect' &&
+        target.sources.some((one) => types.has(one.entityId))),
+  ) ||
+  billingPlansIn(view.projections.surface.payload).some(
+    ({ bindings }) =>
+      !!bindings &&
+      types.has(
+        registeredSemanticQueryFromPinnedView(
+          view as never,
+          bindings.quoteQueryId,
+        )?.sourceEntityId ?? '',
+      ),
+  );
 
 const HERE = (alias: string) =>
   `${alias}.tenant_id = north_star_internal.trusted_tenant_id()
@@ -100,35 +160,54 @@ async function linesOf(
   return out;
 }
 
-/** Money documents and records a step opened that name this record by a link
- * of the design; a voided, cancelled or archived one stands no more. */
-async function namedByPapers(
+const stateColumnOf = (entity: Entity, fieldId: string): string => {
+  const column =
+    entity.columns.find((c) => c.canonicalFieldId === fieldId) ??
+    entity.derivedStateFields.find((d) => d.fieldId === fieldId);
+  if (!column) throw new Error(`link rests: storage is missing ${fieldId}`);
+  return column.physicalName;
+};
+
+/**
+ * Records that name this one, or a line of it, by a link of their own: money
+ * documents of every kind (a bill, money held for it), what a step opened, and
+ * any other that also names the one this record names now. One that is void,
+ * called off or archived stands no more, nor does held money given back.
+ */
+async function namedByOthers(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: View,
   own: readonly Row[],
+  changed: ChangedLink,
 ): Promise<readonly FoundRest[]> {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const papers = new Map<
-    string,
-    { draft: string; void: string; held: boolean }
-  >();
+  interface Paper {
+    readonly stateFieldId: string;
+    readonly draft: string;
+    readonly over: readonly string[];
+    readonly held: boolean;
+  }
+  const papers = new Map<string, Paper>();
   for (const op of catalog)
     if (op.lifecycle === 'active' && 'openItem' in op && op.openItem) {
-      const { item } = op.openItem as unknown as {
-        readonly item?: {
-          readonly entityId: string;
-          readonly states?: { readonly draft: string; readonly void: string };
-        };
+      const binding = op.openItem as unknown as {
+        readonly item?: OpenItemTypeBinding;
+        readonly issue?: { readonly item?: OpenItemTypeBinding };
       };
-      if (item?.states)
-        papers.set(item.entityId, {
-          draft: item.states.draft,
-          void: item.states.void,
-          held: JSON.stringify(op.openItem).includes(`"${HELD_MONEY_ROLE}"`),
-        });
+      const item = binding.issue?.item ?? binding.item;
+      if (!item?.states) continue;
+      const held =
+        isHeldMoney(item) || papers.get(item.entityId)?.held === true;
+      const { draft, settled } = item.states;
+      papers.set(item.entityId, {
+        stateFieldId: item.stateFieldId,
+        draft,
+        over: [item.states.void, ...(held ? [settled] : [])],
+        held,
+      });
     }
   const opened = new Set(
     catalog.flatMap((op) =>
@@ -158,43 +237,118 @@ async function namedByPapers(
     const paper: Entity | undefined = up
       ? storage.entities.find((e) => e.entityId === up.targetEntityId)
       : from;
-    const money = paper && papers.get(paper.entityId);
-    if (!paper || (!money && !opened.has(link.relationId))) continue;
-    const over = overStates(view, paper);
-    const field = sourceStateFieldId(
-      view.projections.operation.payload,
-      paper.entityId,
-    );
-    const state =
-      paper.columns.find((c) => c.canonicalFieldId === field)?.physicalName ??
-      paper.derivedStateFields.find((d) => d.fieldId === field)?.physicalName;
+    if (!paper) continue;
+    const money = papers.get(paper.entityId);
+    // Its own word for whom it is for: a link to the same type of record.
+    const names = storage.relations
+      .filter(
+        (r) =>
+          r.targetEntityId === changed.targetEntityId &&
+          r.relationId !== link.relationId &&
+          (r.sourceEntityId === paper.entityId ||
+            r.sourceEntityId === from.entityId),
+      )
+      .map(
+        (r) =>
+          `${r.sourceEntityId === paper.entityId ? 'h' : 'l'}.${identifier(r.relationColumn.physicalName)} = $3::uuid`,
+      );
+    const certain = money !== undefined || opened.has(link.relationId);
+    if (!certain && (!names.length || changed.now === null)) continue;
+    const called = overStates(view, paper);
+    const state = money && stateColumnOf(paper, money.stateFieldId);
+    // Money documents are moved by their engine: their own stage field says it.
+    const over = state ? { ...called, column: identifier(state) } : called;
     const { rows } = await client.query<{ id: string; state: string | null }>(
       `SELECT DISTINCT h.record_id::text AS id, ${state ? `h.${identifier(state)}::text` : 'NULL::text'} AS state
          FROM ${fulfillmentTable(from)} l
          ${up ? `JOIN ${fulfillmentTable(paper)} h ON (h.tenant_id, h.environment_id, h.record_id) = (l.tenant_id, l.environment_id, l.${identifier(up.relationColumn.physicalName)})` : 'CROSS JOIN LATERAL (SELECT l.*) h'}
         WHERE ${HERE('l')} AND l.archived_at IS NULL
           AND l.${identifier(link.relationColumn.physicalName)} = ANY($1::uuid[])
+          AND h.record_id <> ALL($1::uuid[])
           AND ${standsSql(over, 'h', '$2')}
+          ${certain ? '' : `AND (${names.join(' OR ')})`}
         ORDER BY 1`,
-      [ids, [...over.stateIds, ...(money ? [money.void] : [])]],
+      [
+        ids,
+        [...over.stateIds, ...(money?.over ?? [])],
+        ...(certain ? [] : [changed.now]),
+      ],
     );
     for (const row of rows) {
-      const how = !money
-        ? 'made'
-        : row.state === money.draft
-          ? 'drafted'
-          : money.held
-            ? 'paid'
-            : 'billed';
+      const draft = row.state === money?.draft;
       found.push({
-        kind: how === 'drafted' ? 'made' : how,
-        how,
+        how: !money
+          ? certain
+            ? 'made'
+            : 'named'
+          : money.held
+            ? draft
+              ? 'paying'
+              : 'paid'
+            : draft
+              ? 'drafted'
+              : 'billed',
         entityId: paper.entityId,
         recordId: row.id,
       });
     }
   }
   return found;
+}
+
+/**
+ * The record this one was made from by a button or a step that wrote this very
+ * link: whoever signed or agreed there did it for the one it names. One of the
+ * same type that a person typed has no such record, and may change.
+ */
+async function madeFrom(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: View,
+  record: Row,
+  changed: ChangedLink,
+  raised: readonly Row[],
+): Promise<readonly FoundRest[]> {
+  const writes = (header: readonly { readonly to: string }[] | undefined) =>
+    header?.some(({ to }) => to === changed.relationId) === true;
+  const makers = generationsOf(view).flatMap(({ sourceEntityId, target }) =>
+    target.kind === 'create' && target.entityId === record.entityId
+      ? [{ sourceEntityId, target }]
+      : [],
+  );
+  const found = raised.filter(({ entityId }) => {
+    const own = makers.filter((one) => one.sourceEntityId === entityId);
+    // The button may be gone since: then nobody can say that it did not.
+    return !own.length || own.some(({ target }) => writes(target.header));
+  });
+  const back = new Set([
+    ...makers.flatMap(({ target }) =>
+      writes(target.header) && target.backLinkRelationId
+        ? [target.backLinkRelationId]
+        : [],
+    ),
+    ...parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.opens?.entityId === record.entityId &&
+        writes(op.opens.header)
+          ? op.opens.links.map(({ relationId }) => relationId as string)
+          : [],
+    ),
+  ]);
+  const own = storage.entities.find((e) => e.entityId === record.entityId)!;
+  for (const relationId of back) {
+    const link = storage.relations.find((r) => r.relationId === relationId);
+    if (!link) throw new Error(`link rests: storage is missing ${relationId}`);
+    const { rows } = await client.query<{ id: string | null }>(
+      `SELECT r.${identifier(link.relationColumn.physicalName)}::text AS id
+         FROM ${fulfillmentTable(own)} r WHERE ${HERE('r')} AND r.record_id = $1`,
+      [record.recordId],
+    );
+    if (rows[0]?.id)
+      found.push({ entityId: link.targetEntityId, recordId: rows[0].id });
+  }
+  return found.map((one) => ({ ...one, how: 'from' as const }));
 }
 
 /** What a design's lines take from stock: slips that wait, goods that are out
@@ -230,7 +384,6 @@ async function stockOf(
       slips.push({ entityId: machines.slip.entityId, recordId: one.slipId });
       if (one.slipState === 'waiting')
         found.push({
-          kind: 'stock',
           how: 'waiting',
           entityId: machines.slip.entityId,
           recordId: one.slipId,
@@ -241,7 +394,6 @@ async function stockOf(
           Number(one.returnedQuantity) !== Number(one.quantity))
       )
         found.push({
-          kind: 'stock',
           how: 'taken',
           entityId: machines.slip.entityId,
           recordId: one.slipId,
@@ -260,7 +412,7 @@ async function stockOf(
         )
       ).length
     )
-      found.push({ kind: 'stock', how: 'waiting' });
+      found.push({ how: 'waiting' });
     const ids = lines.flatMap((one) =>
       one.entityId === binding.host.lineEntity ? [one.recordId] : [],
     );
@@ -269,25 +421,26 @@ async function stockOf(
       (binding.host.hold || binding.host.orderedOn) &&
       (await heldForLines(client, storage, scope, company, ids)).size
     )
-      found.push({ kind: 'stock', how: 'kept' });
+      found.push({ how: 'kept' });
   }
   return { found, slips };
 }
 
-const HOW: Readonly<Record<string, Pick<FoundRest, 'kind' | 'how'>>> = {
-  made: { kind: 'made', how: 'made' },
-  posted: { kind: 'posted', how: 'posted' },
-  sent: { kind: 'sent', how: 'sent' },
-  signed: { kind: 'signed', how: 'signed' },
-  booked: { kind: 'booked', how: 'booked' },
-  out: { kind: 'booked', how: 'out' },
-  returned: { kind: 'booked', how: 'returned' },
-  held: { kind: 'booked', how: 'held' },
-  stock: { kind: 'stock', how: 'taken' },
+/** What `link_rests` answers with, in the words of here. */
+const TOLD: Readonly<Record<string, How>> = {
+  made: 'made',
+  posted: 'posted',
+  sent: 'sent',
+  signed: 'signed',
+  booked: 'booked',
+  out: 'out',
+  used: 'used',
+  held: 'held',
+  stock: 'taken',
 };
 
-/** Everything of the asked kinds that stands on the record now, and how many
- * approvals wait. Asked with the record's row held. */
+/** Everything of the asked kinds that stands on the record now, how many
+ * approvals wait, and whether one was used. Asked with its row held. */
 export async function linkRestsNow(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -298,7 +451,13 @@ export async function linkRestsNow(
     readonly values: Readonly<Record<string, unknown>>;
   },
   asks: readonly LinkRest[],
-): Promise<{ readonly rests: readonly FoundRest[]; readonly waits: number }> {
+  changed: ChangedLink,
+): Promise<{
+  readonly rests: readonly FoundRest[];
+  readonly waits: number;
+  /** An approval brought it to the stage it is in; that one stays. */
+  readonly agreed: boolean;
+}> {
   const asked = new Set(asks);
   const lines = asks.length ? await linesOf(client, storage, record) : [];
   const stock =
@@ -340,23 +499,26 @@ export async function linkRestsNow(
   const itself = new Set(own.map((one) => one.recordId));
   const found: FoundRest[] = [...stock.found];
   const bills = new Map<string, 'drafted' | 'billed'>();
+  const raised: Row[] = [];
   let waits = 0;
+  let agreed = false;
   for (const row of rows) {
     if (row.what === 'waits') {
       waits += 1;
       continue;
     }
     if (row.what === 'agreed') {
-      // The approval that brought it to the stage it is in.
-      if (
-        catalog.some(
-          ({ effect }) =>
-            effect.kind === 'transitionStateEffect' &&
-            effect.transition.targetId === row.entity &&
-            effect.toStateId === record.values[effect.stateFieldId],
-        )
-      )
-        found.push({ kind: 'agreed', how: 'agreed' });
+      agreed ||= catalog.some(
+        ({ effect }) =>
+          effect.kind === 'transitionStateEffect' &&
+          effect.transition.targetId === row.entity &&
+          effect.toStateId === record.values[effect.stateFieldId],
+      );
+      continue;
+    }
+    if (row.what === 'from') {
+      if (row.record !== record.recordId && row.entity)
+        raised.push({ entityId: row.entity, recordId: row.record });
       continue;
     }
     if (row.what === 'drafted' || row.what === 'billed') {
@@ -365,10 +527,10 @@ export async function linkRestsNow(
     }
     // A slip's own movements were told above, with what came back.
     if (row.what === 'stock' && slip.has(row.record)) continue;
-    const how = HOW[row.what];
+    const how = TOLD[row.what];
     if (!how) throw new Error(`link rests: ${row.what} is not known`);
     found.push({
-      ...how,
+      how,
       ...(row.entity && !itself.has(row.record)
         ? { entityId: row.entity, recordId: row.record }
         : {}),
@@ -376,13 +538,30 @@ export async function linkRestsNow(
   }
   if (bills.size) found.push(...(await billsOf(client, storage, view, bills)));
   if (asked.has('billed') || asked.has('made') || asked.has('paid'))
-    found.push(...(await namedByPapers(client, storage, view, own)));
-  // Who is out for a record is held for it too: the booking says it.
-  const booked = found.some(({ how }) => how === 'booked' || how === 'out');
+    found.push(...(await namedByOthers(client, storage, view, own, changed)));
+  if (asked.has('from'))
+    found.push(
+      ...(await madeFrom(client, storage, view, record, changed, raised)),
+    );
+  const has = (...hows: readonly How[]) =>
+    found.some(({ how }) => hows.includes(how));
+  // Who is out for a record is held for it too: the booking says it. What was
+  // used is owed by whoever had it; a bill of it says so, and what nothing in
+  // the design bills was free.
+  const [booked, billed] = [has('booked', 'out'), has('billed', 'drafted')];
+  const free = !billsRecordsOf(view, new Set(own.map((one) => one.entityId)));
   const once = new Map<string, FoundRest>();
-  for (const one of found)
-    if (asked.has(one.kind) && !(booked && one.how === 'held')) once.set(`${one.how}/${one.recordId ?? ''}`, one);
-  return { rests: [...once.values()], waits };
+  for (const one of found) {
+    const key = one.recordId ?? one.how;
+    if (
+      asked.has(KIND_OF.get(one.how)!) &&
+      !(booked && one.how === 'held') &&
+      !((billed || free) && one.how === 'used') &&
+      !once.has(key)
+    )
+      once.set(key, one);
+  }
+  return { rests: [...once.values()], waits, agreed };
 }
 
 /** The bills these lines stand on, by their own type. A draft that was
@@ -415,7 +594,6 @@ async function billsOf(
       left.delete(id);
       if (!archived || how === 'billed')
         found.push({
-          kind: how === 'billed' ? 'billed' : 'made',
           how,
           entityId: entity.entityId,
           recordId: id,
@@ -423,11 +601,5 @@ async function billsOf(
     }
   }
   // A bill whose type cannot be read still stands; it is told without a name.
-  return [
-    ...found,
-    ...[...left.values()].map((how): FoundRest => ({
-      kind: how === 'billed' ? 'billed' : 'made',
-      how,
-    })),
-  ];
+  return [...found, ...[...left.values()].map((how): FoundRest => ({ how }))];
 }

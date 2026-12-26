@@ -1,17 +1,30 @@
 /**
  * LINK-SET-LATER slice 3: "Change customer" on the page of a saved record.
  *
- * The review runs the write itself and takes it back (`link-change.ts`), so it
+ * The review runs the write itself in a rehearsal (`link-change.ts`), so it
  * tells what the write does and not what another piece of code thinks it does.
  * It tells a person only what their own reads answer with; the yes is bound to
  * all of it. Confirmed, the write does exactly that again or nothing.
+ *
+ * A link that is only suggested from the one that changes (the salesperson who
+ * decides who sees the record) is offered with it. The yes sets it by its own
+ * operation, with its own right and its own line of history, in one commit.
  */
 import type { Pool } from 'pg';
 
 import type { RecordChanges } from '../../canonical-model/src/change-history.js';
-import { startingValues } from '../../canonical-model/src/starting-value-schema.js';
+import { followersOfLink } from '../../canonical-model/src/link-later.js';
+import {
+  startingValues,
+  suggestedStarts,
+} from '../../canonical-model/src/starting-value-schema.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { RecordFollowsReview } from '../../runtime/src/record-follows.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { roleReadsOfView } from '../../runtime/src/role-reads.js';
 import {
   evaluateRegisteredOperationPrecondition,
   parsePinnedOperationCatalog,
@@ -21,14 +34,16 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
-  linkChangeDigest,
+  agreedLinkChange,
   runLinkChange,
+  sealLinkChange,
   type LinkChange,
 } from './link-change.js';
 import type { FoundRest } from './link-rests.js';
@@ -38,6 +53,12 @@ import {
   ModuleRuntimeInterpreterError,
 } from './module-runtime-interpreter.js';
 import { proposedChangesRead } from './record-changes-read.js';
+import {
+  commitConfirmedSteps,
+  rehearseConfirmedSteps,
+  withConfirmedStepRequest,
+} from './record-writer-transaction.js';
+import { withoutReadSnapshot } from './request-context.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -49,6 +70,8 @@ export interface LinkChangeAsk {
   readonly company: string | null;
   /** Undefined: nothing chosen yet. Null: leave it empty. */
   readonly to?: string | null;
+  /** A look only: what is suggested with it stays as it is. */
+  readonly leave?: true | undefined;
 }
 interface Side {
   readonly recordId: string;
@@ -94,16 +117,43 @@ export type LinkChangeAnswer =
       readonly to: Side | null;
       /** What this person may read of it; null where nothing can be told. */
       readonly changes: RecordChanges | null;
-      /** Something changes that is not told. */
+      /** Something that can follow is kept from this person. Said by the
+       * design and their rights, never by whether it changes. */
       readonly more: boolean;
       readonly waits: number;
+      /** An approval that was used stays. */
+      readonly agreed: boolean;
       readonly stops: number;
+      readonly papers: number;
+      /** The other links that go with it by the yes, or could. */
+      readonly suggested: readonly {
+        readonly relationId: string;
+        readonly from: Side | null;
+        readonly to: Side;
+        readonly taken: boolean;
+        /** It cannot change with this one, whoever asks. */
+        readonly closed?: true;
+      }[];
+      /** Links that name what they named before. */
+      readonly stays: readonly {
+        readonly relationId: string;
+        readonly now: Side;
+      }[];
+      /** The links that change and say who may open this record. */
+      readonly opensFor: readonly string[];
+      /** What is done to the records that follow this one. */
+      readonly followers: readonly string[];
       /** Bills go by this link: what they are worked out with follows then. */
       readonly billed: boolean;
       readonly confirmation: {
         readonly token: string;
+        /** `sealLinkChange`: nothing hidden can be worked out from it. */
         readonly digest: string;
         readonly revision: number;
+        /** What followers were read, by the link that sets them off. */
+        readonly follows: readonly string[];
+        /** The suggested links that go with it. */
+        readonly takes: readonly string[];
       };
     }
   | {
@@ -120,6 +170,8 @@ export interface LinkChangeGateway {
       readonly token: string;
       readonly digest: string;
       readonly revision: number;
+      readonly follows: readonly string[];
+      readonly takes: readonly string[];
       readonly requestKey: string;
     },
   ): Promise<LinkChangeAnswer>;
@@ -136,22 +188,58 @@ const SAID = new Set<string>(
   Object.values(LINK_SET_REFUSALS).map(({ code }) => code),
 );
 
-/** The write's refusal, whatever it was wrapped in. */
-const refusalOf = (error: unknown): ModuleRuntimeInterpreterError | null => {
+/** The first of a kind in what an error was wrapped in. */
+const within = <T>(
+  error: unknown,
+  kind: abstract new (...args: never[]) => T,
+): T | null => {
   for (let e: unknown = error, depth = 0; e && depth < 5; depth++) {
-    if (e instanceof ModuleRuntimeInterpreterError) return e;
+    if (e instanceof kind) return e;
     e = (e as { cause?: unknown }).cause;
   }
   return null;
 };
+/** The write did something else than was read; all of it is undone. */
+class LinkChangeMoved extends Error {}
+/** One link of the press, and its operation. */
+interface Press {
+  readonly action: RegisteredRecordOperationDefinition;
+  readonly change: LinkChange;
+}
+/** What a read may be asked of at once. */
+const LINKS_AT_ONCE = MAXIMUM_RELATION_TARGETS;
 const words = (error: ModuleRuntimeInterpreterError) =>
   error.message.replace(`${error.code}: `, '');
+
+type Naming = (
+  relationIds: readonly string[],
+) => Promise<SemanticRecordDto | undefined>;
+/** The link itself and what is suggested with it. */
+const MOST_LINKS = 32;
+
+/** A link that names what this person may not open, before and after, would
+ * only tell that the two are not the same. */
+const withoutUnopenable = (told: RecordChanges): RecordChanges => {
+  const unopenable = (side: unknown) =>
+    (side as { text?: unknown } | null)?.text === UNOPENABLE_RECORD;
+  return {
+    ...told,
+    changes: told.changes.filter(
+      ({ what }) =>
+        what.kind !== 'value' ||
+        !(unopenable(what.from) || unopenable(what.to)) ||
+        ![what.from, what.to].every(
+          (side) => side === null || unopenable(side),
+        ),
+    ),
+  };
+};
 
 export function createLinkChangeGateway(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'suggestLinks'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
@@ -240,21 +328,26 @@ export function createLinkChangeGateway(options: {
       return refused('unavailable');
     const scope = read.legalEntityScope;
     if (scope && ask.company === null) return refused('notFound');
-    const found = await queryGateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: read.queryId,
-        arguments: {
-          recordId: ask.recordId,
-          relationTargets: [ask.relationId],
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? ask.company : [ask.company],
-          }),
-        },
-      })
-      .catch(() => null);
-    const record = found?.records.find((r) => r.recordId === ask.recordId);
+    const naming = async (relationIds: readonly string[]) =>
+      (
+        await queryGateway
+          .invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: read.queryId,
+            arguments: {
+              recordId: ask.recordId,
+              relationTargets: relationIds,
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne'
+                    ? ask.company
+                    : [ask.company],
+              }),
+            },
+          })
+          .catch(() => null)
+      )?.records.find((r) => r.recordId === ask.recordId);
+    const record = await naming([ask.relationId]);
     if (!record || record.archived) return refused('notFound');
     if (!(await mayPress(view, action.operationId, ask.company)))
       return refused('notAllowed');
@@ -281,7 +374,7 @@ export function createLinkChangeGateway(options: {
       return {
         answer: { kind: 'refused', reason: 'stage', about } as LinkChangeAnswer,
       };
-    return { action, record, about, now };
+    return { action, record, about, now, naming, storage: storage! };
   };
 
   const asRefusal = async (
@@ -292,13 +385,15 @@ export function createLinkChangeGateway(options: {
     change: LinkChange,
     error: unknown,
   ): Promise<LinkChangeAnswer> => {
-    const refusal = refusalOf(error);
-    if (!refusal) throw error;
     const base = { kind: 'refused', about, to } as const;
+    if (within(error, LinkChangeMoved) || within(error, RecordFollowsReview))
+      return { ...base, reason: 'moved' };
+    const refusal = within(error, ModuleRuntimeInterpreterError);
+    if (!refusal) throw error;
     const { code } = refusal;
     if (code === LINK_SET_REFUSALS.rests.code) {
       const rests: StandingRest[] = [];
-      for (const one of change.found.rests ?? []) {
+      for (const one of change.rests ?? []) {
         const named =
           one.entityId && one.recordId
             ? await label(view, one.entityId, one.recordId, ask.company)
@@ -311,10 +406,7 @@ export function createLinkChangeGateway(options: {
       }
       return { ...base, reason: 'rests', rests };
     }
-    if (
-      code === LINK_SET_REFUSALS.moved.code ||
-      code === 'MODULE_REVISION_CONFLICT'
-    )
+    if (code === 'MODULE_REVISION_CONFLICT')
       return { ...base, reason: 'moved' };
     if (code === LINK_SET_REFUSALS.unchanged.code)
       return { ...base, reason: 'already' };
@@ -325,34 +417,130 @@ export function createLinkChangeGateway(options: {
     throw error;
   };
 
-  const write = (
-    view: RequestRuntimeView,
+  const pressOf = (
     action: RegisteredRecordOperationDefinition,
-    change: LinkChange,
+    recordId: string,
+    target: string | null,
+    look: boolean,
+  ): Press => ({
+    action,
+    change: { operationId: action.operationId, recordId, target, look },
+  });
+
+  /** Every link of the press, in one transaction that ends as `through` says. */
+  const press = (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    presses: readonly Press[],
+    through: typeof commitConfirmedSteps,
     request: {
       readonly revision: number;
-      readonly token: string;
+      readonly token: string | null;
       readonly key: string;
-      readonly company: string | null;
+      readonly follows: readonly string[];
     },
+    after: () => void,
   ) =>
-    runLinkChange(change, () =>
-      operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: action.operationId,
-          input: {
-            recordId: change.recordId,
-            expectedRevision: request.revision,
-            target: change.target,
-          },
-          confirmationGrant: request.token,
-          idempotencyKey: request.key,
+    withoutReadSnapshot(() =>
+      through(
+        options.pool,
+        trustedContextForRequestRuntimeView(view),
+        request.key,
+        async () => {
+          let { revision } = request;
+          for (const [at, { action, change }] of presses.entries()) {
+            const input = {
+              recordId: change.recordId,
+              expectedRevision: revision,
+              target: change.target,
+            };
+            const run = (
+              own: RequestRuntimeView,
+              token: string | null,
+              key: string,
+            ) =>
+              runLinkChange(change, () =>
+                operationGateway.invoke(
+                  own,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId: action.operationId,
+                    input,
+                    confirmationGrant:
+                      token ??
+                      mediation.issueOrdinaryGrant(
+                        own,
+                        action.operationId,
+                        input,
+                      ),
+                    idempotencyKey: key,
+                  },
+                  mediation.issueInvocation(
+                    own,
+                    'UI',
+                    ask.company ?? undefined,
+                    undefined,
+                    request.follows[at] || undefined,
+                  ),
+                ),
+              );
+            // The first is the person's own press; what goes with it is a
+            // request of its own in the same commit.
+            const done =
+              at === 0
+                ? await run(view, request.token, request.key)
+                : await withConfirmedStepRequest(
+                    view,
+                    crypto.randomUUID(),
+                    (child) => run(child, null, crypto.randomUUID()),
+                  );
+            if (!change.done || !done.readBack)
+              throw new Error('a change of a link did not say what it did');
+            revision = done.readBack.revision;
+          }
+          after();
         },
-        mediation.issueInvocation(view, 'UI', request.company ?? undefined),
       ),
     );
+
+  /** Links that are only suggested from the one that changes: whom the new
+   * one names, as this person may read it. */
+  const suggestedWith = async (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    seen: { readonly naming: Naming },
+  ) => {
+    const create = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (op): op is RegisteredRecordOperationDefinition =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'createRecordEffect' &&
+        op.effect.entity.targetId === ask.entityId,
+    );
+    const rules = suggestedStarts(create?.inputContract).filter(
+      // The first place that has a value counts: only where this link is it.
+      ({ places }) => places?.[0]?.relationId === ask.relationId,
+    );
+    if (!create || !rules.length || !ask.to) return [];
+    const found = await operationGateway.suggestLinks(
+      view,
+      create.operationId,
+      { [ask.relationId]: ask.to },
+      ask.company,
+    );
+    const out = [];
+    for (const rule of rules) {
+      const one = found.find(({ relationId }) => relationId === rule.fieldId);
+      if (!one) continue;
+      const from =
+        (await seen.naming([one.relationId]))?.relationLabels?.[one.relationId]
+          ?.recordId ?? null;
+      if (from !== one.recordId)
+        out.push({ relationId: one.relationId, from, to: one.recordId });
+    }
+    return out;
+  };
 
   const preview = async (
     view: RequestRuntimeView,
@@ -360,7 +548,7 @@ export function createLinkChangeGateway(options: {
   ): Promise<LinkChangeAnswer> => {
     const seen = await look(view, ask);
     if ('answer' in seen) return seen.answer;
-    const { action, record, about, now } = seen;
+    const { action, record, about, now, storage } = seen;
     if (ask.to === undefined) return { kind: 'choose', about };
     const target = ask.to;
     if (target === now) return { kind: 'refused', reason: 'already', about };
@@ -368,77 +556,200 @@ export function createLinkChangeGateway(options: {
       target === null
         ? null
         : await label(view, about.targetEntityId, target, ask.company);
-    const input = {
-      recordId: ask.recordId,
-      expectedRevision: record.revision,
-      target,
-    };
-    const change: LinkChange = {
-      operationId: action.operationId,
-      recordId: ask.recordId,
-      target,
-      agreed: null,
-      found: {},
-    };
-    try {
-      await write(view, action, change, {
-        revision: record.revision,
-        token: mediation.issueOrdinaryGrant(view, action.operationId, input),
-        key: crypto.randomUUID(),
-        company: ask.company,
-      });
-    } catch (error) {
-      if (!change.done) return asRefusal(view, ask, about, to, change, error);
+    const offers = await suggestedWith(view, ask, seen);
+    const own = actions(view, ask.entityId);
+    const closed = new Set<string>();
+    for (const { relationId } of offers) {
+      const by = own.find(({ effect }) => effect.relationId === relationId);
+      if (!by || !(await mayPress(view, by.operationId, ask.company)))
+        closed.add(relationId);
     }
-    const { done } = change;
-    // A look never ends as a write: the interpreter takes it back.
-    if (!done) throw new Error('a look at a change of a link was not one');
+    let presses: readonly Press[] = [];
+    const followers: RecordFollowsReview[] = [];
+    // Once more for each thing that is only found by trying: a suggested link
+    // that may not change here, and records that follow.
+    for (let tries = 0; ; tries++) {
+      presses = [
+        pressOf(action, ask.recordId, target, true),
+        ...offers.flatMap((one) => {
+          const by = own.find(
+            ({ effect }) => effect.relationId === one.relationId,
+          );
+          return by && !ask.leave && !closed.has(one.relationId)
+            ? [pressOf(by, ask.recordId, one.to, true)]
+            : [];
+        }),
+      ];
+      try {
+        await press(
+          view,
+          ask,
+          presses,
+          rehearseConfirmedSteps,
+          {
+            revision: record.revision,
+            token: null,
+            key: crypto.randomUUID(),
+            follows: followers.map((one) => one?.digest ?? ''),
+          },
+          () => undefined,
+        );
+        break;
+      } catch (error) {
+        const at = presses.findIndex(({ change }) => !change.done);
+        const following = within(error, RecordFollowsReview);
+        if (following && tries < 8) {
+          followers[Math.max(at, 0)] = following;
+          continue;
+        }
+        const refused = presses[at];
+        if (at > 0 && within(error, ModuleRuntimeInterpreterError)) {
+          closed.add(refused!.action.effect.relationId!);
+          continue;
+        }
+        return asRefusal(view, ask, about, to, presses[0]!.change, error);
+      }
+    }
     // The value a rule looked up is kept beside its field for the next time;
     // it says nothing to a person that the field itself does not.
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
     const beside = new Set(
-      parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
-        (op) =>
-          'inputContract' in op
-            ? startingValues(op.inputContract?.resolvedValues).flatMap(
-                ({ referenceValueFieldId: kept }) =>
-                  kept === undefined ? [] : [auditFieldId(kept)],
-              )
-            : [],
+      catalog.flatMap((op) =>
+        'inputContract' in op
+          ? startingValues(op.inputContract?.resolvedValues).flatMap(
+              ({ referenceValueFieldId: kept }) =>
+                kept === undefined ? [] : [auditFieldId(kept)],
+            )
+          : [],
       ),
     );
-    const own = done.changes.filter((one) => one.recordId === ask.recordId);
+    const changed = presses.flatMap(({ change }) => change.done!.changes);
+    const types = new Set([
+      ask.entityId,
+      ...storage.relations.flatMap((one) =>
+        one.ownership === 'parentScopedChild' &&
+        one.targetEntityId === ask.entityId
+          ? [one.sourceEntityId]
+          : [],
+      ),
+    ]);
     const told = await tell(
       view,
       ask.company,
       { entityId: ask.entityId, recordId: ask.recordId },
-      own
-        .filter((one) => ![...beside].some((id) => one.fieldId.endsWith(id)))
-        .map(({ fieldId, oldState, newState }) => ({
-          fieldId,
-          oldState: oldState as never,
-          newState: newState as never,
-        })),
+      {
+        changes: changed
+          .filter(
+            (one) =>
+              one.recordId === ask.recordId &&
+              ![...beside].some((id) => one.fieldId.endsWith(id)),
+          )
+          .map(({ fieldId, oldState, newState }) => ({
+            fieldId,
+            oldState: oldState as never,
+            newState: newState as never,
+          })),
+        follows: new Set(
+          presses.flatMap(({ action: { effect } }) => [
+            ...followersOfLink(catalog, effect.relationId!, types),
+          ]),
+        ),
+      },
     );
-    const changes = told === 'withheld' ? null : told;
+    const changes = told === 'withheld' ? null : withoutUnopenable(told);
+    const takes = new Map(
+      presses.map(({ action: { effect }, change }) => [
+        effect.relationId!,
+        change.target,
+      ]),
+    );
+    const suggested = [];
+    for (const one of offers) {
+      const type = storage.relations.find(
+        ({ relationId }) => relationId === one.relationId,
+      )!.targetEntityId;
+      suggested.push({
+        relationId: one.relationId,
+        from: one.from ? await label(view, type, one.from, ask.company) : null,
+        to: await label(view, type, one.to, ask.company),
+        taken: takes.has(one.relationId),
+        ...(closed.has(one.relationId) && { closed: true as const }),
+      });
+    }
+    const first = presses[0]!.change.done!;
+    const sum = (of: (done: typeof first) => number) =>
+      presses.reduce((all, { change }) => all + of(change.done!), 0);
     return {
       kind: 'preview',
       about,
       to,
-      changes,
-      more:
-        changes === null || changes.leftOut || own.length < done.changes.length,
-      waits: done.waits,
-      stops: done.stops,
+      changes: changes && { ...changes, leftOut: false },
+      more: told === 'withheld' || told.unseen === true,
+      waits: first.waits,
+      agreed: first.agreed,
+      stops: sum((done) => done.stops),
+      papers: first.papers,
+      suggested,
+      stays: await staysOf(view, ask, seen, [
+        ...takes.keys(),
+        ...changed.map(({ fieldId }) => fieldId),
+      ]),
+      opensFor: [...takes.keys()].filter((relationId) =>
+        roleReadsOfView(view).some((one) =>
+          JSON.stringify(one.own ?? null).includes(`"${relationId}"`),
+        ),
+      ),
+      followers: followers.flatMap((one) => one?.sentences ?? []),
       billed: action.effect.asks?.includes('billed') ?? false,
       confirmation: {
-        token: mediation.issueOrdinaryGrant(view, action.operationId, input),
-        digest: linkChangeDigest(
-          { ...change, expectedRevision: record.revision },
-          done,
+        token: mediation.issueOrdinaryGrant(view, action.operationId, {
+          recordId: ask.recordId,
+          expectedRevision: record.revision,
+          target,
+        }),
+        digest: sealLinkChange(
+          view.principalId,
+          presses.map(({ change }) => change),
+          record.revision,
         ),
         revision: record.revision,
+        follows: presses.map((_one, at) => followers[at]?.digest ?? ''),
+        takes: [...takes.keys()].slice(1),
       },
     };
+  };
+
+  /** What the record's other links name, and go on naming. */
+  const staysOf = async (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    seen: { readonly naming: Naming; readonly storage: StorageTargetPayloadV1 },
+    gone: readonly string[],
+  ) => {
+    const left = seen.storage.relations.filter(
+      (one) =>
+        one.sourceEntityId === ask.entityId &&
+        one.ownership !== 'parentScopedChild' &&
+        !gone.includes(one.relationId) &&
+        !gone.includes(auditFieldId(one.relationId)),
+    );
+    const out: { relationId: string; now: Side }[] = [];
+    for (let at = 0; at < left.length; at += LINKS_AT_ONCE) {
+      const some = left.slice(at, at + LINKS_AT_ONCE);
+      const names = (await seen.naming(some.map((one) => one.relationId)))
+        ?.relationLabels;
+      for (const { relationId, targetEntityId } of some) {
+        const id = names?.[relationId]?.recordId;
+        if (id)
+          out.push({
+            relationId,
+            now: await label(view, targetEntityId, id, ask.company),
+          });
+      }
+    }
+    return out;
   };
 
   return Object.freeze({
@@ -453,7 +764,8 @@ export function createLinkChangeGateway(options: {
       if (
         ask.to === undefined ||
         !UUID.test(ask.requestKey) ||
-        !Number.isSafeInteger(ask.revision)
+        !Number.isSafeInteger(ask.revision) ||
+        ask.takes.length > MOST_LINKS
       )
         return { kind: 'refused', reason: 'unavailable' };
       const to =
@@ -463,22 +775,48 @@ export function createLinkChangeGateway(options: {
       // A second press finds it done.
       if (ask.to === now) return { kind: 'refused', reason: 'already', about };
       await mediation.resolveConfirmationGrant(view, ask.token);
-      const change: LinkChange = {
-        operationId: action.operationId,
-        recordId: ask.recordId,
-        target: ask.to,
-        agreed: ask.digest,
-        found: {},
-      };
+      const own = actions(view, ask.entityId);
+      const presses = [pressOf(action, ask.recordId, ask.to, false)];
+      // Those that were read; the seal says whom each of them named.
+      if (ask.takes.length)
+        for (const one of await suggestedWith(view, ask, seen)) {
+          const by = own.find(
+            ({ effect }) => effect.relationId === one.relationId,
+          );
+          if (
+            by &&
+            ask.takes.includes(one.relationId) &&
+            (await mayPress(view, by.operationId, ask.company))
+          )
+            presses.push(pressOf(by, ask.recordId, one.to, false));
+        }
       try {
-        await write(view, action, change, {
-          revision: ask.revision,
-          token: ask.token,
-          key: ask.requestKey,
-          company: ask.company,
-        });
+        await press(
+          view,
+          ask,
+          presses,
+          commitConfirmedSteps,
+          {
+            revision: ask.revision,
+            token: ask.token,
+            key: ask.requestKey,
+            follows: ask.follows,
+          },
+          // At the very end, before the commit: exactly what was read.
+          () => {
+            if (
+              !agreedLinkChange(
+                view.principalId,
+                presses.map(({ change }) => change),
+                ask.revision,
+                ask.digest,
+              )
+            )
+              throw new LinkChangeMoved();
+          },
+        );
       } catch (error) {
-        return asRefusal(view, ask, about, to, change, error);
+        return asRefusal(view, ask, about, to, presses[0]!.change, error);
       }
       return { kind: 'changed', about, to };
     },

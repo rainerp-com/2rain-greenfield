@@ -41,6 +41,7 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   registeredQueryFromPinnedView,
   registeredSemanticQueryFromPinnedView,
@@ -740,13 +741,22 @@ export const recordChangesRead = (
  */
 export const proposedChangesRead = (options: ChangesReadOptions) => {
   const read = recordChangesReads(options);
-  return (
+  return async (
     view: RequestRuntimeView,
     company: string | null,
     record: { readonly entityId: string; readonly recordId: string },
-    changes: ChangeDocument['changes'],
-  ) => read(view, company, record, false, changes);
+    proposed: Proposed,
+  ): Promise<ProposedChanges | 'withheld'> =>
+    (await read(view, company, record, false, proposed)) ?? 'withheld';
 };
+interface Proposed {
+  readonly changes: ChangeDocument['changes'];
+  /** Every field that can follow in this design, whether it does now or not. */
+  readonly follows: ReadonlySet<string>;
+}
+/** `unseen`: one of those is kept from this person, by right and not by what
+ * is in it. */
+type ProposedChanges = RecordChanges & { readonly unseen?: boolean };
 
 function recordChangesReads(options: ChangesReadOptions) {
   const { pool, queryGateway } = options;
@@ -880,6 +890,48 @@ function recordChangesReads(options: ChangesReadOptions) {
     ]);
   };
 
+  /** Whether one of these fields is kept from the person: by the right to the
+   * type, to the field, to a line, or to the type a link names. */
+  const keptFrom = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    bound: BoundChangeHistory,
+    page: SemanticRecordDto,
+    kinds: readonly {
+      readonly type: HistoryType;
+      readonly rows: ReadonlyMap<string, SemanticRecordDto>;
+      readonly all: number;
+    }[],
+    follows: ReadonlySet<string>,
+  ): Promise<boolean> => {
+    const mayRead = async (queryId: string) =>
+      (await queryGateway.previewEligibility(
+        view,
+        queryId,
+        registeredSemanticQueryFromPinnedView(view, queryId)?.legalEntityScope
+          ? company
+          : null,
+      )) === 'eligible';
+    for (const type of [bound, ...bound.lines]) {
+      const fields = type.fields.filter(({ id }) => follows.has(id));
+      if (!fields.length) continue;
+      const kind = kinds.find((one) => one.type === type);
+      if (type !== bound && !(await mayRead(type.readQueryId))) return true;
+      if (kind && kind.rows.size < kind.all) return true;
+      const links = await linksShown(view, type);
+      for (const row of type === bound ? [page] : (kind?.rows.values() ?? [])) {
+        const readable = readableOf(type, row, links);
+        if (fields.some(({ id }) => !readable.has(id))) return true;
+      }
+      for (const { target } of fields)
+        if (target) {
+          const read = pinnedRecordReadQuery(view, target)?.queryId;
+          if (!read || !(await mayRead(read))) return true;
+        }
+    }
+    return false;
+  };
+
   return async (
     view: RequestRuntimeView,
     company: string | null,
@@ -888,8 +940,8 @@ function recordChangesReads(options: ChangesReadOptions) {
       recordId,
     }: { readonly entityId: string; readonly recordId: string },
     all = false,
-    proposed?: ChangeDocument['changes'],
-  ): Promise<RecordChanges | 'withheld' | null> => {
+    proposed?: Proposed,
+  ): Promise<ProposedChanges | 'withheld' | null> => {
     const bound = (proposed ? linkChangeTypeOf : changeHistoryOf)(
       view.projections.surface.payload,
       entityId,
@@ -915,6 +967,7 @@ function recordChangesReads(options: ChangesReadOptions) {
     const kinds: {
       type: (typeof bound.lines)[number];
       rows: ReadonlyMap<string, SemanticRecordDto>;
+      all: number;
     }[] = [];
     for (const type of bound.lines) {
       const ids = await module((client) =>
@@ -929,9 +982,12 @@ function recordChangesReads(options: ChangesReadOptions) {
       );
       // Each line by itself: a role can have the right to some of them.
       if (ids.some((id) => !rows.has(id))) leftOut = true;
-      if (rows.size) kinds.push({ type, rows });
+      if (rows.size) kinds.push({ type, rows, all: ids.length });
     }
 
+    const unseen =
+      proposed !== undefined &&
+      (await keptFrom(view, company, bound, page, kinds, proposed.follows));
     const limit = all ? CHANGES_AT_MOST : CHANGES_ON_PAGE;
     const types = [bound, ...kinds.map(({ type }) => type)];
     const asked = [
@@ -972,7 +1028,7 @@ function recordChangesReads(options: ChangesReadOptions) {
               actorId: '',
               humanId: null,
               releaseId: view.release.releaseId,
-              changes: proposed,
+              changes: proposed.changes,
             } satisfies ChangeDocument,
           ],
           starts: [],
@@ -1189,6 +1245,7 @@ function recordChangesReads(options: ChangesReadOptions) {
     return {
       ...told,
       leftOut: leftOut || told.leftOut,
+      ...(proposed && { unseen }),
       older: found.older,
       complete: !own
         ? { kind: 'nothing' }

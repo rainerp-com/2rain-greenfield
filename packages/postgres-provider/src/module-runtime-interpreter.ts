@@ -347,6 +347,7 @@ import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
   insideRecordWrite,
+  rehearsingRecordWrite,
   rehearsedForApproval,
   recordWriterAttempt,
   withConfirmedStepRequest,
@@ -504,7 +505,11 @@ import {
   LINE_COST_OTHER_RECORD,
   newLineCostFor,
 } from './line-cost-for.js';
-import { activeLinkChange, settleLinkChange } from './link-change.js';
+import {
+  activeLinkChange,
+  followingLinkChange,
+  PAPERS_ENDED,
+} from './link-change.js';
 import { linkRestsNow } from './link-rests.js';
 import { ownClockOuts } from './record-finish.js';
 import {
@@ -521,7 +526,10 @@ import {
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
-import { requireAgreedWithinLimit } from './credit-limit-kept.js';
+import {
+  requireAgreedWithinLimit,
+  requireLinkedWithinLimit,
+} from './credit-limit-kept.js';
 import {
   CREDIT_AMOUNTS,
   FIGURES_SEEN,
@@ -4916,8 +4924,9 @@ export class PostgresModuleRuntimeInterpreter
                 );
             }
           }
-          // LINK-SET-LATER S3: after all that the write did. A look is taken
-          // back here, always; a yes goes on only to what was read.
+          // LINK-SET-LATER S3: after all that the write did. The limit is
+          // asked once, of what will stand; what was done is held against
+          // what the person read by the door that carries the yes.
           const changeOfLink =
             request.definition.effect.kind === 'setRelationEffect' &&
             request.definition.effect.later &&
@@ -4928,21 +4937,33 @@ export class PostgresModuleRuntimeInterpreter
                   target: parsedInput.linkSet.target,
                 })
               : undefined;
-          if (changeOfLink)
-            settleLinkChange(
-              changeOfLink,
-              parsedInput.expectedRevision!,
+          if (changeOfLink) {
+            changeOfLink.following = false;
+            await requireLimitOfLinked(
+              client,
+              currentStorage,
+              request,
+              currentEntity,
+              parsedInput.recordId,
+              parsedInput.linkSet!.relationId,
               recordCompany,
-              [accepted.command, ...furtherCommands, ...linkedCommands].flatMap(
-                ({ change }) =>
-                  change.changes.map((one) => ({
-                    ...one,
-                    entityId: change.recordType,
-                    recordId: change.recordId,
-                  })),
-              ),
-              () => linkSetRefusal('moved', parsedInput.linkSet!.relationId),
+              authorizedValidationReads,
             );
+            changeOfLink.done = {
+              ...changeOfLink.found!,
+              changes: [
+                accepted.command,
+                ...furtherCommands,
+                ...linkedCommands,
+              ].flatMap(({ change }) =>
+                change.changes.map((one) => ({
+                  ...one,
+                  entityId: change.recordType,
+                  recordId: change.recordId,
+                })),
+              ),
+            };
+          }
           return {
             command: accepted.command,
             mutationResult: accepted.mutationResult,
@@ -11932,75 +11953,40 @@ async function prepareMutationOnClient(
       (effect.kind === 'createRecordEffect'
         ? null
         : await readRecordCompany(client, entity, prepared.input.recordId));
-    await requireAgreedWithinLimit(
-      client,
-      storage,
-      request.view.projections.operation.payload,
-      {
-        effectKind: effect.kind,
-        entityId: entity.entityId,
-        recordId: prepared.input.recordId,
-        patch: prepared.input.patch,
-        relations: prepared.input.relations,
-        linkSet: prepared.input.linkSet,
-        company: writtenIn,
-        ...(effect.kind === 'transitionStateEffect'
-          ? {
-              move: {
-                from: effect.fromStateId,
-                to: effect.toStateId,
-                asks: rowsOfConditions(effect).some(
-                  (one) => one.kind === 'creditLimit',
-                ),
-              },
-            }
-          : {}),
-      },
-      async (rule, entityId, recordId, after) => {
-        const company = await writtenIn();
-        const reads = new Map(
-          recordFactReads(rule, entityId, factCatalogs(request.view)).map(
-            (read) => [read.of, read.queryId],
-          ),
-        );
-        const names = recordNames(
+    // LINK-SET-LATER S3: what follows a link is asked once, at its end.
+    if (!followingLinkChange())
+      await requireAgreedWithinLimit(
+        client,
+        storage,
+        request.view.projections.operation.payload,
+        {
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: prepared.input.recordId,
+          patch: prepared.input.patch,
+          relations: prepared.input.relations,
+          linkSet: prepared.input.linkSet,
+          company: writtenIn,
+          ...(effect.kind === 'transitionStateEffect'
+            ? {
+                move: {
+                  from: effect.fromStateId,
+                  to: effect.toStateId,
+                  asks: rowsOfConditions(effect).some(
+                    (one) => one.kind === 'creditLimit',
+                  ),
+                },
+              }
+            : {}),
+        },
+        askedLimit(
           client,
           storage,
-          reads,
+          request,
           authorizedValidationReads,
-          company,
-        );
-        const answer = await creditLimitAnswer(
-          {
-            client,
-            storage,
-            given: {
-              view: request.view,
-              releaseId: request.view.release.releaseId,
-              principalId: request.view.principalId,
-              entityId,
-              recordId,
-              company,
-              subject:
-                (await names.own(entityId, recordId)) || names.type(entityId),
-            },
-            condition: { ...rule, otherwise: 'refuse' },
-            names,
-          },
-          false,
-          after,
-        );
-        if (answer?.over)
-          throw failure(
-            RECORD_KEPT,
-            MOVE_CONDITION_SENTENCES.refused(
-              request.definition.label ?? 'This change',
-              answer.fact.sentence,
-            ),
-            request.definition.operationId,
-          );
-      },
-    );
+          writtenIn,
+        ),
+      );
     await requirePostingRuleUnlocked(
       client,
       request.view.projections.query.payload,
@@ -15946,6 +15932,9 @@ async function prepareLinkSet(
   });
   if (later && !change && !verifying)
     throw linkSetRefusal('door', relation.relationId);
+  // A look is never written: it runs only where no commit can follow.
+  if (change?.look && !rehearsingRecordWrite())
+    throw linkSetRefusal('door', relation.relationId);
   await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
   // operations in the pinned release, read now, not a copy made when the set
@@ -16050,7 +16039,7 @@ async function prepareLinkSet(
   // LINK-SET-LATER S3: does something really stand on it? Asked with the
   // record's row held, so nothing is made, billed, shipped or booked beside it.
   if (later && change) {
-    const { rests, waits } = await linkRestsNow(
+    const { rests, waits, agreed } = await linkRestsNow(
       client,
       storage,
       request.view,
@@ -16062,30 +16051,43 @@ async function prepareLinkSet(
         values: prior.values,
       },
       later.asks,
+      {
+        relationId: relation.relationId,
+        targetEntityId: relation.targetEntityId,
+        now: priorLink?.toLowerCase() ?? null,
+      },
     );
+    change.rests = rests;
+    if (rests.length) throw linkSetRefusal('rests', relation.relationId);
+    // Another customer: his predecessor's papers and links stop with it.
+    const stop = later.asks.includes('sent');
+    const [stops, papers] = input.editCompany
+      ? await asTrustedRuntimeLogin(client, async () => {
+          const { rows } = await client.query<{
+            links: number;
+            papers: number;
+          }>(
+            stop
+              ? 'SELECT links, papers FROM platform.contact_change_stops($1,$2,$3,$4)'
+              : 'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS links, 0 AS papers',
+            [
+              input.editCompany,
+              entity.entityId,
+              input.recordId,
+              relation.relationId,
+            ],
+          );
+          return [rows[0]?.links ?? 0, rows[0]?.papers ?? 0];
+        })
+      : [0, 0];
     change.found = {
       from: priorLink?.toLowerCase() ?? null,
       waits,
-      stops: input.editCompany
-        ? await asTrustedRuntimeLogin(
-            client,
-            async () =>
-              (
-                await client.query<{ count: number }>(
-                  'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS count',
-                  [
-                    input.editCompany,
-                    entity.entityId,
-                    input.recordId,
-                    relation.relationId,
-                  ],
-                )
-              ).rows[0]?.count ?? 0,
-          )
-        : 0,
-      rests,
+      agreed,
+      stops: stops!,
+      papers: papers!,
     };
-    if (rests.length) throw linkSetRefusal('rests', relation.relationId);
+    change.following = true;
   }
   // MOVE-IN-BOOKS-1: the place and the stock never disagree.
   if (stockPlace) {
@@ -16133,6 +16135,17 @@ async function prepareLinkSet(
         newState: valueState(target),
         oldState: valueState(priorLink),
       }),
+      // B5: a paper made before this names the one it named then.
+      ...(later && later.asks.includes('sent')
+        ? [
+            Object.freeze({
+              classification: 'INTERNAL' as const,
+              fieldId: PAPERS_ENDED,
+              newState: valueState(true),
+              oldState: valueState(null),
+            }),
+          ]
+        : []),
     ],
     expectedRevision: input.expectedRevision,
     input,
@@ -16490,6 +16503,85 @@ function recordNames(
       ),
   };
 }
+
+/** CREDIT-LIMIT-2: refuses a write with which agreed work goes above a limit,
+ * in the words this person may read. */
+const askedLimit =
+  (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    request: SemanticOperationExecutionRequest,
+    authorizedValidationReads: ReadonlySet<string>,
+    writtenIn: () => Promise<string | null>,
+  ): Parameters<typeof requireAgreedWithinLimit>[4] =>
+  async (rule, entityId, recordId, after) => {
+    const company = await writtenIn();
+    const reads = new Map(
+      recordFactReads(rule, entityId, factCatalogs(request.view)).map(
+        (read) => [read.of, read.queryId],
+      ),
+    );
+    const names = recordNames(
+      client,
+      storage,
+      reads,
+      authorizedValidationReads,
+      company,
+    );
+    const answer = await creditLimitAnswer(
+      {
+        client,
+        storage,
+        given: {
+          view: request.view,
+          releaseId: request.view.release.releaseId,
+          principalId: request.view.principalId,
+          entityId,
+          recordId,
+          company,
+          subject:
+            (await names.own(entityId, recordId)) || names.type(entityId),
+        },
+        condition: { ...rule, otherwise: 'refuse' },
+        names,
+      },
+      false,
+      after,
+    );
+    if (answer?.over)
+      throw failure(
+        RECORD_KEPT,
+        MOVE_CONDITION_SENTENCES.refused(
+          request.definition.label ?? 'This change',
+          answer.fact.sentence,
+        ),
+        request.definition.operationId,
+      );
+  };
+
+/** LINK-SET-LATER S3: the limit of the one a record names now, once its
+ * prices and totals have followed. */
+const requireLimitOfLinked = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  entity: StorageEntity,
+  recordId: string,
+  relationId: string,
+  company: string | null,
+  authorizedValidationReads: ReadonlySet<string>,
+): Promise<void> =>
+  withModuleRuntimeRole(client, () =>
+    requireLinkedWithinLimit(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      { entityId: entity.entityId, recordId, relationId, company },
+      askedLimit(client, storage, request, authorizedValidationReads, () =>
+        Promise.resolve(company),
+      ),
+    ),
+  );
 
 /** CREDIT-LIMIT-2: the reads that decide whether whoever writes a record that
  * may count as agreed work, or a line of one, may be told the figures. */
