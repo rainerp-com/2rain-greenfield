@@ -39,8 +39,10 @@ test(
       {
         designs: [VISIT_SIGNED_DESIGN],
         signing: true,
-        // Contract unsigned; the late edit.
-        refused: { owner: 1, tab: 1 },
+        // Contract unsigned.
+        refused: { owner: 1 },
+        // The late edit.
+        overtaken: { tab: 1 },
       },
       async ({ f, o, page, mark, tab }) => {
         assert.ok(f.signing);
