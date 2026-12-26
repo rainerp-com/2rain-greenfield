@@ -423,7 +423,17 @@
     ["record.links","stage.plain","books.bill","raise.bill","step.bills","step.ownField"],
     ["record.links","stage.plain","paper.template","paper.signature","rule.signed","step.order"],
     ["booking.tracked","booking.stock","record.links","step.return"],
-    ["record.links","time.job","calc.totalTime","step.clock"]
+    ["record.links","time.job","calc.totalTime","step.clock"],
+    ["paper.template","paper.readDays","time.job","cost.job","cost.labour","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","rule.clocksStopped"],
+    ["paper.template","paper.readDays","books.bill","owed.payment","owed.held","owed.heldPrice","stage.locked","rule.linkedHere","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.order"],
+    ["books.bill","booking.tracked","price.booked","paper.template","paper.readDays","booking.stock","stock.lines","time.task","time.log","raise.once","raise.bill","raise.collect","price.once","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.days","owed.credit","cost.order","cost.unit","cost.freight","paper.files","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total","calc.jobCount"],
+    ["paper.template","paper.readDays","stage.plain","paper.signature","rule.signed","booking.scheduled","booking.set","stock.hold","rule.partsTaken","stock.plannedLeft","raise.lines","books.lineAccount","raise.billTaken","rule.partsBilled","price.day","books.order","books.orderEnds","paper.email","paper.consent","paper.sign","auto.moved","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage"],
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","paper.template","paper.readDays","raise.perLine","paper.decide","paper.decideDays","view.calendar","view.timeline","view.metric","view.changes","view.books","step.unit","step.field","record.starts","record.links"],
+    ["stage.plain","approval.order","role.new","paper.template","paper.readDays","books.overTime","step.order","step.agree"],
+    ["stage.plain","stock.lines","step.takes","paper.template","paper.readDays","step.ownField"],
+    ["paper.template","paper.readDays","booking.tracked","step.handOver","view.rows","step.return"],
+    ["books.bill","time.job","raise.billTime","paper.template","paper.readDays","step.clock"],
+    ["raise.once","stage.plain","step.follows","paper.template","paper.readDays","step.makes"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1440,7 +1450,35 @@
     ["step.clock","record.links"],
     ["step.takes","record.links"],
     ["record.links","cost.labour"],
-    ["cost.labour","record.links"]
+    ["cost.labour","record.links"],
+    ["approval.role","paper.readDays"],
+    ["paper.readDays","approval.edits"],
+    ["paper.readDays","view.report"],
+    ["view.list","paper.readDays"],
+    ["stock.partBack","paper.readDays"],
+    ["paper.readDays","step.bills"],
+    ["paper.readDays","time.day"],
+    ["view.budget","paper.readDays"],
+    ["stage.late","paper.readDays"],
+    ["paper.readDays","view.board"],
+    ["paper.readDays","step.opens"],
+    ["step.unitIfItCan","paper.readDays"],
+    ["paper.readDays","calc.totalTime"],
+    ["paper.readDays","role.own"],
+    ["time.jobCorrect","paper.readDays"],
+    ["paper.readDays","view.arrange"],
+    ["view.measure","paper.readDays"],
+    ["paper.readDays","due.use"],
+    ["paper.readDays","calc.totalLinked"],
+    ["books.lineJob","paper.readDays"],
+    ["view.map","paper.readDays"],
+    ["paper.readDays","approval.values"],
+    ["paper.readDays","approval.lines"],
+    ["paper.readDays","stock.cost"],
+    ["paper.readDays","time.jobStages"],
+    ["line.second","paper.readDays"],
+    ["paper.readDays","view.plan"],
+    ["view.charge","paper.readDays"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2820,7 +2858,8 @@
     ["calc.totalTime","record.links"],
     ["raise.billTime","record.links"],
     ["step.clock","record.links"],
-    ["cost.labour","record.links"]
+    ["cost.labour","record.links"],
+    ["line.second","paper.readDays"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},
@@ -3314,6 +3353,8 @@
     {"first":"role.own","second":"books.resultMark","where":"saved","at":"books.resultMark","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action (“Post”) would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"kept.links","second":"books.resultMark","where":"compiler","at":"books.resultMark","says":"a link stays after an archive only where it is an optional or required reference from a record type the owner built, to one that is not booked, and no posting, stock slip, count, linked step or rule on an action rests on it. Leave the link out, or take off first what rests on it"},
     {"first":"record.links","second":"role.ticks","where":"compiler","at":"role.ticks","says":"Everyone who can see Supervisor comes from must be able to see Supervisor of Unit on Units; give every role that reads the lines a read of Units first."},
-    {"first":"role.ticks","second":"record.links","where":"saved","at":"record.links","says":"CUSTOMIZE_STARTING_VALUE_INVALID: Everyone who can see Supervisor comes from must be able to see Supervisor of Unit on Units; give every role that reads the lines a read of Units first."}
+    {"first":"role.ticks","second":"record.links","where":"saved","at":"record.links","says":"CUSTOMIZE_STARTING_VALUE_INVALID: Everyone who can see Supervisor comes from must be able to see Supervisor of Unit on Units; give every role that reads the lines a read of Units first."},
+    {"first":"paper.readDays","second":"paper.retired","where":"compiler","at":"paper.retired","says":"“Order for the customer” sends a paper to the customer, and that paper is no longer there or prints other fields now. Keep the paper, or take the customer link off in the same change."},
+    {"first":"paper.retired","second":"paper.readDays","where":"compiler","at":"paper.readDays","says":"“Order for the customer” sends a paper to the customer, and that paper is no longer there or prints other fields now. Keep the paper, or take the customer link off in the same change."}
   ]
 }

@@ -1937,6 +1937,13 @@ part(
   { needs: ['stages', 'paper'] },
 );
 part(
+  'paper.readDays',
+  'The customer can read a paper for 90 days by a link',
+  'declareCustomerLink',
+  { ...shares('order_read_days', { kind: 'view' }), readableDays: 90 },
+  { needs: ['paper'] },
+);
+part(
   'paper.sign',
   'The customer signs by a link',
   'declareCustomerLink',
