@@ -1,4 +1,5 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { approvalRequired, unavailable } from './document-stock.js';
 import {
@@ -1531,7 +1532,7 @@ export function canonicalDecimal(value: unknown, name: string): string {
   const text = requiredText(value, name);
   const match = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/u.exec(text);
   if (!match) throw inputError(`${name} must be a decimal`);
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[3] ?? '', '0');
   const magnitude = fraction ? `${match[2]}.${fraction}` : match[2]!;
   return match[1] === '-' && magnitude !== '0' ? `-${magnitude}` : magnitude;
 }

@@ -37,6 +37,7 @@ import {
   pathOperandKey,
 } from '../../canonical-model/src/line-totals.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 
 import { placeDerivedTerm } from './apply/derived-value.js';
 import type {
@@ -162,7 +163,7 @@ function tokenize(text: string): Token[] | string {
 export function literal(text: string, negative: boolean): string {
   const [whole = '0', fraction = ''] = text.split('.');
   const trimmedWhole = whole.replace(/^0+(?=\d)/u, '');
-  const trimmedFraction = fraction.replace(/0+$/u, '');
+  const trimmedFraction = withoutTrailing(fraction, '0');
   const value = trimmedFraction
     ? `${trimmedWhole}.${trimmedFraction}`
     : trimmedWhole;
