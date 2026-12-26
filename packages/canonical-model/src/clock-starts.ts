@@ -2,7 +2,7 @@ import { lineParent } from './block-host.js';
 import { docgenLineNumberFieldId } from './document-generation.js';
 import {
   dayClockEntities,
-  timeClockBindings,
+  TimeClockOperationBinding,
   type TimeClockClockBinding,
   type TimeClockProblem,
 } from './time-clock.js';
@@ -37,18 +37,21 @@ const labelOf = (definition: unknown, entityId: string) =>
       entityId,
   );
 
-/** Every active Clock in and Clock out, with its operation. */
+/** Every active Clock in and Clock out, with its operation. One that is not
+ * whole is passed over: the check of the time blocks refuses it by name. */
 export const clockOperations = (
   definition: unknown,
 ): readonly {
   readonly operationId: string;
   readonly clock: TimeClockClockBinding;
 }[] =>
-  timeClockBindings(definition).flatMap(({ operationId, binding }) =>
-    binding.operation === 'clockIn' || binding.operation === 'clockOut'
-      ? [{ operationId, clock: binding }]
-      : [],
-  );
+  rows(definition, 'operations').flatMap((operation) => {
+    if (operation.timeClock === undefined || !active(operation)) return [];
+    const { data } = TimeClockOperationBinding.safeParse(operation.timeClock);
+    return data?.operation === 'clockIn' || data?.operation === 'clockOut'
+      ? [{ operationId: String(operation.operationId), clock: data }]
+      : [];
+  });
 
 /** The Clock in of the day that starts with the first job, if any. */
 export const dayStartOf = (definition: unknown) =>

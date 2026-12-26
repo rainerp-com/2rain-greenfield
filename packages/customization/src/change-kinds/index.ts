@@ -120,8 +120,8 @@ export const CHANGE_KINDS = Object.freeze([
   stepDeadlineKind,
   dueTermsKind,
   followerKind,
-  resultMarkKind,
   clockStartKind,
+  resultMarkKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];
