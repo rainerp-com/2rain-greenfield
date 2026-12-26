@@ -24,7 +24,7 @@ REPAIR S14: one invoice of 395.16 and nobody types a price; pressed again nothin
 | ordered at 120.00, the customer billed 144.00 | 0.00 | 120.00 | 120.00 | nothing; the page says that what is ordered is in no margin |
 | the supplier's bill of 135.00 issued | 135.00 | 0.00 | 135.00, "15.00 more" | 135.00 |
 | that bill void | 0.00 | 120.00 | 120.00 | nothing |
-| a bill of 110.00 instead | 110.00 | 0.00 | 110.00, "10.00 less" | 110.00 |
+| a bill of 110.00 instead | 110.00 | 10.00 | 120.00, the other 10.00 still counts as ordered (ORDERED-PARTS-1; before it 0.00 and 110.00, "10.00 less") | 110.00 |
 
 ## When the cost changes afterwards
 - **The price never moves by itself.** Its note says "Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75, 18.75 more than here", and that a person who empties the price and saves takes that. The same when the cost follows another order (R6), or the line works it out again because its job changed (R5).

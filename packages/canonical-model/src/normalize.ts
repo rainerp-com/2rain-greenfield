@@ -724,7 +724,18 @@ function normalizeParsed(
     ...(authored.languageVersion === 'v6' &&
       authored.orderedCosts && {
         orderedCosts: authored.orderedCosts
-          .map((cost) => ({ ...cost, stateIds: sortedStrings(cost.stateIds) }))
+          .map((cost) => ({
+            ...cost,
+            stateIds: sortedStrings(cost.stateIds),
+            ...(cost.quantity && {
+              quantity: {
+                ...cost.quantity,
+                billed: [...cost.quantity.billed].sort((left, right) =>
+                  compareCodeUnits(left.fieldId, right.fieldId),
+                ),
+              },
+            }),
+          }))
           .sort((left, right) =>
             compareCodeUnits(left.relationId, right.relationId),
           ),

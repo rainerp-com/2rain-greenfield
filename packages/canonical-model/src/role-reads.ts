@@ -64,6 +64,7 @@ const WITHHELD: readonly RegExp[] = [
   /^companyBudget\.(?:account|month|amount)FieldId$/u,
   // SMALL-GAPS-271: what is ordered is withheld whole without it.
   /^orderedCosts\[\]\.amountFieldId$/u,
+  /^orderedCosts\[\]\.quantity\.(?:billed\[\]\.)?(?:unitF|f)ieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,

@@ -23,6 +23,7 @@ import {
 } from '../../packages/canonical-model/src/clock-stages.js';
 import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
+import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import {
   HELD_PRICE_OPERATION_READER,
@@ -341,6 +342,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
+    ORDERED_PARTS_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
