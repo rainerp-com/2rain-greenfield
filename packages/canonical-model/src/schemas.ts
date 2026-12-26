@@ -2647,10 +2647,11 @@ const reportDimensionV2 = z.discriminatedUnion('kind', [
     absentLabel: LabelSchema,
   }),
 ]);
+// Two steps only behind "raised from" (REPORT-OPENS-1); checked when resolved.
 const reportLinkDimension = z.strictObject({
   kind: z.literal('link'),
   fieldId: CanonicalIdSchema,
-  via: z.tuple([CanonicalIdSchema]),
+  via: ReportViaSchema,
 });
 export const ReportDimensionSchema = z.discriminatedUnion('kind', [
   ...reportDimensionV2.options,
@@ -2712,6 +2713,8 @@ export const ReportChoicesSchema = z.strictObject({
   outputs: reportOutputs,
   columns: ReportColumnAxisSchema.optional(),
   subtotals: z.literal('firstDimension').optional(),
+  // REPORT-OPENS-1: money of papers leaves void ones out unless this is said.
+  voidPapers: z.literal('counted').optional(),
 });
 export const ReportLinkSchema = z.strictObject({
   via: ReportViaSchema,
@@ -2722,6 +2725,8 @@ export const ReportLinkSchema = z.strictObject({
   scope: z.enum(['company', 'tenant']),
   // A line's declared parent must be admitted for the line to count.
   required: z.boolean(),
+  // REPORT-OPENS-1: no stored link, but what billing wrote the paper from.
+  raised: z.literal(true).optional(),
 });
 export const ReportBodyV2Schema = z.strictObject({
   version: z.literal('grouped-report/v2'),
@@ -2744,6 +2749,14 @@ export const ReportBodyV2Schema = z.strictObject({
   operands: z
     .array(reportField.extend({ via: ReportViaSchema.optional() }))
     .max(64),
+  // REPORT-OPENS-1: papers in this state are left out. Absent: all count.
+  voidPapers: z
+    .strictObject({
+      fieldId: CanonicalIdSchema,
+      stateId: CanonicalIdSchema,
+      via: ReportViaSchema.optional(),
+    })
+    .optional(),
 });
 export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
   version: z.literal('grouped-report/v3'),

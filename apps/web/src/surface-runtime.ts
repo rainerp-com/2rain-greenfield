@@ -393,6 +393,13 @@ import {
 } from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
+import {
+  openedFigure,
+  RECORDS_PER_PAGE,
+  reportRecordsHtml,
+  voidPapersNote,
+  type OpenedRecord,
+} from './report-records.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
 import { DocumentPostingBinding } from '../../../packages/canonical-model/src/document-posting.js';
 import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
@@ -1812,6 +1819,90 @@ const dueOnType = (
  * figures of the records linked to it. Only where the margin panel is this
  * person's to see; nothing is asked where it is not.
  */
+/** REPORT-OPENS-1: whether a report is of papers that can be void, or of their
+ * lines, as the live issue of such a paper names them. */
+function isPaperSource(
+  view: RequestRuntimeView,
+  report: RegisteredReport,
+): boolean {
+  const { entityId } = report.revision.body.source;
+  return parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (operation) => {
+      const issue = 'openItem' in operation ? operation.openItem : undefined;
+      return (
+        isOpenItemIssue(issue) &&
+        [issue.item.entityId, issue.item.lines?.entityId].includes(entityId)
+      );
+    },
+  );
+}
+
+/** REPORT-OPENS-1: the records behind a figure by name, each read as its own
+ * page reads it, so a name nobody may see is not shown here either. */
+async function openedRecords(
+  view: IssuedRequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly SurfaceProjection[],
+  report: RegisteredReport,
+  company: string,
+  records: readonly { readonly recordId: string }[],
+): Promise<OpenedRecord[]> {
+  const entityId = reportOpensEntity(report);
+  const active = surfaces.filter(
+    (s) =>
+      s.lifecycle === 'active' && surfaceSourceEntityId(view, s) === entityId,
+  );
+  const page = active.find((s) => s.surfaceRole === 'record');
+  const title = active
+    .flatMap((s) => s.list?.columns ?? [])
+    .find((c) => c.role === 'title' && !c.reference)?.field;
+  const queryId = `${entityId.replace(':entity.', ':query.')}_get`;
+  const scope = registeredSemanticQueryFromPinnedView(
+    view,
+    queryId,
+  )?.legalEntityScope;
+  const ids = [...new Set(records.map(({ recordId }) => recordId))];
+  const named = new Map<string, OpenedRecord>();
+  // A few at a time: a page never takes every connection of the pool.
+  for (let at = 0; at < ids.length; at += 5)
+    await Promise.all(
+      ids.slice(at, at + 5).map(async (recordId) => {
+        const row = await gateways.queryGateway
+          .invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              recordId,
+              includeArchived: false,
+              ...(scope && { [scope.operand.parameterId]: company }),
+            },
+          })
+          .then(
+            (read) => (read.outcome === 'exact' ? read.records[0] : undefined),
+            () => undefined,
+          );
+        const name = title && row?.values[title];
+        named.set(recordId, {
+          href:
+            row && page
+              ? surfaceHref(page, recordId, false, {
+                  view,
+                  legalEntitySelection: [company],
+                })
+              : null,
+          title: !row
+            ? null
+            : typeof name === 'string' && name.trim()
+              ? name
+              : 'No number yet',
+        });
+      }),
+    );
+  return records.map(
+    ({ recordId }) => named.get(recordId) ?? { href: null, title: null },
+  );
+}
+
 async function besideMargin(
   gateways: SurfaceRuntimeGateways,
   view: RuntimeViewContract.RequestRuntimeView,
@@ -2770,6 +2861,56 @@ async function renderSurfaceRuntimeWithDataInContext(
     // A download is issued once under a fresh fence after the shell releases its page snapshot.
     await reads?.finishReads();
     const request = reportRequest(registered, url, reportCompany);
+    const note = voidPapersNote(
+      registered,
+      request,
+      url,
+      isPaperSource(view, registered),
+    );
+    if (url.searchParams.has('open')) {
+      const asked = openedFigure(url);
+      const { cursor: _cursor, export: _export, ...input } = request;
+      const opened = asked
+        ? await gateways.queryGateway.invokeReportRecords(view, {
+            ...input,
+            ...asked,
+            pageSize: RECORDS_PER_PAGE,
+          })
+        : ({ kind: 'narrow' } as const);
+      if (opened.kind === 'unavailable') return unavailable();
+      return renderSelectedSurface(
+        view,
+        selection,
+        {
+          status: 'READY',
+          records: [],
+          reportLinks: [registered.surfaceId],
+          reportCompany,
+          reportHtml: reportRecordsHtml(
+            registered,
+            url,
+            asked,
+            opened,
+            opened.kind === 'records'
+              ? await openedRecords(
+                  view,
+                  gateways,
+                  selection.surfaces,
+                  registered,
+                  reportCompany,
+                  opened.records,
+                )
+              : [],
+            note,
+          ),
+        },
+        feedback,
+        [],
+        opened.kind === 'records' ? 200 : opened.kind === 'narrow' ? 422 : 403,
+        legalEntitySelection,
+        workspaceContext,
+      );
+    }
     const answer = await gateways.queryGateway.invokeGrouped(view, request);
     if (answer.kind === 'unavailable') return unavailable();
     if (answer.kind === 'csv')
@@ -2796,6 +2937,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           reportCompany,
           answer,
           canExport,
+          note,
         ),
       },
       feedback,

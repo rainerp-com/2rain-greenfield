@@ -62,6 +62,8 @@ export interface RegisteredReport {
   links?: RegisteredReportLink[];
   /** v2: effective measures, approved references resolved. */
   measures?: EffectiveReportMeasure[];
+  /** REPORT-OPENS-1: papers in this state are left out of every figure. */
+  voidPapers?: { columnName: string; stateId: string; via?: string[] };
   /** A named measure registers its trial or approved total. */
   kind?: 'measure';
 }
@@ -74,6 +76,8 @@ export interface RegisteredReportLink {
   table: string;
   /** The relation column on the previous hop (the grain for the first). */
   relationColumn: string;
+  /** REPORT-OPENS-1: no column, but what billing wrote this paper from. */
+  raised?: 'record' | 'line';
   legalEntity: boolean;
   legalEntityScope?: QueryLegalEntityScope;
 }
@@ -233,7 +237,22 @@ export function resolveAnyReportChoices(
   offer: ReportOfferV2,
   choices: ReportChoices,
 ): ReportBody | string {
-  if (offer.v1 && isV1Shape(offer, choices)) {
+  // REPORT-OPENS-1: a v1 body cannot leave void papers out.
+  const money = choices.measures.some(
+    (m) =>
+      m.kind === 'inline' &&
+      m.operator.kind === 'sum' &&
+      offer.fields.some(
+        (f) =>
+          f.operand.currency &&
+          f.operand.fieldId === (m.operator as { fieldId?: string }).fieldId,
+      ),
+  );
+  if (
+    offer.v1 &&
+    isV1Shape(offer, choices) &&
+    !(money && offer.voidPapers && choices.voidPapers !== 'counted')
+  ) {
     return resolveReportChoices(offer.v1, choices as V1Choices);
   }
   return resolveReportChoicesV2(offer, choices, 'authoring');

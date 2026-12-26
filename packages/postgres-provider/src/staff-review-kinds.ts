@@ -271,8 +271,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart'],
-    addMeasureRevision: ['kind=chart'],
+    addReportRevision: ['kind=chart', 'raised'],
+    addMeasureRevision: ['kind=chart', 'raised'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.

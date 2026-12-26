@@ -5,6 +5,7 @@
 import { applyReportRevision } from '../report-revision.js';
 import { applyMeasureRevision } from '../measure-revision.js';
 import type { ReportCatalogSource } from '../../../canonical-model/src/declared-report.js';
+import { catalogDefinition } from '../catalog-definition.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, refusal } from './shared.js';
 
@@ -28,6 +29,7 @@ export function addReportRevision(
     authored as unknown as ReportCatalogSource & { surfaces: Json[] },
     patch,
     identityOnly,
+    () => catalogDefinition(authored),
   );
   return problem ? refusal('CUSTOMIZE_REPORT_CONFLICT', problem) : null;
 }
@@ -52,6 +54,7 @@ export function addMeasureRevision(
     authored as unknown as ReportCatalogSource & { surfaces: Json[] },
     patch,
     identityOnly,
+    () => catalogDefinition(authored),
   );
   return problem ? refusal('CUSTOMIZE_REPORT_CONFLICT', problem) : null;
 }

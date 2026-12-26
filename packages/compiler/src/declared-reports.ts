@@ -22,6 +22,10 @@ import {
   reportOfferV2,
   type ReportOfferV2,
 } from '../../canonical-model/src/declared-report-v2.js';
+import {
+  isRaisedFrom,
+  raisedFromEntity,
+} from '../../canonical-model/src/report-papers.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -76,6 +80,32 @@ function lowerLinks(
           );
     const relation = storage.relations.find((r) => r.relationId === relationId);
     const target = storage.entities.find((e) => e.entityId === link.entityId);
+    // REPORT-OPENS-1: what billing wrote this paper, or this line, from.
+    if (link.raised || isRaisedFrom(relationId)) {
+      if (
+        !link.raised ||
+        !isRaisedFrom(relationId) ||
+        link.via.length !== 1 ||
+        !target ||
+        target.factStorage ||
+        target.entityId !== raisedFromEntity(relationId) ||
+        !target.legalEntity ||
+        link.scope !== 'company' ||
+        body.source.scope !== 'company'
+      )
+        throw new Error('REPORT_LINK_UNAVAILABLE: ' + relationId);
+      return {
+        via: [...link.via],
+        entityId: link.entityId,
+        queryId: link.queryId,
+        readPermissionId: link.readPermissionId,
+        required: link.required,
+        table: target.physicalTableName,
+        relationColumn: target.recordIdentity.column,
+        raised: body.source.grain,
+        legalEntity: true,
+      };
+    }
     if (
       !previous ||
       !relation ||
@@ -168,6 +198,21 @@ function lowerOne(
       ...(field.options && { options: field.options }),
     };
   });
+  // The state is read to leave papers out, never shown: it asks no permission.
+  const papers = v2 ? body.voidPapers : undefined;
+  const papersEntity = papers?.via
+    ? storage.entities.find(
+        (e) =>
+          e.entityId ===
+          links.find((l) => l.via.join('>') === papers.via!.join('>'))
+            ?.entityId,
+      )
+    : entity;
+  const stateColumn = papersEntity?.columns.find(
+    (c) => c.canonicalFieldId === papers?.fieldId,
+  )?.physicalName;
+  if (papers && !stateColumn)
+    throw new Error('REPORT_COLUMN_UNAVAILABLE: ' + papers.fieldId);
   const date = body.filters.find((f) => f.kind === 'dateRange');
   const dateColumn =
     date &&
@@ -217,6 +262,13 @@ function lowerOne(
     ...(offerV2 && {
       links: links.map((l) => ({ ...l, ...scopeOf(l.queryId) })),
       measures: measures(offerV2),
+    }),
+    ...(papers && {
+      voidPapers: {
+        columnName: stateColumn!,
+        stateId: papers.stateId,
+        ...(papers.via && { via: [...papers.via] }),
+      },
     }),
     ...(kind && { kind }),
   } satisfies RegisteredReport;

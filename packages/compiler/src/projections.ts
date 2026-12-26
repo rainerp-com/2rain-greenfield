@@ -258,6 +258,10 @@ import {
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
 import {
+  readsPapers,
+  REPORT_PAPERS_SURFACE_READER,
+} from '../../canonical-model/src/report-papers.js';
+import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
@@ -891,6 +895,7 @@ export function lowerBaseProjectionPayloads(
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
+      readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,

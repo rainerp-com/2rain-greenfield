@@ -6736,7 +6736,20 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+}
+
+/** REPORT-OPENS-1: money of papers leaves void ones out, unless ticked. */
+function voidPapersChoice(
+  target: ReportTarget,
+  body: ReportTarget['reports'][number]['revision']['body'] | undefined,
+) {
+  if (!target.voidPapers) return '';
+  const counted =
+    body &&
+    !('voidPapers' in body && body.voidPapers) &&
+    body.operands.some((o) => o.currency);
+  return `<label><input type="checkbox" name="voidPapers"${counted ? ' checked' : ''}>Count void papers too</label><p>Without this tick, a report of money leaves void papers out and says so. Whoever reads it can still ask for them on its page.</p>`;
 }
 
 /** BUDGET-CHARTS-1: a chart beside the table, of one of its measures. */

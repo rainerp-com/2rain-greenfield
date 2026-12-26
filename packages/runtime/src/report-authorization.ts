@@ -81,6 +81,14 @@ export function reportCollection(report: RegisteredReport) {
   return report.revision.body.source;
 }
 
+/** REPORT-OPENS-1: the record type a figure opens: a line opens its paper. */
+export function reportOpensEntity(report: RegisteredReport): string {
+  return (
+    (report.links ?? []).find((link) => link.required)?.entityId ??
+    reportCollection(report).entityId
+  );
+}
+
 /** A report run was asked for without its own grant (RB-3a fix round). */
 export class ReportGrantMissingError extends Error {
   constructor(readonly queryId: string) {
@@ -145,7 +153,9 @@ export function reportDependencies(
     link.via.length === 1 &&
     !link.required &&
     !otherPaths.some((path) => path[0] === link.via[0])
-      ? linkDimensions.find((d) => d.via[0] === link.via[0])
+      ? linkDimensions.find(
+          (d) => d.via.length === 1 && d.via[0] === link.via[0],
+        )
       : undefined,
   );
   const restrictedField = (f: FieldPath) =>

@@ -20,6 +20,7 @@ import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.
 import {
   RESTRICTED_KEY,
   RESTRICTED_LINK_GROUP,
+  SEVERAL_KEY,
   averageValue,
   averageScale,
   emptyCell,
@@ -36,10 +37,13 @@ import {
   reportColumnFor,
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
-import type {
-  ReportHorizon,
-  ReportLimits,
-  ReportSnapshot,
+import {
+  voidPapersLeftOut,
+  type ReportFigure,
+  type ReportHorizon,
+  type ReportLimits,
+  type ReportRecords,
+  type ReportSnapshot,
 } from '../../runtime/src/declared-report.js';
 
 const ident = (v: string) => {
@@ -62,7 +66,34 @@ export interface ReportPolicyHooks {
  * company scope and the cap-plus-one probe run on the grain's own index range
  * first; declared to-one links are looked up by their scoped unique key under
  * their own row policy; a hidden target is Restricted, never its ID. */
-export async function readGroupedSnapshotV2(
+export function readGroupedSnapshotV2(
+  ...args: ReaderArguments
+): Promise<ReportSnapshot | { kind: 'narrow' | 'unavailable' }> {
+  return readReport(...args) as Promise<
+    ReportSnapshot | { kind: 'narrow' | 'unavailable' }
+  >;
+}
+
+/** REPORT-OPENS-1: the records one figure adds up, and that figure again. The
+ * reader of the figure answers: same range, joins, row rules, filters and
+ * void choice, so the records are exactly those that were added. */
+export function readFigureRecords(
+  open: ReportOpening,
+  ...args: ReaderArguments
+): Promise<ReportRecords | { kind: 'narrow' | 'unavailable' }> {
+  return readReport(...args, open) as Promise<
+    ReportRecords | { kind: 'narrow' | 'unavailable' }
+  >;
+}
+export interface ReportOpening {
+  readonly figure: ReportFigure;
+  readonly offset: number;
+  readonly count: number;
+}
+type ReaderArguments =
+  Parameters<typeof readReport> extends [...infer A, unknown?] ? A : never;
+
+async function readReport(
   client: PoolClient,
   entity: StorageEntityTarget,
   linkEntities: readonly StorageEntityTarget[],
@@ -78,7 +109,10 @@ export async function readGroupedSnapshotV2(
     index: string,
     keys: string[],
   ) => Promise<boolean>,
-): Promise<ReportSnapshot | { kind: 'narrow' | 'unavailable' }> {
+  open?: ReportOpening,
+): Promise<
+  ReportSnapshot | ReportRecords | { kind: 'narrow' | 'unavailable' }
+> {
   const { report, view, input, scope } = request;
   const body = report.revision.body as LinkedReportBody;
   const links = report.links ?? [];
@@ -108,6 +142,14 @@ export async function readGroupedSnapshotV2(
   };
   const raw = (o: { fieldId: string; via?: Via }) =>
     aliasOf(o.via) + '.' + ident(columnOf(o).columnName);
+  // Where a link points from: a column of the previous record, or what billing
+  // wrote this paper from (REPORT-OPENS-1).
+  const pointer = (i: number) => {
+    const link = links[i]!;
+    return link.raised
+      ? `r${i}.source_id`
+      : `${link.via.length === 1 ? 'g' : aliasOf(link.via.slice(0, -1))}.${ident(link.relationColumn)}`;
+  };
   // The CASE prefix of a path: absent at a null relation, Restricted where
   // the next target is not admitted. The grain itself is always present.
   const guard = (via: Via, value: string, hidden = "'r'") => {
@@ -117,8 +159,10 @@ export async function readGroupedSnapshotV2(
       const link = links.findIndex(
         (l) => pathKey(l.via) === pathKey(via.slice(0, hop)),
       );
-      const previous = hop === 1 ? 'g' : aliasOf(via.slice(0, hop - 1));
-      sql += ` WHEN ${previous}.${ident(links[link]!.relationColumn)} IS NULL THEN NULL WHEN l${link}.record_id IS NULL THEN ${hidden}`;
+      sql += ` WHEN ${pointer(link)} IS NULL THEN NULL`;
+      if (links[link]!.raised)
+        sql += ` WHEN r${link}.several THEN ${hidden === 'NULL' ? 'NULL' : "'s'"}`;
+      sql += ` WHEN l${link}.record_id IS NULL THEN ${hidden}`;
     }
     return sql + ` ELSE ${value} END`;
   };
@@ -226,25 +270,35 @@ export async function readGroupedSnapshotV2(
 
   // 2. Joins: each hop by the target's scoped unique key, same company when
   // the target is company-owned, live and under its own row policy.
+  const raised: string[] = [];
   const joins = links.map((l, i) => {
     const alias = 'l' + i;
-    const previous = l.via.length === 1 ? 'g' : aliasOf(l.via.slice(0, -1));
     const on = [
-      `${alias}.tenant_id=${previous}.tenant_id`,
-      `${alias}.environment_id=${previous}.environment_id`,
-      `${alias}.record_id=${previous}.${ident(l.relationColumn)}`,
+      `${alias}.tenant_id=g.tenant_id`,
+      `${alias}.environment_id=g.environment_id`,
+      `${alias}.record_id=${pointer(i)}`,
       `${alias}.archived_at IS NULL`,
     ];
+    if (l.raised) {
+      raised.push(
+        `, r${i} AS MATERIALIZED (SELECT f.id, f.source_id, f.several FROM north_star_internal.report_raised_from(${param(company)}::uuid, ${param(l.entityId)}::text, ${param(l.raised === 'line')}::boolean, ARRAY(SELECT record_id FROM candidates)) f)`,
+      );
+      on.push(`NOT r${i}.several`);
+    }
     if (l.legalEntity)
       on.push(`${alias}.legal_entity_id=${param(company)}::uuid`);
     policy.link(i, alias, args, on);
-    return `LEFT JOIN north_star_module.${ident(l.table)} ${alias} ON ${on.join(' AND ')}`;
+    return `${l.raised ? `LEFT JOIN r${i} ON r${i}.id=g.record_id ` : ''}LEFT JOIN north_star_module.${ident(l.table)} ${alias} ON ${on.join(' AND ')}`;
   });
   const predicates = ['g.archived_at IS NULL'];
   policy.grain('g', args, predicates);
   links.forEach((l, i) => {
     if (l.required) predicates.push(`l${i}.record_id IS NOT NULL`);
   });
+  if (report.voidPapers && voidPapersLeftOut(report, input))
+    predicates.push(
+      `${aliasOf(report.voidPapers.via)}.${ident(report.voidPapers.columnName)}::text IS DISTINCT FROM ${param(report.voidPapers.stateId)}`,
+    );
   for (const f of body.filters) {
     const value = input.parameters[filterParameterId(f)];
     if (value === undefined || f.kind === 'dateRange') continue;
@@ -267,12 +321,15 @@ export async function readGroupedSnapshotV2(
   const dims = groupDims.map((d, i) => {
     let value: string;
     if (d.kind === 'link') {
-      const link = links.find((l) => pathKey(l.via) === pathKey(d.via))!;
-      const key = linkGroupKeySql(
-        'g.' + ident(link.relationColumn),
-        aliasOf(d.via) + '.record_id',
-      );
-      return key + ' AS d' + i;
+      const at = links.findIndex((l) => pathKey(l.via) === pathKey(d.via));
+      const link = links[at]!;
+      if (!link.raised && d.via.length === 1)
+        return (
+          linkGroupKeySql(pointer(at), aliasOf(d.via) + '.record_id') +
+          ' AS d' +
+          i
+        );
+      return guard(d.via, `'v' || l${at}.record_id::text`) + ' AS d' + i;
     }
     if (d.kind === 'direct') value = `'v' || ${text(d)}`;
     else if (d.kind === 'calendar') {
@@ -402,29 +459,6 @@ export async function readGroupedSnapshotV2(
     : names.length
       ? `grouping(d0)::int`
       : '1';
-  await budget();
-  const result = await client.query(
-    `WITH candidates AS MATERIALIZED (SELECT g.* ${range}), admitted AS (
-      SELECT ${partition} AS part${dims.length ? ',' + dims.join(',') : ''},${values.join(',')}${titles.map((t) => ',' + t.expression + ' AS ' + t.alias).join('')}
-      FROM candidates g ${joins.join(' ')}
-      WHERE ${predicates.join(' AND ')})
-    SELECT part${names.length ? ',' + names.join(',') : ''},${totalFlag} AS total,count(*)::int AS facts,${aggregates.join(',')}${titles.map((t) => ',min(' + t.alias + ') AS ' + t.alias).join('')}
-    FROM admitted ${grouping}
-    ORDER BY total DESC
-    LIMIT ${param(levels ? pivotBound + 1 : limits.groups + 1 + partitions)}`,
-    args,
-  );
-  if (levels && result.rows.length > pivotBound) return { kind: 'narrow' };
-  const key = (v: unknown): GroupKey =>
-    v == null ? null : v === 'r' ? RESTRICTED_KEY : String(v).slice(1);
-  const keyAt = (position: number, value: unknown): GroupKey =>
-    groupDims[position]?.kind === 'link'
-      ? value == null
-        ? null
-        : value === RESTRICTED_LINK_GROUP
-          ? RESTRICTED_KEY
-          : String(value)
-      : key(value);
   const specs: ReportMeasureSpec[] = measures.map((m, i) => ({
     id: m.measureId,
     operator: m.operator.kind,
@@ -437,6 +471,144 @@ export async function readGroupedSnapshotV2(
     ...(operands[i]?.currency &&
       m.operator.kind === 'average' && { currency: operands[i]!.currency! }),
   }));
+  const cellsOf = (r: Record<string, unknown>, part: CurrencyPartition) =>
+    specs.map((m, i) => {
+      const v = r['v' + i] == null ? null : String(r['v' + i]);
+      return {
+        measureId: m.id,
+        value:
+          m.operator === 'average'
+            ? averageValue(
+                v ?? '0',
+                Number(r['n' + i]),
+                m.scale,
+                averageScale(m, part),
+              )
+            : v,
+        ...(m.unitId && { unitId: m.unitId }),
+        ...(m.operator === 'average' && {
+          exact: { sum: v ?? '0', count: Number(r['n' + i]) },
+        }),
+        recordsWithoutMeasure: Number(r['missing' + i]),
+      };
+    });
+  // A group of a stored link keeps the plain ID of its record; everything else
+  // is 'v' and its value, so that no value can read as Restricted.
+  const plainLink = (position: number) => {
+    const d = groupDims[position];
+    return (
+      d?.kind === 'link' &&
+      d.via.length === 1 &&
+      !links.find((l) => pathKey(l.via) === pathKey(d.via))?.raised
+    );
+  };
+  async function opened({
+    figure,
+    offset,
+    count,
+  }: ReportOpening): Promise<ReportRecords | { kind: 'narrow' }> {
+    const last = body.dimensions.length;
+    if (
+      figure.keys.length > last ||
+      (figure.column !== undefined && !axis) ||
+      (figure.partition.kind === 'unitless') !== !currency
+    )
+      return { kind: 'narrow' };
+    const stored = (position: number, value: GroupKey) =>
+      value === null
+        ? null
+        : typeof value === 'object'
+          ? plainLink(position)
+            ? RESTRICTED_LINK_GROUP
+            : 'r'
+          : plainLink(position)
+            ? value
+            : value === SEVERAL_KEY
+              ? 's'
+              : 'v' + value;
+    const match = [
+      ...figure.keys.map((value, i) => [i, value] as const),
+      ...(figure.column === undefined ? [] : [[last, figure.column] as const]),
+    ].map(
+      ([i, value]) =>
+        `d${i} IS NOT DISTINCT FROM ${param(stored(i, value))}::text`,
+    );
+    if (figure.partition.kind !== 'unitless')
+      match.push(
+        `part IS NOT DISTINCT FROM ${param(figure.partition.kind === 'currency' ? figure.partition.code : null)}::text`,
+      );
+    const parent = links.findIndex((l) => l.required);
+    const date = body.filters.find((f) => f.kind === 'dateRange');
+    const shown = measures.map(({ operator: { kind } }, i) =>
+      ['sum', 'average', 'min', 'max'].includes(kind)
+        ? operands[i] &&
+          (operands[i].type === 'date' || operands[i].basis === 'civilDate')
+          ? `to_char(m${i}, 'YYYY-MM-DD')`
+          : `m${i}::text`
+        : 'NULL::text',
+    );
+    const cte = `WITH candidates AS MATERIALIZED (SELECT g.* ${range})${raised.join('')}, admitted AS (
+      SELECT ${parent < 0 ? 'g.record_id' : `l${parent}.record_id`} AS open_id,g.record_id AS row_id,${date ? raw(date) : 'NULL::date'} AS on_day,${partition} AS part${dims.length ? ',' + dims.join(',') : ''},${values.join(',')}${titles.map((t) => ',' + t.expression + ' AS ' + t.alias).join('')}
+      FROM candidates g ${joins.join(' ')}
+      WHERE ${predicates.join(' AND ')}), behind AS (
+      SELECT * FROM admitted${match.length ? ' WHERE ' + match.join(' AND ') : ''})`;
+    await budget();
+    const total = await client.query<Record<string, unknown>>(
+      `${cte} SELECT count(*)::int AS facts,${aggregates.join(',')}${titles.map((t) => `,min(${t.alias}) AS ${t.alias}`).join('')} FROM behind`,
+      args,
+    );
+    await budget();
+    const page = await client.query<Record<string, unknown>>(
+      `${cte} SELECT open_id::text AS id${shown.map((v, i) => `,${v} AS s${i}`).join('')} FROM behind
+        ORDER BY on_day NULLS LAST,open_id,row_id LIMIT ${param(count)} OFFSET ${param(offset)}`,
+      args,
+    );
+    return {
+      kind: 'records',
+      records: page.rows.map((r) => ({
+        recordId: String(r.id),
+        values: measures.map((_, i) =>
+          r['s' + i] == null ? null : String(r['s' + i]),
+        ),
+      })),
+      recordCount: Number(total.rows[0]!.facts),
+      figure: cellsOf(total.rows[0]!, figure.partition),
+      keyLabels: figure.keys.map(
+        (_, i) => (total.rows[0]!['title' + i] as string | undefined) ?? null,
+      ),
+      horizon,
+    };
+  }
+  if (open) return opened(open);
+  await budget();
+  const result = await client.query(
+    `WITH candidates AS MATERIALIZED (SELECT g.* ${range})${raised.join('')}, admitted AS (
+      SELECT ${partition} AS part${dims.length ? ',' + dims.join(',') : ''},${values.join(',')}${titles.map((t) => ',' + t.expression + ' AS ' + t.alias).join('')}
+      FROM candidates g ${joins.join(' ')}
+      WHERE ${predicates.join(' AND ')})
+    SELECT part${names.length ? ',' + names.join(',') : ''},${totalFlag} AS total,count(*)::int AS facts,${aggregates.join(',')}${titles.map((t) => ',min(' + t.alias + ') AS ' + t.alias).join('')}
+    FROM admitted ${grouping}
+    ORDER BY total DESC
+    LIMIT ${param(levels ? pivotBound + 1 : limits.groups + 1 + partitions)}`,
+    args,
+  );
+  if (levels && result.rows.length > pivotBound) return { kind: 'narrow' };
+  const key = (v: unknown): GroupKey =>
+    v == null
+      ? null
+      : v === 'r'
+        ? RESTRICTED_KEY
+        : v === 's'
+          ? SEVERAL_KEY
+          : String(v).slice(1);
+  const keyAt = (position: number, value: unknown): GroupKey =>
+    plainLink(position)
+      ? value == null
+        ? null
+        : value === RESTRICTED_LINK_GROUP
+          ? RESTRICTED_KEY
+          : String(value)
+      : key(value);
   const groups: GroupedRow[] = [];
   const totals: GroupedRow[] = [];
   const levelRows: PivotLevelRows = {
@@ -473,26 +645,7 @@ export async function readGroupedSnapshotV2(
               : null,
           ),
         }),
-      cells: specs.map((m, i) => {
-        const v = r['v' + i] == null ? null : String(r['v' + i]);
-        return {
-          measureId: m.id,
-          value:
-            m.operator === 'average'
-              ? averageValue(
-                  v ?? '0',
-                  Number(r['n' + i]),
-                  m.scale,
-                  averageScale(m, part),
-                )
-              : v,
-          ...(m.unitId && { unitId: m.unitId }),
-          ...(m.operator === 'average' && {
-            exact: { sum: v ?? '0', count: Number(r['n' + i]) },
-          }),
-          recordsWithoutMeasure: Number(r['missing' + i]),
-        };
-      }),
+      cells: cellsOf(r, part),
     };
     levelRows[level.level as keyof PivotLevelRows].push(row);
     if (level.level === 'totals') facts += Number(r.facts);

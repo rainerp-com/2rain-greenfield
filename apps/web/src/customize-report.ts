@@ -4,7 +4,9 @@ import {
   ReportColumnAxisSchema,
   ReportDimensionSchema,
   ReportOperatorSchema,
+  REPORT_COLUMN_CEILING,
   canonicalize,
+  isRaisedFrom,
   type ReportAgeBand,
   type ReportDimension,
   type ReportOperator,
@@ -64,13 +66,15 @@ export function ageBandsFromEdges(edges: string): ReportAgeBand[] {
 /** Every dimension the source offers, as the exact choice it submits. */
 export function dimensionChoices(t: ReportTarget, edges: string) {
   return allFields(t).flatMap((f) => {
+    // REPORT-OPENS-1: a long text cannot be a group, so it is not offered.
+    if (f.operand.type === 'text' && (f.operand.maximumLength ?? 0) > 512)
+      return [];
     const base = at(f);
     const direct = { label: f.label, value: { kind: 'direct', ...base } };
     const link = t.links.find(
       (link) =>
-        link.link.via.length === 1 &&
-        link.link.via[0] === base.via?.[0] &&
-        base.via?.length === 1 &&
+        (link.link.via.length === 1 || isRaisedFrom(link.link.via[0])) &&
+        same(link.link.via, base.via ?? []) &&
         link.titleFieldId === base.fieldId &&
         f.operand.type === 'text' &&
         (f.operand.maximumLength ?? 0) <= 512,
@@ -108,6 +112,11 @@ export function dimensionChoices(t: ReportTarget, edges: string) {
 export function columnChoices(t: ReportTarget, edges: string) {
   return allFields(t).flatMap((f) => {
     const base = at(f);
+    if (
+      f.operand.type === 'choice' &&
+      (f.options?.length ?? 0) > REPORT_COLUMN_CEILING
+    )
+      return [];
     if (f.operand.type === 'choice' || f.operand.type === 'boolean')
       return [{ label: f.label, value: { kind: 'direct', ...base } }];
     if (!f.operand.basis) return [];
@@ -300,6 +309,7 @@ export function reportSubmission(
     ],
     ...(form.columns && { columns: column(form.columns) }),
     ...(form.subtotals && { subtotals: 'firstDimension' }),
+    ...(form.voidPapers && { voidPapers: 'counted' }),
   });
   return draftReport(target, form.label ?? '', choices, id);
 }

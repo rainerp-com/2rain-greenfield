@@ -19,6 +19,10 @@ import {
   reportOfferV2,
   type ReportOfferV2,
 } from '../../canonical-model/src/declared-report-v2.js';
+import {
+  isRaisedFrom,
+  raisedFromEntity,
+} from '../../canonical-model/src/report-papers.js';
 
 /** R5: the member version names the body vocabulary it carries. */
 export const AddReportRevisionSchema = ReportRevisionSchema.extend({
@@ -109,7 +113,7 @@ export function draftReport(
         : previous?.revision.body;
   if (!body || typeof body === 'string')
     throw new Error(
-      'Choose reportable operands: ' + (body ?? 'no report definition'),
+      body ? offeredWords(target, body) : 'Choose what the report shows.',
     );
   return AddReportRevisionSchema.parse({
     kind: 'addReportRevision',
@@ -125,6 +129,28 @@ export function draftReport(
     contractDigest: reportDigest(body),
     body,
   });
+}
+/** The resolver's answer to an author, with the names the form shows. */
+export function offeredWords(
+  target: Pick<ReportTarget, 'fields' | 'links' | 'measures'>,
+  problem: string,
+): string {
+  const field = [
+    ...target.fields,
+    ...target.links.flatMap((l) => l.fields),
+  ].find(
+    ({ operand: { via, fieldId } }) =>
+      [...(via ?? []), fieldId].join(' › ') === problem,
+  );
+  const name =
+    field?.label ??
+    target.links.find((l) => l.link.via.join(' › ') === problem)?.label ??
+    target.measures.find((m) => m.measureId === problem)?.label;
+  if (name)
+    return `“${name}” cannot be used here the way it was chosen. Choose another use of it, or leave it out.`;
+  return /^[^\s:]+:[^\s:]+( › |$)/u.test(problem)
+    ? 'A chosen field is not offered on this list. Open the form again and choose one that is.'
+    : problem;
 }
 function revisionVersion(body: ReportRevision['body']): ReportPatch['version'] {
   if (body.version === 'grouped-report/v4') return 'report-revision/v4';
@@ -159,6 +185,61 @@ export function reportSurfaceId(id: string) {
   return id.replace(':report.custom_', ':surface.custom_report_');
 }
 type Def = ReportCatalogSource & { surfaces: Record<string, unknown>[] };
+
+/**
+ * REPORT-OPENS-1: the design as it is written lacks what the compiler adds,
+ * such as the field State; the offers read the finished one. What the written
+ * design refuses is asked of the finished one before the author is.
+ */
+export function savedBindingProblem(
+  def: Def,
+  finished: () => ReportCatalogSource,
+  problem: (def: ReportCatalogSource) => string | null,
+): string | null {
+  const written = problem(def);
+  if (!written) return null;
+  let catalog: ReportCatalogSource;
+  try {
+    catalog = finished();
+  } catch {
+    return reportProblemWords(def, written);
+  }
+  const left = problem(catalog);
+  return left && reportProblemWords(catalog, left);
+}
+
+/** A refusal of the binder, which names fields by their IDs, as a sentence. */
+export function reportProblemWords(
+  def: ReportCatalogSource,
+  problem: string,
+): string {
+  const ids = problem.split(' › ');
+  if (!ids.every((id) => /^[a-z][a-z0-9.]*:[a-z][a-z0-9._-]*$/u.test(id)))
+    return problem;
+  const entity = (id: unknown) =>
+    def.entities.find((e) => e.entityId === id)?.label;
+  const target = (ref: unknown) =>
+    (ref as { targetId?: string } | undefined)?.targetId;
+  const names = ids.map((id) => {
+    if (isRaisedFrom(id))
+      return 'Raised from ' + String(entity(raisedFromEntity(id)) ?? 'record');
+    const label =
+      def.fields.find((f) => f.fieldId === id)?.label ??
+      def.relations?.find((r) => r.relationId === id)?.label ??
+      def.surfaces.find(
+        (s) =>
+          s.surfaceId === id ||
+          (s.measure as { measureId?: string } | undefined)?.measureId === id,
+      )?.label ??
+      entity(id);
+    return label === undefined ? null : String(label);
+  });
+  if (def.queries.some((q) => q.queryId === ids[0]) || names.includes(null)) {
+    const list = def.surfaces.find((s) => target(s.dataSource) === ids[0]);
+    return `The list this report reads${list ? `, “${String(list.label)}”,` : ''} no longer offers what the report uses. Open the report again and choose what it still offers.`;
+  }
+  return `“${names.join(' › ')}” cannot be used here the way it was chosen: the list no longer shows it to reports, or it is another kind of field. Choose it again, or leave it out.`;
+}
 /** The contextual List a report or measure page lives on, beside its source. */
 export function declaredListSurface(
   def: Def,
@@ -212,6 +293,7 @@ export function applyReportRevision(
   def: Def,
   patch: ReportPatch,
   identityOnly: boolean,
+  finished: () => ReportCatalogSource = () => def,
 ): string | null {
   const namespace = patch.body.source.entityId.split(':')[0]!;
   if (!patch.reportId.startsWith(namespace + ':report.custom_'))
@@ -240,7 +322,9 @@ export function applyReportRevision(
     return patch.reportId;
   if (reportDigest(patch.body) !== patch.contractDigest) return patch.reportId;
   if (patch.status === 'active' && !identityOnly) {
-    const invalid = reportBindingProblem(def, patch.body);
+    const invalid = savedBindingProblem(def, finished, (source) =>
+      reportBindingProblem(source, patch.body),
+    );
     if (invalid) return invalid;
   }
   const owner =

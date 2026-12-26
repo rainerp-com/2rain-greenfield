@@ -338,6 +338,7 @@ export * from './time-clock.js';
 export * from './change-history.js';
 export * from './company-budget.js';
 export * from './report-chart.js';
+export * from './report-papers.js';
 export * from './clock-stages.js';
 export * from './time-corrected.js';
 export * from './due-again.js';

@@ -207,6 +207,7 @@ import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
+import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
@@ -1874,7 +1875,7 @@ export function renderReleaseDiff(input: {
         continue;
       }
       lines.push(
-        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”.${papersSentence(to, body)} One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
@@ -3610,7 +3611,9 @@ function describeCondition(
 /** The publish diff of a v2 body: grain, groups, measures, joins, filters,
  * outputs and the grants and access path it needs. */
 function describeV2(
-  definition: { entities: readonly Record<string, unknown>[] },
+  definition: { entities: readonly Record<string, unknown>[] } & Parameters<
+    typeof voidPapersOf
+  >[0],
   body: LinkedReportBody,
 ) {
   const label = (id: string) =>
@@ -3629,10 +3632,33 @@ function describeV2(
       ? `approved measure ${m.measureId} at contract ${m.contractDigest.slice(0, 12)}`
       : `${m.label} (${m.operator.kind}${'fieldId' in m.operator ? ' of ' + at(m.operator) : 'via' in m.operator ? ' of ' + m.operator.via.join(' › ') : ''})`,
   );
-  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}.${papersSentence(definition, body)} Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
+}
+
+/** REPORT-OPENS-1: what a report of money does with void papers. */
+function papersSentence(
+  definition: Parameters<typeof voidPapersOf>[0],
+  body: ReportRevision['body'],
+): string {
+  const { source } = body;
+  const paper =
+    'parentRelationId' in source && source.parentRelationId
+      ? (
+          (definition.relations as readonly Json[] | undefined)?.find(
+            (r) => r.relationId === source.parentRelationId,
+          )?.targetEntity as { targetId?: string } | undefined
+        )?.targetId
+      : source.entityId;
+  if ('voidPapers' in body && body.voidPapers)
+    return ' Void papers are left out of every figure, unless the reader asks for them on the page; the page says which.';
+  return paper &&
+    voidPapersOf(definition, paper) &&
+    body.operands.some((o) => o.currency)
+    ? ' Void papers are counted in its figures, and the page says so.'
+    : '';
 }
 
 /** What a report comes as. A chart says what it draws and that it adds no

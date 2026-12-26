@@ -34,6 +34,10 @@ export function reportRequest(
     company,
     queryId: report.queryId,
     parameters,
+    // REPORT-OPENS-1: somebody asks for void papers too.
+    ...(url.searchParams.get('voidPapers') === 'counted' && {
+      voidPapers: 'counted' as const,
+    }),
     pageSize: Number(
       url.searchParams.get('pageSize') ?? REPORT_READER_POLICY.page,
     ),

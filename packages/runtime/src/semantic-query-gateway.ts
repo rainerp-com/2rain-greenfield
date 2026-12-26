@@ -50,6 +50,8 @@ import {
   registeredReportReadModelFromPinnedView,
   validReportParameters,
   groupedReportPage,
+  type ReportOpenRequest,
+  type ReportRecordsResult,
   type ReportRequest,
   type ReportResult,
 } from './declared-report.js';
@@ -58,6 +60,7 @@ import {
   reportBodyFields,
   reportCollection,
   reportDependencies,
+  reportOpensEntity,
 } from './report-authorization.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
@@ -638,6 +641,10 @@ export interface SemanticQueryExecutor {
   ): Promise<OpenItemAccountsResult>;
   withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
+  /** REPORT-OPENS-1: the records behind one figure of that run. */
+  executeReportRecords?(
+    request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
+  ): Promise<ReportRecordsResult>;
   execute(
     request: SemanticQueryExecutionRequest,
   ): Promise<SemanticQueryResultEnvelope>;
@@ -1633,6 +1640,142 @@ export class SemanticQueryGateway {
     }
   }
 
+  /** One authorized run of a released report, with every live narrowing. */
+  async #reportRun(
+    view: IssuedRequestRuntimeView,
+    req: ReportRequest,
+    remaining: () => number,
+  ): Promise<GroupedExecution | { kind: 'unavailable' | 'narrow' }> {
+    const authorized = await this.#authorizeReport(
+      view,
+      req.queryId,
+      req.company,
+      !!req.export,
+    );
+    if (!authorized || !this.executor?.executeGrouped)
+      return { kind: 'unavailable' };
+    const { list, report, scope, args, linkLists } = authorized;
+    remaining();
+    if (
+      !Number.isSafeInteger(req.pageSize) ||
+      req.pageSize < 1 ||
+      req.pageSize > REPORT_READER_POLICY.page ||
+      !validReportParameters(report, req)
+    )
+      return { kind: 'narrow' };
+    const filterPlans: QueryFilterLoweringPlan[] = [];
+    // Slice 1 accepts a generated Q0 collection only. Its literal row filter
+    // and the provider's live narrowing both apply to the authorized facts.
+    if (inspectPredicateForExecution(list.filter).outcome !== 'accepted')
+      return { kind: 'unavailable' };
+    if (this.policyNarrowing)
+      filterPlans.push(
+        parsePolicyNarrowing(
+          await this.policyNarrowing.narrow({
+            definition: list,
+            view,
+            arguments: args,
+          }),
+          list,
+        ),
+      );
+    const linkFilterPlans: (QueryFilterLoweringPlan[] | null)[] = [];
+    for (const { target, hidden } of linkLists) {
+      if (hidden) {
+        linkFilterPlans.push(null);
+        continue;
+      }
+      const plans: QueryFilterLoweringPlan[] = [];
+      if (this.policyNarrowing)
+        plans.push(
+          parsePolicyNarrowing(
+            await this.policyNarrowing.narrow({
+              definition: target,
+              view,
+              arguments: {
+                legalEntityId: req.company,
+                ...(target.legalEntityScope && {
+                  [target.legalEntityScope.operand.parameterId]: req.company,
+                }),
+              },
+            }),
+            target,
+          ),
+        );
+      linkFilterPlans.push(plans);
+    }
+    return {
+      view,
+      report,
+      input: req,
+      ...(linkLists.length > 0 && { linkFilterPlans }),
+      maximumFacts: Math.min(
+        list.maximumResultCount,
+        req.export
+          ? (list.exportMaximumResultCount ?? list.maximumResultCount)
+          : Infinity,
+      ),
+      filterPlans,
+      scope,
+      remaining,
+    };
+  }
+
+  /**
+   * REPORT-OPENS-1: the records a figure of a report adds up. The report's own
+   * authorization stands before it, whole: who may not read the figure learns
+   * nothing here. Then the reading of one record is asked of live policy. A
+   * line opens the paper it stands on, so that paper's read is asked.
+   */
+  async invokeReportRecords(
+    view: IssuedRequestRuntimeView,
+    req: ReportOpenRequest,
+  ): Promise<ReportRecordsResult> {
+    assertRequestRuntimeView(view);
+    const now =
+      this.registeredQueryLatency?.monotonicMilliseconds ??
+      (() => performance.now());
+    const deadline = now() + REPORT_READER_POLICY.deadlineMs;
+    const parentDeadline = requestDeadline.getStore();
+    const remaining = () => {
+      const ms = Math.min(parentDeadline?.() ?? Infinity, deadline - now());
+      if (ms <= 0) throw new Error('REPORT_DEADLINE');
+      return Math.max(1, Math.floor(ms));
+    };
+    return requestDeadline.run(
+      () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
+      async () => {
+        try {
+          const { figure, offset, ...input } = req;
+          const run = await this.#reportRun(view, input, remaining);
+          if ('kind' in run) return run;
+          if (!this.executor?.executeReportRecords)
+            return { kind: 'unavailable' };
+          const opens = reportOpensEntity(run.report);
+          const get = `${opens.replace(':entity.', ':query.')}_get`;
+          if (
+            registeredQueryFromPinnedView(view, get)?.sourceEntityId !==
+              opens ||
+            (await this.previewEligibility(view, get, req.company)) !==
+              'eligible'
+          )
+            return { kind: 'recordsHidden' };
+          return await this.executor.executeReportRecords({
+            ...run,
+            figure,
+            offset,
+          });
+        } catch (error) {
+          return error instanceof Error &&
+            (error.message === 'REPORT_DEADLINE' ||
+              ('code' in error && error.code === '57014'))
+            ? { kind: 'narrow' }
+            : { kind: 'unavailable' };
+        }
+      },
+    );
+  }
+
   async invokeGrouped(
     view: IssuedRequestRuntimeView,
     req: ReportRequest,
@@ -1693,80 +1836,10 @@ export class SemanticQueryGateway {
               },
             );
           }
-          const authorized = await this.#authorizeReport(
-            view,
-            req.queryId,
-            req.company,
-            !!req.export,
-          );
-          if (!authorized || !this.executor?.executeGrouped)
-            return { kind: 'unavailable' };
-          const { list, report, scope, args, linkLists } = authorized;
-          remaining();
-          if (
-            !Number.isSafeInteger(req.pageSize) ||
-            req.pageSize < 1 ||
-            req.pageSize > REPORT_READER_POLICY.page ||
-            !validReportParameters(report, req)
-          )
-            return { kind: 'narrow' };
-          const filterPlans: QueryFilterLoweringPlan[] = [];
-          // Slice 1 accepts a generated Q0 collection only. Its literal row filter
-          // and the provider's live narrowing both apply to the authorized facts.
-          if (inspectPredicateForExecution(list.filter).outcome !== 'accepted')
-            return { kind: 'unavailable' };
-          if (this.policyNarrowing)
-            filterPlans.push(
-              parsePolicyNarrowing(
-                await this.policyNarrowing.narrow({
-                  definition: list,
-                  view,
-                  arguments: args,
-                }),
-                list,
-              ),
-            );
-          const linkFilterPlans: (QueryFilterLoweringPlan[] | null)[] = [];
-          for (const { target, hidden } of linkLists) {
-            if (hidden) {
-              linkFilterPlans.push(null);
-              continue;
-            }
-            const plans: QueryFilterLoweringPlan[] = [];
-            if (this.policyNarrowing)
-              plans.push(
-                parsePolicyNarrowing(
-                  await this.policyNarrowing.narrow({
-                    definition: target,
-                    view,
-                    arguments: {
-                      legalEntityId: req.company,
-                      ...(target.legalEntityScope && {
-                        [target.legalEntityScope.operand.parameterId]:
-                          req.company,
-                      }),
-                    },
-                  }),
-                  target,
-                ),
-              );
-            linkFilterPlans.push(plans);
-          }
-          return await this.executor.executeGrouped({
-            view,
-            report,
-            input: req,
-            ...(linkLists.length > 0 && { linkFilterPlans }),
-            maximumFacts: Math.min(
-              list.maximumResultCount,
-              req.export
-                ? (list.exportMaximumResultCount ?? list.maximumResultCount)
-                : Infinity,
-            ),
-            filterPlans,
-            scope,
-            remaining,
-          });
+          const run = await this.#reportRun(view, req, remaining);
+          return 'kind' in run
+            ? run
+            : await this.executor!.executeGrouped!(run);
         } catch (error) {
           if (
             error instanceof Error &&

@@ -1156,6 +1156,12 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.invokeGrouped(...args));
   }
+  override async invokeReportRecords(
+    ...args: Parameters<SemanticQueryGateway['invokeReportRecords']>
+  ): ReturnType<SemanticQueryGateway['invokeReportRecords']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeReportRecords(...args));
+  }
 
   override async invokeAggregate(
     ...args: Parameters<SemanticQueryGateway['invokeAggregate']>

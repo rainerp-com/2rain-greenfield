@@ -15,6 +15,13 @@ import { ageBandProblem } from './grouped-aggregate-v2.js';
 import { pivotChoicesProblem } from './report-pivot-choices.js';
 import { chartChoiceProblem } from './report-chart.js';
 import {
+  isRaisedFrom,
+  raisedFromEntity,
+  raisedFromId,
+  raisedFromTypes,
+  voidPapersOf,
+} from './report-papers.js';
+import {
   baseReportOffer,
   type ReportCatalogSource,
   type ReportOffer,
@@ -67,6 +74,8 @@ export interface ReportOfferV2 extends ReportOffer {
   readonly measures: readonly ApprovedMeasureOffer[];
   /** The slice-1 offer of the same list, when it has one. */
   readonly v1: ReportOffer | null;
+  /** The state of a void paper, when this source is a paper or its lines. */
+  readonly voidPapers?: NonNullable<ReportBodyV2['voidPapers']>;
 }
 
 /** The record-grain list a NEW link is authored through: an admitted list of
@@ -131,21 +140,53 @@ export function reportOfferV2(
     ...(base.parentRelationId && { parentRelationId: base.parentRelationId }),
   });
   const links: ReportLinkOffer[] = [];
+  const paperEntityId = base.parentRelationId
+    ? ref(
+        def.relations?.find((r) => r.relationId === base.parentRelationId)
+          ?.targetEntity,
+      )
+    : base.source.entityId;
+  const state = paperEntityId
+    ? voidPapersOf({ ...def }, paperEntityId)
+    : undefined;
+  const voidPapers = state && {
+    ...state,
+    ...(base.parentRelationId && { via: [base.parentRelationId] }),
+  };
   const walk = (
     entityId: string,
     scope: 'company' | 'tenant',
     prefix: ReportLink['via'] | [],
   ) => {
     if (prefix.length >= 2) return;
-    for (const r of (def.relations ?? [])
-      .filter(
-        (r) =>
-          live(r) &&
-          r.cardinality === 'manyToOne' &&
-          r.joinEligibility === 'query' &&
-          ref(r.sourceEntity) === entityId,
-      )
-      .sort((a, b) => (String(a.relationId) < String(b.relationId) ? -1 : 1))) {
+    // REPORT-OPENS-1: what the billing of the design wrote this paper from.
+    // It is no stored link; a stored report keeps it after a rule is retired.
+    const raised = prefix.length
+      ? []
+      : pinned
+        ? pinned
+            .filter((l) => l.via.length === 1 && isRaisedFrom(l.via[0]))
+            .map((l) => String(l.via[0]))
+        : raisedFromTypes(
+            { ...def },
+            grain === 'line' ? paperEntityId! : entityId,
+          ).map(raisedFromId);
+    for (const r of [
+      ...raised.map((id): Row => ({
+        relationId: id,
+        targetEntity: { targetId: raisedFromEntity(id) },
+        raised: true,
+      })),
+      ...(def.relations ?? [])
+        .filter(
+          (r) =>
+            live(r) &&
+            r.cardinality === 'manyToOne' &&
+            r.joinEligibility === 'query' &&
+            ref(r.sourceEntity) === entityId,
+        )
+        .sort((a, b) => (String(a.relationId) < String(b.relationId) ? -1 : 1)),
+    ]) {
       const nextVia = [...prefix, String(r.relationId)];
       const pin = pinned?.find((l) => pathKey(l.via) === pathKey(nextVia));
       const target = pinned
@@ -163,6 +204,7 @@ export function reportOfferV2(
       const titleFieldId = (
         targetSurface?.list as SurfaceList | undefined
       )?.columns.find((c) => c.role === 'title' && !c.reference)?.field;
+      const label = r.raised ? 'Raised from ' + target.label : target.label;
       links.push({
         ...(titleFieldId && { titleFieldId }),
         link: {
@@ -173,13 +215,14 @@ export function reportOfferV2(
           readPermissionId: target.source.readPermissionId,
           scope: target.source.scope,
           required: parent,
+          ...(r.raised === true && { raised: true as const }),
         },
-        label: target.label,
+        label,
         parent,
         fields: target.fields.map((f) => ({
           ...f,
           operand: { ...f.operand, via },
-          label: target.label + ' › ' + f.label,
+          label: label + ' › ' + f.label,
         })),
       });
       walk(target.source.entityId, target.source.scope, via);
@@ -213,6 +256,11 @@ export function reportOfferV2(
     links,
     measures,
     v1: grain === 'record' ? base : null,
+    ...(voidPapers && {
+      voidPapers: ReportBodyV2Schema.shape.voidPapers
+        .unwrap()
+        .parse(voidPapers),
+    }),
   };
 }
 
@@ -245,6 +293,8 @@ export function resolveReportChoicesV2(
   offer: ReportOfferV2,
   choices: LooseChoices,
   check: 'authoring' | 'stored',
+  /** What a stored body says of void papers; an author is asked instead. */
+  kept?: ReportBodyV2['voidPapers'],
 ): LinkedReportBody | string {
   if ((choices.grain ?? offer.grain) !== offer.grain)
     return offer.grain === 'line'
@@ -295,6 +345,7 @@ export function resolveReportChoicesV2(
       );
       if (
         !link ||
+        (link.link.via.length > 1 && !isRaisedFrom(link.link.via[0])) ||
         f.type !== 'text' ||
         (check === 'authoring' && link.titleFieldId !== d.fieldId)
       )
@@ -426,7 +477,18 @@ export function resolveReportChoicesV2(
       !links.get(offer.sourceV2.parentRelationId)?.required)
   )
     return 'A line report needs its parent record type to be readable.';
+  if (kept && canonicalize(kept) !== canonicalize(offer.voidPapers ?? null))
+    return 'The state of a void paper changed. Save this report again.';
+  const voidPapers =
+    check === 'stored'
+      ? kept
+      : choices.voidPapers !== 'counted' && currency
+        ? offer.voidPapers
+        : undefined;
+  if (voidPapers?.via && !useLink(voidPapers.via))
+    return 'A line report needs its parent record type to be readable.';
   const body = {
+    ...(voidPapers && { voidPapers }),
     source: offer.sourceV2,
     dimensions: choices.dimensions,
     filters: choices.filters,
@@ -485,6 +547,7 @@ export function reportBindingProblemV2(
       }),
     },
     'stored',
+    body.voidPapers,
   );
   if (typeof bound === 'string') return bound;
   if (bound.version !== body.version) return body.source.queryId;

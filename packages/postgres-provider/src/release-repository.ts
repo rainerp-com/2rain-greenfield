@@ -144,6 +144,10 @@ import {
   declaresReportChart,
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
+import {
+  readsPapers,
+  REPORT_PAPERS_SURFACE_READER,
+} from '../../canonical-model/src/report-papers.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   LINE_LOGICAL_FIELD_READER,
@@ -1048,6 +1052,15 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports with a chart and the surface reader floor disagree.',
+    );
+  if (
+    readsPapers(declaredSurfaces)
+      ? surfaceFloor < REPORT_PAPERS_SURFACE_READER
+      : surfaceFloor === REPORT_PAPERS_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports over papers and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (
