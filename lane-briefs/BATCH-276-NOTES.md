@@ -6,6 +6,7 @@ Base: packet/BATCH-275 when it is joined, then main. Every piece claims migratio
 2. SCAN-CLEAN-2: code ACCEPTED at 25f983030 (review: origin/claude/review-SCAN-CLEAN-2). Four older places are being added: join its newest commit once it says CODE FINAL. No migration. Read the code scan on the batch PR.
 3. CHARGE-FAST-1: code ACCEPTED at e6caa86d3 (review: origin/claude/review-CHARGE-FAST-1). One line, times and gates follow: join its newest commit once it says CODE FINAL. Migration 0327 there, restating booking_usage_owner from 0325: LOST-UNIT-2 and others may restate bookings too.
 4. APP-SIZE-1: code ACCEPTED at 1687ca5ce (review: origin/claude/review-APP-SIZE-1). Its second session (from 05:07 UTC) fills in the gates: join its newest commit once it says CODE FINAL. Renumber 0327, also in the two renewal controls; snapshot, shards and the CLASSIFIED count again; app-size-once on the joined tree; PROOF-3's "holds 55" test turns over. The compile budget at the new size needs a quiet machine.
+5. MADE-UNIT-1: code ACCEPTED at e5a8bb501 (review: origin/claude/review-MADE-UNIT-1). Its second session (from 05:06 UTC) adds one test and the gates: join its newest commit once it says CODE FINAL. No migration, reader 240 there. Run the neighbours the review lists.
 
 ## Still at work
-OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-UNDO-1, MADE-UNIT-1, SELL-HOME-1, LOT-EXPIRY-1, ORDERED-PARTS-1, LOST-UNIT-2 (only after its own review and the rerun of the hidden examples), PRICES-HOME-1.
+OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-UNDO-1, SELL-HOME-1, LOT-EXPIRY-1, ORDERED-PARTS-1, LOST-UNIT-2 (only after its own review and the rerun of the hidden examples), PRICES-HOME-1.
