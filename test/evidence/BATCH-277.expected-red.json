@@ -16,6 +16,11 @@
           "file": "test/postgres/batch-277-kind-company.test.ts",
           "name": "North asks: South reads nothing, and its goods go",
           "expected": "ERR_ASSERTION"
+        },
+        {
+          "file": "test/postgres/batch-277-kind-company.test.ts",
+          "name": "South asks itself: it is said, and the goods stay",
+          "expected": "ERR_ASSERTION"
         }
       ]
     },
