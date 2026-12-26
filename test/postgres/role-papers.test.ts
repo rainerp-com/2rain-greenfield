@@ -7,9 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { chromium } from '@playwright/test';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { catalogDefinition } from '../../packages/customization/src/catalog-definition.js';
 import {
@@ -217,6 +218,61 @@ test(
             );
           },
         );
+        await t.test('by clicking, on the page of the hire', async () => {
+          await hold(HIRE, ['makePapers']);
+          const installed = [
+            chromium.executablePath(),
+            '/opt/pw-browsers/chromium',
+            '/usr/bin/google-chrome',
+          ].find((path) => existsSync(path));
+          const browser = await chromium.launch(
+            installed ? { executablePath: installed } : {},
+          );
+          try {
+            const context = await browser.newContext();
+            await context.addCookies([
+              {
+                name: 'northstar-demo-actor',
+                value: 'buyer',
+                url: app.baseUrl,
+              },
+            ]);
+            const page = await context.newPage();
+            const faults: string[] = [];
+            page.on('pageerror', (error) => faults.push(error.message));
+            const panel = page.locator('details[data-documents]');
+            const visit = async () => {
+              await page.goto(
+                `${app.baseUrl}/?${new URLSearchParams({
+                  surface: target.surfaceId,
+                  record: target.recordId,
+                  [`${NS}parameter.custom_hire_get_legal_entity_scope`]:
+                    company,
+                }).toString()}`,
+              );
+              await panel.locator('summary').click();
+            };
+            await visit();
+            const rows = panel.locator('[data-document-rows] li');
+            await rows.first().waitFor();
+            const before = await rows.count();
+            await panel.getByRole('button', { name: 'Generate PDF' }).click();
+            await page.getByText('PDF attached.').waitFor();
+            await visit();
+            await rows.nth(before).waitFor();
+            assert.match(await rows.first().innerText(), /Quote Hire 7\.pdf/u);
+            // The client taken away while the page is open: said in words.
+            await hold(
+              HIRE.filter((one) => one !== 'custom_client'),
+              ['makePapers'],
+            );
+            await panel.getByRole('button', { name: 'Generate PDF' }).click();
+            await page.getByText(PAPER_NOT_WHOLE).waitFor();
+            assert.deepEqual(faults, []);
+          } finally {
+            await browser.close();
+          }
+        });
         await t.test('the technician: own jobs only', async () => {
           const me = await party('Sam Own', true);
           const colleague = await party('Robin Other');

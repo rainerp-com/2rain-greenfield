@@ -57,7 +57,7 @@ export const JOB = ['custom_job', 'custom_job_lines'];
 
 export const PAPER_TYPES = [
   type('Client', [text('Name', true), text('Address')]),
-  type('Hire', [text('Name', true), number('Price')]),
+  type('Hire', [text('Name', true), number('Price'), text('Note')]),
   link('hire', 'Client', entity('client')),
   {
     kind: 'addLineTable',
@@ -67,6 +67,7 @@ export const PAPER_TYPES = [
   },
   type('Job', [text('Name', true), text('Finding')]),
   link('job', 'Technician', `${NS}entity.party`),
+  link('job', 'Hire', entity('hire')),
   {
     kind: 'addLineTable',
     entity: entity('job'),
