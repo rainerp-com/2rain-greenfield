@@ -159,6 +159,9 @@ import {
   pieceNotAllowed,
   undoesFinish,
   openedRecordRefusal,
+  exchangeRecordKey,
+  type ExchangeAsksPreview,
+  type ExchangeWritten,
   partRefusal,
   openingOf,
   sameOpening,
@@ -232,6 +235,11 @@ import {
   withDueDate,
 } from './step-actions.js';
 import { TAKE_BACK_READ } from '../../canonical-model/src/press-undo.js';
+import {
+  exchangeAsksOf,
+  exchangeOpens,
+  type ExchangeRecord,
+} from '../../canonical-model/src/exchange-asks.js';
 import {
   boundFollowersOf,
   type BoundFollower,
@@ -994,7 +1002,37 @@ interface OpeningStep {
   readonly step: RegisteredOperationDefinition;
   readonly opens: OpenedRecordDefinition;
   readonly stepId?: string;
+  /** EXCHANGE-ASKS-1: the record the exchange itself is written down as. */
+  readonly written?: ExchangeRecord;
 }
+
+/** The records a step opens by itself: its own, and the one an exchange is
+ * written down as. */
+const ownOpenings = (
+  step: RegisteredOperationDefinition,
+): readonly OpeningStep[] => {
+  const written = exchangeAsksOf(step)?.record;
+  return step.lifecycle !== 'active'
+    ? []
+    : [
+        ...(step.opens ? [{ step, opens: step.opens }] : []),
+        ...(written ? [{ step, opens: exchangeOpens(written), written }] : []),
+      ];
+};
+/** What the record of an exchange takes from the press. */
+const writtenBy = (
+  record: ExchangeRecord,
+  input: Readonly<Record<string, unknown>>,
+): ExchangeWritten => {
+  const args = isRecord(input.arguments) ? input.arguments : {};
+  const text = (value: unknown) => (typeof value === 'string' ? value : null);
+  return {
+    record,
+    replacementId: String(args.replacementResourceId),
+    effectiveAt: text(args.effectiveAt),
+    reason: text(args.reason),
+  };
+};
 
 /** DROP-SHIP-1: a confirmed press of two halves, apart from what it told. */
 interface PairedAsked {
@@ -3711,6 +3749,74 @@ export class SemanticOperationGateway {
     return null;
   }
 
+  /**
+   * EXCHANGE-ASKS-1: what the company wants to know of this exchange, before the
+   * yes: whether the two are of one kind, and whether it makes a record, calls
+   * off the last one's, or writes none down before the hand-over. Null where it
+   * asks neither. Asked of who may press it; a kind is told by its ID alone.
+   */
+  async previewExchangeAsks(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    booking: {
+      readonly id: string;
+      readonly revision: number;
+      readonly resourceId: string;
+    },
+    company: string,
+    replacementId: string,
+  ): Promise<ExchangeAsksPreview | null> {
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+    const asks = exchangeAsksOf(definition);
+    const host = this.executor?.openedRecords;
+    if (!definition || !asks || !host) return null;
+    if (
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const context = trustedContextForRequestRuntimeView(view);
+    const { sameRelationId, record } = asks;
+    if (sameRelationId) {
+      const kinds = await host.linked({
+        view,
+        context,
+        relationId: sameRelationId,
+        recordIds: [booking.resourceId, replacementId],
+      });
+      const [first, other] = [booking.resourceId, replacementId].map(
+        (id) => kinds.linked[id] ?? null,
+      );
+      if (!first || first !== other)
+        return {
+          otherKind: {
+            entityId: kinds.entityId,
+            first: first ?? null,
+            other: other ?? null,
+          },
+        };
+    }
+    if (!record) return {};
+    const { returned, undo } = await host.before({
+      view,
+      context,
+      definition,
+      recordId,
+      bookingId: booking.id,
+      bookingRevision: booking.revision,
+      exchange: { record, replacementId, effectiveAt: null, reason: null },
+    });
+    const { entityId, undoOperationId } = record;
+    if (undo && undoOperationId)
+      return {
+        undoes: { entityId, undoOperationId, recordId: undo.recordId },
+      };
+    return returned ? { makes: entityId } : {};
+  }
+
   /** The person's own press of the action an exchange's review named: one
    * ordinary move of the booked type, nothing wider. */
   async #pressUnitMove(
@@ -4116,7 +4222,7 @@ export class SemanticOperationGateway {
         : 'lineFill' in definition && definition.lineFill
           ? [definition.lineFill.targetEntity]
           : [...made(definition.operationId), ...(dated ? [dated] : [])]),
-      ...(definition.opens ? [definition.opens.entityId] : []),
+      ...ownOpenings(definition).map(({ opens }) => opens.entityId),
       ...this.#linkedOpenings(view, definition).map(
         ({ opens }) => opens.entityId,
       ),
@@ -4183,10 +4289,11 @@ export class SemanticOperationGateway {
           ? definition.effect.entity.targetId
           : (fills?.targetEntity ??
             postedType(definition) ??
-            datedOwner(view, definition));
+            datedOwner(view, definition) ??
+            exchangeOwner(definition));
       const change: FollowChange | undefined = fills
         ? { kind: 'lines' }
-        : datedOwner(view, definition)
+        : (datedOwner(view, definition) ?? exchangeOwner(definition))
           ? { kind: 'values' }
           : followChange(definition);
       if (entityId)
@@ -4229,14 +4336,21 @@ export class SemanticOperationGateway {
         ? [[definition.effect.relationId ?? '', input.target] as const]
         : []),
     ];
+    const exchanged = exchangeOwner(definition)
+      ? exchangeReach(definition, input)
+      : null;
     return {
       records,
-      named: links.flatMap(([relationId, recordId]) => {
-        const entityId = above.get(relationId);
-        return entityId && typeof recordId === 'string'
-          ? [{ entityId, recordId }]
-          : [];
-      }),
+      ...(exchanged ? { units: exchanged.units } : {}),
+      named: [
+        ...(exchanged?.named ?? []),
+        ...links.flatMap(([relationId, recordId]) => {
+          const entityId = above.get(relationId);
+          return entityId && typeof recordId === 'string'
+            ? [{ entityId, recordId }]
+            : [];
+        }),
+      ],
       makes: [
         ...(generationTarget(view, definition.operationId)
           ? [request.idempotencyKey]
@@ -4265,8 +4379,28 @@ export class SemanticOperationGateway {
     const request = parseSemanticOperationRequest(requestInput);
     const input = isRecord(request.input) ? request.input : {};
     const { channel, recordCompanyId } = invocation;
+    const doors = this.#followDoors(
+      view,
+      requestInput,
+      invocation,
+      definition,
+      entries,
+    );
+    // EXCHANGE-ASKS-1: the record this exchange calls off is one it changes, so
+    // it is locked, and read before, with the others. Looked at again inside.
+    const [undone] = await this.#exchangeUndoes(view, definition, input);
     return pressWithFollowers(
-      this.#followDoors(view, requestInput, invocation, definition, entries),
+      undone
+        ? {
+            ...doors,
+            reach: (own, asked) => {
+              const reach = doors.reach(own, asked);
+              return asked.idempotencyKey === request.idempotencyKey
+                ? { ...reach, records: [...reach.records, undone] }
+                : reach;
+            },
+          }
+        : doors,
       view,
       request,
       recordCompanyId ??
@@ -4279,6 +4413,28 @@ export class SemanticOperationGateway {
         channel,
       },
     );
+  }
+
+  /** EXCHANGE-ASKS-1: the record that this exchange would call off, if any. */
+  async #exchangeUndoes(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    input: Readonly<Record<string, unknown>>,
+  ): Promise<readonly FollowRecord[]> {
+    const record = exchangeAsksOf(definition)?.record;
+    const host = this.executor?.openedRecords;
+    if (!record?.undoOperationId || !host) return [];
+    const args = isRecord(input.arguments) ? input.arguments : {};
+    const { undo } = await host.before({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId: String(input.recordId),
+      bookingId: typeof args.bookingId === 'string' ? args.bookingId : null,
+      bookingRevision: args.bookingRevision,
+      exchange: writtenBy(record, input),
+    });
+    return undo ? [{ entityId: record.entityId, recordId: undo.recordId }] : [];
   }
 
   #followDoors(
@@ -4339,10 +4495,15 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
     definition: RegisteredOperationDefinition | undefined,
   ): Promise<SemanticOperationResultEnvelope> {
-    if (definition?.opens && definition.lifecycle === 'active')
-      return this.#invokeOpening(view, requestInput, invocation, definition, [
-        { step: definition, opens: definition.opens },
-      ]);
+    const own = definition ? ownOpenings(definition) : [];
+    if (own.length)
+      return this.#invokeOpening(
+        view,
+        requestInput,
+        invocation,
+        definition!,
+        own,
+      );
     if (
       definition?.lifecycle === 'active' &&
       undoesFinish(readPinnedOperationCatalog(view), definition)
@@ -4616,7 +4777,7 @@ export class SemanticOperationGateway {
     // action's own door verifies the token before anything is written.
     const reviewed = ReviewedLinkedSteps.safeParse(input.linkedSteps).data;
     const asked = openings.flatMap((opening) => {
-      const { step: definition, opens, stepId } = opening;
+      const { step: definition, opens, stepId, written } = opening;
       const base = { view, context, definition };
       if (stepId === undefined) {
         const args = isRecord(input.arguments) ? input.arguments : {};
@@ -4626,13 +4787,16 @@ export class SemanticOperationGateway {
             // MADE-UNIT-1: one finish, one piece, whoever presses it.
             key: finishesPiece(definition)
               ? String(input.recordId)
-              : request.idempotencyKey,
+              : written
+                ? exchangeRecordKey(request.idempotencyKey)
+                : request.idempotencyKey,
             bookingRevision: args.bookingRevision,
             of: {
               ...base,
               recordId: String(input.recordId),
               bookingId:
                 typeof args.bookingId === 'string' ? args.bookingId : null,
+              ...(written ? { exchange: writtenBy(written, input) } : {}),
             },
           },
         ];
@@ -4862,6 +5026,46 @@ export class SemanticOperationGateway {
     const opened = { entityId: opens.entityId, recordId: openedId };
     if (plan.nothing) return null;
     if (plan.done) return opened;
+    const { undo } = plan;
+    if (undo) {
+      const move = readPinnedOperationCatalog(view).find(
+        (op) => op.operationId === undo.operationId,
+      );
+      const values = {
+        recordId: undo.recordId,
+        expectedRevision: undo.revision,
+      };
+      try {
+        await host.child(view, async (child) => {
+          const made = await this.#invokeOne(
+            child,
+            {
+              confirmationGrant:
+                move?.confirmation === 'humanRequired'
+                  ? this.mediation.issueConfirmationGrant(
+                      child,
+                      undo.operationId,
+                      values,
+                    )
+                  : null,
+              idempotencyKey: openedRecordKey(key, 'move'),
+              input: values,
+              operationId: undo.operationId,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            },
+            this.mediation.issueInvocation(child, invocation.channel),
+            true,
+          );
+          if (made.outcome !== 'succeeded')
+            throw new SemanticOperationExecutionFailedError();
+        });
+      } catch (error) {
+        throw (
+          partRefusal(step, plan.label, 'undo', error, move?.label) ?? error
+        );
+      }
+      return { ...opened, recordId: undo.recordId };
+    }
     if (plan.already) {
       await host.takeOver({
         ...of,
@@ -9129,6 +9333,52 @@ const postedType = (
   if (!openItem) return undefined;
   if ('item' in openItem) return openItem.item.entityId;
   return 'issue' in openItem ? openItem.issue.item.entityId : undefined;
+};
+
+/** EXCHANGE-ASKS-1: the type of the record whose booking an exchange that is
+ * written down changes; undefined for every other operation. */
+const exchangeOwner = (
+  definition: RegisteredOperationDefinition,
+): string | undefined =>
+  exchangeAsksOf(definition)?.record
+    ? (definition as { readonly booking?: { readonly ownerEntity: string } })
+        .booking?.ownerEntity
+    : undefined;
+/** What it touches beside that record: the one that goes out, and the stock
+ * the person reviewed. */
+const exchangeReach = (
+  definition: RegisteredOperationDefinition,
+  input: Readonly<Record<string, unknown>>,
+): {
+  readonly named: readonly FollowRecord[];
+  readonly units: NonNullable<FollowReach['units']>;
+} => {
+  const { booking } = definition as {
+    readonly booking?: { readonly resourceEntity: string };
+  };
+  const args = isRecord(input.arguments) ? input.arguments : {};
+  const { replacementResourceId: other } = args;
+  return {
+    named:
+      booking && typeof other === 'string'
+        ? [{ entityId: booking.resourceEntity, recordId: other }]
+        : [],
+    units: (
+      [
+        ['stockItem', 'stockFrom', 'stockTo'],
+        ['stockOutItem', 'stockOutFrom', 'stockOutTo'],
+      ] as const
+    ).flatMap((keys) => {
+      const [itemId, fromLocationId, toLocationId] = keys.map(
+        (key) => args[key],
+      );
+      return typeof itemId === 'string' &&
+        typeof fromLocationId === 'string' &&
+        typeof toLocationId === 'string'
+        ? [{ itemId, fromLocationId, toLocationId }]
+        : [];
+    }),
+  };
 };
 
 /** What an operation does to its record for those below it (`FollowChange`);

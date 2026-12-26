@@ -112,7 +112,7 @@
     {
       "name": "sh-open-in-database",
       "claim": "The same in the database.",
-      "file": "db/migrations/0341_sell_home.sql",
+      "file": "db/migrations/0343_exchange_asks.sql",
       "original": "      ('guardMove','$.**.nobodyHas'),\n",
       "replacement": "",
       "test": {

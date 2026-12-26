@@ -1840,13 +1840,12 @@ export async function renderCustomizeScreen(
             await service.draft(
               draftSlotExchange(
                 (await loadTargets()).bookingSlotExchange ?? [],
-                {
-                  action:
-                    submission.exchangeAction === 'stopExchange'
-                      ? 'stopExchange'
-                      : 'allowExchange',
-                  slotId: String(submission.slotId ?? ''),
-                },
+                submission.exchangeAction === 'stopExchange'
+                  ? {
+                      action: 'stopExchange',
+                      slotId: String(submission.slotId ?? ''),
+                    }
+                  : exchangeChoice(submission),
               ),
               'visualBuilder',
               undefined,
@@ -8562,6 +8561,142 @@ function bookingSlotPeriodForms(targets: readonly SlotPeriodTarget[]): string {
     .join('');
 }
 
+/** EXCHANGE-ASKS-1: the posted choices of the exchange form. The parts of a
+ * record type carry its place in the list, so only the chosen one counts. */
+function exchangeChoice(
+  submission: Readonly<Record<string, unknown>>,
+): Parameters<typeof draftSlotExchange>[1] {
+  const text = (name: string) => String(submission[name] ?? '');
+  const at = text('exchangeRecord').split(' ');
+  const [place, record] = at;
+  const part = (name: string) => text(`exchange_${String(place)}_${name}`);
+  const optional = (key: string, value: string) =>
+    value ? { [key]: value } : {};
+  const prefix = `exchange_${String(place)}_copy_`;
+  const copies = Object.keys(submission)
+    .filter((name) => name.startsWith(prefix) && text(name))
+    .map((name) => ({ to: name.slice(prefix.length), from: text(name) }));
+  return {
+    action: 'allowExchange',
+    slotId: text('slotId'),
+    ...optional('sameLink', text('exchangeSame')),
+    ...(submission.exchangeReason ? { askReason: true } : {}),
+    ...(record
+      ? {
+          writeDown: {
+            record,
+            link: part('link'),
+            cameBack: part('back'),
+            ...optional('wentOut', part('out')),
+            ...(copies.length ? { copies } : {}),
+            ...optional('day', part('day')),
+            ...optional('reason', part('reason')),
+            ...optional('undo', part('undo')),
+          },
+        }
+      : {}),
+  };
+}
+
+/** EXCHANGE-ASKS-1: what an exchange asks, each off until it is chosen. */
+function exchangeAsksFields(t: SlotExchangeTarget): string {
+  const { asks } = t;
+  const select = (
+    name: string,
+    label: string,
+    options: readonly { readonly id: string; readonly label: string }[],
+    chosen: string | undefined,
+    none: string,
+  ) =>
+    `<label>${escapeHtml(label)} <select name="${escapeHtml(name)}"><option value="">${escapeHtml(none)}</option>${options.map((one) => `<option value="${escapeHtml(one.id)}"${one.id === chosen ? ' selected' : ''}>${escapeHtml(one.label)}</option>`).join('')}</select></label>`;
+  const records = t.records ?? [];
+  const parts = records
+    .map((offer, index) => {
+      const now = asks?.record?.entityId === offer.id ? asks.record : undefined;
+      const name = (part: string) => `exchange_${String(index)}_${part}`;
+      const own = [
+        select(
+          name('link'),
+          `Its link to the ${t.ownerLabel}`,
+          offer.links,
+          now?.ownerRelationId ?? offer.links[0]?.id,
+          'Choose a link',
+        ),
+        select(
+          name('back'),
+          `Its link to the ${t.resourceLabel} that comes back`,
+          offer.bookedLinks,
+          now?.backRelationId,
+          'Choose a link',
+        ),
+        select(
+          name('out'),
+          `Its link to the ${t.resourceLabel} that goes out`,
+          offer.bookedLinks,
+          now?.outRelationId,
+          'Not filled',
+        ),
+        select(
+          name('day'),
+          'The day of the exchange goes into',
+          offer.days,
+          now?.dayFieldId,
+          'Not filled',
+        ),
+        select(
+          name('reason'),
+          'The reason goes into',
+          offer.texts,
+          now?.reasonFieldId,
+          'Not filled',
+        ),
+        ...offer.header.map((fill) =>
+          select(
+            name(`copy_${fill.id}`),
+            `Copy into ${fill.label}`,
+            fill.from,
+            now?.header?.find((pair) => pair.to === fill.id)?.from,
+            fill.required ? 'Choose what is copied' : 'Not copied',
+          ),
+        ),
+        select(
+          name('undo'),
+          `When the exchange is undone, press on the ${offer.label}`,
+          offer.undos,
+          now?.undoOperationId,
+          'Nothing: every exchange gets a record of its own',
+        ),
+      ];
+      return `<details${now ? ' open' : ''}><summary>${escapeHtml(offer.label)}: what is filled</summary>${own.join('')}</details>`;
+    })
+    .join('');
+  return [
+    t.sameLinks?.length
+      ? select(
+          'exchangeSame',
+          `Only for a ${t.resourceLabel} with the same`,
+          t.sameLinks,
+          asks?.sameRelationId,
+          'Any other one may take its place',
+        )
+      : '',
+    `<label><input type="checkbox" name="exchangeReason" value="yes"${asks?.reason ? ' checked' : ''}> A reason must be typed</label>`,
+    records.length
+      ? select(
+          'exchangeRecord',
+          'Write each exchange down as a record of its own',
+          records.map((offer, index) => ({
+            id: `${String(index)} ${offer.id}`,
+            label: offer.label,
+          })),
+          asks?.record &&
+            `${String(records.findIndex((one) => one.id === asks.record!.entityId))} ${asks.record.entityId}`,
+          'No',
+        ) + parts
+      : '',
+  ].join('');
+}
+
 /** UNIT-EXCHANGE-1: whether a tracked role's booked record can be exchanged. */
 function bookingSlotExchangeForms(
   targets: readonly SlotExchangeTarget[],
@@ -8574,14 +8709,25 @@ function bookingSlotExchangeForms(
         legend: string,
         words: string,
         button: string,
+        choices = '',
       ) =>
-        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="exchangeAction" value="${action}"><button>${button}</button></fieldset></form>`;
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="exchangeAction" value="${action}">${choices}<button>${button}</button></fieldset></form>`;
       if (t.allowed)
-        return form(
-          'stopExchange',
-          `Stop exchanging ${name}`,
-          `The Exchange button goes. A ${t.resourceLabel} that is out stays out, and its Return works as before.`,
-          'Review removal',
+        return (
+          form(
+            'allowExchange',
+            `What an exchange of ${name} asks`,
+            t.asked?.join(' ') ??
+              'It asks neither for the same kind nor for a reason, and is not written down as a record of its own.',
+            'Review what it asks',
+            exchangeAsksFields(t),
+          ) +
+          form(
+            'stopExchange',
+            `Stop exchanging ${name}`,
+            `The Exchange button goes. A ${t.resourceLabel} that is out stays out, and its Return works as before.`,
+            'Review removal',
+          )
         );
       return t.problem
         ? `<fieldset class="panel"><legend>Exchange ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
@@ -8590,6 +8736,7 @@ function bookingSlotExchangeForms(
             `Exchange ${name}`,
             slotExchangeSentence(t),
             'Review exchange',
+            exchangeAsksFields(t),
           );
     })
     .join('');

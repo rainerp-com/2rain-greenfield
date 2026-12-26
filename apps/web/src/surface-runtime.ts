@@ -343,6 +343,7 @@ import {
   stateLabelFromId,
   opensSentence,
 } from './linked-step-review.js';
+import { unsignedSentence } from './exchange-asks.js';
 import { ruleSentences, type RaisedWords } from './company-rule-words.js';
 import { runsStep } from '../../../packages/canonical-model/src/linked-step.js';
 import type { RaisedBefore } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -12749,7 +12750,25 @@ async function submitSurfaceRuntimeIntentInContext(
               ),
             ),
           );
+          // EXCHANGE-ASKS-1: a hand-over by another record says it too.
+          const unsigned =
+            line.outcome === 'handOver' && line.targetRecordId
+              ? await unsignedSentence(
+                  view,
+                  gateways.documents,
+                  gateways.receiptRootKids ?? [],
+                  {
+                    entityId: line.targetEntityId,
+                    recordId: line.targetRecordId,
+                    companyId: company ?? null,
+                  },
+                ).catch(
+                  () =>
+                    'whether it is signed could not be read just now. Look at its page first.',
+                )
+              : null;
           return {
+            ...(unsigned ? { unsigned } : {}),
             ...(leaves.length ? { leaves } : {}),
             ...(line.opening
               ? { opens: resourceLabel(view, line.opening.entityId) }

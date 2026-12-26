@@ -108,7 +108,11 @@ const stepLabel = (revision: unknown, operation: Row): string => {
   return String(transition?.label ?? operation.label ?? operation.operationId);
 };
 
-export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
+export function openedRecordTargets(
+  source: unknown,
+  /** EXCHANGE-ASKS-1: other steps than those of the design, as they would be. */
+  steps: readonly Row[] = rows(source, 'operations'),
+): OpenedRecordTarget[] {
   const revision = source as Definition;
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),
@@ -243,7 +247,7 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
             []) as readonly unknown[],
       ),
   );
-  return rows(source, 'operations')
+  return steps
     .flatMap((operation): OpenedRecordTarget[] => {
       if (opensOf(operation)) return [];
       const step = openingStep(source, operation);

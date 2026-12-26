@@ -17,6 +17,7 @@ import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-
 import { deriveGenerationIds } from '../../packages/customization/src/document-generation.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { exchangeStep } from './exchange-asks-steps.js';
 import { BILL as JOB_BILL, JOB, RATE } from './proof-jobs.js';
 import {
   CHECK,
@@ -508,6 +509,8 @@ const breakdown: readonly Step[] = [
         link(entity(PUMP), 'Kind', entity(KIND), false),
       ]),
   },
+  // EXCHANGE-ASKS-1: what this company wants to know of an exchange.
+  exchangeStep({ sameLink: relation(`${PUMP}_kind`), askReason: true }),
   {
     name: 'A report of a technician, and what the office decides on it',
     draft: () =>

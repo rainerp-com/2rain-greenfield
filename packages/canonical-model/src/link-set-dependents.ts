@@ -292,6 +292,30 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason: 'open work is looked for at each Clock in (time-clock.ts)',
   },
   // GREEN-TAG-1: a step that also opens a record.
+  'operations[].booking.asks.sameRelationId': {
+    class: 'emit',
+    reason: 'read when the exchange is confirmed; not recomputed',
+  },
+  'operations[].booking.asks.record.ownerRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.backRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.outRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.header[].from': {
+    class: 'emit',
+    reason: 'copied once when the exchange is confirmed; not recomputed',
+  },
+  'operations[].booking.asks.record.header[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
+  },
   'operations[].opens.links[].relationId': {
     class: 'never',
     reason:

@@ -177,6 +177,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} is the one this booking has already, or this booking has none to exchange. Choose another one.`,
       returnsToEntry: true,
     },
+    // EXCHANGE-ASKS-1: what the company wants to know of an exchange.
+    'booking.exchangeReasonRequired': {
+      sentence: () =>
+        'Type the reason for this exchange first. Nothing was changed.',
+      returnsToEntry: true,
+    },
+    'booking.exchangeOtherKind': {
+      sentence: (w) =>
+        `${w.unit} is not of the same kind as the one this booking has, or one of the two has none. Nothing was changed. Choose one of the same kind.`,
+      returnsToEntry: true,
+    },
     // BOOKING-EDGES-1: nothing brings the other one to the stage of this record's.
     'booking.exchangeNoStage': {
       sentence: (w) =>

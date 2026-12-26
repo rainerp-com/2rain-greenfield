@@ -35,6 +35,7 @@ import {
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
@@ -350,6 +351,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CLOCK_OPEN_WORK_OPERATION_READER,
     // SELL-HOME-1.
     NOBODY_HAS_OPERATION_READER,
+    EXCHANGE_ASKS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

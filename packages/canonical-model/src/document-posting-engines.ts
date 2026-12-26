@@ -34,6 +34,10 @@ import {
   declaresRecordsApart,
 } from './record-follower.js';
 import {
+  declaresExchangeAsks,
+  EXCHANGE_ASKS_OPERATION_READER,
+} from './exchange-asks.js';
+import {
   OWN_NUMBERING_OPERATION_READER,
   declaresMoveNumbering,
   declaresOwnNumbering,
@@ -668,6 +672,9 @@ export function postingOperationReaderFloors(
   // RECORD-FOLLOWS-2: nor would it tell what two buttons make apart.
   if (declaresRecordsApart(revision))
     declared.push(RECORDS_APART_OPERATION_READER);
+  // EXCHANGE-ASKS-1: nor ask what an exchange has to say, or write it down.
+  if (declaresExchangeAsks(revision))
+    declared.push(EXCHANGE_ASKS_OPERATION_READER);
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);

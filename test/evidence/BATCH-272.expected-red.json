@@ -44,7 +44,7 @@
     {
       "name": "b272-income-months-open-in-sql",
       "claim": "Rights: income over months waits for its own review in the real sign-in, and the database asks for itself.",
-      "file": "db/migrations/0340_press_undo.sql",
+      "file": "db/migrations/0343_exchange_asks.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").recognizeOverTime')\n",
       "replacement": "",
       "test": {

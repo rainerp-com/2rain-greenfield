@@ -98,6 +98,7 @@ import {
   RECORDS_APART_OPERATION_READER,
 } from './record-follower.js';
 import { TAKE_BACK_SURFACE_READER } from './press-undo.js';
+import { EXCHANGE_ASKS_OPERATION_READER } from './exchange-asks-schema.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
 import {
@@ -595,6 +596,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   DUE_TERMS_OPERATION_READER,
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
+  EXCHANGE_ASKS_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
   MOVE_NUMBERING_OPERATION_READER,
   DOCUMENT_EMAIL_OPERATION_READER,

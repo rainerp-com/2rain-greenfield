@@ -1115,6 +1115,9 @@ export interface DocumentStockRequest extends PostingAdmission {
  * own connection; the transfer commits with it or not at all.
  */
 export interface UnitTransferRequest extends PostingAdmission {
+  /** EXCHANGE-ASKS-1: a review's rehearsal, which nobody has approved yet: the
+   * movement whose approval the trial writes and takes back itself (0281). */
+  readonly trial?: string;
   readonly image: CustodyImage;
   readonly subject: CustodySubject;
   readonly booking: CustodyBookingCommand;
@@ -2268,6 +2271,12 @@ export class PostgresInventoryPostingService {
       }
       if (isUnitTransfer(posting)) {
         const u = posting.unit;
+        const trial = (movement: string) =>
+          client.query(
+            "SELECT set_config('north_star.tried_unit_stock',$1,true)",
+            [movement],
+          );
+        if (u.trial && !receipt) await trial(u.trial);
         if (!receipt)
           await client.query(
             'SELECT platform.inventory_lock_document_grant($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
@@ -2285,6 +2294,7 @@ export class PostgresInventoryPostingService {
               u.humanId,
             ],
           );
+        if (u.trial && !receipt) await trial('');
         // Ruling K1, amendment A: the booking engine runs BEFORE the kernel
         // takes the policy epoch or any module row, so its own order (diary,
         // then owner and unit rows) is the only order anyone takes them in.

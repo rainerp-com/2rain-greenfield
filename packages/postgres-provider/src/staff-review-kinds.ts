@@ -262,7 +262,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addMeasureRevision: ['kind=chart'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
-    addBookingSlotTasks: ['corrections', 'dates'],
+    // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
+    addBookingSlotTasks: ['corrections', 'dates', 'asks'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.

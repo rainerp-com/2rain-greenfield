@@ -246,6 +246,7 @@ import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
+import { exchangesAskProblem } from '../../canonical-model/src/exchange-asks.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -1344,6 +1345,23 @@ function compileApplicationInternal(
             openedProblem.subject,
           ),
           rule: openedProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // EXCHANGE-ASKS-1: an exchange asks and writes down only what can be done.
+  const askProblem = exchangesAskProblem(packageRevision);
+  if (askProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.booking.asks',
+            askProblem.subject,
+          ),
+          rule: askProblem.rule,
         },
       ],
       maximumDiagnostics,

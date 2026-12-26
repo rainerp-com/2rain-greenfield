@@ -12,12 +12,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { workDayAfter } from '../../packages/canonical-model/src/index.js';
 import type { WorkPlanPage } from '../../packages/canonical-model/src/work-plan-page.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { pageOf } from './booking-edges-world.js';
 import { later, wall } from './proof-hire-price.js';
 import {
   CHECK,
   HIRE,
   JOB as DELIVERY,
   PUMP,
+  refusal,
   stocked,
 } from './proof-hire-stock.js';
 import { BILL as JOB_BILL, JOB, PART_LINE, RATE } from './proof-jobs.js';
@@ -531,15 +533,21 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(f) nobody signed: it goes out all the same, 2/1; A GAP: the page does not say that the signature is empty',
+    '(f) nobody signed: it goes out all the same, 2/1, and the page says so before the yes',
     async () => {
       await sleep(Math.max(0, minute + 500 - Date.now()));
       await now();
+      // EXCHANGE-ASKS-1: read, not refused.
+      const task = pageOf(w.world as never, HIRE, hire.id);
+      await task.post('pump_start');
+      assert.match(
+        await task.post('pump_start', { taskStage: 'prepare' }),
+        /“Customer signature” is not signed\. You can still confirm\./u,
+      );
       await hire.out();
       assert.equal(await y.pieces(), '2/1');
       const page = await text(HIRE, hire.id);
       assert.match(page, /S-1 since /u);
-      assert.doesNotMatch(page, /not signed|unsigned|signature/iu);
     },
   );
   await t.test(
@@ -568,23 +576,40 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(g) exchanged for one of the same kind, 2/1; TODAY WRONG: one of another kind is taken too, and no reason is asked',
+    '(g) exchanged for one of the same kind, 2/1; one of another kind, or without a reason, is refused',
     async () => {
       await now();
-      await hire.exchange(s2);
+      const swap = (other: string, reason: string | null) =>
+        hire.step(
+          'exchange',
+          { ...hire.now(), replacementResourceId: other, reason },
+          other,
+        );
+      assert.match(
+        await refusal(swap(s2, null)),
+        /booking\.exchangeReasonRequired/u,
+      );
+      await swap(s2, 'The shaft broke');
       assert.equal(await y.pieces(), '2/1');
       assert.equal(await s.state(PUMP, s1), 'in_check');
       await now();
-      // Expected: refused, a Large for a Small, and a reason for either.
-      await hire.exchange(big);
+      // A Large for a Small.
+      assert.match(
+        await refusal(swap(big, 'It is there')),
+        /booking\.exchangeOtherKind/u,
+      );
       assert.equal(await y.pieces(), '2/1');
-      assert.match(await text(HIRE, hire.id), /L-1 since /u);
+      assert.match(await text(HIRE, hire.id), /S-2 since /u);
+      // Above what `text` reads: beside the buttons of the page.
+      assert.match(
+        await w.page(HIRE, hire.id),
+        /S-2 took the place of S-1\. Reason: The shaft broke/u,
+      );
     },
   );
   await t.test(
-    '(g) A GAP: no delivery and no collection job is made by the exchange',
+    '(g) no delivery and no collection job by itself: this company writes no exchange down (exchange-asks has one that does)',
     async () => {
-      // Expected: one that brings the other, one that fetches the first.
       assert.deepEqual(await s.all(DELIVERY), []);
     },
   );
@@ -597,7 +622,8 @@ export async function longRun(t: TestContext, c: Company) {
       const open = (await checks()).filter(
         ({ state }) => state === 'being_checked',
       );
-      assert.equal(open.length, 3);
+      // S-1 by the exchange, S-2 by its return.
+      assert.equal(open.length, 2);
       for (const one of open)
         assert.match(one.page, /Photos Up to 2 images, JPG or PNG/u);
       await s.move(CHECK, open[0]!.id, 'in_order');

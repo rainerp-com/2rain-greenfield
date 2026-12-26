@@ -399,6 +399,8 @@ export function copiesDay(
 export function openedRecordProblem(
   revision: VersionedNormalizedApplicationPackage,
   operation: Json,
+  /** What something else fills: it is neither copied nor missing. */
+  filled: ReadonlySet<string> = new Set(),
 ): string | null {
   const opens = opensOf(operation);
   if (!opens) return null;
@@ -464,7 +466,7 @@ export function openedRecordProblem(
     (opens.header ?? []).filter((pair) => !days.includes(pair)),
     sources,
     opens.entityId,
-    new Set([...links, ...dated]),
+    new Set([...links, ...dated, ...filled]),
   );
   if (dated.size !== days.length)
     return `${String(created.label)} has two values for one field.`;
