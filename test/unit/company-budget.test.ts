@@ -27,12 +27,22 @@ const row = (account: string, day: string, amount: string) => ({
   day,
   amount,
 });
+/** The kind in the chart, from the first digit of these invented codes. */
+const kindOf = (code: string) =>
+  'northstar.ledger:role.' +
+  ({ 1: 'cash', 4: 'revenue', 5: 'cost_of_sales' }[code[0]!] ?? 'expense');
 const account = (
   code: string,
   kind: 'income' | 'expense' | 'asset',
 ): [string, BudgetAccount] => [
   code,
-  { code, label: `Name ${code}`, class: kind, minor_unit: 2 },
+  {
+    code,
+    label: `Name ${code}`,
+    class: kind,
+    group: kindOf(code),
+    minor_unit: 2,
+  },
 ];
 const posted = (
   code: string,
@@ -43,7 +53,7 @@ const posted = (
   currency_code: currency,
   minor_unit: 2,
   class: kind,
-  group: null,
+  group: kindOf(code),
   account_id: '00000000-0000-4000-8000-000000000001',
   code,
   label: `Name ${code}`,
@@ -137,14 +147,9 @@ test('income below its budget reads minus, a cost above its budget reads over', 
   assert.deepEqual(
     cells(t, 1).map((r) => r.slice(1, 5)),
     [
-      [
-        'Revenue',
-        '10000.00',
-        '12000.00',
-        '-2000.00, less income than budgeted',
-      ],
-      ['Expenses', '900.00', '800.00', '100.00 over budget'],
-      ['Net result', '9100.00', '11200.00', '-2100.00, worse than budgeted'],
+      ['Income', '10000.00', '12000.00', '-2000.00, less income than budgeted'],
+      ['Operating expenses', '900.00', '800.00', '100.00 over budget'],
+      ['Result', '9100.00', '11200.00', '-2100.00, worse than budgeted'],
     ],
   );
 });
@@ -196,9 +201,9 @@ test('a period with a budget and nothing posted at all still has its result', ()
   assert.deepEqual(
     cells(t, 1).map((r) => r.slice(1, 5)),
     [
-      ['Revenue', '0.00', 'No budget', ''],
-      ['Expenses', '0.00', '800.00', '800.00 under budget'],
-      ['Net result', '0.00', 'No budget', ''],
+      ['Income', '0.00', 'No budget', ''],
+      ['Operating expenses', '0.00', '800.00', '800.00 under budget'],
+      ['Result', '0.00', 'No budget', ''],
     ],
   );
 });
@@ -263,14 +268,14 @@ test('no budget is never a budget of 0.00, and a sum says what has none', () => 
   assert.deepEqual(
     cells(onlyCosts, 1).map((r) => r.slice(1, 5)),
     [
-      ['Revenue', '50000.00', 'No budget', ''],
+      ['Income', '50000.00', 'No budget', ''],
       [
-        'Expenses',
+        'Operating expenses',
         '3300.00',
         '3000.00',
-        '300.00 over budget; 1 posted account has no budget',
+        '300.00 over budget; 100.00 without a budget (6100)',
       ],
-      ['Net result', '46700.00', 'No budget', ''],
+      ['Result', '46700.00', 'No budget', ''],
     ],
     'income nobody budgeted was compared',
   );
@@ -316,7 +321,7 @@ test('another currency is never compared with the budget', () => {
     cells(t, 1)
       .filter((r) => r[0] === 'USD')
       .map((r) => r[3]),
-    ['No budget', 'No budget', 'No budget'],
+    ['No budget', 'No budget'],
   );
 });
 

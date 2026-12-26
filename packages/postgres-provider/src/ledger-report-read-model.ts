@@ -34,6 +34,7 @@ import {
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
 import {
+  statementGroups,
   statementPage,
   statementTables,
   type StatementPage,
@@ -43,8 +44,10 @@ import {
   resultColumns,
   resultEntries,
   resultEntryTables,
+  resultGroups,
   resultPage,
   resultTables,
+  withKinds,
 } from './ledger-result-read.js';
 import {
   mayReadWholeList,
@@ -408,6 +411,20 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       withTrustedRequestRead(pool, ctx, async (_client, held) => held);
     /** SHOP-RESULT-1B: why the statement has no columns, beside its notes. */
     const asides: string[] = [];
+    /** BUDGET-GROUPS-1: the kind of each account, or null when not to be told. */
+    const kindsOf = async (left: () => number) => {
+      const answer = await withTrustedRequestRead(pool, ctx, async (client) => {
+        await setTransactionDeadline(client, left);
+        return (
+          await client.query<{ answer: unknown }>(
+            'SELECT platform.ledger_account_kinds($1,$2,$3,$4) AS answer',
+            access,
+          )
+        ).rows[0]?.answer;
+      });
+      const parsed = z.record(z.uuid(), z.string()).safeParse(answer);
+      return parsed.success ? new Map(Object.entries(parsed.data)) : null;
+    };
     /** The same period, whole or by each kind the company named. */
     const offerViews = (from: string, asOf: string) => {
       const period = {
@@ -470,9 +487,12 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         if (!parsed.success || parsed.data.meta.company !== company)
           return null;
         const names = await namesOf(parsed.data.marks);
+        const accountKinds = await kindsOf(remaining);
+        const known = accountKinds && withKinds(parsed.data, accountKinds);
+        if (!known) return null;
         remaining();
         return {
-          page: parsed.data,
+          page: known,
           columns: resultColumns(parsed.data, names, kind.label),
         };
       };
@@ -506,6 +526,23 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           ...meta,
           by: kind.label,
           undivided,
+          groups: [...new Set(rows.map((row) => row.currency_code))].map(
+            (currency) => ({
+              currency,
+              columns: [
+                ...found.columns.map(({ label }) => label),
+                'Whole company',
+              ],
+              lines: resultGroups(
+                rows.filter((row) => row.currency_code === currency),
+                found.columns,
+              ).map(({ label, minus, amounts }) => ({
+                label,
+                // As on the page: only the whole company has a result.
+                amounts: minus.length ? amounts.slice(-1) : amounts,
+              })),
+            }),
+          ),
           // Only the columns: which records stand in one of the three that
           // gather is not told.
           rows: rows.map(({ parts, ...row }) => ({
@@ -673,6 +710,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
                       )
                     ).rows[0]?.answer;
                   }),
+                () => kindsOf(left),
                 () => void left(),
               ),
             {
@@ -697,10 +735,11 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       output.tables = laid.tables;
       facts = {
         ...posted,
+        groups: statementGroups('income', [...posted.rows, ...beside.added]),
         budget: {
           currency: beside.currency,
           byAccountCode: Object.fromEntries(beside.byCode),
-          totals: beside.totals,
+          byLine: Object.fromEntries(beside.byLine),
           notes: beside.notes,
         },
       } as unknown as ImmutableJsonValue;
@@ -785,7 +824,10 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         output.tables.push(...laid.tables);
         if (kinds.length && !asides.length)
           offerViews(parsed.data.meta.from, parsed.data.meta.through);
-        facts = parsed.data as unknown as ImmutableJsonValue;
+        facts = {
+          ...parsed.data,
+          groups: statementGroups(statement, parsed.data.rows),
+        } as unknown as ImmutableJsonValue;
         statementRead = { page: parsed.data, detailQueryId: target?.queryId };
         if (
           Buffer.byteLength(JSON.stringify({ output, facts })) >

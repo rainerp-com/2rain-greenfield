@@ -66,7 +66,7 @@ test(
             'the figures beside the statement are wrong',
           );
           assert.deepEqual(cells(s, 1)[2]!.slice(1, 5), [
-            'Net result',
+            'Result',
             '9100.00',
             '11200.00',
             '-2100.00, worse than budgeted',

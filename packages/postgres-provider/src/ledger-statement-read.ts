@@ -6,6 +6,12 @@ import {
   totalCells,
   type BudgetComparison,
 } from './ledger-budget.js';
+import {
+  groupLabel,
+  groupLines,
+  inGroupOrder,
+  WITHHELD,
+} from './ledger-groups.js';
 
 /**
  * JOB-PROFITABILITY-2 (FIN-STATEMENTS): the income statement and the balance
@@ -71,14 +77,6 @@ export { formatMinor };
 const change = (now: string, before: string) =>
   (BigInt(now) - BigInt(before)).toString();
 
-const CLASS_LABEL: Record<StatementPage['rows'][number]['class'], string> = {
-  income: 'Revenue',
-  expense: 'Expense',
-  asset: 'Asset',
-  liability: 'Liability',
-  equity: 'Equity',
-};
-
 const CLASS_ORDER = ['income', 'expense'];
 /** The statement's own order, with the accounts that only have a budget. */
 const withBudgeted = (
@@ -97,27 +95,24 @@ const withBudgeted = (
         return at < 0 ? 0 : left[at]! < right[at]! ? -1 : 1;
       })
     : rows;
-/** A period with a budget and nothing posted still has its result lines. */
-const withBudgetTotals = (
-  totals: StatementPage['totals'],
-  budget: BudgetComparison,
-): StatementPage['totals'] => {
-  if (totals.some((t) => t.currency_code === budget.currency)) return totals;
-  const zero: [string, string] = ['0', '0'];
-  return [
-    ...totals,
-    {
-      currency_code: budget.currency,
-      minor_unit: budget.minorUnit,
-      income: zero,
-      expense: zero,
-      net: zero,
-      assets: zero,
-      claims: zero,
-      difference: zero,
-    },
-  ].sort((a, b) => (a.currency_code < b.currency_code ? -1 : 1));
-};
+/** The groups of a statement and their sums, now and before, by currency. */
+export function statementGroups(
+  statement: 'income' | 'balance',
+  rows: StatementPage['rows'],
+) {
+  return [...new Set(rows.map((r) => r.currency_code))].map((currency) => {
+    const own = rows.filter((r) => r.currency_code === currency);
+    return {
+      currency,
+      minorUnit: own[0]!.minor_unit,
+      lines: groupLines(
+        statement,
+        own.map((r) => ({ ...r, amounts: [r.current, r.prior] })),
+        2,
+      ),
+    };
+  });
+}
 
 /**
  * Lay out one statement page. `detailQueryId` is the general-ledger detail
@@ -131,7 +126,12 @@ export function statementTables(
   budget?: BudgetComparison,
 ): Pick<RecordInquiry, 'tables' | 'notes'> {
   const { meta, totals } = page;
-  const rows = budget ? withBudgeted(page.rows, budget) : page.rows;
+  const posted = budget ? withBudgeted(page.rows, budget) : page.rows;
+  const groups = statementGroups(meta.statement, posted);
+  // Currency by currency, and in each the accounts of a group together.
+  const rows = groups.flatMap(({ currency }) =>
+    inGroupOrder(posted.filter((r) => r.currency_code === currency)),
+  );
   const income = meta.statement === 'income';
   const compared = budget ? ['Budget', 'Difference'] : [];
   /** The two cells of a line; `cells` only where there is a budget. */
@@ -193,7 +193,7 @@ export function statementTables(
     rows: rows.map((r) => ({
       cells: [
         r.currency_code,
-        CLASS_LABEL[r.class],
+        groupLabel(r),
         r.code,
         r.label,
         money(r.current, r.minor_unit),
@@ -228,16 +228,14 @@ export function statementTables(
         : {}),
     })),
   };
-  const line = (
-    label: string,
+  const cellsOf = (
+    [now, before]: readonly (string | null)[],
     unit: number,
-    [now, before]: readonly [string, string],
-  ) => ({
-    label,
-    now: money(now, unit),
-    before: money(before, unit),
-    change: money(change(now, before), unit),
-  });
+  ): [string, string, string] => [
+    now == null ? WITHHELD : money(now, unit),
+    before == null ? WITHHELD : money(before, unit),
+    now == null || before == null ? WITHHELD : money(change(now, before), unit),
+  ];
   const summary: RecordInquiry['tables'][number] = income
     ? {
         label: 'Result',
@@ -249,47 +247,53 @@ export function statementTables(
           beforeLabel,
           'Change',
         ],
-        rows: (budget ? withBudgetTotals(totals, budget) : totals).flatMap(
-          (t) =>
-            (
-              [
-                ['Revenue', 'income'],
-                ['Expenses', 'expense'],
-                ['Net result', 'net'],
-              ] as const
-            ).map(([label, kind]) => {
-              const l = line(label, t.minor_unit, t[kind]);
-              return {
-                cells: [
-                  t.currency_code,
-                  l.label,
-                  l.now,
-                  ...beside(t.currency_code, budget?.totals[kind], (planned) =>
-                    totalCells(kind, t[kind][0], planned, t.minor_unit),
-                  ),
-                  l.before,
-                  l.change,
-                ],
-              };
-            }),
+        rows: groups.flatMap(({ currency, minorUnit, lines }) =>
+          lines.map(({ key, label, minus, amounts }) => {
+            const [now, before, moved] = cellsOf(amounts, minorUnit);
+            const kind = minus.length
+              ? 'net'
+              : key === 'income' || key === 'otherIncome'
+                ? 'income'
+                : 'expense';
+            return {
+              cells: [
+                currency,
+                label,
+                now,
+                ...beside(currency, budget?.byLine.get(key), (planned) =>
+                  amounts[0] == null
+                    ? [WITHHELD, '']
+                    : totalCells(kind, amounts[0], planned, minorUnit),
+                ),
+                before,
+                moved,
+              ],
+            };
+          }),
         ),
       }
     : {
         label: 'Check',
         columns: ['Currency', 'Line', nowLabel, beforeLabel, 'Check'],
-        rows: totals.flatMap((t) => {
-          const balanced = t.difference.every((d) => BigInt(d) === 0n);
+        rows: groups.flatMap(({ currency, minorUnit, lines }) => {
+          // The ledger's own difference, not worked out from the lines above.
+          const { difference } = totals.find(
+            (t) => t.currency_code === currency,
+          )!;
+          const balanced = difference.every((d) => BigInt(d) === 0n);
           return [
-            line('Assets', t.minor_unit, t.assets),
-            line('Liabilities and equity', t.minor_unit, t.claims),
-            line('Difference', t.minor_unit, t.difference),
-          ].map((l, i) => ({
+            ...lines.map(({ label, amounts }) => [label, amounts, ''] as const),
+            [
+              'Difference',
+              difference,
+              balanced ? 'Balanced' : 'Out of balance',
+            ] as const,
+          ].map(([label, amounts, check]) => ({
             cells: [
-              t.currency_code,
-              l.label,
-              l.now,
-              l.before,
-              i === 2 ? (balanced ? 'Balanced' : 'Out of balance') : '',
+              currency,
+              label,
+              ...cellsOf(amounts, minorUnit).slice(0, 2),
+              check,
             ],
           }));
         }),

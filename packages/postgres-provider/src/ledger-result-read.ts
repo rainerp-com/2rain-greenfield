@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RecordInquiry } from '../../runtime/src/record-inquiry.js';
 import { formatMinor } from './ledger-budget.js';
+import { groupLabel, groupLines, groupOf, WITHHELD } from './ledger-groups.js';
 import { UNOPENABLE_RECORD } from './record-labels.js';
 
 /**
@@ -61,7 +62,28 @@ export const resultPage = z.object({
     }),
   ),
 });
-export type ResultPage = z.infer<typeof resultPage>;
+type ReadPage = z.infer<typeof resultPage>;
+/** The page with the kind of each account, which says its group. */
+export type ResultPage = Omit<ReadPage, 'rows'> & {
+  readonly rows: readonly (ReadPage['rows'][number] & {
+    readonly group: string | null;
+  })[];
+};
+/** Null when the kind of an account is not known: its group is not guessed. */
+export function withKinds(
+  page: ReadPage,
+  kinds: ReadonlyMap<string, string>,
+): ResultPage | null {
+  return page.rows.every((row) => kinds.has(row.account_id))
+    ? {
+        ...page,
+        rows: page.rows.map((row) => ({
+          ...row,
+          group: kinds.get(row.account_id)!,
+        })),
+      }
+    : null;
+}
 
 export const resultEntries = z.object({
   kind: z.literal('entries'),
@@ -183,6 +205,25 @@ export function columnRecords(
 const total = (values: readonly string[]) =>
   values.reduce((sum, value) => sum + BigInt(value), 0n);
 
+/** The groups of one currency: a sum for each column, and one for the whole. */
+export const resultGroups = (
+  rows: ResultPage['rows'],
+  columns: readonly ResultColumn[],
+) =>
+  groupLines(
+    'income',
+    rows.map((row) => ({
+      ...row,
+      amounts: [
+        ...columns.map(({ parts }) =>
+          total(parts.map((part) => row.parts[part] ?? '0')).toString(),
+        ),
+        row.whole,
+      ],
+    })),
+    columns.length + 1,
+  );
+
 /** The report, or null when its columns are not the whole of its rows. */
 export function resultTables(
   page: ResultPage,
@@ -213,30 +254,23 @@ export function resultTables(
     const own = rows.filter((row) => row.currency_code === currency);
     const money = (value: bigint) =>
       formatMinor(value.toString(), own[0]!.minor_unit);
-    const sums = (type: 'income' | 'expense') => {
-      const of = own.filter((row) => row.class === type);
-      return {
-        amounts: columns.map((_, i) =>
-          of.reduce((sum, row) => sum + row.amounts[i]!, 0n),
-        ),
-        whole: total(of.map(({ whole }) => whole)),
-      };
-    };
-    const [income, expense] = [sums('income'), sums('expense')];
-    const net = columns.map((_, i) => income.amounts[i]! - expense.amounts[i]!);
+    const told = (value: string | null | undefined) =>
+      value == null ? WITHHELD : money(BigInt(value));
+    const groups = resultGroups(own, columns);
+    const net = groups.at(-1)!.amounts;
     const line = (
       type: string,
       label: string,
       cells: readonly string[],
       whole: string,
     ) => ({ cells: [currency, type, '', label, ...cells, whole] });
-    const accounts = (type: 'income' | 'expense', label: string) =>
+    const accounts = (key: string) =>
       own
-        .filter((row) => row.class === type)
+        .filter((row) => groupOf(row) === key)
         .map((row) => ({
           cells: [
             currency,
-            label,
+            groupLabel(row),
             row.code,
             row.label,
             ...row.amounts.map(money),
@@ -276,14 +310,26 @@ export function resultTables(
           ],
         }));
     return [
-      ...accounts('income', 'Revenue'),
-      line('Revenue', 'Total', income.amounts.map(money), money(income.whole)),
-      ...accounts('expense', 'Expense'),
-      line(
-        'Expense',
-        'Total',
-        expense.amounts.map(money),
-        money(expense.whole),
+      ...groups.slice(0, -1).flatMap(({ key, label, minus, amounts }) =>
+        minus.length
+          ? // Goods are not divided yet: no column has a gross result.
+            [
+              line(
+                '',
+                label,
+                columns.map(() => ''),
+                told(amounts.at(-1)),
+              ),
+            ]
+          : [
+              ...accounts(key),
+              line(
+                label,
+                'Total',
+                amounts.slice(0, -1).map(told),
+                told(amounts.at(-1)),
+              ),
+            ],
       ),
       // Goods and more are not divided yet: no column is a result but the whole.
       ...(columns.length > 1
@@ -291,9 +337,7 @@ export function resultTables(
             line(
               '',
               'Marked so far',
-              columns.map(({ key }, i) =>
-                key === 'none' ? '' : money(net[i]!),
-              ),
+              columns.map(({ key }, i) => (key === 'none' ? '' : told(net[i]))),
               '',
             ),
           ]
@@ -301,14 +345,14 @@ export function resultTables(
       line(
         '',
         'Not marked',
-        columns.map(({ key }, i) => (key === 'none' ? money(net[i]!) : '')),
+        columns.map(({ key }, i) => (key === 'none' ? told(net[i]) : '')),
         '',
       ),
       line(
         '',
         'Result',
         columns.map(() => ''),
-        money(income.whole - expense.whole),
+        told(net.at(-1)),
       ),
     ];
   });

@@ -579,7 +579,8 @@ test(
                   .reduce(
                     (sum, { cells }) =>
                       sum +
-                      cents(cells[4 + i]!) * (cells[1] === 'Expense' ? 1 : -1),
+                      cents(cells[4 + i]!) *
+                        (/income$/iu.test(cells[1]!) ? -1 : 1),
                     0,
                   ),
                 booked[name === 'Not marked' ? '-' : name] ?? 0,

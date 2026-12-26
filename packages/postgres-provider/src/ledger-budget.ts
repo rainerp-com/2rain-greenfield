@@ -1,4 +1,5 @@
 import type { BoundCompanyBudget } from '../../canonical-model/src/company-budget.js';
+import { groupLines, groupOf } from './ledger-groups.js';
 import type { StatementPage } from './ledger-statement-read.js';
 
 /**
@@ -22,6 +23,8 @@ export interface BudgetAccount {
   readonly code: string;
   readonly label: string;
   readonly class: string;
+  /** Its kind in the chart, which says its group. */
+  readonly group: string | null;
   readonly minor_unit: number;
 }
 /** The budget of one account, and the months of the period it has none for. */
@@ -34,8 +37,13 @@ export interface BudgetTotal {
   readonly amount: string;
   /** An account of it has a budget for some of the months only. */
   readonly partly: boolean;
-  /** Accounts of it with a posting in the period and no budget. */
-  readonly without: number;
+  /** Posted in the period on accounts of it that have no budget: they count
+   * with 0.00 in its budget, and are named. */
+  readonly without: {
+    readonly income: string;
+    readonly costs: string;
+    readonly codes: readonly string[];
+  };
 }
 export interface BudgetComparison {
   readonly currency: string;
@@ -44,12 +52,9 @@ export interface BudgetComparison {
   readonly byCode: ReadonlyMap<string, BudgetLine>;
   /** Accounts with a budget and nothing posted in either period. */
   readonly added: readonly StatementPage['rows'][number][];
-  /** A sum nobody budgeted is absent: no budget is not a budget of zero. */
-  readonly totals: {
-    readonly income?: BudgetTotal;
-    readonly expense?: BudgetTotal;
-    readonly net?: BudgetTotal;
-  };
+  /** By line of the statement. One nobody budgeted is absent: no budget is
+   * not a budget of zero. */
+  readonly byLine: ReadonlyMap<string, BudgetTotal>;
   readonly minorUnit: number;
   readonly notes: readonly string[];
 }
@@ -162,6 +167,50 @@ export function incompleteWords(
     : null;
 }
 
+/** The budget of each line of the statement, by the line's key. */
+function budgetOfLines(
+  rows: StatementPage['rows'],
+  known: ReadonlyMap<string, BudgetLine>,
+): ReadonlyMap<string, BudgetTotal> {
+  const planned = groupLines(
+    'income',
+    rows.map((r) => ({ ...r, amounts: [known.get(r.code)?.amount ?? '0'] })),
+    1,
+  );
+  return new Map(
+    planned.flatMap(({ key, plus: added, minus, amounts }) => {
+      const of = (groups: readonly string[]) =>
+        rows.filter((r) => groups.includes(groupOf(r)));
+      const budgeted = (groups: readonly string[]) =>
+        of(groups).some((r) => known.has(r.code));
+      // What is left of income after costs has a budget when both have one.
+      if (!budgeted(added) || (minus.length && !budgeted(minus))) return [];
+      const all = of([...added, ...minus]);
+      const without = all.filter(
+        (r) => r.current !== '0' && !known.has(r.code),
+      );
+      const posted = (kind: 'income' | 'expense') =>
+        without
+          .filter((r) => r.class === kind)
+          .reduce((sum, r) => plus(sum, r.current), '0');
+      return [
+        [
+          key,
+          {
+            amount: amounts[0]!,
+            partly: all.some((r) => known.get(r.code)?.missing.length),
+            without: {
+              income: posted('income'),
+              costs: posted('expense'),
+              codes: without.map((r) => r.code),
+            },
+          },
+        ] as const,
+      ];
+    }),
+  );
+}
+
 /** Compares a statement with the budget of its period. */
 export function compareBudget(
   budget: Pick<BoundCompanyBudget, 'label' | 'currencyCode'>,
@@ -181,7 +230,6 @@ export function compareBudget(
   const added: StatementPage['rows'][number][] = [];
   const outside: string[] = [];
   const known = new Map<string, BudgetLine>();
-  const sums: Partial<Record<'income' | 'expense', BudgetTotal>> = {};
   for (const [code, line] of [...byCode].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const account = shown.get(code) ?? accounts.get(code);
     if (account?.class !== 'income' && account?.class !== 'expense') {
@@ -189,21 +237,12 @@ export function compareBudget(
       continue;
     }
     known.set(code, line);
-    const before = sums[account.class];
-    sums[account.class] = {
-      amount: plus(before?.amount ?? '0', line.amount),
-      partly: (before?.partly ?? false) || line.missing.length > 0,
-      without: [...shown.values()].filter(
-        (r) =>
-          r.class === account.class && r.current !== '0' && !byCode.has(r.code),
-      ).length,
-    };
     if (!shown.has(code))
       added.push({
         currency_code: currency,
         minor_unit: exponent,
         class: account.class,
-        group: null,
+        group: account.group,
         account_id: null,
         code,
         label: account.label,
@@ -213,24 +252,13 @@ export function compareBudget(
   }
   const left = `the company has no income or cost account with this code: ${listed(outside)}.`;
   if (!known.size) return { notShown: `Budget not shown: ${left}` };
-  const { income, expense } = sums;
   return {
     currency,
     minorUnit: exponent,
     months,
     byCode: known,
     added,
-    totals: {
-      ...sums,
-      ...(income &&
-        expense && {
-          net: {
-            amount: (BigInt(income.amount) - BigInt(expense.amount)).toString(),
-            partly: income.partly || expense.partly,
-            without: income.without + expense.without,
-          },
-        }),
-    },
+    byLine: budgetOfLines([...shown.values(), ...added], known),
     notes: [
       `Budget from “${budget.label}”, in ${currency}. Difference is the posted figure less the budget.`,
       ...([...known.values()].some((line) => line.missing.length)
@@ -260,7 +288,7 @@ export function lineCells(
     : [amount, differenceWords(kind, posted, line.amount, budget.minorUnit)];
 }
 
-/** The same two cells of Revenue, Expenses and Net result. */
+/** The same two cells of a group, of Gross result and of Result. */
 export function totalCells(
   kind: 'income' | 'expense' | 'net',
   posted: string,
@@ -272,10 +300,29 @@ export function totalCells(
     total.partly
       ? 'Not compared: an account has a budget for some of the months only'
       : differenceWords(kind, posted, total.amount, exponent) +
-        (total.without
-          ? `; ${String(total.without)} posted ${total.without === 1 ? 'account has' : 'accounts have'} no budget`
+        (total.without.codes.length
+          ? `; ${withoutWords(kind, total.without, exponent)}`
           : ''),
   ];
+}
+
+/** “23.10 without a budget (5200)”; a line of both says which is which. */
+function withoutWords(
+  kind: 'income' | 'expense' | 'net',
+  { income, costs, codes }: BudgetTotal['without'],
+  exponent: number,
+): string {
+  const amounts =
+    kind === 'net'
+      ? [
+          ['income', income],
+          ['costs', costs],
+        ]
+          .filter(([, amount]) => amount !== '0')
+          .map(([side, amount]) => `${side!} ${formatMinor(amount!, exponent)}`)
+          .join(' and ')
+      : formatMinor(kind === 'income' ? income : costs, exponent);
+  return `${amounts || formatMinor('0', exponent)} without a budget (${listed(codes)})`;
 }
 
 /** The difference, in words that say which way it goes. */
