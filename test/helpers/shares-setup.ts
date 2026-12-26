@@ -25,7 +25,7 @@ export const PROJECT = 'custom_projects';
 export const PHASE = `${PROJECT}_lines`;
 const stored = { kind: 'stored', fieldLabel: 'Currency' };
 
-const projects: Step = {
+export const projects: Step = {
   name: 'Projects agreed in phases',
   draft: () =>
     set([

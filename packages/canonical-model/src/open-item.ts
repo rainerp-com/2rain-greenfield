@@ -1829,11 +1829,14 @@ export function bindOpenItems(
           'The quantity a credit line takes back is an optional stored number of the credit’s own lines, beside its amount.',
         );
     }
-    const plainRole = (binding: OpenItemTypeBinding) => {
+    // CREDIT-LINE-ACCOUNT-1: the lines of the invoice may choose their account;
+    // the credit declares one, and each of its lines posts where the invoice
+    // line it names was booked.
+    const plainRole = (binding: OpenItemTypeBinding, choosing = false) => {
       const role = binding.posting?.counterRole;
       return role &&
-        role.allowedRoleIds.length === 1 &&
-        !role.lineRoleFieldId &&
+        (choosing ||
+          (role.allowedRoleIds.length === 1 && !role.lineRoleFieldId)) &&
         !role.stockLineFieldId &&
         !role.stockLines &&
         !role.costObjectLink &&
@@ -1841,7 +1844,7 @@ export function bindOpenItems(
         ? role.defaultRoleId
         : undefined;
     };
-    const role = plainRole(invoice);
+    const role = plainRole(invoice, true);
     if (
       !role ||
       plainRole(own) !== role ||
@@ -1849,7 +1852,7 @@ export function bindOpenItems(
       postingFloor < MAPPED_POSTING_OPERATION_READER
     )
       return reject(
-        'A credit takes back invoice lines on the one account the invoice’s lines go to. Lines that choose their account, name a job, or are recognized over time cannot be credited this way.',
+        'A credit takes back invoice lines on the accounts the invoice’s lines went to. Lines that take from stock, name a job, or are recognized over time cannot be credited this way.',
       );
     if (
       [invoice, own].filter((type) =>

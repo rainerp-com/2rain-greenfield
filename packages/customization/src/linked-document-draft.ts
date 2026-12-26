@@ -1609,7 +1609,8 @@ export function openDocument(
   ];
 }
 
-/** CREDIT-PART-1: the one income account an invoice's lines go to and
+/** CREDIT-PART-1: the income account an invoice's lines go to, or start from
+ * where each line chooses its own (CREDIT-LINE-ACCOUNT-1),
  * their line type, and whether the invoice has sales tax; undefined where a line by line credit is not offered. */
 function lineCreditOf(
   op: Extract<
@@ -1621,8 +1622,7 @@ function lineCreditOf(
   const role = posting?.counterRole;
   return direction === 'receivable' &&
     lines &&
-    role?.allowedRoleIds.length === 1 &&
-    !role.lineRoleFieldId &&
+    role &&
     !role.stockLineFieldId &&
     !role.stockLines &&
     !role.costObjectLink &&
@@ -1637,7 +1637,7 @@ function lineCreditOf(
 
 /** PAIRS-FIX-1: why a credit of an invoice's own lines is not offered. */
 export const LINE_CREDIT_LEFT_OUT =
-  'Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice whose lines choose their own account, name a job or are recognized over months. Credit such an invoice against one account instead, where it is offered.';
+  'Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice whose lines name a job or are recognized over months. Credit such an invoice against one account instead, where it is offered.';
 
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
