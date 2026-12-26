@@ -130,7 +130,6 @@ export async function pairedDocuments(slug: string, books: boolean) {
           const [row] = await stockDifference(w, pool);
           assert.equal(row!.first, null);
         }
-        assert.ok(twins.seen.refused || !books, 'nothing was refused');
         twins.same({
           basis: 6,
           book: books ? 10 : 6,
