@@ -19,7 +19,7 @@ const IMPORT =
   /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]|require\s*\(\s*['"]([^'"]+)['"]/gu;
 // A test may also run a repository file by its path (a server, a fixture).
 const RUN_BY_PATH =
-  /['"`]((?:apps|test)\/(?:[\w.-]+\/)*(?:fixtures|helpers)\/[\w./-]+\.ts)['"`]/gu;
+  /['"`](?:\.\/)?((?:apps|test)\/(?:[\w.-]+\/)*(?:fixtures|helpers)\/[\w./-]+\.ts)['"`]/gu;
 const COMMIT = /['"`]([0-9a-f]{40})(?=['"`:])/gu;
 
 const isFile = (path: string) => existsSync(path) && statSync(path).isFile();

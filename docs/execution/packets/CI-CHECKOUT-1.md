@@ -58,3 +58,7 @@ Round 1, `5084ff57c`: REVISE (`origin/claude/review-CI-CHECKOUT-1`). Done: two s
 ## Test it yourself
 1. `node --import tsx test/helpers/older-commits.ts postgres-291` names eight commits and the files that ask for them; `postgres-14` says 0.
 2. In a full run, open any database shard: "Download the commit under test" takes seconds, not half a minute.
+
+## Found by the pull request's own runs
+- Run 51997703683: the browser runner could not load `archived-commit.js` from the archived helper; the import is written as `postgres.ts` writes its own.
+- Run 51999012266: the finder passed over a helper that a browser test runs in a command as `./test/helpers/...`, so one browser job lacked two commits. Cured, with a test. A deliberately wide search over all 710 suites finds no other such helper.

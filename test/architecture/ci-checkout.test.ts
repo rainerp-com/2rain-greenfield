@@ -170,6 +170,14 @@ test('the quick selection leaves the architecture tests to their own job', async
   }
 });
 
+test('a helper a browser test runs in a command is read too, also behind ./', () => {
+  const spec =
+    'apps/web/test/browser/customize-inspection.composed-application.spec.ts';
+  const helper = 'test/helpers/application-before-stock-count-workflow.ts';
+  assert.ok(readFileSync(spec, 'utf8').includes(`require('./${helper}')`));
+  assert.ok(reachedFiles([spec]).includes(helper));
+});
+
 test('a test that reads an older commit asks for it first', () => {
   const readers = reachedFiles(
     reachabilityProducers
