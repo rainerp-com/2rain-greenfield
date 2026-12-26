@@ -5,6 +5,7 @@ import {
   resultMarkNames,
   type ResultMark,
 } from './result-marks.js';
+import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { costSpreadSentence } from '../../canonical-model/src/recognition.js';
 import { readRecordLabels } from './record-labels.js';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
@@ -1323,6 +1324,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                   : bankedTwice(error),
               )
               .catch(stockCostRefused)
+              .catch((error: unknown) => {
+                const asset = assetSourceRefusal(error);
+                if (asset) refused(asset);
+                throw error;
+              })
           ).rows[0]?.result,
         );
         const invocationId = applied.invocationId;
