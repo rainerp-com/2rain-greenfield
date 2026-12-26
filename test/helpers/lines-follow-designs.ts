@@ -50,13 +50,49 @@ const priced = (label: string, prefix: string, taken: boolean) => ({
   },
 });
 
-/** Before anything is chosen: the hold stands in the way, as today. */
+const holdsWhenOpened = {
+  kind: 'extendLifecycle',
+  states: [],
+  transitions: [],
+  stock: {
+    moves: [
+      { action: 'Open', does: 'holds' },
+      { action: 'Close', does: 'releases' },
+      { action: 'Cancel', does: 'releases' },
+    ],
+  },
+};
+/** Taken in every stage, and no stage in which a record always holds: “Start”
+ * leaves the stock alone, “Open” holds it, and both lead to Open. */
+export const eitherWay = (record: string) => ({
+  kind: 'extendLifecycle',
+  entity: entity(record),
+  states: [{ label: 'Planned' }],
+  transitions: [
+    { label: 'Plan', from: 'Draft', to: 'Planned' },
+    { label: 'Start', from: 'Planned', to: 'Open' },
+    { label: 'Let the parts go', from: 'Open', to: 'Planned' },
+  ],
+  stock: {
+    lines: relation(`${record}_lines_parent`),
+    moves: [
+      { action: 'Plan', does: 'leaves' },
+      { action: 'Start', does: 'leaves' },
+      { action: 'Let the parts go', does: 'releases' },
+    ],
+  },
+  editableIn: ['Open', 'Planned'],
+});
+
+/** Before anything is chosen: the hold stands in the way, as today.
+ * `neverSure`: no stage tells whether a record holds (`eitherWay`). */
 export function withoutFollowing({
   ordered = false,
   billed = false,
-}: { ordered?: boolean; billed?: boolean } = {}): Json {
+  neverSure = false,
+}: { ordered?: boolean; billed?: boolean; neverSure?: boolean } = {}): Json {
   const jobs = withoutOrderingFor(
-    true,
+    !neverSure,
     undefined,
     billed ? priced('Repair bill', 'RB', false) : {},
   );
@@ -91,23 +127,35 @@ export function withoutFollowing({
           { action: 'Close', does: 'releases' },
           { action: 'Cancel', does: 'releases' },
         ],
-        takeIn: ['Open'],
+        ...(!neverSure && { takeIn: ['Open'] }),
       },
     },
   );
-  const made = TRADES.reduce<Json>((design, record) => {
-    const parts = draftRecordAdditions(design, entity(record), {
-      partReturns: true,
-    });
-    assert.ok(parts, `part returns are not offered on ${record}`);
-    return changed(changed(design, parts), {
-      kind: 'extendLifecycle',
-      entity: entity(record),
-      states: [],
-      transitions: [],
-      editableIn: ['Open'],
-    });
-  }, sales);
+  const made = TRADES.reduce<Json>(
+    (design, record) => {
+      const parts = draftRecordAdditions(design, entity(record), {
+        partReturns: true,
+      });
+      assert.ok(parts, `part returns are not offered on ${record}`);
+      return changed(changed(design, parts), {
+        kind: 'extendLifecycle',
+        entity: entity(record),
+        states: [],
+        transitions: [],
+        editableIn: ['Open'],
+      });
+    },
+    neverSure
+      ? changed(sales, {
+          ...holdsWhenOpened,
+          entity: entity(JOB),
+          stock: {
+            ...holdsWhenOpened.stock,
+            lines: relation(`${JOB}_lines_parent`),
+          },
+        })
+      : sales,
+  );
   return ordered ? changed(made, orderingChange(made)) : made;
 }
 
@@ -152,9 +200,8 @@ export const withFollowing = ({
 } = {}): Json =>
   TRADES.reduce<Json>((design, record) => {
     const follows = changed(design, followChange(record, ALL));
-    const later = itemLater
-      ? changed(follows, itemLaterChange(record))
-      : follows;
+    const ways = more.neverSure ? changed(follows, eitherWay(record)) : follows;
+    const later = itemLater ? changed(ways, itemLaterChange(record)) : ways;
     return twoWays.includes(record) ? changed(later, secondWay(record)) : later;
   }, withoutFollowing(more));
 
