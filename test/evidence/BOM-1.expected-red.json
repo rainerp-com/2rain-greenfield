@@ -9,7 +9,9 @@
       "original": "...(patch.batch === undefined ? {} : { sourceBatchField: patch.batch }),",
       "replacement": "...(patch.batch === undefined ? {} : {}),",
       "test": {
-        "files": ["test/unit/line-fill-member.test.ts"],
+        "files": [
+          "test/unit/line-fill-member.test.ts"
+        ],
         "namePattern": "^a member-built fill is byte-identical to the same fill written by hand$"
       },
       "kills": [
@@ -27,7 +29,9 @@
       "original": "if (live.rowCount)\n      throw new LineFillRefusal(\n        !source\n",
       "replacement": "if (live.rowCount && !live.rowCount)\n      throw new LineFillRefusal(\n        !source\n",
       "test": {
-        "files": ["test/postgres/line-fill-member.test.ts"],
+        "files": [
+          "test/postgres/line-fill-member.test.ts"
+        ],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"
       },
       "kills": [
@@ -45,7 +49,9 @@
       "original": "...archivePredicate(entity, includeArchived),",
       "replacement": "...(suffix.startsWith('ORDER BY') ? [] : archivePredicate(entity, includeArchived)),",
       "test": {
-        "files": ["test/postgres/line-fill-member.test.ts"],
+        "files": [
+          "test/postgres/line-fill-member.test.ts"
+        ],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"
       },
       "kills": [
@@ -60,10 +66,12 @@
       "name": "bom1-all-or-nothing",
       "claim": "A fill that fails part way leaves no line, claim or revision behind: a line error swallowed after earlier lines were written is caught by what was left behind, not by the refusal.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "            await insertRecord(\n              client,\n              scope.storage,\n              line,\n              prepared.input,\n              request.parentGuards,\n              view.projections.operation.payload,\n              this.#documentNumbers,\n            );\n            generated.push(id);",
-      "replacement": "            await client.query('SAVEPOINT bom1_line');\n            try {\n              await insertRecord(\n                client,\n                scope.storage,\n                line,\n                prepared.input,\n                request.parentGuards,\n                view.projections.operation.payload,\n                this.#documentNumbers,\n              );\n              generated.push(id);\n            } catch {\n              await client.query('ROLLBACK TO SAVEPOINT bom1_line');\n            }",
+      "original": "            await insertRecord(\n              client,\n              scope.storage,\n              line,\n              expandedInput(line, prepared.input),\n              request.parentGuards,\n              view.projections.operation.payload,\n              this.#documentNumbers,\n            );\n            generated.push(id);",
+      "replacement": "            await client.query('SAVEPOINT bom1_line');\n            try {\n              await insertRecord(\n                client,\n                scope.storage,\n                line,\n                expandedInput(line, prepared.input),\n                request.parentGuards,\n                view.projections.operation.payload,\n                this.#documentNumbers,\n              );\n              generated.push(id);\n            } catch {\n              await client.query('ROLLBACK TO SAVEPOINT bom1_line');\n            }",
       "test": {
-        "files": ["test/postgres/line-fill-member.test.ts"],
+        "files": [
+          "test/postgres/line-fill-member.test.ts"
+        ],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"
       },
       "kills": [

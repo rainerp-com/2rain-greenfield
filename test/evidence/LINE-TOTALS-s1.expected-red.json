@@ -9,7 +9,9 @@
       "original": "  if (!derived?.length) return { input, overflow: null, zoneMismatch: null };",
       "replacement": "  if (true) return { input, overflow: null, zoneMismatch: null };",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -27,7 +29,9 @@
       "original": "    ? { ...prior.values, ...input.patch }",
       "replacement": "    ? { ...input.patch }",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -45,7 +49,9 @@
       "original": "      !derivedIds.has(field.fieldId) &&",
       "replacement": "      true &&",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -63,7 +69,9 @@
       "original": "  if (magnitude >= 10n ** BigInt(field.precision)) return { kind: 'overflow' };",
       "replacement": "  if (false) return { kind: 'overflow' };",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -81,7 +89,9 @@
       "original": "      comparison(field(l('discount')), 'lessThanOrEqual', decimal('100')),",
       "replacement": "      comparison(field(l('discount')), 'lessThanOrEqual', decimal('1000')),",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -99,7 +109,9 @@
       "original": "export const operandValidations = [discountRange, daysNonNegative, rateNonNegative];",
       "replacement": "export const operandValidations = [discountRange, daysNonNegative];",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -117,7 +129,9 @@
       "original": "    effectKind === 'updateRecordEffect' || moveArgumentFields\n      ? (lineTotals.createOnly ?? [])\n      : [],",
       "replacement": "    moveArgumentFields ? (lineTotals.createOnly ?? []) : [],",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
@@ -135,7 +149,9 @@
       "original": "  if ((magnitude % divisor) * 2n >= divisor) quotient += 1n;",
       "replacement": "  if ((magnitude % divisor) * 2n > divisor) quotient += 1n;",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 evaluator: 1\\.5 x 0\\.33 = 0\\.495 stores 0\\.50, rounded half away from zero$"
       },
       "kills": [
@@ -153,7 +169,9 @@
       "original": "  return negative ? -quotient : quotient;",
       "replacement": "  return negative ? -(quotient - ((magnitude % divisor) * 2n >= divisor ? 1n : 0n)) : quotient;",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 evaluator: -0\\.125 stores -0\\.13, away from zero on the negative side$"
       },
       "kills": [
@@ -171,7 +189,9 @@
       "original": "          coefficient: term.operator === 'add' ? a + b : a - b,",
       "replacement": "          coefficient: a + b,",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 evaluator: 1 x 10\\.00 x \\(1 - 12\\.5 x 0\\.01\\) = 8\\.75$"
       },
       "kills": [
@@ -189,7 +209,9 @@
       "original": "      raw === null || raw === undefined ? field.absentAs?.[fieldId] : raw;",
       "replacement": "      raw === null || raw === undefined ? undefined : raw;",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 evaluator: a blank discount is priced by absentAs, and an absent operand makes the amount absent$"
       },
       "kills": [
@@ -207,7 +229,9 @@
       "original": "  if (magnitude >= 10n ** BigInt(field.precision)) return { kind: 'overflow' };",
       "replacement": "  if (false) return { kind: 'overflow' };",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 evaluator: an amount whose integer part does not fit the target precision overflows by name$"
       },
       "kills": [
@@ -225,7 +249,9 @@
       "original": "    if ((left.currency && right.currency) || (left.unit && right.unit))",
       "replacement": "    if (left.unit && right.unit)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: money times money refuses$"
       },
       "kills": [
@@ -243,7 +269,9 @@
       "original": "    if ((left.currency && right.currency) || (left.unit && right.unit))",
       "replacement": "    if (left.currency && right.currency)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a quantity with a unit times a quantity with a unit refuses$"
       },
       "kills": [
@@ -261,7 +289,9 @@
       "original": "    if (resultType.currency !== targetType.currency)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a fixed-USD price under a header-currency amount refuses$"
       },
       "kills": [
@@ -279,7 +309,9 @@
       "original": "      if (rollupFields.has(operand) || derivedTotalIds.has(operand))",
       "replacement": "      if (derivedTotalIds.has(operand))",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: an operand that is a total refuses \\(X12 admits another derived value of the row\\)$"
       },
       "kills": [
@@ -297,7 +329,9 @@
       "original": "      !createOnlyIds.has(stored.fieldId) ||",
       "replacement": "      false ||",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a header currency that is not create-only refuses$"
       },
       "kills": [
@@ -315,7 +349,9 @@
       "original": "      currency.presence !== 'required'",
       "replacement": "      false",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a header currency that is not required refuses$"
       },
       "kills": [
@@ -333,7 +369,9 @@
       "original": "        stored &&\n        (stored.via.length !== 1 ||",
       "replacement": "        false &&\n        (stored.via.length !== 1 ||",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total over amounts in a currency other than its header refuses$"
       },
       "kills": [
@@ -351,7 +389,9 @@
       "original": "    if (target.presence === 'required')",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a required derived target refuses$"
       },
       "kills": [
@@ -369,7 +409,9 @@
       "original": "    if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a derivation nested deeper than four levels refuses$"
       },
       "kills": [
@@ -387,7 +429,9 @@
       "original": "      if (derivedTargets.has(fieldId) || derivedTotalIds.has(fieldId))",
       "replacement": "      if (derivedTotalIds.has(fieldId))",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a validation watching a derived value refuses$"
       },
       "kills": [
@@ -405,7 +449,9 @@
       "original": "    if (declaration.materialize === 'stored')",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a stored total refuses with slice 1's not-yet diagnostic$"
       },
       "kills": [
@@ -423,7 +469,9 @@
       "original": "    if (ownership(entities.get(declaration.entityId)) !== ownership(lineEntity))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total whose record and lines differ in company ownership refuses$"
       },
       "kills": [
@@ -441,7 +489,9 @@
       "original": "    if (precision > MAXIMUM_ROLLUP_PRECISION)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total wider than 38 digits refuses$"
       },
       "kills": [
@@ -459,7 +509,9 @@
       "original": "    if (numbered(field))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: create-only is refused on a numbered field, a derived value and a total$"
       },
       "kills": [
@@ -477,7 +529,9 @@
       "original": "    if (derivedTargets.has(declaration.fieldId))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: create-only is refused on a numbered field, a derived value and a total$"
       },
       "kills": [
@@ -495,7 +549,9 @@
       "original": "    if (rollupFields.has(declaration.fieldId))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: create-only is refused on a numbered field, a derived value and a total$"
       },
       "kills": [
@@ -513,7 +569,9 @@
       "original": "    right.scalar.value !== '0' ||",
       "replacement": "    false ||",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 compiler: money compared with zero alone raises the operation floor; a non-zero bound still refuses$"
       },
       "kills": [
@@ -531,7 +589,9 @@
       "original": "zeroComparesStoredMoney(verificationPackageRevision)",
       "replacement": "false",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 compiler: money compared with zero alone raises the operation floor; a non-zero bound still refuses$"
       },
       "kills": [
@@ -549,7 +609,9 @@
       "original": "THEN coalesce(sum(${amount}), 0) END",
       "replacement": "THEN coalesce(sum(${amount}), 0) ELSE coalesce(sum(${amount}), 0) END",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
@@ -567,7 +629,9 @@
       "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(",
       "replacement": "          AND true${sameCompanySql(",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
@@ -585,7 +649,9 @@
       "original": "\n          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}\n",
       "replacement": "\n",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
@@ -603,7 +669,9 @@
       "original": "    let allowed = read.decision === 'ALLOW' && read.predicateAccepted;",
       "replacement": "    let allowed = true;",
       "test": {
-        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
+        "files": [
+          "test/postgres/line-totals-derive-and-total.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
@@ -621,7 +689,9 @@
       "original": "    if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
@@ -639,7 +709,9 @@
       "original": "    if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')",
       "replacement": "    if (kind !== 'createRecordEffect')",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
@@ -657,7 +729,9 @@
       "original": "        FOR NO KEY UPDATE`,\n      headerScope ? [parentId, company] : [parentId],",
       "replacement": "        FOR SHARE`,\n      headerScope ? [parentId, company] : [parentId],",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
@@ -675,7 +749,9 @@
       "original": "          FOR NO KEY UPDATE`,\n        values,",
       "replacement": "`,\n        values,",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
@@ -693,7 +769,9 @@
       "original": "          : operands.has(field.fieldId)",
       "replacement": "          : false && operands.has(field.fieldId)",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
@@ -711,7 +789,9 @@
       "original": "  const createOnly = new Set(saved ? (operation.createOnlyFieldIds ?? []) : []);",
       "replacement": "  const createOnly = new Set<string>();",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 editor: a saved document saves with its create-only currency frozen and never sent$"
       },
       "kills": [
@@ -729,7 +809,9 @@
       "original": "  const derived = new Set(operation.derivedFields?.map((f) => f.fieldId));",
       "replacement": "  const derived = new Set<string>();",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 editor: a derived line amount is shown, never sent$"
       },
       "kills": [
@@ -747,7 +829,9 @@
       "original": "    if (!allowed.has(field.fieldId))\n      throw new Error('Editor field unavailable');\n    return true;",
       "replacement": "    return true;",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 editor: a field missing from the update contract WITHOUT the marker still throws \\(fail-closed\\)$"
       },
       "kills": [
@@ -765,7 +849,9 @@
       "original": "    if (templated && declaration.maximumLines < 200)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a totalled relation that a record template fills refuses a maximum below the template bound$"
       },
       "kills": [
@@ -783,7 +869,9 @@
       "original": "    if (resultType.unit !== targetType.unit)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a derivation whose unit differs from its target refuses$"
       },
       "kills": [
@@ -801,7 +889,9 @@
       "original": "        !operands.has(entry.fieldId) ||",
       "replacement": "        false ||",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: an absence default must name an operand of its derivation$"
       },
       "kills": [
@@ -819,7 +909,9 @@
       "original": "        (!derivedTargets.has(aggregand.fieldId) &&\n          aggregand.presence !== 'required')",
       "replacement": "        false",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total sums a derived value or a required decimal, never an optional one$"
       },
       "kills": [
@@ -837,7 +929,9 @@
       "original": "    if (prior && prior.maximumLines !== declaration.maximumLines)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: totals over one relation declare one maximum$"
       },
       "kills": [
@@ -855,7 +949,9 @@
       "original": "    if ('status' in lineQuery) return refuse(path, id, lineQuery.message);",
       "replacement": "    if (false) return refuse(path, id, '');",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total needs the lines list query and a direct get to read it$"
       },
       "kills": [
@@ -873,7 +969,9 @@
       "original": "    if (\n      !v6.queries.some(",
       "replacement": "    if (\n      false &&\n      !v6.queries.some(",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total needs the lines list query and a direct get to read it$"
       },
       "kills": [
@@ -891,7 +989,9 @@
       "original": "    if (derived.get(declaration.entityId)?.some((d) => d.fieldId === id))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: duplicate declarations and a total reusing a field ID refuse$"
       },
       "kills": [
@@ -909,7 +1009,9 @@
       "original": "    if (createOnlyIds.has(declaration.fieldId))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: duplicate declarations and a total reusing a field ID refuse$"
       },
       "kills": [
@@ -927,7 +1029,9 @@
       "original": "    if (declaredIds.has(id))",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: duplicate declarations and a total reusing a field ID refuse$"
       },
       "kills": [
@@ -945,7 +1049,9 @@
       "original": "  const query = lists.find(\n    (candidate) =>\n      inspectPredicateForExecution(candidate.filter).outcome === 'accepted',\n  );",
       "replacement": "  const query = lists[0];",
       "test": {
-        "files": ["test/unit/line-totals.test.ts"],
+        "files": [
+          "test/unit/line-totals.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 binder: a total is authorized only by an unfiltered lines list query$"
       },
       "kills": [
@@ -960,10 +1066,12 @@
       "name": "line-totals-s1-template-member-derive",
       "claim": "A template member line stores its derived amount (the first template insert site writes the derived input).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                      expandDateTimeInputs(line, derivedSeed.input),\n                      request.parentGuards,",
-      "replacement": "                      expandDateTimeInputs(line, seed),\n                      request.parentGuards,",
+      "original": "                      expandedInput(line, derivedSeed.input),\n                      request.parentGuards,",
+      "replacement": "                      expandedInput(line, seed),\n                      request.parentGuards,",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
       },
       "kills": [
@@ -981,7 +1089,9 @@
       "original": "                await lockTotalledParents(\n                  client,\n                  currentStorage,\n                  currentEntity,\n                  request.definition,\n                  // LINK-START-1: a link that was filled in counts too.\n                  { ...entered, relations: derived.input.relations },\n                );\n                const input = derived.input;\n                const preparation = await prepareMutation(\n                  client,\n                  request,\n                  currentStorage,\n                  currentEntity,\n                  input,\n                  this.#documentNumbers === 'verificationSentinel',\n                  authorizedValidationReads,\n                  this.#boundWriteInvariants(currentStorage),\n                  authorizeAggregate,\n                );",
       "replacement": "                const input = derived.input;\n                const preparation = await prepareMutation(\n                  client,\n                  request,\n                  currentStorage,\n                  currentEntity,\n                  input,\n                  this.#documentNumbers === 'verificationSentinel',\n                  authorizedValidationReads,\n                  this.#boundWriteInvariants(currentStorage),\n                  authorizeAggregate,\n                );\n                await lockTotalledParents(\n                  client,\n                  currentStorage,\n                  currentEntity,\n                  request.definition,\n                  // LINK-START-1: a link that was filled in counts too.\n                  { ...entered, relations: derived.input.relations },\n                );",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "files": [
+          "test/postgres/line-totals-maximum-and-template.test.ts"
+        ],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
