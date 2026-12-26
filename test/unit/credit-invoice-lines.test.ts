@@ -39,7 +39,8 @@ import {
   staffLineReferenceTargets,
   staffSettlementTargets,
 } from '../../packages/customization/src/linked-document-draft.js';
-import { lineAccountInitial } from '../helpers/line-account-world.js';
+import { inShares, projects, sold } from '../helpers/line-account-design.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 import { creditLineRefusal } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 
@@ -508,5 +509,5 @@ test('CREDIT-LINE-ACCOUNT-1: a refusal about a supplier’s bill speaks of a bil
 
 test('CREDIT-LINE-ACCOUNT-1: shares onto a bill whose lines choose their account ask that account', () => {
   // The design's own step asks the form's offers and fails without the account.
-  assert.doesNotThrow(() => lineAccountInitial('plain'));
+  assert.doesNotThrow(() => composeSteps([sold, projects, inShares]));
 });

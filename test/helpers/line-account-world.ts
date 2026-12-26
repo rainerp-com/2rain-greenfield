@@ -1,132 +1,40 @@
 /**
  * CREDIT-LINE-ACCOUNT-1: a company whose customer bill lets each line choose
  * between two income accounts, 4000 and 4500, with the credit that takes back
- * its lines, with or without sales tax, and projects billed in shares onto it.
- * All of it is design data, drafted as the Builder's forms draft it.
+ * its lines, with or without sales tax, a supplier whose bills do the same, and
+ * projects billed in shares. All of it is design data, drafted as the
+ * Builder's forms draft it (`line-account-design.ts`).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
-  draftLineBilling,
-  draftSettlement,
-  lineBillingKey,
-  shareBillingTargets,
-} from '../../packages/customization/src/index.js';
-import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
-import { billInitialWith, type creditBench } from './staff-credit-lines.js';
+  bought,
+  EXPENSE,
+  FIXED_ASSET,
+  inShares,
+  OTHER_EXPENSE,
+  OTHER_INCOME,
+  projects,
+  sold,
+  SUPPLIER_BILL,
+  SUPPLIER_CREDIT,
+  supplierCredit,
+  withTax,
+} from './line-account-design.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import { billInitialWith, type creditBench } from './staff-credit-lines.js';
 import { BILL, TYPED, TYPED_LINE } from './staff-held-money.js';
 import {
   ownerHolds,
   planGrant,
   type planningSession,
 } from './staff-planning-session.js';
-import { PHASE, PROJECT, projects } from './shares-setup.js';
-import {
-  type composeSteps,
-  entity,
-  field,
-  set,
-  type Step,
-} from './three-in-one-setup.js';
+import type { composeSteps } from './three-in-one-setup.js';
 
-export const REVENUE = 'northstar.ledger:role.revenue';
-export const OTHER_INCOME = 'northstar.ledger:role.other_income';
+export * from './line-account-design.js';
 
-export const EXPENSE = 'northstar.ledger:role.expense';
-export const OTHER_EXPENSE = 'northstar.ledger:role.other_expense';
-export const FIXED_ASSET = 'northstar.ledger:role.fixed_asset';
-export const SUPPLIER_BILL = 'custom_supplier_bill';
-export const SUPPLIER_CREDIT = 'custom_supplier_credit';
-
-const choosing = (
-  type: string,
-  label: string,
-  prefix: string,
-  direction: 'receivable' | 'payable',
-  roles: readonly string[],
-): Step => ({
-  name: `${label}: its lines choose between two accounts`,
-  draft: () => {
-    const patches = openDocument(
-      entity(type),
-      label,
-      entity('party'),
-      prefix,
-      'debit',
-      direction,
-    ) as unknown as Record<string, unknown>[];
-    return set([
-      ...patches.slice(0, -1),
-      { ...patches.at(-1), allowedRoleIds: roles, lineChoosesAccount: true },
-    ]);
-  },
-});
-const sold = choosing(BILL, 'Customer bill', 'CB', 'receivable', [
-  OTHER_INCOME,
-  REVENUE,
-]);
-const bought = choosing(SUPPLIER_BILL, 'Supplier bill', 'SB', 'payable', [
-  EXPENSE,
-  FIXED_ASSET,
-  OTHER_EXPENSE,
-]);
-const withTax = (type: string): Step => ({
-  name: `Sales tax on ${type}`,
-  draft: () => ({
-    kind: 'declareDocumentTax',
-    schemaVersion: 'v6',
-    entity: entity(type),
-  }),
-});
-const supplierCredit: Step = {
-  name: 'A credit of that supplier bill, line by line',
-  draft: (authored) => {
-    const made = draftSettlement(authored, 'Supplier credit', {
-      target: entity(SUPPLIER_BILL),
-      applicationLabel: 'Supplier credit use',
-      prefix: 'SC',
-      creditRole: CREDIT_INVOICE_LINES,
-    });
-    assert.ok(made, 'no credit line by line is offered for a supplier bill');
-    return made;
-  },
-};
-/** Row (11): the account is asked beside the choice, as for a whole line. */
-const inShares: Step = {
-  name: 'Projects bill their phases in shares, onto 4500',
-  draft: (authored) => {
-    const offers = shareBillingTargets(authored).filter(
-      (t) =>
-        t.source === entity(PROJECT) &&
-        t.document === entity(BILL) &&
-        t.amount === field(`${PHASE}_agreed`) &&
-        t.share?.deposit === undefined,
-    );
-    assert.equal(offers.length, 1, 'no offer to bill the phases in shares');
-    const [offer] = offers as [(typeof offers)[number]];
-    assert.throws(
-      () => draftLineBilling(offers, lineBillingKey(offer), 'Bill phases'),
-      /Choose the one these lines are posted to: /u,
-      'the account of a share was not asked',
-    );
-    const drafted = draftLineBilling(
-      offers,
-      lineBillingKey(offer),
-      'Bill phases',
-      {},
-      undefined,
-      undefined,
-      undefined,
-      OTHER_INCOME,
-    );
-    assert.match(drafted.account ?? '', /^Each line is posted to /u);
-    return drafted.member;
-  },
-};
 export const lineAccountInitial = (
   kind: 'plain' | 'taxed',
 ): ReturnType<typeof billInitialWith> =>

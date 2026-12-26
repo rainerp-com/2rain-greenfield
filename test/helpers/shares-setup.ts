@@ -10,42 +10,12 @@ import {
   lineBillingKey,
   shareBillingTargets,
 } from '../../packages/customization/src/index.js';
+import { PHASE, PROJECT, projects } from './line-account-design.js';
 import { billInitialWith } from './staff-credit-lines.js';
 import { BILL } from './staff-held-money.js';
-import {
-  entity,
-  field,
-  link,
-  recordType,
-  set,
-  type Step,
-} from './three-in-one-setup.js';
+import { entity, field, type Step } from './three-in-one-setup.js';
 
-export const PROJECT = 'custom_projects';
-export const PHASE = `${PROJECT}_lines`;
-const stored = { kind: 'stored', fieldLabel: 'Currency' };
-
-export const projects: Step = {
-  name: 'Projects agreed in phases',
-  draft: () =>
-    set([
-      recordType('Projects', [
-        { label: 'Name', type: 'text', required: true },
-        { label: 'Currency', type: 'currency', required: true },
-      ]),
-      link(entity(PROJECT), 'Customer', entity('party')),
-      {
-        kind: 'addLineTable',
-        entity: entity(PROJECT),
-        label: 'Phases',
-        fields: [
-          { label: 'Phase', type: 'text' },
-          { label: 'Agreed', type: 'money', currency: stored },
-          { label: 'Deposit', type: 'money', currency: stored },
-        ],
-      },
-    ]),
-};
+export { PHASE, PROJECT };
 const billing: Step = {
   name: 'Projects bill their phases in shares',
   draft: (authored) => {
