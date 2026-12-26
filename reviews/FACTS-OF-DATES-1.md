@@ -1,7 +1,23 @@
-Verdict: REVISE
-3b8c2ea8273f6c8c30ac2ec6b06d198356b3d2f0
+Verdict: ACCEPT
+fcf5f4564d7a753fab8f87a18a7c97f7995701e4
 
-# FACTS-OF-DATES-1: full code review
+# FACTS-OF-DATES-1: code review
+
+## Second reading: 3b8c2ea82 to fcf5f4564 only
+
+Both blocking points are cured, and reading finds nothing the cures break. By reading only; nothing was run.
+
+- **B1, cured.** `ownButton` carries `gateWhen` along and `withCopies` leaves a record out with the owner's sentence, in the press and in its preview. The button itself and the press for many now ask by one function (`conditionHolds`: company, not archived, one query for all rows). It is read after each row's revision, and the rows are held at that revision before anything is made, so a change in between is refused. Records of another company or that the person may not see are still only counted, never named. A press sent again still replays what it made. By hand: sections of 450.00, 450.00 and 1,200.00, the third waiting: two made, the third named. Test and money control are there.
+- **B2, cured.** `statedOn` counts "not visible to you" as filled in; an empty link stays empty, a link the page does not state stays unknown. Nothing new is told. Unit test there.
+- **Also changed, both right.** A link asked for itself now needs the "When ..., then ..." mark on an action too; `guardMove` does not go through that check, so it is not refused. The approver reads that the same date twice is 0 days.
+
+Filed: the press for many still does not ask a linked record's own button that copies NO lines, for the stage or the condition (`ownButton` looks only at buttons with lines). For the stage this was so before this packet. The lane names it. A small follow-up, since an owner may expect the condition to hold there too.
+
+**Join note, a ruling since:** included hours count until the CHARGE ENDED (RENT-STOPS-1), not until the return. RENT-STOPS-1 already has the one answer: `north_star_internal.booking_charge_ended` (stopped, else collected, else back; empty while it goes on). At the join `back_at` in `platform.booking_moments_for_records` takes it instead of the last end of use; a clean merge does NOT do this. Four things go with it: (a) the function must stand in a migration after RENT-STOPS-1's; (b) a hire that is stopped and still out then has a figure, where today it is empty; (c) that function also answers for a stop still to come, so settle whether such a day counts already; (d) the words "to the last return" (`booked-time.ts:49`), the reason for an empty figure and the approver's sentence that stopped time is not taken out must change. Example for the test: out 3 June, stopped 13 July, back 20 July is 1 month, 1 week and 3 days: 160 + 40 + 24 = 224, not 264.
+
+The first review follows as it was written, on 3b8c2ea8273f6c8c30ac2ec6b06d198356b3d2f0; its "Blocking" part is closed by the above, and its join notes stand except note 4, which the ruling replaces.
+
+# First review (REVISE, closed)
 
 Base: f40dd0efc4008a360416bb4daa1ac3e989d22122 (merge-base with BATCH-276). By reading only: no test, build or database was run. All names and amounts are invented.
 
