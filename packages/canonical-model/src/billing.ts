@@ -175,12 +175,11 @@ const common = { id, taxClassification: id };
 // refunded. prorateAndRefund (CREDIT-AHEAD-1, time only): once the service has
 // ended, an opened cycle is no floor any more, and the part of it that is
 // billed and not used is given back by a credit note a person issues.
-const timing = z
-  .strictObject({
-    when: z.enum(['advance', 'arrears']),
-    earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
-  })
-  .optional();
+const timed = z.strictObject({
+  when: z.enum(['advance', 'arrears']),
+  earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
+});
+const timing = timed.optional();
 const cadence = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('anniversary'),
@@ -516,7 +515,7 @@ export const BillingPlanSchema = z
             company: z
               .strictObject({
                 schedule,
-                timing: z.record(id, z.unknown()),
+                timing: z.record(id, timed),
               })
               .optional(),
           })
@@ -973,7 +972,7 @@ export function withRhythm<P extends AuthoredBillingPlan>(
           own.kind === 'fixedDays' && own.days === answer.days && !ahead
           ? own
           : { kind: 'fixedDays', days: answer.days };
-  const timing: Record<string, unknown> = {};
+  const timing: Record<string, z.infer<typeof timed>> = {};
   const components = plan.components.map((c) => {
     if (c.kind !== 'time') return c;
     if (c.timing) timing[c.id] = c.timing;

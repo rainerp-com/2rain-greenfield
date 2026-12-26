@@ -59,7 +59,7 @@ export function declaredPlan<P extends AuthoredBillingPlan>(plan: P): P {
       if (c.kind !== 'time') return c;
       const own = { ...c };
       delete own.timing;
-      const timing = company.timing[c.id] as (typeof c)['timing'];
+      const timing = company.timing[c.id];
       return timing ? { ...own, timing } : own;
     }),
     bindings: { ...plan.bindings, rhythm },
