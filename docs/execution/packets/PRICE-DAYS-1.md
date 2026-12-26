@@ -1,6 +1,6 @@
 # PRICE-DAYS-1: a share of a price counts started days, and a monthly price goes by the calendar
 
-Status: GATES
+Status: code final
 Branch `packet/PRICE-DAYS-1` from `2d55460ef` (batch 274). Money: Critical by content. The owner decided both on 25 December 2026. No migration, right, account or setting. One surface reader rung, provisional 240.
 Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly price); cured as it proposed (a), its filed points 1 to 4 with it. Code review ACCEPT at `57ba35287`; its filed points 1, 2, 3, 9, 10 (the page's opening) and 11 are cured after it.
 
@@ -38,7 +38,15 @@ Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly 
 `pd1-share-by-time-used` (1), `pd1-month-by-its-own-days` (2), `pd1-days-from-the-agreed-start` (3), `pd1-old-rule-by-days` and `pd1-other-form-billed-anew` (5), `pd1-hours-cut-at-midnight` (7). Repaired, their code moved: `rs1-months-from-agreed-start`, `bc20-reached-form-billed-on`, `fee28-percentage-on-invoiced-time`, `rc1-weeks-cut-at-month-edge`, `rc1-planned-called-billed`.
 
 ## Gates
-GATES
+Run on 26 December in the cloud sandbox (Node 22.24.0, root). After `728be27cc` only the staff review's list of fields and this record changed.
+- Types, lint, formatting of the changed files, `regen-shared --check`, boundaries, demo and app release: green.
+- Unit: 1,091, 1,299, 1,170, 1,649 and 1,388 passed in parts 1 to 5, walkthroughs 511, compile timing 5. Integration 480, compiler 238, agent 110, web contracts 91, architecture 451.
+- Failed in those runs, cured here: `staff-review-kinds` did not know `partialBy` and `calendarMonth`. They are on its list of open fields now, as `partial` and `serviceTerm` are; seen green alone (part 3 was not run whole again).
+- Failed by the sandbox, green alone with Node 22.22.2: `determinism` 1, `zone-data-entries` 3. `language-conformance-ledger` was killed for lack of memory; alone 24 passed.
+- Red at the base `2d55460ef` too, green on main `96d3ec037`: `new-change-kind` (dry run), web contracts (renderer, one issued view), `test-lock-observability` (container-bearing entry point; matrix downgrade).
+- For the orchestrator, they need a user who is not root: `test-lock-observability`, "the matrix refuses to run when it cannot record its lease" and "the wrapper refuses when it cannot record its own lease".
+- PostgreSQL at `728be27cc`, 11 files, all green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/51883635213 (the ten the review names, and `rate-card`).
+- Controls: the six new and four repaired ones red and restored here; `rc1-planned-called-billed` in https://github.com/rainerp-com/2rain-greenfield/actions/runs/51883637530.
 
 ## Test it yourself (10 minutes)
 1. Customize, "Price rule for ...": "The price is" per month, billed every calendar month. The preview says 620.00 for June and 930.00 for July. Send, approve, wait for Live, enter 930.
