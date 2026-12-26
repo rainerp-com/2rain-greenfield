@@ -59,7 +59,8 @@ env:
     export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
     git init -q . && git config gc.auto 0 || exit 1
     git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" || exit 1
-    want=(--no-tags --depth=1 origin "$CI_COMMIT")
+    # The ref tells actions/checkout's own fetch what is here already.
+    want=(--no-tags --depth=1 origin "+$CI_COMMIT:refs/remotes/origin/ci-commit")
     if [ "$1" = whole ]; then
       want=(origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$CI_COMMIT")
     fi

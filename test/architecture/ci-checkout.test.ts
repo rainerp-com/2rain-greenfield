@@ -344,6 +344,29 @@ test('the download is tried four times with growing pauses, or stops the job', (
           git(job, 'rev-parse', 'origin/main'),
           git(server, 'rev-parse', 'main'),
         );
+      // actions/checkout's own fetch, as the pinned commit writes it.
+      const refs =
+        history === 'one'
+          ? ['--depth=1', 'origin', tested]
+          : [
+              ...['origin', '+refs/heads/*:refs/remotes/origin/*'],
+              ...['+refs/tags/*:refs/tags/*', tested],
+            ];
+      const again = spawnSync(
+        real,
+        [
+          ...['-c', 'protocol.version=2', 'fetch', '--no-tags', '--prune'],
+          ...['--progress', '--no-recurse-submodules', ...refs],
+        ],
+        { cwd: job, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } },
+      );
+      assert.equal(again.status, 0, again.stderr);
+      assert.doesNotMatch(
+        again.stderr,
+        /Total [1-9]/u,
+        'actions/checkout downloads the commit a second time',
+      );
+      assert.equal(git(job, 'rev-parse', 'HEAD'), tested);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
