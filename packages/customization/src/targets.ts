@@ -1,3 +1,4 @@
+import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
   documentTaxTies,
@@ -653,6 +654,13 @@ export interface CustomizationTargets {
   readonly permissionRestrictions?: readonly {
     readonly operationId: string;
     readonly roleKey: string;
+    readonly own?: true | undefined;
+  }[];
+  /** LINES-FOLLOW-1: line tables by the action that edits them, whose lines a
+   * role can be held to where it made them itself. */
+  readonly ownLineActions?: readonly {
+    readonly id: string;
+    readonly label: string;
   }[];
   readonly permissionActions?: readonly {
     readonly id: string;
@@ -1197,6 +1205,22 @@ export function readOffers(
   const targets = customizationTargets(definition);
   freezeWhole(targets, new Set());
   return { targets, whole: unreadOffers() === before };
+}
+
+/** LINES-FOLLOW-1: the tables of lines of the record types a company built. */
+function ownLineActions(
+  definition: { readonly operations?: readonly Json[] },
+  labels: ReadonlyMap<string, string>,
+): Pick<CustomizationTargets, 'ownLineActions'> {
+  const found = (definition.operations ?? []).flatMap((operation) => {
+    const id = String(operation.operationId);
+    const table =
+      operation.lifecycle === 'active' ? linesEditedBy(definition, id) : null;
+    return table !== null && isTenantId(table)
+      ? [{ id, label: labels.get(table) ?? table }]
+      : [];
+  });
+  return found.length ? { ownLineActions: found } : {};
 }
 
 export function customizationTargets(definition: {
@@ -2143,6 +2167,7 @@ export function customizationTargets(definition: {
     ...(definition.operationRoleNarrowings && {
       permissionRestrictions: definition.operationRoleNarrowings,
     }),
+    ...ownLineActions(definition, entityLabel),
     ...(definition.operations && {
       permissionActions: definition.operations
         .filter(

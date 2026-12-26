@@ -9,6 +9,11 @@ import {
   lineStockEditTargets,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
+import {
+  hasOwnLines,
+  ownLineRoles,
+} from '../../packages/canonical-model/src/own-lines.js';
+import { ownLinesSentence } from '../../packages/customization/src/own-lines-words.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   lineStockBindings,
@@ -22,6 +27,9 @@ import {
 import {
   ALL,
   followChange,
+  HELPER,
+  itemLaterChange,
+  ownLinesChange,
   SALE,
   TRADES,
   withFollowing,
@@ -32,6 +40,7 @@ import {
   entity,
   JOB,
   type Json,
+  ns,
   relation,
   withoutOrderingFor,
 } from '../helpers/part-for-record-designs.js';
@@ -151,4 +160,110 @@ test('LINES-FOLLOW-1: the form asks three things, and the approver reads each in
       }),
     /Someone changed this since you opened it: what happens when a line is changed/u,
   );
+});
+
+test('LINES-FOLLOW-1: a line may stand without its item, chosen later by one action with the right that edits it', () => {
+  const plain = withoutFollowing({ billed: true });
+  const later = changed(plain, itemLaterChange(JOB));
+  const operations = later.operations as Json[];
+  const { host } = lineStockBindings(later).find(
+    ({ binding }) => binding.host.entity === entity(JOB),
+  )!.binding;
+  const setter = operations.find(
+    (o) => o.operationId === host.itemLater!.setBy,
+  )!;
+  const edit = operations.find(
+    (o) =>
+      (o.effect as Json).kind === 'updateRecordEffect' &&
+      ((o.effect as Json).entity as Json).targetId === host.lineEntity,
+  )!;
+  assert.deepEqual(setter.permission, edit.permission);
+  assert.equal(setter.confirmation, 'humanRequired');
+  assert.match(String(host.itemLater!.words), /lines_description$/u);
+  const link = (design: Json) =>
+    (design.relations as Json[]).find((r) => r.relationId === host.item)!;
+  assert.equal(link(plain).required, true);
+  assert.equal(link(later).required, false);
+  assert.ok(
+    postingOperationReaderFloors(later).includes(LINES_FOLLOW_OPERATION_READER),
+  );
+  // Said once; the approver reads all of it, and the other type keeps its own.
+  assert.match(
+    refusal(later, itemLaterChange(JOB)),
+    /can be chosen later already/u,
+  );
+  const words = lineStockChangeSentences(plain, later).join('\n');
+  assert.match(words, /no bill takes it/u);
+  assert.match(words, /no permission is added/u);
+  assert.doesNotMatch(words, /Counter sales/u);
+  const form = lineStockEditForms(lineStockEditTargets(later));
+  assert.match(form, /name="item_later"/u);
+  assert.match(form, /written in words alone \(“Description”\)/u);
+  assert.deepEqual(
+    draftLineStockEdit(
+      lineStockEditTargets(plain),
+      lineStockEditSubmission({
+        lines: relation(`${JOB}_lines_parent`),
+        item_later: '1',
+      } as never),
+    ).stock,
+    itemLaterChange(JOB).stock,
+  );
+  // Written by hand: a link every line must have cannot be chosen later.
+  const forged = structuredClone(later);
+  link(forged).required = true;
+  const machines = new Set(
+    (forged.stateMachines as { machineId: string }[]).map((m) => m.machineId),
+  );
+  assert.equal(
+    lineStockDeclarationProblem(forged, machines)?.reason,
+    'lineStock.itemLater',
+  );
+});
+
+test('LINES-FOLLOW-1: one choice holds a role to its own lines for every action that touches one', () => {
+  const plain = changed(withoutFollowing(), itemLaterChange(JOB));
+  assert.equal(ownLineRoles(plain).size, 0);
+  const own = changed(plain, ownLinesChange(JOB));
+  const table = entity(`${JOB}_lines`);
+  const touching = (own.operations as Json[]).filter(
+    (o) => ((o.effect as Json).entity as Json | undefined)?.targetId === table,
+  );
+  const kinds = (of: readonly Json[]) =>
+    of.map((o) => (o.effect as Json).kind).sort();
+  const held = ownLineRoles(own);
+  assert.deepEqual(
+    kinds(touching.filter((o) => held.has(String(o.operationId)))),
+    [
+      'archiveRecordEffect',
+      'restoreRecordEffect',
+      'setRelationEffect',
+      'updateRecordEffect',
+    ],
+  );
+  assert.deepEqual([...held.values()], Array(4).fill([HELPER]));
+  assert.ok(hasOwnLines(own));
+  assert.ok(
+    postingOperationReaderFloors(own).includes(LINES_FOLLOW_OPERATION_READER),
+  );
+  // Only on lines, once, and taken back it is gone.
+  assert.match(
+    refusal(plain, {
+      ...ownLinesChange(JOB),
+      target: { kind: 'operation', id: `${ns}operation.${JOB}_update` },
+    }),
+    /Choose lines of a record/u,
+  );
+  assert.match(refusal(own, ownLinesChange(JOB)), /already restricted/u);
+  const { target, roleKey } = ownLinesChange(JOB);
+  assert.equal(
+    JSON.stringify(
+      changed(own, { kind: 'unNarrowPermission', target, roleKey }),
+    ),
+    JSON.stringify(plain),
+  );
+  const words = ownLinesSentence('helper', 'Jobs lines');
+  assert.match(words, /adds Jobs lines as before/u);
+  assert.match(words, /Another role of the same person .+ lifts it/u);
+  assert.match(words, /No permission is added/u);
 });

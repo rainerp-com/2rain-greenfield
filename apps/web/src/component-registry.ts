@@ -150,6 +150,7 @@ import {
 } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   heldInPartSentence,
+  withoutItemSentence,
   type ArrivalGiven,
   type HeldInPart,
   type OrderPurposes,
@@ -778,6 +779,8 @@ export type SurfaceDataRenderState =
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
       readonly heldInPart?: readonly HeldInPart[];
+      /** LINES-FOLLOW-1: its lines whose item is not chosen, by name. */
+      readonly withoutItem?: readonly string[];
       readonly purposes?: OrderPurposes;
       /** WAITING-STOCK-1: held from what this arrival brought. */
       readonly given?: ArrivalGiven;
@@ -7123,6 +7126,16 @@ export const renderHeldInPart = (
         .join('')}</section>`
     : '';
 
+/** LINES-FOLLOW-1: the lines nobody holds, takes or bills anything for yet. */
+export const renderWithoutItem = (
+  lines: readonly string[] | undefined,
+): string =>
+  lines?.length
+    ? `<section class="panel" data-lines-without-item><h2>${lines.length === 1 ? '1 line has' : `${String(lines.length)} lines have`} no item yet</h2>${lines
+        .map((line) => `<p>${escapeHtml(withoutItemSentence(line))}</p>`)
+        .join('')}</section>`
+    : '';
+
 /** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
  * from its day the press that reviews it. */
 function renderJournalReversal(context: SurfaceComponentContext): string {
@@ -7943,6 +7956,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderReturnCredit(context) +
         renderSupply(context) +
         renderHeldInPart(context.data.heldInPart) +
+        renderWithoutItem(context.data.withoutItem) +
         renderHasNow(context) +
         renderPurposes(context) +
         renderTaxReasons(context) +

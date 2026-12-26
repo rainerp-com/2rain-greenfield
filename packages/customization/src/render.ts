@@ -1,3 +1,5 @@
+import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
+import { ownLinesSentence } from './own-lines-words.js';
 import { resultMarkSentences } from './result-mark-words.js';
 import {
   printsLinkedRecords,
@@ -412,6 +414,7 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly operationRoleNarrowings?: readonly {
     readonly operationId: string;
     readonly roleKey: string;
+    readonly own?: true | undefined;
   }[];
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
@@ -2449,7 +2452,8 @@ export function renderReleaseDiff(input: {
       from.operationRoleNarrowings?.some(
         (before) =>
           before.operationId === entry.operationId &&
-          before.roleKey === entry.roleKey,
+          before.roleKey === entry.roleKey &&
+          before.own === entry.own,
       )
     )
       continue;
@@ -2460,7 +2464,12 @@ export function renderReleaseDiff(input: {
       action?.label ??
       entry.operationId.split(':operation.').at(-1)!.replaceAll('_', ' ');
     lines.push(
-      `Role "${entry.roleKey}" can no longer grant access to "${String(label)}".`,
+      entry.own
+        ? ownLinesSentence(
+            entry.roleKey,
+            entityLabel(to, linesEditedBy(to, entry.operationId) ?? ''),
+          )
+        : `Role "${entry.roleKey}" can no longer grant access to "${String(label)}".`,
     );
   }
   for (const entry of from.operationRoleNarrowings ?? []) {
@@ -2468,7 +2477,8 @@ export function renderReleaseDiff(input: {
       to.operationRoleNarrowings?.some(
         (after) =>
           after.operationId === entry.operationId &&
-          after.roleKey === entry.roleKey,
+          after.roleKey === entry.roleKey &&
+          after.own === entry.own,
       )
     )
       continue;
@@ -2479,7 +2489,9 @@ export function renderReleaseDiff(input: {
       action?.label ??
       entry.operationId.split(':operation.').at(-1)!.replaceAll('_', ' ');
     lines.push(
-      `Restores the usual policy for "${String(label)}" under role "${entry.roleKey}".`,
+      entry.own
+        ? `Role "${entry.roleKey}" changes and removes the ${entityLabel(from, linesEditedBy(from, entry.operationId) ?? '')} of everybody again, as far as its rights go.`
+        : `Restores the usual policy for "${String(label)}" under role "${entry.roleKey}".`,
     );
   }
 

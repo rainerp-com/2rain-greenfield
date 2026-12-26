@@ -15,11 +15,21 @@ type Entity = StorageTargetPayloadV1['entities'][number];
 type Values = Readonly<Record<string, ImmutableJsonValue>>;
 type Refuse = (code: string, message: string) => Error;
 /** Decided on `client`: the write it belongs to holds the person's session. */
-export type QuantityGrant = (
-  client: PoolClient,
-  queryId: string,
-  company: string,
-) => Promise<boolean>;
+export interface QuantityGrant {
+  (client: PoolClient, queryId: string, company: string): Promise<boolean>;
+  /** LINES-FOLLOW-1: false where every role that gives this person the action
+   * is held to its own lines and another person made this one. */
+  readonly mayTouchLine: (
+    client: PoolClient,
+    operation: {
+      readonly operationId: string;
+      readonly permissionId: string;
+      readonly ownRoleKeys: readonly string[];
+    },
+    line: { readonly entityId: string; readonly recordId: string },
+    company: string | null,
+  ) => Promise<boolean>;
+}
 interface Context {
   client: PoolClient;
   storage: StorageTargetPayloadV1;

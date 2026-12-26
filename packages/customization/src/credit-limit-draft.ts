@@ -224,6 +224,7 @@ function rolesWith(source: unknown, move: Json): string[] {
             role.applicationPermissions.includes(right))) &&
         !rows(source, 'operationRoleNarrowings').some(
           (one) =>
+            one.own !== true &&
             one.operationId === operation?.operationId &&
             one.roleKey === role.roleKey,
         ),

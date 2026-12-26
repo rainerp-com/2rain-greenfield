@@ -110,6 +110,10 @@ export function billStopSentences(
   ];
 }
 
+/** LINES-FOLLOW-1: the lines no bill takes, and what they wait for. */
+export const chooseItems = (lines: readonly string[]): string =>
+  `${lines.join(' and ')}: choose ${lines.length === 1 ? 'its item' : 'their items'} first, no bill takes ${lines.length === 1 ? 'it' : 'them'} before.`;
+
 /**
  * Before a person confirms a move: everything it makes impossible to bill.
  * What no button has billed yet, when the move ends their billing for good;
@@ -157,7 +161,8 @@ export async function moveBillStopWarning(
     const name = `“${button.label}”`;
     const limit = issueStagesOf(button);
     said.push(
-      `${open.status === 'open' ? `Not billed yet: ${open.amount} before tax. ` : ''}` +
+      `${open.status === 'open' && open.amount !== null ? `Not billed yet: ${open.amount} before tax. ` : ''}` +
+        `${open.status === 'open' && open.unchosen ? `${chooseItems(open.unchosen)} ` : ''}` +
         `After this ${name} bills nothing more for this record${time ? ', time clocked on it included' : ''}. ` +
         (here
           ? ''

@@ -22,5 +22,15 @@ Branch `packet/LINES-FOLLOW-1` from `packet/BATCH-276` `0b441ccf4`. Critical: st
 ## Locks (ADR-0094 point 9)
 Stock keys of every item and place the press touches, in one sorted call; then the records in one ID order (slip, record, line); then items. A line write takes its stock before its record already.
 
+## Answers to the design read (`origin/claude/review-LINES-FOLLOW-1`, on `e2b38dfd7`) and the orchestrator's rulings
+- **B1** With `held`, "does this record hold?" is asked once by the wider question (its stage, or a live hold a move placed, no decline waiting) and serves the press and the plan of stock keys. An item changed from A to B holds B as far as it is free.
+- **B2** `putBack` asks for part returns and for `held` (refused in words in Customize). The press answers "Send them again?" with yes itself. Goods that left on a closed day, or books closed today: refused, nothing written.
+- **B3** A line is not lowered below what any issued invoice bills of it, whatever billed it; the sentence names the invoice to who may open it and says "Credit it first". Asked again under the locks.
+- **B4** All stock keys, then line, slips, record and every waiting record in one ID order, read again against the digest, one plan of the entries, post, then the line.
+- **B5** Choosing the item asks what an edit asks (a slip waits, a hold, an invoice, parts out), only on the page, bound to the revision; its stock key is in the first sorted call.
+- **B6** A line without its item is left out by both bill buttons and named; the record's page and "Ready to bill" name it in the same words.
+- **B7** One declaration on the action that edits the lines; compile works out every action that touches one, so no part can be left out. Judged in the write, in the record's company. No creating change document: not his. Never in `excludedRoleKeys`.
+- **Forgotten** Direct deliveries keep today's sentence. Damaged goods are on hand, not free. A line lowered by a change of its record keeps today's refusal. One yes sent twice brings back once. The newest hold is lowered first, then the next.
+
 ## Neighbours
 LINES-MOVE-1 moves a hold with a line to another record: it reads the same rows, and `help` never crosses records. PICK-LIST-1 reads what is held for a line and needs no change. KIND-COUNT-1 restates `staff_member_closed_part` and the reservation check: one last text at the join.

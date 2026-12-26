@@ -1,9 +1,10 @@
 {
   "packet": "LINES-FOLLOW-1",
   "rationale": {
-    "unobserved": "LINES-FOLLOW-1 lets an owner say what a line that changes does to the stock held for it and taken for it (`operations[].lineStock.host.linesFollow`). No first-party sample declares it, and its absence is every published design: then a hold a move placed is released first and a line keeps asking for what is out. test/unit/lines-follow.test.ts covers the choice, its refusals and its sentences; lines-follow, lines-follow-back and lines-follow-clicks run it on PostgreSQL."
+    "unobserved": "LINES-FOLLOW-1 lets an owner say what a line that changes does to the stock held for it and taken for it (`operations[].lineStock.host.linesFollow`), and whether a line may stand without its item until a person chooses it (`itemLater`). No first-party sample declares it, and its absence is every published design: then a hold a move placed is released first and a line keeps asking for what is out. test/unit/lines-follow.test.ts covers the choice, its refusals and its sentences; lines-follow, lines-follow-back and lines-follow-clicks run it on PostgreSQL."
   },
   "obligationKinds": [
-    "authoredLanguage:$.operations[].lineStock.host.linesFollow.$presence"
+    "authoredLanguage:$.operations[].lineStock.host.linesFollow.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.itemLater.$presence"
   ]
 }

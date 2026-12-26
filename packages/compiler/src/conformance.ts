@@ -1,4 +1,4 @@
-import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
+import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { stockPlaceRelations } from '../../canonical-model/src/link-set.js';
 import {
@@ -2625,6 +2625,7 @@ export function validateModuleConformance(
       // 26 December 2026) lifts A9 for one link: what the parts of a line
       // are for, set by the action its "Lines take stock" names. The writer
       // holds the header for that one, and only its own page carries it.
+      // LINES-FOLLOW-1: and for the item of a line that may be chosen later.
       const relation = packageRevision.relations.find(
         (candidate) => candidate.relationId === effect.relationId,
       );
@@ -2633,8 +2634,8 @@ export function validateModuleConformance(
           candidate.ownership === 'parentScopedChild' &&
           candidate.sourceEntity.targetId === effect.entity.targetId,
       );
-      const setsWhatALineIsFor =
-        lineCostSetters(packageRevision).get(operation.operationId) ===
+      const setsALineLink =
+        lineLinkSetters(packageRevision).get(operation.operationId) ===
         effect.relationId;
       if (
         operation.tier !== 'o0' ||
@@ -2647,7 +2648,7 @@ export function validateModuleConformance(
           !stockPlaceRelations(packageRevision).has(relation.relationId)) ||
         relation.ownership !== 'reference' ||
         relation.sourceEntity.targetId !== effect.entity.targetId ||
-        (sourceIsLine && !setsWhatALineIsFor)
+        (sourceIsLine && !setsALineLink)
       )
         diagnostics.push(
           compilerDiagnostic(

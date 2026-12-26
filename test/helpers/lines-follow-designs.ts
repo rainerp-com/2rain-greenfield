@@ -8,6 +8,7 @@ import {
   entity,
   JOB,
   type Json,
+  ns,
   orderingChange,
   relation,
   withoutOrderingFor,
@@ -110,10 +111,63 @@ export function withoutFollowing({
   return ordered ? changed(made, orderingChange(made)) : made;
 }
 
-export const withFollowing = (
-  more: Parameters<typeof withoutFollowing>[0] = {},
-): Json =>
+export const itemLaterChange = (record: string) => ({
+  kind: 'extendLifecycle',
+  entity: entity(record),
+  states: [],
+  transitions: [],
+  stock: { lines: relation(`${record}_lines_parent`), itemLater: true },
+});
+
+/** A stage for planning, reached from the start with nothing held and from Open
+ * with the hold still on: whether such a record holds is told by its own hold
+ * and not by its stage. */
+export const secondWay = (record: string) => ({
+  kind: 'extendLifecycle',
+  entity: entity(record),
+  states: [{ label: 'Planned' }],
+  transitions: [
+    { label: 'Plan', from: 'Draft', to: 'Planned' },
+    { label: 'Back to plan', from: 'Open', to: 'Planned' },
+    { label: 'Start', from: 'Planned', to: 'Open' },
+  ],
+  stock: {
+    lines: relation(`${record}_lines_parent`),
+    moves: [
+      { action: 'Plan', does: 'leaves' },
+      { action: 'Back to plan', does: 'leaves' },
+      { action: 'Start', does: 'holds' },
+    ],
+  },
+  editableIn: ['Open', 'Planned'],
+});
+
+export const withFollowing = ({
+  itemLater = false,
+  twoWays = [],
+  ...more
+}: Parameters<typeof withoutFollowing>[0] & {
+  itemLater?: boolean;
+  twoWays?: readonly string[];
+} = {}): Json =>
+  TRADES.reduce<Json>((design, record) => {
+    const follows = changed(design, followChange(record, ALL));
+    const later = itemLater
+      ? changed(follows, itemLaterChange(record))
+      : follows;
+    return twoWays.includes(record) ? changed(later, secondWay(record)) : later;
+  }, withoutFollowing(more));
+
+/** The key of the role that is held to the lines it made (LINES-FOLLOW-1). */
+export const HELPER = 'helper';
+export const ownLinesChange = (record: string) => ({
+  kind: 'narrowPermission',
+  target: { kind: 'operation', id: `${ns}operation.${record}_lines_update` },
+  roleKey: HELPER,
+  own: true,
+});
+export const withOwnLines = (design: Json): Json =>
   TRADES.reduce<Json>(
-    (design, record) => changed(design, followChange(record, ALL)),
-    withoutFollowing(more),
+    (made, record) => changed(made, ownLinesChange(record)),
+    design,
   );

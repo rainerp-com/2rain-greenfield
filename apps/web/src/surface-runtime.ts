@@ -176,6 +176,7 @@ import { declaresStepDeadlines } from '../../../packages/canonical-model/src/ste
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
+  chooseItems,
   billedSharesTold,
   moveBillStopWarning,
   stoppedSources,
@@ -3370,23 +3371,28 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [heldInPart, supply, purposes, given] = await Promise.all([
-            gateways.orderedFor
-              .heldInPart(view, compositionScope, page)
-              .catch(() => []),
-            gateways.orderedFor
-              .forRecord(view, compositionScope, page)
-              .catch(() => null),
-            gateways.orderedFor
-              .forOrder(view, compositionScope, page)
-              .catch(() => null),
-            gateways.orderedFor
-              .forArrival?.(view, compositionScope, page)
-              .catch(() => null),
-          ]);
+          const [heldInPart, withoutItem, supply, purposes, given] =
+            await Promise.all([
+              gateways.orderedFor
+                .heldInPart(view, compositionScope, page)
+                .catch(() => []),
+              gateways.orderedFor
+                .withoutItem?.(view, compositionScope, page)
+                .catch(() => []),
+              gateways.orderedFor
+                .forRecord(view, compositionScope, page)
+                .catch(() => null),
+              gateways.orderedFor
+                .forOrder(view, compositionScope, page)
+                .catch(() => null),
+              gateways.orderedFor
+                .forArrival?.(view, compositionScope, page)
+                .catch(() => null),
+            ]);
           data = {
             ...data,
             ...(heldInPart.length && { heldInPart }),
+            ...(withoutItem?.length && { withoutItem }),
             ...(supply && {
               supply: await supplyForPerson(
                 view,
@@ -7245,23 +7251,33 @@ export function renderReadyLines(
   const part = ({ label: button, read }: ReadyPart, index: number) => {
     if (read.status === 'withheld')
       return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
-    const rows = read.rows.map(({ record, customer, since, amount }) => {
-      return `<tr>${[
-        readyCell(
-          heads[0]!,
-          `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
-        ),
-        readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
-        readyCell(
-          heads[2]!,
-          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
-        ),
-        readyCell(
-          heads[3]!,
-          escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
-        ),
-      ].join('')}</tr>`;
-    });
+    const rows = read.rows.map(
+      ({ record, customer, since, amount, unchosen }) => {
+        return `<tr>${[
+          readyCell(
+            heads[0]!,
+            `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
+          ),
+          readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
+          readyCell(
+            heads[2]!,
+            [
+              ...(amount === null
+                ? []
+                : [amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))]),
+              // LINES-FOLLOW-1: why some of it cannot be billed yet.
+              ...(unchosen ? [chooseItems(unchosen)] : []),
+            ]
+              .map(escapeHtml)
+              .join('<br>'),
+          ),
+          readyCell(
+            heads[3]!,
+            escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
+          ),
+        ].join('')}</tr>`;
+      },
+    );
     const looked = rows.length
       ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
       : `${

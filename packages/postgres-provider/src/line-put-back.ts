@@ -38,6 +38,7 @@ import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
 import { planJournalEntries } from './entry-plan.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import { fulfillmentQuantity } from './fulfillment.js';
+import { itemLaterOf } from './line-item-later.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -88,6 +89,8 @@ export interface LineWrite {
   readonly entityId: string;
   readonly recordId: string;
   readonly patch: Readonly<Record<string, unknown>>;
+  /** The link this write sets, when it sets one. */
+  readonly link?: string | undefined;
 }
 const asksOf = (
   { host }: LineStockBinding,
@@ -117,13 +120,22 @@ export async function lineBelowBilled(
   write: LineWrite,
   reader: InvoiceReader,
 ): Promise<string | null> {
+  const catalog = view.projections.operation.payload;
+  // The item of a line that is billed stays, whoever changes it.
+  const item =
+    write.effectKind === 'setRelationEffect' &&
+    itemLaterOf(catalog, write.entityId)?.item === write.link;
   if (
+    !item &&
     write.effectKind !== 'updateRecordEffect' &&
     write.effectKind !== 'archiveRecordEffect'
   )
     return null;
-  const catalog = view.projections.operation.payload;
-  const found = following(catalog, write.entityId);
+  const found = item
+    ? frozenLineStockBindings(catalog).find(
+        ({ binding: { host } }) => host.lineEntity === write.entityId,
+      )
+    : following(catalog, write.entityId);
   if (!found) return null;
   const { binding } = found;
   const company = await reader.company();
@@ -138,8 +150,9 @@ export async function lineBelowBilled(
   const asks = asksOf(binding, write, line?.quantity ?? null);
   if (
     !line ||
-    asks === null ||
-    decimalUnits(asks) >= decimalUnits(line.quantity ?? '0')
+    (!item &&
+      (asks === null ||
+        decimalUnits(asks) >= decimalUnits(line.quantity ?? '0')))
   )
     return null;
   const { rows } = await client.query<{ id: string; issued: boolean }>(
@@ -163,8 +176,8 @@ export async function lineBelowBilled(
     ),
   );
   const taken = claims.reduce((sum, c) => sum + decimalUnits(c.quantity), 0n);
-  if (claims.length === issued.length && taken <= decimalUnits(asks))
-    return null;
+  const stays = item || asks === null ? 0n : decimalUnits(asks);
+  if (claims.length === issued.length && taken <= stays) return null;
   const named = await invoiceNamed(
     client,
     target,
@@ -183,9 +196,11 @@ export async function lineBelowBilled(
   } ${claims.length === issued.length && taken !== decimalUnits('1') ? 'are' : 'is'} billed on ${
     named?.join(' and ') ?? 'an issued invoice'
   }, so it cannot be ${
-    write.effectKind === 'archiveRecordEffect'
-      ? 'removed'
-      : `lowered to ${unitsDecimal(decimalUnits(asks))}`
+    item
+      ? 'given another item'
+      : write.effectKind === 'archiveRecordEffect'
+        ? 'removed'
+        : `lowered to ${unitsDecimal(stays)}`
   }. Credit it first.`;
 }
 

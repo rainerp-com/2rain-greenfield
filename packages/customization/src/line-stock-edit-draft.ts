@@ -86,6 +86,9 @@ export interface LineStockEditTarget {
   /** LINES-FOLLOW-1: what is chosen now, and what can be chosen. */
   readonly follow: LinesFollowChoice;
   readonly mayFollow: LinesFollowChoice;
+  /** LINES-FOLLOW-1: a line may stand without its item: the field its words
+   * are in, once chosen; null while every line names one. */
+  readonly itemLater: string | null;
   /** The names allowed before the approval today, by label. */
   readonly beforeApproval: {
     readonly take: readonly string[];
@@ -215,6 +218,13 @@ export function lineStockEditTargets(source: unknown): LineStockEditTarget[] {
         ),
         help: place.length > 0,
       },
+      itemLater: isObject(host.itemLater)
+        ? String(
+            rows(source, 'fields').find(
+              (f) => f.fieldId === (host.itemLater as Row).words,
+            )?.label,
+          )
+        : null,
       beforeApproval: {
         take: ((stored.takeStates as string[] | undefined) ?? []).map((s) =>
           stateLabel(s),
@@ -262,6 +272,8 @@ export interface LineStockEditChoice {
   /** LINES-FOLLOW-1: the three ticks, and as shown. */
   readonly linesFollow?: LinesFollowChoice;
   readonly shownLinesFollow?: LinesFollowChoice;
+  /** LINES-FOLLOW-1: ticked now; said once and not taken back. */
+  readonly itemLater?: boolean;
   readonly shownBeforeApproval?: {
     readonly take: readonly string[];
     readonly hold: readonly string[];
@@ -385,12 +397,14 @@ export function draftLineStockEdit(
       throw stale('what happens when a line is changed');
     linesFollow = choice.linesFollow;
   }
+  const itemLater = choice.itemLater === true && target.itemLater === null;
   if (
     !moves.length &&
     !takeIn &&
     !before &&
     waitsFrom === undefined &&
-    !linesFollow
+    !linesFollow &&
+    !itemLater
   )
     throw new Error(
       'Change what a move does to held stock, or the steps where Take works.',
@@ -407,6 +421,7 @@ export function draftLineStockEdit(
       ...(before && { beforeApproval: before }),
       ...(waitsFrom !== undefined && { waitsFrom }),
       ...(linesFollow && { linesFollow }),
+      ...(itemLater && { itemLater: true as const }),
     },
   };
 }
@@ -462,6 +477,10 @@ export function linesFollowSentences(
     was[key] === now[key] ? [] : [words[key][now[key] ? 0 : 1]],
   );
 }
+
+/** LINES-FOLLOW-1: a line without its item, for the approver. */
+export const itemLaterSentence = (label: string, words?: string): string =>
+  `A line of ${label} may be written in words alone${words ? ` (“${words}”)` : ''}, and its item chosen later on the same line. Until then nothing is held or taken for it, it has no cost, and no bill takes it: the page and the bill button name it. Whoever may edit the line chooses the item on its page, under the same refusals as any edit of it; the assistant, links and automatic steps cannot. This is not taken back, and no permission is added.`;
 
 /** Review L3: the take steps, before and after; none means every step. */
 function takeSentence(was: readonly string[], now: readonly string[]): string {
@@ -524,6 +543,7 @@ export function lineStockEditSentences(
     lines.push(
       ...linesFollowSentences(target.label, target.follow, stock.linesFollow),
     );
+  if (stock.itemLater) lines.push(itemLaterSentence(target.label));
   const holdsNow = target.moves.filter((m) => m.does === 'holds');
   const holding = (stock.moves ?? [])
     .filter((m) => m.does === 'holds')
@@ -573,6 +593,8 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
       was.follow,
       target.follow,
     );
+    if (target.itemLater !== null && was.itemLater === null)
+      follows.push(itemLaterSentence(target.label, target.itemLater));
     if (
       !moves.length &&
       !takeChanged &&

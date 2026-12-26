@@ -326,6 +326,8 @@ interface RegisteredOperationDefinitionBase {
   readonly importProvisional?: readonly (readonly string[])[];
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
+  /** LINES-FOLLOW-1: the roles that act only on a line they made. */
+  readonly ownRoleKeys?: readonly string[];
   readonly infrastructure?: {
     readonly archiveRepresentation: 'nullableArchivedAt';
     readonly optimisticRevision: 'compareAndIncrement';
@@ -8525,6 +8527,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
+      ...(Object.hasOwn(value, 'ownRoleKeys') ? ['ownRoleKeys'] : []),
     ],
     invalid,
   );
@@ -8623,19 +8626,21 @@ export function assertPinnedOperationDefinition(
       value.label.length > 240)
   )
     throw invalid('pinned operation label must be a bounded non-blank string');
+  const badRoles = (keys: unknown) =>
+    !Array.isArray(keys) ||
+    keys.length === 0 ||
+    keys.length > 128 ||
+    new Set(keys).size !== keys.length ||
+    keys.some(
+      (key) =>
+        typeof key !== 'string' ||
+        key.length === 0 ||
+        key.length > 128 ||
+        key.trim().length === 0,
+    );
   if (
-    hasExcludedRoles &&
-    (!Array.isArray(value.excludedRoleKeys) ||
-      value.excludedRoleKeys.length === 0 ||
-      value.excludedRoleKeys.length > 128 ||
-      new Set(value.excludedRoleKeys).size !== value.excludedRoleKeys.length ||
-      value.excludedRoleKeys.some(
-        (key) =>
-          typeof key !== 'string' ||
-          key.length === 0 ||
-          key.length > 128 ||
-          key.trim().length === 0,
-      ))
+    (hasExcludedRoles && badRoles(value.excludedRoleKeys)) ||
+    (Object.hasOwn(value, 'ownRoleKeys') && badRoles(value.ownRoleKeys))
   )
     throw invalid(
       'pinned operation role restrictions must be distinct role keys',

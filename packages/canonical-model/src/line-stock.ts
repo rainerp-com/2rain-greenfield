@@ -252,6 +252,12 @@ export const LineStockBinding = z.strictObject({
       .refine((said) => Object.values(said).includes(true))
       .optional(),
     /**
+     * LINES-FOLLOW-1: a line may be written without its item, in the words of
+     * the field `words`; until a person chooses the item with `setBy` it has
+     * no stock, no cost and is on no bill.
+     */
+    itemLater: z.strictObject({ setBy: id, words: id }).optional(),
+    /**
      * MADE-PLAN-1: the stages in which the record counts as opened. The move
      * into one keeps what its lines were planned to cost then (migration
      * 0315); `state` is the record's own stage field.
@@ -1093,7 +1099,8 @@ export function hasLinesFollow(value: unknown): boolean {
     ({ lineStock }) =>
       record(lineStock) &&
       record(lineStock.host) &&
-      Object.hasOwn(lineStock.host, 'linesFollow'),
+      (Object.hasOwn(lineStock.host, 'linesFollow') ||
+        Object.hasOwn(lineStock.host, 'itemLater')),
   );
 }
 
@@ -1148,6 +1155,23 @@ export function lineCostSetters(value: unknown): ReadonlyMap<string, string> {
     }),
   );
 }
+/** LINES-FOLLOW-1: the actions that choose the item of a saved line, by the
+ * link they change. */
+export function lineItemSetters(value: unknown): ReadonlyMap<string, string> {
+  return new Map(
+    rows(value, 'operations').flatMap(({ lineStock }) => {
+      const host = record(lineStock) && lineStock.host;
+      const later = record(host) && host.itemLater;
+      return record(later) && typeof later.setBy === 'string'
+        ? [[later.setBy, String((host as Row).item)] as const]
+        : [];
+    }),
+  );
+}
+/** The links of a line that one action of its own changes on a saved line
+ * (LINK-SET-LATER, A9: lifted for these only). */
+export const lineLinkSetters = (value: unknown): ReadonlyMap<string, string> =>
+  new Map([...lineCostSetters(value), ...lineItemSetters(value)]);
 export function hasLineCostFor(value: unknown): boolean {
   return rows(value, 'operations').some(
     ({ lineStock }) =>
@@ -2004,6 +2028,25 @@ export function lineStockDeclarationProblem(
       )
         return fail('lineStock.costPlan');
     }
+    // An action of a line's own changes one link of it and asks for no other
+    // right than the lines' own edit.
+    const setsAsEdit = (setBy: string, names: string) => {
+      const of = (kind: string) => (o: Row) => {
+        const effect = o.effect as Row | undefined;
+        return (
+          effect?.kind === kind && target(effect.entity) === b.host.lineEntity
+        );
+      };
+      const setter = operations.find((o) => o.operationId === setBy);
+      const edit = operations.find(of('updateRecordEffect'));
+      return (
+        setter !== undefined &&
+        edit !== undefined &&
+        of('setRelationEffect')(setter) &&
+        (setter.effect as Row).relationId === names &&
+        target(setter.permission) === target(edit.permission)
+      );
+    };
     // PARTS-BY-SECTION-1: the line names a record of its own company that
     // belongs to this record, or to the one this record belongs to.
     if (b.host.costFor !== undefined) {
@@ -2023,25 +2066,21 @@ export function lineStockDeclarationProblem(
         (above !== undefined && !link(above, b.host.entity, shared))
       )
         return fail('lineStock.costFor');
-      // The action changes this link of these lines and asks for no other
-      // right than the lines' own edit.
-      const of = (kind: string) => (o: Row) => {
-        const effect = o.effect as Row | undefined;
-        return (
-          effect?.kind === kind && target(effect.entity) === b.host.lineEntity
-        );
-      };
-      const setter = operations.find((o) => o.operationId === setBy);
-      const edit = operations.find(of('updateRecordEffect'));
-      if (
-        setBy !== undefined &&
-        (!setter ||
-          !edit ||
-          !of('setRelationEffect')(setter) ||
-          (setter.effect as Row).relationId !== names ||
-          target(setter.permission) !== target(edit.permission))
-      )
+      if (setBy !== undefined && !setsAsEdit(setBy, names))
         return fail('lineStock.costFor');
+    }
+    // LINES-FOLLOW-1: an item can be chosen later only where a line may stand
+    // without one, and then by words a person reads.
+    if (b.host.itemLater !== undefined) {
+      const { setBy, words } = b.host.itemLater;
+      const says = rows(revision, 'fields').find((f) => f.fieldId === words);
+      if (
+        relation(b.host.item)?.required === true ||
+        !setsAsEdit(setBy, b.host.item) ||
+        target(says?.entity) !== b.host.lineEntity ||
+        (says?.fieldType as Row | undefined)?.kind !== 'textFieldType'
+      )
+        return fail('lineStock.itemLater');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.

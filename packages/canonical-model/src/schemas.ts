@@ -3662,6 +3662,9 @@ export const OperationRoleNarrowingSchema = z.strictObject({
     message: 'Customize approval, activation and rollback cannot be restricted',
   }),
   roleKey: OperationRoleKeySchema,
+  /** LINES-FOLLOW-1: on the action that edits lines: the role keeps it, for
+   * the lines it made itself (`own-lines.ts`). */
+  own: z.literal(true).optional(),
 });
 export type OperationRoleNarrowing = z.infer<
   typeof OperationRoleNarrowingSchema

@@ -148,7 +148,13 @@ export const listOr = (names: readonly string[]): string =>
 /** What a button has not drafted yet, as one person may read it. */
 export type UnbilledLines =
   | { readonly status: 'none' }
-  | { readonly status: 'open'; readonly amount: string }
+  | {
+      readonly status: 'open';
+      /** Null: nothing but lines that cannot be billed yet. */
+      readonly amount: string | null;
+      /** LINES-FOLLOW-1: lines no bill takes before their item is chosen. */
+      readonly unchosen?: readonly string[];
+    }
   | { readonly status: 'withheld' };
 
 /**

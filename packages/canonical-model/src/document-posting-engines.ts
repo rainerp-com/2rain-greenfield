@@ -1,3 +1,4 @@
+import { hasOwnLines } from './own-lines.js';
 import { waitsThroughLines } from './record-fact.js';
 import {
   declaresLinkedRecordFacts,
@@ -503,7 +504,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_DIRECT_OPERATION_READER);
   if (hasLineStockWaits(revision))
     declared.push(LINE_STOCK_WAITS_OPERATION_READER);
-  if (hasLinesFollow(revision)) declared.push(LINES_FOLLOW_OPERATION_READER);
+  if (hasLinesFollow(revision) || hasOwnLines(revision))
+    declared.push(LINES_FOLLOW_OPERATION_READER);
   if (hasCostPlan(revision)) declared.push(COST_PLAN_OPERATION_READER);
   if (hasLineCostFor(revision) || waitsThroughLines(revision))
     declared.push(LINE_COST_OPERATION_READER);

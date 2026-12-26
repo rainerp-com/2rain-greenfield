@@ -581,7 +581,7 @@ function bind(pkg: Pkg, fill: LineFill) {
     reads,
   });
   const exclusions = pkg.operationRoleNarrowings
-    ?.filter((n) => n.operationId === update.operationId)
+    ?.filter((n) => n.operationId === update.operationId && !n.own)
     .map((n) => n.roleKey);
   return {
     operationId: fill.id,

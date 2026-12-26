@@ -65,7 +65,7 @@ import {
   linesWait,
 } from './line-stock-hold.js';
 import { stillToPayOf } from './ordered-for-amount.js';
-import { heldInPart } from './held-in-part.js';
+import { heldInPart, namesWithoutItem } from './held-in-part.js';
 import {
   cameOnOrderLineSql,
   lineStockMachines,
@@ -494,6 +494,21 @@ export function orderedForRead(
       record: RecordKey,
     ): Promise<readonly HeldInPart[]> =>
       heldInPart(
+        pool,
+        () => storageOf(pool, view),
+        (queryIds) => mayRead(view, company, queryIds),
+        view,
+        company,
+        record,
+      ),
+
+    /** LINES-FOLLOW-1: its lines in words alone, whose item is not chosen. */
+    withoutItem: (
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly string[]> =>
+      namesWithoutItem(
         pool,
         () => storageOf(pool, view),
         (queryIds) => mayRead(view, company, queryIds),

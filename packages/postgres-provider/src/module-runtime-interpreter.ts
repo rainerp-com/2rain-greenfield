@@ -1,3 +1,4 @@
+import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import {
   madeLinks,
   madeTotal,
@@ -76,7 +77,12 @@ import {
   type TimeOffRow,
   type WorkRow,
 } from './work-plan-read.js';
-import { standingAuthorityOf } from '@north-star/runtime';
+import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
+import {
+  companyRoleKey,
+  ROLE_READS_POLICY_INPUT_KIND,
+} from '../../canonical-model/src/role-reads.js';
+import { everyHeldRoleKept } from '../../runtime/src/role-reads.js';
 import {
   bookedDateRefusal,
   givesABookingItsHours,
@@ -631,6 +637,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type {
   CurrentPolicyGateway,
+  CurrentPolicyDecision,
   ImmutableJsonValue,
   LegalEntityReadScope,
 } from '../../runtime/src/request-runtime-view.js';
@@ -2200,8 +2207,64 @@ export class PostgresModuleRuntimeInterpreter
         return false;
       }
     };
-    return (client, queryId, company) =>
-      this.#decideOnWrite(client, context, () => decide(queryId, company));
+    const mayTouchLine: QuantityGrant['mayTouchLine'] = (
+      client,
+      operation,
+      line,
+      company,
+    ) =>
+      this.#decideOnWrite(client, context, async () => {
+        // Not known which roles give it: held to its own lines.
+        const groups =
+          this.#validationReadPolicy &&
+          (
+            await authorizeCurrentPolicy(
+              await this.#validationReadPolicy(view.release.releaseId),
+              view,
+              operation.permissionId,
+              Object.freeze({
+                arguments: Object.freeze({}),
+                kind: ROLE_READS_POLICY_INPUT_KIND,
+                operationId: operation.operationId,
+                requestId: view.requestId,
+                schemaVersion: QUERY_POLICY_INPUT_VERSION,
+              }),
+            )
+          ).heldRoleGroups;
+        const own = new Set(operation.ownRoleKeys.map(companyRoleKey));
+        if (
+          groups &&
+          !everyHeldRoleKept(groups, company ? [company] : [], (role) =>
+            own.has(role),
+          )
+        )
+          return true;
+        // Whoever acts for a person is that person here, on both sides. Only
+        // the write that made the line says who made it: a line made together
+        // with its record has none, and is nobody's own.
+        const { rowCount } = await client.query(
+          `SELECT FROM platform.trust_business_change_documents d
+            WHERE d.tenant_id = $1 AND d.environment_id = $2
+              AND d.record_type = $3 AND d.record_id = $4 AND d.revision = 1
+              AND d.invocation_outcome = 'SUCCEEDED'
+              AND coalesce(d.initiating_human_id, d.execution_principal_id) = $5`,
+          [
+            context.tenantId,
+            context.environmentId,
+            line.entityId,
+            line.recordId.toLowerCase(),
+            agentDelegationOf(context)?.humanId ??
+              standingAuthorityOf(context)?.holderId ??
+              context.principalId,
+          ],
+        );
+        return rowCount !== 0;
+      });
+    return Object.assign(
+      (client: PoolClient, queryId: string, company: string) =>
+        this.#decideOnWrite(client, context, () => decide(queryId, company)),
+      { mayTouchLine },
+    );
   }
 
   async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
@@ -5484,7 +5547,10 @@ export class PostgresModuleRuntimeInterpreter
             effectKind: request.definition.effect.kind,
             entityId: request.definition.effect.entity.targetId,
             recordId,
-            relations,
+            // LINES-FOLLOW-1: the item this write chooses is held after it.
+            relations: link
+              ? { ...relations, [link.relationId]: link.target }
+              : relations,
           },
           ...steps
             .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
@@ -5951,6 +6017,16 @@ export class PostgresModuleRuntimeInterpreter
         },
         ...(chosen && { chosen }),
       };
+      // What a person may not change is not asked about either.
+      const { ownRoleKeys } = definition;
+      if (ownRoleKeys)
+        await requireOwnLine(
+          grant,
+          client,
+          { ...definition, ownRoleKeys },
+          { entityId: entity.entityId, recordId: input.recordId },
+          company,
+        );
       if (!open)
         return withModuleRuntimeRole(client, () =>
           readLinePutBack(client, storage, view, asked),
@@ -6286,8 +6362,15 @@ export class PostgresModuleRuntimeInterpreter
     // connection propagates under its own name and aborts the write (fail
     // closed); only a decision that says "no" becomes "not readable".
     const policy = await this.#validationReadPolicy(view.release.releaseId);
-    const current = (decision: { decision: string; policyVersion: string }) =>
-      decision.decision === 'ALLOW' &&
+    // LINES-FOLLOW-1: whoever may see an item's name puts it on a new line, so
+    // the name is enough to choose it for a line that is there.
+    const nameIsEnough = lineItemSetters(
+      view.projections.operation.payload,
+    ).has(request.definition.operationId);
+    const current = (decision: CurrentPolicyDecision) =>
+      (decision.decision === 'ALLOW' ||
+        (nameIsEnough &&
+          (decision.namesOnly === true || decision.sharedRecord === true))) &&
       decision.policyVersion === request.policyVersion;
     for (const definition of definitions) {
       if (!definition) return false;
@@ -10931,6 +11014,19 @@ async function readRecordCompany(
   return owner;
 }
 
+export const NOT_OWN_LINE = 'MODULE_NOT_OWN_LINE';
+async function requireOwnLine(
+  grant: QuantityGrant,
+  ...asked: Parameters<QuantityGrant['mayTouchLine']>
+): Promise<void> {
+  if (!(await grant.mayTouchLine(...asked)))
+    throw failure(
+      NOT_OWN_LINE,
+      'Another person made this line, and your role changes only the lines it made itself. Nothing was changed. Ask somebody who may change every line.',
+      asked[1].operationId,
+    );
+}
+
 /**
  * The shared mutation preparation: every field write of a record prepares
  * here before it is written (the press's create, update, move, set link,
@@ -10956,6 +11052,18 @@ async function prepareMutationOnClient(
   let kept: KeptAfter | null = null;
   let billed: KeptAfter | null = null;
   let dropped: BusinessFieldChangeInput | null = null;
+  // LINES-FOLLOW-1: a role held to its own lines, whichever door the write
+  // came through. What a change of the record works out again is not one.
+  const { ownRoleKeys } = request.definition;
+  if (ownRoleKeys && !verifying && input.rederived !== true)
+    await requireOwnLine(
+      grant,
+      client,
+      { ...request.definition, ownRoleKeys },
+      { entityId: entity.entityId, recordId: input.recordId },
+      input.editCompany ??
+        (await readRecordCompany(client, entity, input.recordId)),
+    );
   const prepared = await prepareMutationBody(
     grant,
     client,
@@ -11042,6 +11150,7 @@ async function prepareMutationOnClient(
         entityId: entity.entityId,
         recordId: prepared.input.recordId,
         patch: prepared.input.patch,
+        link: prepared.input.linkSet?.relationId,
       },
       {
         company: async () =>
@@ -15054,6 +15163,17 @@ export const LINK_SET_REFUSALS = Object.freeze({
     message:
       'A saved line goes to another record only from the page of its record, where a person reads what moves and says yes. Nothing was changed.',
   },
+  // LINES-FOLLOW-1: the item of a saved line.
+  lineItem: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'A person chooses the item of a saved line on the page of its record. Nothing was changed.',
+  },
+  lineItemEmpty: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'Choose an item for this line, or leave it as it is. Nothing was changed.',
+  },
   changed: {
     code: 'MODULE_LINK_SET_CHANGED',
     message:
@@ -15394,6 +15514,44 @@ async function requireLineMoveAgreed(
   if (!parent) return;
   const { linkSet, recordId, editCompany } = input;
   const { operationId } = request.definition;
+  const catalog = request.view.projections.operation.payload;
+  const asEdit = {
+    operationId,
+    effectKind: 'updateRecordEffect',
+    entityId: entity.entityId,
+    recordId,
+    relations: {},
+    company: () => Promise.resolve(editCompany!),
+  };
+  const refuse = (code: string, message: string) =>
+    failure(code, message, operationId);
+  // LINES-FOLLOW-1: the item of a line, chosen on the page of its record. It
+  // asks what an edit of the line asks: no slip waits, no hold stands in the
+  // way, and it is on no invoice.
+  if (lineItemSetters(catalog).get(operationId) === linkSet!.relationId) {
+    if (request.channel !== 'UI' || !editCompany)
+      throw linkSetRefusal('lineItem', linkSet!.relationId);
+    if (linkSet!.target === null)
+      throw linkSetRefusal('lineItemEmpty', linkSet!.relationId);
+    await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
+    await applyLineStockHold(
+      client,
+      storage,
+      catalog,
+      asEdit,
+      request.context,
+      refuse,
+    );
+    await requireNotInvoiced(
+      client,
+      storage,
+      request.view.projections.surface.payload,
+      catalog,
+      asEdit,
+      refuse,
+    );
+    return;
+  }
   const move = activeLineCostMove({
     entityId: entity.entityId,
     recordId,
@@ -15415,17 +15573,6 @@ async function requireLineMoveAgreed(
   );
   if (held.rowCount !== 1 || !(await move.agreed(client)))
     throw linkSetRefusal('changed', linkSet!.relationId);
-  const asEdit = {
-    operationId,
-    effectKind: 'updateRecordEffect',
-    entityId: entity.entityId,
-    recordId,
-    relations: {},
-    company: () => Promise.resolve(editCompany),
-  };
-  const refuse = (code: string, message: string) =>
-    failure(code, message, operationId);
-  const catalog = request.view.projections.operation.payload;
   await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
   await requireNotInvoiced(
     client,

@@ -215,6 +215,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'cancels',
       'waitsFrom',
       'linesFollow',
+      'itemLater',
       'asks',
       'right',
     ],

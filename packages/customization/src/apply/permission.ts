@@ -3,6 +3,7 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import { isNarrowableOperationId } from '@north-star/canonical-model';
+import { linesEditedBy } from '../../../canonical-model/src/own-lines.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
@@ -44,6 +45,12 @@ export function narrowPermission(
     else delete authored.operationRoleNarrowings;
     return null;
   }
+  // LINES-FOLLOW-1: said on the action that edits the lines, for all of them.
+  if (patch.own && linesEditedBy(authored, patch.target.id) === null)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'Choose lines of a record. A role is held to what it made itself only there.',
+    );
   if (exists)
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -51,7 +58,11 @@ export function narrowPermission(
     );
   authored.operationRoleNarrowings = [
     ...restrictions,
-    { operationId: patch.target.id, roleKey: patch.roleKey },
+    {
+      operationId: patch.target.id,
+      ...(patch.own && { own: true }),
+      roleKey: patch.roleKey,
+    },
   ];
   return null;
 }

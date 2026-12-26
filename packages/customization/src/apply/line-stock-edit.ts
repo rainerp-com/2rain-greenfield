@@ -52,12 +52,22 @@ import {
   reopenMoves,
   stockGateProblem,
 } from './line-stock.js';
+import { LINK_DEPENDENT_REGISTRY } from '../../../canonical-model/src/link-set-dependents.js';
+import { relationLabels } from '../relation-labels.js';
+import { lineMover } from './declare-cost-plan.js';
 import {
   MOVE_KIND_SENTENCES,
   derivedHold,
   releasesWithCancels,
 } from './move-meaning.js';
-import { type Json, type Outcome, list, refusal, slug } from './shared.js';
+import {
+  type Json,
+  type Outcome,
+  list,
+  push,
+  refusal,
+  slug,
+} from './shared.js';
 
 /** The `stock` part of an `extendLifecycle` member. */
 export interface LineStockEdit {
@@ -80,6 +90,7 @@ export interface LineStockEdit {
         readonly help: boolean;
       }
     | undefined;
+  readonly itemLater?: true | undefined;
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
@@ -135,6 +146,14 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
       `Parts of ${record} can go back with the change of their line only where its held stock follows it. Tick that as well.`,
     help: (record: string) =>
       `Nothing is held for the lines of ${record}, so they have nothing to help each other with. Say first which move holds stock.`,
+  },
+  itemLater: {
+    already: (record: string) =>
+      `The item of a line of ${record} can be chosen later already.`,
+    words: (record: string) =>
+      `The lines of ${record} have no text field, so a line without an item would say nothing. Add one first.`,
+    held: (record: string) =>
+      `Something else in this design reads the item of a line of ${record} where it was made, so it cannot be chosen later.`,
   },
   lost: (record: string, path: string) =>
     `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
@@ -297,6 +316,59 @@ const targetOf = (value: unknown): string | undefined =>
 
 const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What reads the item of a line when it acts, or copied it when it was made:
+ * a line that is billed or whose parts are out keeps its item, so for the
+ * action that chooses it these do not hold the link in place. */
+const ITEM_DEPENDENTS = {
+  ...LINK_DEPENDENT_REGISTRY,
+  ...Object.fromEntries(
+    [
+      'operations[].lineStock.host.item',
+      'documentGenerations[].target.lines.words.link.relationId',
+      'surfaces[].list.figures.sums[].rows.match',
+    ].map((path) => [
+      path,
+      {
+        class: 'emit' as const,
+        reason: 'read again when it acts (LINES-FOLLOW-1)',
+      },
+    ]),
+  ),
+};
+
+/** LINES-FOLLOW-1: the item of a line may be chosen later. Writes the choice
+ * into `host`, or says why it cannot be made. */
+function chooseItemLater(
+  authored: Json,
+  host: Json,
+  recordLabel: string,
+): string | null {
+  if (host.itemLater) return HOLD_EDIT_SENTENCES.itemLater.already(recordLabel);
+  const link = list(authored, 'relations').find(
+    (r) => r.relationId === host.item,
+  );
+  const texts = list(authored, 'fields').filter(
+    (f) =>
+      f.lifecycle !== 'retired' &&
+      (f.entity as Json).targetId === host.lineEntity &&
+      (f.fieldType as Json).kind === 'textFieldType',
+  );
+  const words = texts.find((f) => f.presence === 'required') ?? texts[0];
+  if (!link || !words) return HOLD_EDIT_SENTENCES.itemLater.words(recordLabel);
+  link.required = false;
+  const setter = lineMover(
+    authored,
+    String(host.item),
+    String(host.lineEntity),
+    `Choose “${relationLabels(authored)(String(host.item))}”`,
+    ITEM_DEPENDENTS,
+  );
+  if (!setter) return HOLD_EDIT_SENTENCES.itemLater.held(recordLabel);
+  push(authored, 'operations', setter);
+  host.itemLater = { setBy: setter.operationId, words: words.fieldId };
+  return null;
+}
 
 /**
  * What this path derives, and so may leave out when a fact no longer
@@ -721,6 +793,10 @@ export function redeclareLineStock(
       const said = Object.entries(edit.linesFollow).filter(([, on]) => on);
       if (said.length) next.linesFollow = Object.fromEntries(said);
       else delete next.linesFollow;
+    }
+    if (edit?.itemLater) {
+      const refused = chooseItemLater(authored, next, recordLabel);
+      if (refused) return invalid(refused);
     }
     const cannot = linesFollowProblem(
       next as Parameters<typeof linesFollowProblem>[0],

@@ -1,4 +1,5 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { lineItemSetters } from '../../../packages/canonical-model/src/line-stock.js';
 import { startsAsNotes } from './starting-value-words.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
@@ -133,6 +134,9 @@ type DraftRow = {
   values: Values;
   removed: boolean;
   enteredValues?: Set<string>;
+  /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
+   * later; null while it names none. */
+  item?: string | null;
 };
 type SaveStep = {
   label: string;
@@ -141,7 +145,12 @@ type SaveStep = {
   follows?: string | undefined;
   /** LINES-FOLLOW-1: what goes back with this step, as the person read it. */
   putBack?: { ask: LinePutBackAsk; places: readonly SetAsidePlace[] };
-  operation: CompiledSurfaceOperationBinding;
+  /** LINES-FOLLOW-1: this step chooses the item of a saved line. */
+  item?: string;
+  operation: Pick<
+    CompiledSurfaceOperationBinding,
+    'operationId' | 'confirmation' | 'intent'
+  >;
   input: Values;
   key: string;
   grant: string | null;
@@ -303,6 +312,46 @@ function operationFor(
     throw new Error('Declared editor operation unavailable');
   return operations[0]!;
 }
+/** Refusals of a line that say themselves what stands in the way. */
+const LINE_REFUSALS: ReadonlySet<string> = new Set([
+  'LINE_STOCK_PARTS_OUT',
+  'LINE_COST_OTHER_RECORD',
+  'MODULE_LINK_SET_LINE',
+  'MODULE_LINK_SET_STATE',
+  'MODULE_LINK_SET_TARGET_UNAVAILABLE',
+  'MODULE_NOT_OWN_LINE',
+]);
+
+/** LINES-FOLLOW-1: the link of these lines to their item, and the action that
+ * chooses it on a saved line; null where every line names one from the start. */
+interface LineItem {
+  readonly relationId: string;
+  readonly label: string;
+  readonly operation: SaveStep['operation'];
+}
+function lineItemOf(
+  view: RequestRuntimeView,
+  definition: SurfaceDocumentEditor,
+): LineItem | null {
+  const catalog = view.projections.operation.payload;
+  for (const [operationId, relationId] of lineItemSetters(catalog)) {
+    const field = definition.lineRelations?.find(
+      ({ fieldId }) => fieldId === relationId,
+    );
+    if (field)
+      return {
+        relationId,
+        label: field.label,
+        operation: {
+          operationId: operationId as SaveStep['operation']['operationId'],
+          confirmation: 'humanRequired',
+          intent: 'update',
+        },
+      };
+  }
+  return null;
+}
+
 const row = (record: SemanticRecordDto | null = null): DraftRow => ({
   id: record?.recordId ?? randomUUID(),
   record,
@@ -593,6 +642,7 @@ async function editorResponse(
     draft.notice = `<div role="status" class="draft-note" data-order-for><p>${h(offerNotice(offer))}</p></div>`;
   };
   let buffer: Buffer;
+  const lineItem = lineItemOf(view, definition);
   if (submission?.draftSession) {
     buffer = continuation!;
   } else {
@@ -645,7 +695,14 @@ async function editorResponse(
             queryId: field.reference.queryId,
           })),
         )
-      ).map((value) => row(value));
+      ).map((value) => {
+        const line = row(value);
+        if (!lineItem) return line;
+        const item =
+          value.relationLabels?.[lineItem.relationId]?.recordId ?? null;
+        line.values[lineItem.relationId] = item;
+        return { ...line, item };
+      });
     else buffer.lines.push(await newRow(definition.lineFields));
     await fillForRecord(buffer);
     // READ-SCOPE-1: a person who sees only their own records starts a new one
@@ -724,8 +781,13 @@ async function editorResponse(
     ...definition.lineFields,
     ...lineRelationFields,
   ];
+  // LINES-FOLLOW-1: but for the item, where the company lets it be chosen later.
+  const fixedOnSaved = (fieldId: string) =>
+    lineRelationIds.has(fieldId) && fieldId !== lineItem?.relationId;
   const lineFieldsOf = (line: DraftRow) =>
-    line.record ? definition.lineFields : lineInputFields;
+    line.record
+      ? lineInputFields.filter(({ fieldId }) => !fixedOnSaved(fieldId))
+      : lineInputFields;
   const rowsOf = (fieldId: string) =>
     headerFields.some((value) => value.fieldId === fieldId)
       ? { rows: [buffer.header], fields: headerFields }
@@ -2057,6 +2119,15 @@ async function editorResponse(
           definition.lineFormSurfaceId,
           `Line ${index + 1}`,
         );
+    // LINES-FOLLOW-1: an item can be changed, not taken away.
+    if (lineItem)
+      for (const [index, line] of buffer.lines.entries())
+        if (line.item && !line.removed && !line.values[lineItem.relationId])
+          found.push({
+            label: `Line ${index + 1} ${lineItem.label.toLowerCase()}`,
+            control: controlId(line.id, lineItem.relationId),
+            message: 'Choose one. A line that has one keeps one.',
+          });
     return found;
   };
   const invalidTarget = () => {
@@ -2076,7 +2147,7 @@ async function editorResponse(
       !draft ||
       !rows.includes(draft) ||
       !fields.includes(field) ||
-      (draft.record !== null && lineRelationIds.has(field.fieldId))
+      (draft.record !== null && fixedOnSaved(field.fieldId))
     ) {
       invalidTarget();
       return true;
@@ -3130,6 +3201,29 @@ async function editorResponse(
       ),
     };
   };
+  /** LINES-FOLLOW-1: what a yes to the items chosen here does, by name. */
+  const chosenItems = async (steps: readonly SaveStep[]) => {
+    const said: string[] = [];
+    const field = lineRelationFields.find(
+      ({ fieldId }) => fieldId === lineItem?.relationId,
+    );
+    for (const step of steps) {
+      if (!field || step.item === undefined || step.done) continue;
+      const found = await readSelectable(field, step.item, step.row).catch(
+        () => null,
+      );
+      const name =
+        found &&
+        field
+          .reference!.labelFieldIds.map((id) => found.values[id])
+          .filter((part) => typeof part === 'string' && part.trim())
+          .join(' · ');
+      said.push(
+        `<p data-item-chosen>${h(`${step.label}: ${name || 'the one you chose'}. Where this record holds stock, what is free of it is held for the line at once, and from now on the line can be taken and billed.`)}</p>`,
+      );
+    }
+    return said;
+  };
   let statusCode = 200;
   if (mode === 'fragment') return fragmentResponse();
   if (submission) {
@@ -3369,7 +3463,7 @@ async function editorResponse(
                 statusCode = 422;
               } else {
                 if (beyond) gateways.orderedFor?.agree(beyond);
-                const pending = plan(view, surfaces, buffer, dated);
+                const pending = plan(view, surfaces, buffer, dated, lineItem);
                 const form = surfaces.find(
                   (s) => s.surfaceId === definition.headerFormSurfaceId,
                 );
@@ -3447,9 +3541,18 @@ async function editorResponse(
                     step.operation.operationId,
                     step.input,
                   );
-              buffer.notice =
-                '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>' +
-                (await removedLineHours(buffer.lines));
+              const archives = buffer.pending.some(
+                (step) => step.operation.intent === 'archive' && !step.done,
+              );
+              buffer.notice = [
+                ...(archives
+                  ? [
+                      '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>',
+                      await removedLineHours(buffer.lines),
+                    ]
+                  : []),
+                ...(await chosenItems(buffer.pending)),
+              ].join('');
             } else if (
               ['save', 'saveThen', 'confirm', 'retry'].includes(
                 submission.draftAction ?? '',
@@ -3499,6 +3602,7 @@ async function editorResponse(
                     break;
                   }
                   step.row.record = result.readBack;
+                  if (step.item !== undefined) step.row.item = step.item;
                   delete step.row.enteredValues;
                   if (step.row === buffer.header) {
                     buffer.recordId = result.readBack.recordId;
@@ -3536,9 +3640,10 @@ async function editorResponse(
                   // TAKEN-LINE-1: the line's parts are out; said in words.
                   const partsOut =
                     error instanceof Error &&
-                    ['LINE_STOCK_PARTS_OUT', 'LINE_COST_OTHER_RECORD'].includes(
+                    LINE_REFUSALS.has(
                       String((error as { code?: unknown }).code),
-                    );
+                    ) &&
+                    plainRefusalSentence(error) !== null;
                   buffer.notice =
                     error instanceof RecordFollowsRefusal
                       ? `<div role="alert" class="draft-note draft-note--problem" data-follows-refused><p>${h(plainRefusalSentence(error)!)}</p></div>`
@@ -3566,8 +3671,7 @@ async function editorResponse(
                         'MODULE_RESOLVED_OVERRIDE_DENIED',
                         'MODULE_RESOLUTION_HEADER_LOCKED',
                         'ORDERED_FOR_EXTRA',
-                        'LINE_STOCK_PARTS_OUT',
-                        'LINE_COST_OTHER_RECORD',
+                        ...LINE_REFUSALS,
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),
@@ -3957,7 +4061,7 @@ async function editorResponse(
             // A saved line's link is shown, never offered: the update
             // contract carries no relations, so a picker would change nothing.
             html:
-              line.record && lineRelationIds.has(field.fieldId)
+              line.record && fixedOnSaved(field.fieldId)
                 ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
                 : (await control(
                     definition.lineFormSurfaceId,
@@ -4050,7 +4154,7 @@ async function editorResponse(
       }
     }
     const commands = buffer.pending
-      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows || step.putBack) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.putBack && !step.done) ? 'Put back and save' : buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>${buffer.pending.some((step) => step.putBack && !step.done) ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="keepLines">Do not put anything back</button>' : ''}`
+      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows || step.putBack) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.putBack && !step.done) ? 'Put back and save' : buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : buffer.pending.some((step) => step.item !== undefined) && !buffer.pending.some((step) => step.operation.intent === 'archive') ? 'Confirm and save' : 'Confirm removal and save') : 'Retry save'}</button>${buffer.pending.some((step) => step.putBack && !step.done) ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="keepLines">Do not put anything back</button>' : ''}`
       : saveThenOffered
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
         : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +
@@ -4333,6 +4437,7 @@ function plan(
   surfaces: readonly CompiledSurfaceDefinition[],
   buffer: Buffer,
   dated: readonly CompiledPricedValue[],
+  lineItem: LineItem | null,
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];
@@ -4549,6 +4654,31 @@ function plan(
       ],
       `Line ${index + 1}${line.removed ? ' removal' : ''}`,
     );
+    const item = lineItem && line.values[lineItem.relationId];
+    if (
+      lineItem &&
+      line.record &&
+      !line.removed &&
+      typeof item === 'string' &&
+      item !== line.item
+    )
+      steps.push({
+        label: `Line ${index + 1} ${lineItem.label.toLowerCase()}`,
+        item,
+        operation: lineItem.operation,
+        input: {
+          recordId: line.id,
+          // Written after the line's other values, which count one.
+          expectedRevision:
+            line.record.revision +
+            (steps.some((step) => step.row === line) ? 1 : 0),
+          target: item,
+        },
+        key: randomUUID(),
+        grant: null,
+        row: line,
+        done: false,
+      });
   }
   return steps;
 }

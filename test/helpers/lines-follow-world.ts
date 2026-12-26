@@ -65,6 +65,58 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
           { parent: record, product: item },
         )
       ).recordId;
+    /** A line in words alone, its item chosen later. */
+    const describe = async (
+      record: string,
+      words: string,
+      needed: string,
+      number: string,
+      price: string,
+    ) =>
+      (
+        await w.world.create(
+          `${type}_lines`,
+          {
+            line_number: number,
+            description: words,
+            needed,
+            price,
+            charge: String(Number(price) * Number(needed)),
+          },
+          { parent: record },
+        )
+      ).recordId;
+    /** The item link of these lines, and the action that sets it later. */
+    const itemLink = `${ns}relation.${type}_lines_product`;
+    const choose = async (
+      line: string,
+      target: string | null,
+      rev?: number,
+    ) => {
+      const operationId = `${itemLink.replace(':relation.', ':operation.')}_set`;
+      const input = {
+        recordId: line,
+        expectedRevision: rev ?? (await revision(`${type}_lines`, line)),
+        target,
+      };
+      return w.runtime.entry.run(w.manager, (view) =>
+        w.runtime.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input,
+            confirmationGrant: w.runtime.operationMediation.issueOrdinaryGrant(
+              view,
+              operationId,
+              input,
+            ),
+            idempotencyKey: randomUUID(),
+          },
+          w.runtime.operationMediation.issueInvocation(view, 'UI', w.scope[2]!),
+        ),
+      );
+    };
     const save = async (line: string, values: Json) =>
       w.world.invoke(`${type}_lines_update`, {
         recordId: line,
@@ -101,29 +153,38 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
           }),
         }),
       ).recordId;
+    /** The record with its lines, still in its first stage. */
+    const start = async (
+      name: string,
+      parts: readonly (readonly [string, string])[],
+      at = w.main,
+      price?: string,
+    ) => {
+      const { recordId } = await w.world.create(
+        type,
+        { name, ...(price && { currency: 'CAD' }) },
+        { customer: w.customer, location: at },
+      );
+      const lines: string[] = [];
+      for (const [k, [item, needed]] of parts.entries())
+        lines.push(await add(recordId, item, needed, String(k + 1), price));
+      return { recordId, lines };
+    };
     return {
       type,
+      start,
       stock,
       slipType,
       add,
+      describe,
+      choose,
+      itemLink,
       save,
       slip,
-      open: async (
-        name: string,
-        parts: readonly (readonly [string, string])[],
-        at = w.main,
-        price?: string,
-      ) => {
-        const { recordId } = await w.world.create(
-          type,
-          { name, ...(price && { currency: 'CAD' }) },
-          { customer: w.customer, location: at },
-        );
-        const lines: string[] = [];
-        for (const [k, [item, needed]] of parts.entries())
-          lines.push(await add(recordId, item, needed, String(k + 1), price));
-        await w.move(type, recordId, 'open');
-        return { recordId, lines };
+      open: async (...given: Parameters<typeof start>) => {
+        const made = await start(...given);
+        await w.move(type, made.recordId, 'open');
+        return made;
       },
       need: async (line: string, needed: string) =>
         w.succeeded(await save(line, { needed })),
