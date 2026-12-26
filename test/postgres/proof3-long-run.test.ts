@@ -1,0 +1,16 @@
+// postgres-suite: postgres-595 (estimate 880 s)
+/**
+ * PROOF-3: one company that repairs, hires out and builds, on one database, in
+ * one long run: what several scenarios of PROOF-2 left untried. It is set up
+ * from blank by the drafts of Customize's own forms, saved, approved and made
+ * live. “TODAY WRONG” and “A GAP” assert what the program does today; the cure
+ * turns such a test over. The record is `docs/execution/packets/PROOF-3.md`.
+ */
+import test from 'node:test';
+
+import { longRun } from '../helpers/proof3-days.js';
+import { withCompany } from '../helpers/proof3-world.js';
+
+test('one company, one long run', { timeout: 1_700_000 }, (t) =>
+  withCompany('proof3-long-run', (company) => longRun(t, company)),
+);

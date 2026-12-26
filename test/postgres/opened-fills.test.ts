@@ -1,3 +1,4 @@
+// postgres-suite: postgres-596 (estimate 400 s)
 /**
  * OPENED-FILLS-1 on PostgreSQL, PROOF-3 row (5) turned round: a check that
  * Confirm opens names the hire and the pump that is booked from its first

@@ -9,13 +9,7 @@ import type { TestContext } from 'node:test';
 import { clicksOn } from './happened-world.js';
 import { later } from './proof-hire-price.js';
 import { CHECK, HIRE, PUMP, refusal, stocked } from './proof-hire-stock.js';
-import {
-  N,
-  field,
-  relation,
-  type Json,
-  type ProofWorld,
-} from './proof-world.js';
+import { N, field, type Json, type ProofWorld } from './proof-world.js';
 
 export async function openedFillsDays(
   t: Pick<TestContext, 'test'>,
