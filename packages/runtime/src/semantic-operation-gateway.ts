@@ -190,6 +190,7 @@ import { documentEmailOperations } from './document-email-operations.js';
 import { billAgainOperations } from './bill-again-operations.js';
 import { documentSendOperations } from './document-send-operations.js';
 import { carryFault } from './operation-fault.js';
+import type { PassingCause } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -221,6 +222,7 @@ import {
   attemptIdOf,
   figuresDigest,
   isPassingFault,
+  refusedPassing,
   type IssuedInvoice,
   issuedParts,
   issuedPartsMoved,
@@ -900,6 +902,8 @@ export interface SemanticOperationExecutor {
     context: TrustedRequestContext,
     attemptId: string,
     work: () => Promise<T>,
+    /** LOST-SAYS-1: as long as a confirmation may take. */
+    patient?: boolean,
   ): Promise<T>;
   /**
    * STEPS-2 (a): locks everything the list touches, in the order the action
@@ -1256,6 +1260,8 @@ export interface LinkedStepReviewLine {
   readonly engineCode?: string;
   /** The stock engine's own sentence, when the review ran the step. */
   readonly message?: string;
+  /** LOST-SAYS-1: of `tryAgain`: what ended it, where nothing changed. */
+  readonly passing?: PassingCause;
 }
 
 /**
@@ -1298,13 +1304,17 @@ export interface LinkedMoveReviewLine {
   readonly currentStateId?: string | null;
   /** STEPS-1: the rule's own sentence, when the review ran the move. */
   readonly message?: string;
+  readonly passing?: PassingCause;
 }
 
 /** STEPS-1 (c): called inside the rehearsal, while the draft is there to read. */
 /** Its lines, when it drew any: an approver of what is posted reads them too. */
-export type DescribeStepDraft = (
+export type DescribeStepDraft = ((
   draft: StepDraft,
-) => Promise<StepDraftLines | undefined>;
+) => Promise<StepDraftLines | undefined>) & {
+  /** LOST-SAYS-1: the list is run once more: what was drawn so far is gone. */
+  readonly restart?: () => void;
+};
 
 /**
  * STEPS-1 (c): one engine action's review line. `run`: its own checks let it,
@@ -1337,6 +1347,7 @@ export interface LinkedActionReviewLine {
   /** LOST-UNIT-2: every action that was to be done here, of an undo that a
    * part refused. */
   readonly needs?: readonly string[];
+  readonly passing?: PassingCause;
 }
 
 /** STEPS-1 (c): a draft an action step made, read while the list runs. */
@@ -5559,6 +5570,8 @@ export class SemanticOperationGateway {
       figures?: StepFigures,
       moment?: string,
     ) => Promise<void>,
+    /** LOST-SAYS-1: a review that ran out of time once. */
+    patient = false,
   ): Promise<SemanticOperationResultEnvelope> {
     const executor = this.executor;
     const together = rehearse
@@ -5877,6 +5890,7 @@ export class SemanticOperationGateway {
             capabilityResult: joinedStepNotes(result.capabilityResult, done),
           });
         },
+        ...(rehearse && patient ? [true] : []),
       );
     } catch (error) {
       const failure =
@@ -6652,8 +6666,8 @@ export class SemanticOperationGateway {
     const lines = new Map<string, StepDraftLines>();
     const moments = new Map<string, string>();
     const { linkedSteps, ...told } = review;
-    try {
-      await this.#invokeActionList(
+    const rehearse = (patient: boolean) =>
+      this.#invokeActionList(
         view,
         definition,
         {
@@ -6690,8 +6704,19 @@ export class SemanticOperationGateway {
           const told = await describe?.(draft);
           if (told) lines.set(step.stepId, told);
         },
+        patient,
       );
+    try {
+      // LOST-SAYS-1: a review writes nothing, so one that a time limit or a
+      // lock ended is run once more by itself, with a confirmation's patience.
+      await rehearse(false).catch((error: unknown) => {
+        if (refusedPassing(error) === null) throw error;
+        for (const read of [shown, notes, posts, lines, moments]) read.clear();
+        describe?.restart?.();
+        return rehearse(true);
+      });
     } catch (error) {
+      const passing = refusedPassing(error);
       const refused = linkedStepFailureDetails(error);
       const at = refused?.linkedStepId;
       const outcome = (refused?.linkedStepReason ??
@@ -6720,6 +6745,7 @@ export class SemanticOperationGateway {
                 ...(line.stock && typeof message === 'string'
                   ? { message }
                   : {}),
+                ...(passing ? { passing } : {}),
               }
             : line;
         }),
@@ -6731,6 +6757,7 @@ export class SemanticOperationGateway {
                 ...line,
                 outcome,
                 ...(typeof message === 'string' ? { message } : {}),
+                ...(passing ? { passing } : {}),
               }
             : line;
         }),
@@ -6743,6 +6770,7 @@ export class SemanticOperationGateway {
                 ...(error instanceof StepActionRefusal && error.needs
                   ? { needs: error.needs }
                   : {}),
+                ...(passing ? { passing } : {}),
               }
             : line,
         ),

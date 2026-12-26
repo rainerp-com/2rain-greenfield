@@ -60,7 +60,7 @@ const dayWords = (day: string) =>
     timeZone: 'UTC',
   }).format(new Date(day));
 
-async function pages(
+export async function pages(
   w: LostWorld,
   run: (p: {
     readonly p: LostPages;

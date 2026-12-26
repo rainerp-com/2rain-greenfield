@@ -1,4 +1,8 @@
 import {
+  passingWords,
+  refusedPassing,
+} from '../../../packages/runtime/src/step-actions.js';
+import {
   companyDayWords,
   companyMomentWords,
 } from '../../../packages/runtime/src/company-time.js';
@@ -14001,7 +14005,8 @@ async function submitSurfaceRuntimeIntentInContext(
           ? (linkedStepRefusalMessage(error) ??
               'Something changed since you checked; check and confirm again.')
           : stepRefusal === 'tryAgain'
-            ? 'Something changed while you confirmed; try again.'
+            ? (passingWords(refusedPassing(error)) ??
+              'Something changed while you confirmed; try again.')
             : stepRefusal === 'rule'
               ? (linkedStepRefusalMessage(error) ?? undefined)
               : undefined,

@@ -656,12 +656,14 @@ export function commitRecordWrites<T>(
  * may hold for a moment, so they wait longer than an import's rows do. */
 const CONFIRMED_STEPS_LIMITS: WriterAttemptLimits = {
   statementMs: 10_000,
+  lockMs: 9_500,
   totalMs: 30_000,
 };
 /** STEPS-1: a review only reads for the person, so it gives way sooner: it
  * neither waits nor holds the list's locks for as long as a confirmation. */
 const REVIEWED_STEPS_LIMITS: WriterAttemptLimits = {
   statementMs: 5_000,
+  lockMs: 4_500,
   totalMs: 15_000,
 };
 
@@ -671,6 +673,8 @@ export function rehearseConfirmedSteps<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: () => Promise<T>,
+  /** LOST-SAYS-1: the one more try of a review that ran out of time. */
+  patient = false,
 ): Promise<T> {
   assertUuid(attemptId, 'attemptId');
   if (insideWhole(pool, context)) return work();
@@ -680,7 +684,7 @@ export function rehearseConfirmedSteps<T>(
     context,
     attemptId,
     () => work(),
-    REVIEWED_STEPS_LIMITS,
+    patient ? CONFIRMED_STEPS_LIMITS : REVIEWED_STEPS_LIMITS,
   );
 }
 

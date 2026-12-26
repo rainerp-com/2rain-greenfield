@@ -5,7 +5,10 @@ import type {
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
-import { issuedWords } from '../../../packages/runtime/src/step-actions.js';
+import {
+  issuedWords,
+  passingWords,
+} from '../../../packages/runtime/src/step-actions.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { surfaceMessage } from './message-catalog.js';
@@ -269,7 +272,10 @@ export function stepActionLine(
     case 'unavailable':
       return `The linked ${names.typeLabel.toLowerCase()} can't be found.`;
     case 'tryAgain':
-      return 'Something changed while this was checked; try again.';
+      return (
+        passingWords(line.passing) ??
+        'Something changed while this was checked; try again.'
+      );
     case 'stale':
       return `${cap(target)} changed; check and confirm again.`;
     case 'sameTwice':

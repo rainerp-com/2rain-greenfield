@@ -362,6 +362,7 @@ const suiteDefinitions = [
       'test/unit/part-pairs.test.ts',
       'test/unit/parts-by-section.test.ts',
       'test/unit/party-definition.test.ts',
+      'test/unit/passing-cause.test.ts',
       'test/unit/pause-rent-amounts.test.ts',
       'test/unit/pause-rent-customize.test.ts',
       'test/unit/plan-dates.test.ts',

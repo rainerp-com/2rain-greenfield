@@ -743,7 +743,10 @@ import {
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
-import { carryFault } from '../../runtime/src/operation-fault.js';
+import {
+  carryFault,
+  passingCauseOf,
+} from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import {
@@ -1547,8 +1550,15 @@ export class PostgresModuleRuntimeInterpreter
     context: TrustedRequestContext,
     attemptId: string,
     work: () => Promise<T>,
+    patient = false,
   ): Promise<T> {
-    return rehearseConfirmedSteps(this.pool, context, attemptId, work);
+    return rehearseConfirmedSteps(
+      this.pool,
+      context,
+      attemptId,
+      work,
+      patient,
+    );
   }
 
   /** STEPS-1: one engine action of the list, under a request of its own. */
@@ -5285,7 +5295,12 @@ export class PostgresModuleRuntimeInterpreter
           ? [...linkedPlan.steps, ...(linkedPlan.left ?? [])]
           : [];
         if (first && lockConflict(error))
-          throw new LinkedStepRefusalError('tryAgain', first.compiled.stepId);
+          throw new LinkedStepRefusalError(
+            'tryAgain',
+            first.compiled.stepId,
+            null,
+            { passing: passingCauseOf(error) },
+          );
         // COMPANY-RULES-1: the rule answered about the record as it was.
         if (
           first &&
@@ -5873,7 +5888,9 @@ export class PostgresModuleRuntimeInterpreter
         return 'new';
       } catch (error) {
         throw lockConflict(error)
-          ? new LinkedStepRefusalError('tryAgain', first)
+          ? new LinkedStepRefusalError('tryAgain', first, null, {
+              passing: passingCauseOf(error),
+            })
           : error;
       }
     });

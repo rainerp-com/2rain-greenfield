@@ -187,6 +187,9 @@ function beginStatement(run: unknown): string {
 
 export interface WriterAttemptLimits {
   readonly statementMs: number;
+  /** LOST-SAYS-1: a wait for a lock ends before its statement would, so that
+   * the two are told apart. */
+  readonly lockMs?: number;
   readonly totalMs: number;
 }
 const IMPORT_ATTEMPT_LIMITS: WriterAttemptLimits = {
@@ -211,8 +214,11 @@ export function withTrustedWriterAttempt<T>(
       context,
       async (client) => {
         await client.query(
-          "SELECT set_config('lock_timeout',$1,true),set_config('statement_timeout',$1,true)",
-          [String(limits.statementMs)],
+          "SELECT set_config('lock_timeout',$1,true),set_config('statement_timeout',$2,true)",
+          [
+            String(limits.lockMs ?? limits.statementMs),
+            String(limits.statementMs),
+          ],
         );
         await client.query(
           'SELECT platform.begin_record_writer_attempt($1,$2)',

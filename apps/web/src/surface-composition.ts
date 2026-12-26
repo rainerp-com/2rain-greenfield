@@ -11023,7 +11023,13 @@ export function stepDraftPages(
     return whole ? { tables, queryIds: [...queryIds] } : undefined;
   };
   return {
-    describe,
+    describe: Object.assign(describe, {
+      restart: () => {
+        drawnParts = [];
+        made.clear();
+        described.clear();
+      },
+    }),
     html: () => drawnParts.map(({ html }) => html).join(''),
     made,
   };

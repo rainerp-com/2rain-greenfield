@@ -1,4 +1,8 @@
 import { openEntryHere } from './time-clock.js';
+import {
+  passingCauseOf,
+  type PassingCause,
+} from '../../runtime/src/operation-fault.js';
 import { createHash } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
@@ -126,7 +130,12 @@ export class LinkedStepRefusalError extends Error {
     readonly stepId: string,
     engineCode: string | null = null,
     /** LINKED-STEP-MOVE (amendments 11, 14): a rule's own sentence; B's move. */
-    extra: { readonly message?: string; readonly operationId?: string } = {},
+    extra: {
+      readonly message?: string;
+      readonly operationId?: string;
+      /** LOST-SAYS-1: what ended it, where nothing changed. */
+      readonly passing?: PassingCause | null;
+    } = {},
   ) {
     super(`linkedStep.${reason}`);
     this.details = Object.freeze({
@@ -135,6 +144,7 @@ export class LinkedStepRefusalError extends Error {
       ...(engineCode ? { engineCode } : {}),
       ...(extra.message ? { message: extra.message } : {}),
       ...(extra.operationId ? { operationId: extra.operationId } : {}),
+      ...(extra.passing ? { passing: extra.passing } : {}),
     });
   }
 }
@@ -2281,10 +2291,12 @@ async function runStepStock(
     reason: LinkedStepRefusal,
     code: string | null,
     message?: string | null,
+    passing?: PassingCause | null,
   ) =>
     new LinkedStepRefusalError(reason, step.stepId, code, {
       operationId: step.operationId,
       ...(message ? { message } : {}),
+      ...(passing ? { passing } : {}),
     });
   if (!operation) {
     if (reviewed.stock) throw refuse('stale', 'booking.stockReviewChanged');
@@ -2365,7 +2377,14 @@ async function runStepStock(
   } catch (error) {
     if (!(error instanceof StepStockRefused)) throw error;
     throw error.reason
-      ? refuse(refusalForEngineCode(error.reason), error.reason)
+      ? refuse(
+          refusalForEngineCode(error.reason),
+          error.reason,
+          null,
+          error.reason === 'booking.tryAgain'
+            ? passingCauseOf(error.cause)
+            : null,
+        )
       : refuse('rule', null, error.sentence);
   }
   return true;

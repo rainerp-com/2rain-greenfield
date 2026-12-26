@@ -1,3 +1,4 @@
+import { passingWords } from '../../../packages/runtime/src/step-actions.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import type {
   LinkedActionReviewLine,
@@ -178,7 +179,10 @@ export function linkedStepLine(
     case 'permission':
       return `You can't ${returning ? 'return' : 'hand over'} on ${names.target.toLowerCase()}s.`;
     case 'tryAgain':
-      return 'Something changed while you confirmed; try again.';
+      return (
+        passingWords(line.passing) ??
+        'Something changed while you confirmed; try again.'
+      );
     case 'stale':
       return `${cap(targetRef(names))} changed; check and confirm again.`;
     case 'unavailable':
@@ -307,7 +311,10 @@ export function linkedMoveLine(
     case 'permission':
       return `You can't ${step.toLowerCase()} ${names.target.toLowerCase()}s.`;
     case 'tryAgain':
-      return 'Something changed while you confirmed; try again.';
+      return (
+        passingWords(line.passing) ??
+        'Something changed while you confirmed; try again.'
+      );
     case 'stale':
       return `${cap(b)} changed; check and confirm again.`;
     case 'unavailable':

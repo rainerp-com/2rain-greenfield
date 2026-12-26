@@ -19,7 +19,11 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
 import { storedPressNotes, type PressSentence } from './press-notes.js';
-import { operationFaultOf } from './operation-fault.js';
+import {
+  operationFaultOf,
+  passingCauseOf,
+  type PassingCause,
+} from './operation-fault.js';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
 
 /** The refusal of a list, whichever step raised it: everything is undone. */
@@ -36,6 +40,7 @@ export class StepActionRefusal extends Error {
     override readonly cause?: unknown,
   ) {
     super(`linkedStep.${reason}`);
+    const passing = reason === 'tryAgain' ? passingCauseOf(cause) : null;
     this.details = Object.freeze({
       reason,
       stepId: step.stepId,
@@ -43,9 +48,34 @@ export class StepActionRefusal extends Error {
       ...(cause instanceof StepOutcomeChanged
         ? { message: cause.message }
         : {}),
+      ...(passing ? { passing } : {}),
     });
   }
 }
+
+/**
+ * LOST-SAYS-1: the true reason why a list stopped that may be tried again, or
+ * null where something changed: that keeps the words of its page. The list is
+ * one commit, so nothing of it was done.
+ */
+export const passingWords = (
+  cause: PassingCause | null | undefined,
+): string | null =>
+  cause === 'time'
+    ? 'This took too long, so nothing was done; try again.'
+    : cause === 'busy'
+      ? 'Somebody else is working on the same records at this moment, so nothing was done; try again.'
+      : cause === 'other'
+        ? 'This could not be finished just now, so nothing was done; try again.'
+        : null;
+/** What a refused list says of that, whichever side raised it. */
+export const refusedPassing = (error: unknown): PassingCause | null => {
+  const { passing } =
+    (error as { details?: { passing?: unknown } } | null)?.details ?? {};
+  return passing === 'time' || passing === 'busy' || passing === 'other'
+    ? passing
+    : null;
+};
 
 /** STEPS-2: what a step drafts or posts is no longer what the person read. */
 export class StepOutcomeChanged extends Error {

@@ -92,6 +92,43 @@ function marksUnknown(error: unknown): boolean {
   );
 }
 
+/**
+ * LOST-SAYS-1: what ended a passing fault. `time`: a limit on how long the work
+ * may take. `busy`: another person's locks. `other`: any other fault of the
+ * machinery. Null: no such fault, or one that says that something changed (a
+ * serialisation failure, another release that went live).
+ */
+export type PassingCause = 'time' | 'busy' | 'other';
+const causes = new WeakMap<object, PassingCause | null>();
+const CHANGED = new Set(['MODULE_WRITE_RELEASE_MOVED']);
+
+function causeOf(error: unknown, depth = 0): PassingCause | null | undefined {
+  if (typeof error !== 'object' || error === null || depth > 6)
+    return undefined;
+  const kept = causes.get(error);
+  if (kept !== undefined) return kept;
+  if (error instanceof AggregateError)
+    for (const part of error.errors) {
+      const found = causeOf(part, depth + 1);
+      if (found !== undefined) return found;
+    }
+  const { code, cause } = error as { code?: unknown; cause?: unknown };
+  const word = typeof code === 'string' ? code : '';
+  const state = sqlStateOf(error);
+  if (state === '40001' || CHANGED.has(word)) return null;
+  if (state === '57014') return 'time';
+  if (state === '55P03' || state === '40P01') return 'busy';
+  if (/_(?:LOCK_TIMEOUT|BUSY)$/u.test(word)) return 'busy';
+  if (/_TIMEOUT$/u.test(word)) return 'time';
+  return cause === undefined ? undefined : causeOf(cause, depth + 1);
+}
+
+export function passingCauseOf(error: unknown): PassingCause | null {
+  if (operationFaultOf(error) !== 'passing') return null;
+  const found = causeOf(error);
+  return found === undefined ? 'other' : found;
+}
+
 /** Null when the failure is a refusal, which is final. */
 export function operationFaultOf(error: unknown): OperationFault | null {
   const found = classify(error);
@@ -100,7 +137,11 @@ export function operationFaultOf(error: unknown): OperationFault | null {
 
 /** `to` stands in for `from` from here on: it keeps what `from` said. */
 export function carryFault<E extends object>(from: unknown, to: E): E {
-  if (from !== to && !marks.has(to)) marks.set(to, classify(from));
+  if (from !== to && !marks.has(to)) {
+    marks.set(to, classify(from));
+    const why = causeOf(from);
+    if (why !== undefined) causes.set(to, why);
+  }
   return to;
 }
 
