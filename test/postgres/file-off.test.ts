@@ -110,9 +110,11 @@ test(
           const at = await w.record('Loads');
           const own = await ilse.at(at).add('hers.png');
           const other = await owner.at(at).add('his.png');
-          assert.deepEqual((await ilse.at(at).changes())!.mayTakeOff, [
-            own.linkId,
-          ]);
+          assert.deepEqual(
+            (await ilse.at(at).changes())!.mayTakeOff,
+            [own.linkId],
+            'a colleague’s file is offered to a role',
+          );
           await refusedWith(
             ilse.at(at).off(other.linkId),
             403,

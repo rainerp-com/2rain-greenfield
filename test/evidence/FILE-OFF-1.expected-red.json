@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/file-off.test.ts",
           "name": "the one who added it, while they may add files; who holds all rights; nobody else",
-          "expected": "a colleague’s file was taken off by a role"
+          "expected": "a colleague’s file is offered to a role"
         }
       ]
     },
