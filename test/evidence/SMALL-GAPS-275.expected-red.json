@@ -22,7 +22,7 @@
     {
       "name": "sg275-linked-rules-open-in-sql",
       "claim": "A signed-in owner cannot yet decide by a linked record who may be agreed; the database closes the part as the worker does.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0353_report_opens.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"linksAgree\")'),\n",
       "replacement": "",
       "test": {

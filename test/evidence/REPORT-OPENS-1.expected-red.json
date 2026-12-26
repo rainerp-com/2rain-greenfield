@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "packet": "REPORT-OPENS-1",
+  "entries": [
+    {
+      "name": "ro1-void-left-out",
+      "claim": "A void invoice is not counted as income unless somebody asks.",
+      "file": "packages/postgres-provider/src/grouped-report-v2.ts",
+      "original": "  if (report.voidPapers && voidPapersLeftOut(report, input))",
+      "replacement": "  if (report.voidPapers && !voidPapersLeftOut(report, input) && !input)",
+      "test": {
+        "files": ["test/postgres/report-opens.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-opens.test.ts",
+          "name": "income by machine, by the lines of the invoices",
+          "expected": "630.00"
+        }
+      ]
+    },
+    {
+      "name": "ro1-records-of-the-figure",
+      "claim": "A figure opens the records it adds up, and no others.",
+      "file": "packages/postgres-provider/src/grouped-report-v2.ts",
+      "original": "${match.length ? ' WHERE ' + match.join(' AND ') : ''}",
+      "replacement": "${match.length ? ' WHERE TRUE OR ' + match.join(' AND ') : ''}",
+      "test": {
+        "files": ["test/postgres/report-opens.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-opens.test.ts",
+          "name": "540.00 opens its two invoices of 270.00",
+          "expected": "1770.00"
+        }
+      ]
+    },
+    {
+      "name": "ro1-several-is-of-none",
+      "claim": "An invoice of two machines is not given to one of them.",
+      "file": "db/migrations/0353_report_opens.sql",
+      "original": "RETURNS TABLE(id uuid,source_id uuid,several boolean)\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$\n  SELECT w.id,min(w.source_id COLLATE \"C\")::uuid,count(DISTINCT w.source_id)>1",
+      "replacement": "RETURNS TABLE(id uuid,source_id uuid,several boolean)\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$\n  SELECT w.id,min(w.source_id COLLATE \"C\")::uuid,false",
+      "test": {
+        "files": ["test/postgres/report-opens.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-opens.test.ts",
+          "name": "one invoice of two machines is of neither alone",
+          "expected": "Several records"
+        }
+      ]
+    },
+    {
+      "name": "ro1-raised-own-company",
+      "claim": "What an invoice was raised from is read in its own company only.",
+      "file": "db/migrations/0353_report_opens.sql",
+      "original": "          AND s.legal_entity_id=company AND ((by_line",
+      "replacement": "          AND company IS NOT NULL AND ((by_line",
+      "test": {
+        "files": ["test/postgres/report-opens.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-opens.test.ts",
+          "name": "another company, and another tenant, read nothing",
+          "expected": "raised"
+        }
+      ]
+    },
+    {
+      "name": "ro1-booked-own-company",
+      "claim": "What a record had out is read in its own company only.",
+      "file": "db/migrations/0353_report_opens.sql",
+      "original": "      AND o.company_id=company AND o.record_id=ANY(owners)",
+      "replacement": "      AND company IS NOT NULL AND o.record_id=ANY(owners)",
+      "test": {
+        "files": ["test/postgres/report-opens.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-opens.test.ts",
+          "name": "another company, and another tenant, read nothing",
+          "expected": "booked"
+        }
+      ]
+    },
+    {
+      "name": "ro1-bookings-right",
+      "claim": "A report by the machine a hire had out needs the right to read bookings.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "            ...(link.booked ? [link.booked.permissionId] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/report-opens.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-opens.test.ts",
+          "name": "a right that is missing shows no figure and no name",
+          "expected": "bookings"
+        }
+      ]
+    },
+    {
+      "name": "ro1-records-own-right",
+      "claim": "Who may read the figure and not the records does not get the records.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "            (await this.previewEligibility(view, get, req.company)) !==\n              'eligible'",
+      "replacement": "            get === ''",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "REPORT-OPENS-1: who may read the figure and not the records is told so, and nothing is read",
+          "expected": "recordsHidden"
+        }
+      ]
+    },
+    {
+      "name": "ro1-closed-in-the-worker",
+      "claim": "A signed-in owner cannot choose what a paper was raised from until it is opened.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked'],\n",
+      "replacement": "    addReportRevision: ['kind=chart'],\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addReportRevision"
+        },
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of every kind that may ever open has an answer, open or closed",
+          "expected": "nobody ruled on"
+        }
+      ]
+    },
+    {
+      "name": "ro1-closed-in-the-database",
+      "claim": "Nor can a worker that forgot it.",
+      "file": "db/migrations/0353_report_opens.sql",
+      "original": "      ('addReportRevision','$.**.raised'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addReportRevision"
+        }
+      ]
+    },
+    {
+      "name": "ro1-new-money-leaves-void-out",
+      "claim": "A new report of money leaves void papers out by itself.",
+      "file": "packages/canonical-model/src/declared-report-v2.ts",
+      "original": "      : choices.voidPapers !== 'counted' && currency\n",
+      "replacement": "      : choices.voidPapers !== 'counted' && !currency\n",
+      "test": {
+        "files": ["test/unit/report-offers-saved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-offers-saved.test.ts",
+          "name": "money of papers leaves void ones out, and only that",
+          "expected": "voidPapers"
+        }
+      ]
+    }
+  ]
+}

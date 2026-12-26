@@ -234,10 +234,10 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
       'one invoice of two machines is of neither alone',
       async () => {
         const page = await pages.report(REPORTS.mixed);
-        assert.deepEqual(page.cells, [
+        assert.deepEqual(byName(page.cells), [
+          ['All groups', 'CAD', '1770.00'],
           ['L-1', 'CAD', '270.00'],
           ['Several records', 'CAD', '1500.00'],
-          ['All groups', 'CAD', '1770.00'],
         ]);
         const opened = await pages.open(page, 'Several records');
         assert.deepEqual(opened.cells.at(-1), ['1 record', '1500.00']);

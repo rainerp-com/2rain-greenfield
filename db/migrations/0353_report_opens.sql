@@ -11,7 +11,7 @@
 -- 2. report_booked_by: what those records had out by one of their slots: the thing itself, of the slot's
 --    type. A hold, a booking called off and one that nobody came for do not count. After an exchange a
 --    record had several out, and `several` says so; no amount is split by a guess.
--- 3. staff_member_closed_part from its last text (0352), two rows: such a report stays closed for a
+-- 3. staff_member_closed_part from its last text (0352), its rows for reports: such a report stays closed for a
 --    signed-in owner until its own review.
 -- No table, no permission, and no grant beyond those of the two new reads.
 CREATE FUNCTION north_star_internal.report_raised_from(company uuid,source_entity text,by_line boolean,ids uuid[])
@@ -115,7 +115,9 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addMeasureRevision','$.**.kind ? (@ == "chart")'),
       -- REPORT-OPENS-1: grouped by the record a paper was raised from.
       ('addReportRevision','$.**.raised'),
+      ('addReportRevision','$.**.booked'),
       ('addMeasureRevision','$.**.raised'),
+      ('addMeasureRevision','$.**.booked'),
       ('addBookingSlotTasks','$.**.corrections'),
       ('addBookingSlotTasks','$.**.dates'),
       -- EXCHANGE-ASKS-1: what an exchange asks, and the record it is written down as.

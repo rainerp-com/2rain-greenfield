@@ -310,7 +310,7 @@
     {
       "name": "bill-price-closed-for-staff",
       "claim": "In the real sign-in nobody opens a bill at another price before its own review.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0353_report_opens.sql",
       "original": "('addDerivedValue','$.**.kind ? (@ == \"made\")'),\n      -- BILL-PRICE-1: a bill at another price than its goods came in at.\n      ('declareStockCosts','$.**.billPrice')",
       "replacement": "('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "test": {
