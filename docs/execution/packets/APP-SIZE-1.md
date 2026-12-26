@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). Migration 0327. No table, role, permission, account or tax rule. Design read: ACCEPT at `d7039e69b`; built as its points and the orchestrator's notes say. No question is open.
+Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). Migration 0327. No table, role, permission, account or tax rule. Design read: ACCEPT at `d7039e69b`. Code review: **ACCEPT** at `1687ca5ce`, nothing blocking. No question is open.
 
 **In short.** 150 record types of its own fit (it was 55). They were never slow to compile (0.7 s, cold 1.7 s); what hurt was work done again on the whole design. Opening Customize took PROOF-3's company 24 s each time and held up everybody on that server; it takes 5 s once after a go-live; from then on only the page itself is made (1.9 s at 150 types on a busy machine). A company with 90 saved changes could save nothing any more; now it can.
 
@@ -36,6 +36,8 @@ Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. T
 - Fields that stand on no page (no form makes them) cost six bytes of output for one; such a design is refused openly, as before.
 - `queries` (1,024) is the next count: 819 are needed at 150 types.
 - PROOF-2-list has no row for this gap on this base; it stands in PROOF-3's record ("One application holds 55 record types"), whose test `proof3-refusals` ("holds 55") turns over when both are joined.
+- From the code review: a replay that always runs out of time tries 16, 8, 4, 2 and 1 changes, up to 7.5 minutes before it says so. A company near the byte limit can have a later platform upgrade refused, openly: a warning before the limit is near is owed. If the database fails while a request is set aside, it waits up to five minutes with an attempt spent. `replayInSandbox` does not count the steps of an answer that no caller can get today. Some `catch` in offer builders do not call `noteUnreadOffer` (they read only the frozen design). After one very large design the head start may stay off until a restart.
+- **At the join:** 0327 is taken by BATCH-275: the next free number, in both renewal controls too, then the snapshot, the shard and `CLASSIFIED` again. BATCH-275 changed `buildGeneration` as well: run the unit file `app-size-once`, which fails if a write is forgotten.
 
 ## Controls (`APP-SIZE-1.expected-red.json`)
 `shared-release-is-one-whole-load` (a go-live that only adds "price minus cost" withholds it at once), `every-kept-release-is-proved`, `renewal-by-its-own-token`, `renewal-is-the-workers-alone`: all four run red and restored. All 7,759 older entries still name live text. Three older tests were changed with the limits they state: 513 surfaces is now one more than the limit, the byte boundary is the new number, and 33 changes in a store for 32 compile one again, not 33.

@@ -1,7 +1,6 @@
 /**
  * APP-SIZE-1, cure 4: the counts of a design no longer end a company at 55
- * record types of its own. The two byte limits are the owner's and stand as
- * they are, so they are what a company meets next, in words.
+ * record types of its own. The byte limits are in `app-size-limits.test.ts`.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
