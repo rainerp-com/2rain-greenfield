@@ -592,6 +592,7 @@ export const reachabilityProducers = [
     'test/compiler/reversibility-census.test.ts',
     'test/compiler/report-company-access.test.ts',
     'test/compiler/report-analysis.test.ts',
+    'test/compiler/app-size-limits.test.ts',
   ]),
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',
