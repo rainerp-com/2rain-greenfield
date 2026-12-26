@@ -1,5 +1,28 @@
-Verdict: REVISE
-2dea49ac303028580554ee4fbea7e796c2b86399
+Verdict: ACCEPT
+032c01454e52faf15a6f465a6afd1a4256686690
+
+Second read, only the difference since 2dea49ac3, with git only; nothing was run here. This accepts the code. The tests named below are still missing, and the merge waits for them and for the green full run.
+
+## The code
+1. **B1 is cured** (0352, `booking_stock_shown`). `kept` holds the company of each thing, and only requests of that company count, per kind and company. South, which asked for nothing, reads nothing when North confirms 1; when South itself asks for 3 the words stand. The `asked` figure of `stock.askedByKind` counts only the company whose stock moves, and is 0 rather than empty. Whether a move is refused is unchanged.
+2. **A lost machine of a kind (cb91b75d1): right, and a real hole.** The first read was wrong to call this good. `chooseUnit` compares what is missing before and after; a lost one is out on both sides, so it could be picked where the design has no stage "Lost" that stops bookings. Now `chooseUnit` refuses it (`booking.resourceBlocked`) under the lock of thing and kind, before the claim goes down, and the page's figure for that machine is 0. Only members of a kind with a pick are touched: every other unit keeps its rule. `batch-277-kind-bare` has the figures: 3 free; one lost, 2 free, the good one 1 and the lost one 0; two picks, 0 free; taken back, 1 free.
+3. **The plain list of a paper (e98a1d43f):** `value` instead of `value === true` on a value that is a boolean there. No difference in what it answers.
+4. The new text of every function of 0352 stands in the schema picture, and the 78 controls on 0352 and `linked-names.ts` each find their text once. `batch-277-kind-places` is two tests now and still asks the same: the words on the list, the refused transfer, the short hire named with 1 missing.
+
+## Still missing (none is in the tree at this commit)
+- **B1's test and its control** (company separation): two companies with stock and one shared kind. North asks for 1: South's list says nothing and its Take of 1 goes through. South asks for 3: the words stand and Take is refused, with `asked` 3 and not 4. The control leaves out `x.company=k.company`. This one belongs in before the merge.
+- 3 asked for and confirmed first, then one lost: that hire is named with 1 missing; taken back, nobody.
+- A kind whose lot is past its day.
+- The starter with every step taken and the seven new choices beside it.
+- Of the save review: three tests (a quantity that starts from a record, with a price: 12 at 9.00 is 108.00; another customer where the check refuses one of three lines; a required price that is no longer found), two controls (the followed customer; the order of the rules), and the measured time of 30 lines and of one refused change.
+- The record's "general rule" still answers for three of seven pieces.
+
+## Filed
+- Hold by name of a lost member: the page offers 0, but the engine itself still takes a Hold sent past the page, as for every unit since LOST-UNIT-1B (its record says so). It is marked lost, nobody is sent to fetch it, and it takes nothing from the count of the kind.
+
+---
+
+# First read, at 2dea49ac303028580554ee4fbea7e796c2b86399: REVISE
 
 Read: the join of the seven pieces on batch 276 (d136d0b50), with git only; nothing was run here. From 4cdb4793b to this commit only tests, lists, records, the schema picture and one sentence of the short list changed. The joined save of PRICE-LIST-ANY-1 with LINK-START-1 has its own reader (BATCH-277-SAVE.md) and is left out. One point blocks: one condition in one function that the join itself wrote. Everything else holds.
 
