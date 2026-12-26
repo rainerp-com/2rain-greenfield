@@ -7,16 +7,12 @@
  * way it is made, and writes nothing.
  */
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   EXTRA,
-  EXTRA_PHOTO_CATEGORY,
-  EXTRA_PHOTOS,
-  EXTRAS,
   extraTypes,
   needsPhoto,
   needsPrice,
@@ -27,6 +23,7 @@ import {
   prices,
 } from '../helpers/job-gaps-276-setup.js';
 import { field, fillHostPatches, id } from '../helpers/line-fill-fixture.js';
+import { publishedPhoto } from '../helpers/published-photo.js';
 import { words } from '../helpers/rate-hires.js';
 import { hide, roleReadsRelease } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
@@ -236,7 +233,7 @@ test('Ask needs a line under Tasks and a price; In order needs a photo; by a req
       '“Photos” is empty. Add a file there first, then press “In order”.',
       'it was put in order without a photo',
     );
-    await photo(w, free);
+    await publishedPhoto({ pool: w.admin }, EXTRA, free);
     assert.equal(await press(free, 'in_order', channel), 'succeeded');
   }
 });
@@ -313,48 +310,3 @@ test('on the pages: the review says why a price is empty, the added lines hold i
     await app.close();
   }
 });
-
-/** A published photo in the record's own place, as an upload leaves it. */
-async function photo(w: Awaited<ReturnType<typeof world>>, recordId: string) {
-  const at = [w.tenant, w.environment];
-  const bytes = Buffer.from(`photo-${randomUUID()}`);
-  const digest = createHash('sha256').update(bytes).digest('hex');
-  const upload = randomUUID();
-  await w.admin.query(
-    `INSERT INTO platform.document_blobs (tenant_id, environment_id, owner_scope, digest, content_type, bytes)
-     VALUES ($1, $2, $3, $4, 'image/png', $5)`,
-    [...at, COMPANY, digest, bytes],
-  );
-  await w.admin.query(
-    `INSERT INTO platform.document_upload_staging (tenant_id, environment_id, upload_id, principal_id, owner_scope, entity_id, record_id, field_id, file_name, content_type, digest, bytes, category_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'photo.png', 'image/png', $9, $10, $11)`,
-    [
-      ...at,
-      upload,
-      w.ana.principal,
-      COMPANY,
-      EXTRAS,
-      recordId,
-      EXTRA_PHOTOS,
-      digest,
-      bytes,
-      EXTRA_PHOTO_CATEGORY,
-    ],
-  );
-  await w.admin.query(
-    `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id, record_id, record_revision, field_id, file_name, actor_id, release_id, scan_policy_version, category_id, retention_class)
-     SELECT $1, $2, gen_random_uuid(), gen_random_uuid(), $3, $4, $5, $6, $7, 1, $8, 'photo.png', $9, release_id, 'fixture/v1', $10, 'northstar.documents:retention.manual'
-       FROM platform.active_release_pointers WHERE tenant_id = $1 AND environment_id = $2`,
-    [
-      ...at,
-      upload,
-      COMPANY,
-      digest,
-      EXTRAS,
-      recordId,
-      EXTRA_PHOTOS,
-      w.ana.principal,
-      EXTRA_PHOTO_CATEGORY,
-    ],
-  );
-}

@@ -186,6 +186,7 @@ import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
+import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
@@ -5433,6 +5434,8 @@ function lineFillChangeSentences(
     );
     const scale = fill.scale as Json;
     const map = fill.map as readonly Json[];
+    const amounts = (fill.amounts ?? []) as readonly Json[];
+    const costs = costsOf(to);
     out.push(
       ...lineFillSentences({
         recordLabel: label(to.entities, 'entityId', target),
@@ -5448,9 +5451,10 @@ function lineFillChangeSentences(
             : null,
         multiplied: map.filter((p) => p.scaled).map((p) => named(String(p.to))),
         copied: map.filter((p) => !p.scaled).map((p) => named(String(p.to))),
-        amounts: ((fill.amounts ?? []) as readonly Json[]).map((p) =>
-          named(String(p.to)),
-        ),
+        amounts: amounts.map((p) => named(String(p.to))),
+        costs: amounts
+          .filter((p) => costs.has(String(p.from)))
+          .map((p) => named(String(p.to))),
         stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
           label(machine?.states as Json[] | undefined, 'stateId', s),
         ),

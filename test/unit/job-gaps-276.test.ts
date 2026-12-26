@@ -23,6 +23,7 @@ import {
   MOVE_CONDITION_SENTENCES,
 } from '../../packages/canonical-model/src/move-condition.js';
 import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import { givenNumbersOf } from '../../packages/canonical-model/src/record-fact.js';
 import { roleReadsProblem } from '../../packages/canonical-model/src/role-reads.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import {
@@ -318,6 +319,73 @@ test('a price made of an item’s cost stays with who may see costs, also on the
   assert.ok(
     guardedFieldIds(view(lineFillOperations(priced))).has(PRICE_TO),
     'the copy tells the cost to somebody who may not see it',
+  );
+});
+
+test('the form and the approver say that a price made of a cost is then hidden from who may not see costs', () => {
+  const starts = [
+    ...prices,
+    {
+      kind: 'addLink',
+      entity: id('entity', 'pattern_lines'),
+      target: 'northstar.app:entity.item',
+      label: 'Item',
+      required: false,
+    },
+    ...['pattern_lines', 'sheet_lines'].map((entity) => ({
+      kind: 'addField',
+      entity: id('entity', entity),
+      field: {
+        label: 'Sells at',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+      },
+    })),
+    {
+      kind: 'declareStartingValue',
+      entity: id('entity', 'pattern_lines'),
+      fieldId: field('pattern_lines_sells_at'),
+      from: `${id('relation', 'pattern_lines_item')} northstar.app:field.item_standard_cost_cad`,
+    },
+  ];
+  const host = applied(applyWith([], starts));
+  const offer = customizationTargets(host as never).lineFills![0]!;
+  const said =
+    '“Sells at” is made of what an item costs. Once this is live, “Sells at” on every line of a Sheet, also where a person typed it, is hidden from people who may not see costs.';
+  assert.ok(lineFillEditor(offer).includes(said), 'the form does not say it');
+  assert.ok(!lineFillEditor(offer).includes('“Price” is made of'));
+  const amounts = [
+    {
+      from: field('pattern_lines_sells_at'),
+      to: field('sheet_lines_sells_at'),
+    },
+  ];
+  assert.ok(
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalized(host) as never,
+      to: normalized(
+        applied(applyWith([pricedFill({ amounts })], starts)),
+      ) as never,
+      storage: [],
+    }).text.includes(said),
+    'the approver does not read it',
+  );
+  // What was looked up is written by the server: no action can ask for it.
+  assert.deepEqual(
+    givenNumbersOf(
+      {
+        ...host,
+        fields: (host.fields as Row[]).map((one) => ({
+          ...one,
+          lifecycle: 'active',
+        })),
+      },
+      id('entity', 'pattern_lines'),
+    )
+      .map((one) => one.label)
+      .filter((label) => /looked up/iu.test(label)),
+    [],
   );
 });
 

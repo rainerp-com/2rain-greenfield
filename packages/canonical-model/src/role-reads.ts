@@ -398,7 +398,7 @@ export function roleSees(
 }
 
 /** What an item costs, and everything that tells it. */
-const costsOf = (definition: unknown) =>
+export const costsOf = (definition: unknown): ReadonlySet<string> =>
   hiddenWith(
     definition,
     rowsOf(definition, 'entities').flatMap((entity) =>

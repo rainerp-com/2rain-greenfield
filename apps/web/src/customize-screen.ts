@@ -268,6 +268,7 @@ import {
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import {
+  FILL_COST_WORDS,
   lineFillSentences,
   type LineFillOffer,
 } from '../../../packages/customization/src/line-fill.js';
@@ -7134,7 +7135,7 @@ export function lineFillEditor(offer: LineFillOffer): string {
   const pairs = offer.pairs
     .map(
       (p, i) =>
-        `<label>${escapeHtml(p.label)} <select name="pair${String(i)}"><option value="copy"${p.number ? '' : ' selected'}>${p.amount ? 'Copy where the currency is the same' : 'Copy'}</option>${p.number ? '<option value="multiply" selected>Multiply</option>' : ''}<option value="skip">Leave out</option></select></label>`,
+        `<label>${escapeHtml(p.label)} <select name="pair${String(i)}"><option value="copy"${p.number ? '' : ' selected'}>${p.amount ? 'Copy where the currency is the same' : 'Copy'}</option>${p.number ? '<option value="multiply" selected>Multiply</option>' : ''}<option value="skip">Leave out</option></select></label>${p.cost ? `<p class="hint">${escapeHtml(FILL_COST_WORDS(p.label, offer.recordLabel))}</p>` : ''}`,
     )
     .join('');
   const states = offer.states
@@ -7391,6 +7392,7 @@ export function lineFillSubmission(
       multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
       copied: copied.filter((c) => !c.scaled).map((c) => c.pair.label),
       amounts: amounts.map((one) => one.label),
+      costs: amounts.filter((one) => one.cost).map((one) => one.label),
       stateLabels: states.map((s) => s.label),
       append,
       roundUp,

@@ -6,6 +6,7 @@ import type {
 import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
+import { isStartingValue } from './starting-value-schema.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
 
 /**
@@ -402,11 +403,15 @@ export function givenNumbersOf(
   revision: unknown,
   entityId: string,
 ): { readonly fieldId: string; readonly label: string }[] {
-  const workedOut = new Set(
-    ['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
+  const workedOut = new Set([
+    ...['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
       rows(revision, section).map((one) => String(one.fieldId)),
     ),
-  );
+    // LOOKUP-KEEP-1: what was looked up is written by the server alone.
+    ...rows(revision, 'resolvedValues')
+      .filter(isStartingValue)
+      .map((one) => String((one as Json).referenceValueFieldId)),
+  ]);
   return rows(revision, 'fields').flatMap((f) =>
     active(f) &&
     target(f.entity) === entityId &&

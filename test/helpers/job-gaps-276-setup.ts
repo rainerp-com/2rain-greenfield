@@ -47,20 +47,14 @@ export const EXTRAS = id('entity', 'extras');
 export const EXTRA_TASKS = relation('extras_lines_parent');
 export const EXTRA_PRICE = field('extras_price');
 export const EXTRA_PHOTOS = id('field', 'custom_extras_photos');
-const photos = documentFieldMembers(EXTRAS, 'Photos', {
-  maxCount: 2,
-  accepted: 'images',
-});
-export const EXTRA_PHOTO_CATEGORY = String(
-  (photos.at(-1) as { categoryId?: string }).categoryId,
-);
 export const ASK = id('operation', 'extras_action_ask');
-export const extraTypes = {
-  kind: 'changeSet',
-  patches: [
+/** The type, its list of tasks, its photos and its actions. */
+export const extraPatches = (label: string) => {
+  const type = id('entity', label.toLowerCase());
+  return [
     {
       kind: 'addRecordType',
-      label: 'Extras',
+      label,
       companyOwnership: 'entityOwned',
       fields: [
         { label: 'Name', type: 'text', required: true },
@@ -70,14 +64,17 @@ export const extraTypes = {
     },
     {
       kind: 'addLineTable',
-      entity: EXTRAS,
+      entity: type,
       label: 'Tasks',
       fields: [{ label: 'Task', type: 'text' }],
     },
-    ...photos,
+    ...documentFieldMembers(type, 'Photos', {
+      maxCount: 2,
+      accepted: 'images',
+    }),
     {
       kind: 'declareLifecycle',
-      entity: EXTRAS,
+      entity: type,
       initial: 'New',
       states: [{ label: 'New' }, { label: 'Waiting' }, { label: 'In order' }],
       transitions: [
@@ -86,20 +83,28 @@ export const extraTypes = {
         { label: 'In order', from: 'New', to: 'In order' },
       ],
     },
-  ],
+  ];
 };
-const rule = (action: string, requires: Record<string, unknown>) => ({
-  kind: 'guardMove',
-  entity: EXTRAS,
-  action,
-  requires,
-});
-export const needsTask = rule('Ask', { kind: 'hasLine', lines: EXTRA_TASKS });
-export const needsPrice = rule('Ask', {
-  kind: 'numberGiven',
-  field: EXTRA_PRICE,
-});
-export const needsPhoto = rule('In order', {
-  kind: 'filesGiven',
-  field: EXTRA_PHOTOS,
-});
+export const extraTypes = {
+  kind: 'changeSet',
+  patches: extraPatches('Extras'),
+};
+/** The three rules, on a type of that name. */
+export const rulesOn = (label: string) => {
+  const local = label.toLowerCase();
+  const on = (action: string, requires: Record<string, unknown>) => ({
+    kind: 'guardMove',
+    entity: id('entity', local),
+    action,
+    requires,
+  });
+  return [
+    on('Ask', { kind: 'hasLine', lines: relation(`${local}_lines_parent`) }),
+    on('Ask', { kind: 'numberGiven', field: field(`${local}_price`) }),
+    on('In order', {
+      kind: 'filesGiven',
+      field: id('field', `custom_${local}_photos`),
+    }),
+  ] as const;
+};
+export const [needsTask, needsPrice, needsPhoto] = rulesOn('Extras');

@@ -3,6 +3,7 @@ import {
   filledAmountProblem,
   lineFillGuardedFields,
 } from '../../canonical-model/src/line-fill.js';
+import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { z } from 'zod';
 
 /**
@@ -180,6 +181,8 @@ export interface LineFillOffer {
     readonly number: boolean;
     /** JOB-GAPS-276: an amount, copied where the currency is the same. */
     readonly amount?: true;
+    /** That amount is made of what an item costs (`FILL_COST_WORDS`). */
+    readonly cost?: true;
   })[];
 }
 export interface FillChoice {
@@ -325,6 +328,7 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
     (source.lineFills ?? []).map((fill) => String(fill.sourceLink)),
   );
   const guarded = lineFillGuarded(source);
+  const costs = costsOf(source);
   const offers: LineFillOffer[] = [];
   for (const entity of source.entities) {
     const recordType = String(entity.entityId);
@@ -370,6 +374,7 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
                   from: String(price.fieldId),
                   number: false,
                   amount: true,
+                  ...(costs.has(String(price.fieldId)) && { cost: true }),
                 });
               continue;
             }
@@ -437,6 +442,10 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
   return offers;
 }
 
+/** JOB-GAPS-276: said on the form, in the preview and to the approver. */
+export const FILL_COST_WORDS = (label: string, recordLabel: string) =>
+  `“${label}” is made of what an item costs. Once this is live, “${label}” on every line of a ${recordLabel}, also where a person typed it, is hidden from people who may not see costs.`;
+
 /** The preview, in plain words (design §3, §13). */
 export function lineFillSentences(input: {
   readonly recordLabel: string;
@@ -447,6 +456,8 @@ export function lineFillSentences(input: {
   readonly multiplied: readonly string[];
   /** JOB-GAPS-276: amounts, copied where the currency is the same. */
   readonly amounts?: readonly string[];
+  /** Those of them that are made of a cost. */
+  readonly costs?: readonly string[];
   readonly stateLabels: readonly string[];
   /** BOM-2: added after the record's lines, not only into an empty record. */
   readonly append?: boolean;
@@ -476,6 +487,9 @@ export function lineFillSentences(input: {
           `${input.amounts.map((s) => `“${s}”`).join(', ')} ${input.amounts.length === 1 ? 'is an amount' : 'are amounts'}: copied as it stands, never multiplied, and only where both sides have the same currency. In another currency, or without one, it is left empty and the person is told; nothing is converted. Whoever may not see it adds the lines without it.`,
         ]
       : []),
+    ...(input.costs ?? []).map((one) =>
+      FILL_COST_WORDS(one, input.recordLabel),
+    ),
     `A person reviews the lines before they are added. The filled lines are a copy: changing the ${input.sourceLabel} later does not change them.`,
   ];
 }
