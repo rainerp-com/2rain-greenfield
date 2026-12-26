@@ -1046,8 +1046,9 @@ function setBillRules(
       other.target.lines.relationId !== relationId
     )
       continue;
-    const { marks: _was, ...rest } = other.rules ?? {};
-    const rules = { ...(marks && { marks }), ...rest };
+    const rules = { ...other.rules };
+    delete rules.marks;
+    if (marks) rules.marks = marks;
     if (Object.keys(rules).length) other.rules = rules;
     else delete other.rules;
   }

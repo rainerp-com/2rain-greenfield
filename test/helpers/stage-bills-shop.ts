@@ -51,9 +51,6 @@ export function billing(w: Workshop) {
     ]
       .filter(Boolean)
       .join('\n');
-  /** The amounts the review shows on the draft, before anything is done. */
-  const shown = (reviewed: Reviewed) =>
-    (reviewed.review.actionLines ?? []).map(({ drafted }) => drafted);
   const confirm = (
     type: string,
     action: string,
@@ -154,7 +151,6 @@ export function billing(w: Workshop) {
   return {
     review,
     words,
-    shown,
     confirm,
     press,
     complete,

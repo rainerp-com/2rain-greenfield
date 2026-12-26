@@ -147,7 +147,7 @@ const ready = async (w: LostWorld) => {
         view,
         w.company,
         (
-          view.projections.surface.payload as {
+          view.projections.surface.payload as unknown as {
             documentGenerations: DocumentGenerationDeclaration[];
           }
         ).documentGenerations.find(({ label }) => label === 'Bill extras')!,
