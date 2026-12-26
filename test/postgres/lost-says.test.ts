@@ -1,4 +1,4 @@
-// postgres-suite: postgres-675 (estimate 420 s)
+// postgres-suite: postgres-675 (estimate 560 s)
 /**
  * LOST-SAYS-1: a list of steps says what really happened: its reasons, a press
  * sent twice, who comes second, a draft that exists, and a lost one's place.

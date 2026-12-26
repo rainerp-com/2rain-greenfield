@@ -1,4 +1,4 @@
-// postgres-suite: postgres-674 (estimate 400 s)
+// postgres-suite: postgres-674 (estimate 460 s)
 /**
  * LOST-SAYS-1, part 7: one order of locks for a hire (ADR-0094, point 9):
  * crossings, and the first pairs of presses on one hire.
@@ -14,7 +14,7 @@ import {
 import { LOCK_STEPS } from '../helpers/says-locks-steps.js';
 import { endWriters } from '../helpers/two-connections.js';
 
-const world = locksWorldOf('lost-says-locks', LOCK_STEPS);
+const world = locksWorldOf('lost-says-locks', LOCK_STEPS, '80');
 after(world.close);
 
 for (const { name, run } of [

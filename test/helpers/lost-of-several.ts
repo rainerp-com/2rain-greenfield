@@ -34,10 +34,12 @@ export async function lostOfSeveral(
   w: ProofWorld,
   /** Another set of pumps beside the first, in the same books. */
   code = '',
+  /** So many pieces of their product are at the depot. */
+  stocked = '20',
 ) {
   const s = await severalUnits(
     w,
-    '20',
+    stocked,
     new Date(Date.now() - 6 * 86_400_000).toISOString(),
     code,
   );

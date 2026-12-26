@@ -29,7 +29,7 @@ import {
 } from './two-connections.js';
 
 /** The company of these proofs, and the connections that hold a lock. */
-export async function locksOf(w: ProofWorld) {
+export async function locksOf(w: ProofWorld, stocked?: string) {
   const context = await w.app.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },
     (view) => Promise.resolve(trustedContextForRequestRuntimeView(view)),
@@ -43,7 +43,7 @@ export async function locksOf(w: ProofWorld) {
     max: 4,
   } as pg.PoolConfig);
   runtime.on('error', () => undefined);
-  const s = await lostOfSeveral(w);
+  const s = await lostOfSeveral(w, '', stocked);
   const day = (days: number) => at(days).slice(0, 10);
   const scope = [context.tenantId, context.environmentId] as const;
   const key = (writer: Writer, text: string) =>
@@ -192,7 +192,11 @@ const CASES: readonly {
 
 /** One world for all of them, opened by the first and closed after the last. */
 /** One world for a file: opened by its first case, closed after its last. */
-export function locksWorldOf(name: string, steps: readonly Step[]) {
+export function locksWorldOf(
+  name: string,
+  steps: readonly Step[],
+  stocked?: string,
+) {
   let opened: Promise<Locks> | undefined;
   let finish: () => void = () => undefined;
   let whole: Promise<void> | undefined;
@@ -200,7 +204,7 @@ export function locksWorldOf(name: string, steps: readonly Step[]) {
     open: () =>
       (opened ??= new Promise<Locks>((resolve, reject) => {
         whole = withProofWorld(name, steps, (w) =>
-          locksOf(w).then(async (locks) => {
+          locksOf(w, stocked).then(async (locks) => {
             resolve(locks);
             await new Promise<void>((done) => (finish = done));
             await locks.end();
