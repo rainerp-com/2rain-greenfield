@@ -742,6 +742,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
         ]
       : []),
+    ...(targets.pressUndos?.length
+      ? [
+          'Presses a button can undo (declareDocumentGeneration with only label and undo: {press, back? one of backs when any are listed}):',
+          ...targets.pressUndos.map((o) => JSON.stringify(o)),
+        ]
+      : []),
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(billingOffers(targets).length
       ? [

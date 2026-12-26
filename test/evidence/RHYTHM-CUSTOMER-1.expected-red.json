@@ -122,7 +122,7 @@
     {
       "name": "rc-closed-in-sql",
       "claim": "Nor by the database, through a worker that does not ask.",
-      "file": "db/migrations/0332_linked_facts_closed.sql",
+      "file": "db/migrations/0340_press_undo.sql",
       "original": "@.kind == \"addRatePlanVersion\").**.rhythm')",
       "replacement": "@.kind == \"addRatePlanVersion\").**.rhythm_')",
       "test": {

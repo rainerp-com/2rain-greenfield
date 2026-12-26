@@ -1391,6 +1391,20 @@ async function stockStepRefusal(
   return back && lineStockStepRefusal(view, back, 'put back');
 }
 
+/** START-UNDO-1: whether this takes back what a press made: its review says so
+ * beside the reason a person typed, which changes nothing of it. */
+const takesBack = (view: RequestRuntimeView, operationId: string): boolean =>
+  !!(
+    view.projections.surface.payload as {
+      documentGenerations?: readonly {
+        operationId: string;
+        target: { kind: string };
+      }[];
+    }
+  ).documentGenerations?.some(
+    (g) => g.operationId === operationId && g.target.kind === 'takeBack',
+  );
+
 /** The buttons that draft a credit for what came back, by their operation. */
 const returnCreditOperations = (
   view: RequestRuntimeView,
@@ -6535,7 +6549,8 @@ async function submitTaskStage(
     const [only, ...others] = current.action.steps;
     return only &&
       !others.length &&
-      asksOnlyFoundCosts(current.action) &&
+      (asksOnlyFoundCosts(current.action) ||
+        takesBack(view, only.operation.targetId)) &&
       current.data.scope
       ? gateways.operationGateway
           .previewTaskStep(view, only.operation.targetId, {

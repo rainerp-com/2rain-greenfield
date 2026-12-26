@@ -562,6 +562,8 @@ export async function lockFollows(
     readonly steps: readonly ListedStep[];
     /** RECORD-FOLLOWS-2: the booking the press changes, as a step on it. */
     readonly booked?: ListedStep;
+    /** START-UNDO-1: records that are called off with this press. */
+    readonly made?: readonly FollowRecord[] | undefined;
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before the company; what it returns is taken
@@ -632,14 +634,23 @@ export async function lockFollows(
       ).map((id) => counterpartyLockText(view, company, id)),
       ...(await sharedDrafts(client, storage, view, view, company, listed)),
     ]);
-    await take([...engines, ...turns].sort());
-    const booked = listed
-      .filter(({ compiled }) => stepFamily(compiled) === 'booking')
-      .map(({ compiled, reviewed }) => [
-        compiled.targetEntityId,
-        reviewed.targetRecordId,
-      ])
-      .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
+    // START-UNDO-1: the button key of each record that is called off, so that
+    // nobody makes another record from one of them meanwhile.
+    const made = press.made ?? [];
+    const sources = (made.length ? [...records, ...made] : []).map(
+      ({ recordId }) =>
+        `northstar.docgen:${JSON.stringify([view.tenantId, view.environmentId, company, recordId])}`,
+    );
+    await take([...new Set([...engines, ...turns, ...sources])].sort());
+    const booked = [
+      ...listed
+        .filter(({ compiled }) => stepFamily(compiled) === 'booking')
+        .map(({ compiled, reviewed }) => [
+          compiled.targetEntityId,
+          reviewed.targetRecordId,
+        ]),
+      ...made.map(({ entityId, recordId }) => [entityId, recordId]),
+    ].sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
     for (const owner of booked)
       await client.query(
         'SELECT platform.lock_record_allocations($1,$2)',

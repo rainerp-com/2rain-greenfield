@@ -2506,6 +2506,22 @@ export class PostgresModuleRuntimeInterpreter
         view.projections.operation.payload,
       ).find((op) => op.operationId === press.operationId);
       const [own] = press.records;
+      // START-UNDO-1: the stock its call-offs let go of, before any other key.
+      if (press.made?.length)
+        await withModuleRuntimeRole(client, () =>
+          lineStockHoldIdentities(
+            client,
+            storage,
+            view.projections.operation.payload,
+            press.steps.map(({ compiled, reviewed }) => ({
+              operationId: compiled.operationId,
+              effectKind: 'transitionStateEffect' as const,
+              entityId: compiled.targetEntityId,
+              recordId: reviewed.targetRecordId,
+            })),
+            context,
+          ),
+        );
       if (
         own &&
         (definition?.effect.kind === 'transitionStateEffect' ||

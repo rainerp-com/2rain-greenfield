@@ -92,6 +92,9 @@ export interface FollowHost<V> {
       readonly named: readonly FollowRecord[];
       readonly steps: FollowReach['steps'];
       readonly entries: readonly BoundFollower[];
+      /** START-UNDO-1: records an earlier press made, which this one calls
+       * off: the keys under which they book and make others, too. */
+      readonly made?: readonly FollowRecord[];
     },
   ): Promise<'new' | 'done'>;
   /** The first records these records are, or are above of. */

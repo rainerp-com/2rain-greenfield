@@ -422,13 +422,15 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
   const { target } = member as {
     readonly target?: { readonly kind?: unknown; readonly words?: unknown };
   };
+  if (member.kind !== 'declareDocumentGeneration') return null;
   // SMALL-GAPS-275: nor does the page of what is ready to bill.
-  if (member.kind === 'declareDocumentGeneration' && target?.kind === 'ready')
+  if (target?.kind === 'ready')
     return (target as { readonly states?: readonly unknown[] }).states?.length
       ? 'Says what is ready to bill with'
       : 'Takes off the page “Ready to bill” of';
-  if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
-    return null;
+  if (target?.kind === 'takeBack')
+    return 'Adds a button that undoes a press on';
+  if (target?.kind !== 'words') return null;
   return target.words === null
     ? 'Takes the words off the invoice lines of'
     : 'Changes the words on the invoice lines of';

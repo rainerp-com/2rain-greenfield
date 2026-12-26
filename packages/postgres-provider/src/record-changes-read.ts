@@ -9,6 +9,10 @@
  * never by its figures: those stand in sections with rights of their own.
  */
 import {
+  PRESS_UNDONE,
+  pressUndoneWords,
+} from '../../canonical-model/src/press-undo.js';
+import {
   BILLED_REST_KEPT,
   restKeptWords,
 } from '../../canonical-model/src/billed-moves.js';
@@ -303,6 +307,13 @@ export function changesFrom(input: {
       }
       // BILLED-STANDS-1: why the rest of an agreed price is never billed. The
       // amounts are money of its lines, so the reason alone is told here.
+      if (audit === PRESS_UNDONE) {
+        rows.push({
+          ...base(own),
+          what: { kind: 'action', label: pressUndoneWords(newState.value) },
+        });
+        continue;
+      }
       if (audit === BILLED_REST_KEPT) {
         rows.push({
           ...base(own),

@@ -186,7 +186,7 @@ function familyOf(storage: StorageTargetPayloadV1, entityId: string) {
 }
 
 /** Every column of `entity` that can hold the id of a record of `targets`. */
-function namingColumns(
+export function namingColumns(
   storage: StorageTargetPayloadV1,
   entity: MergeEntity,
   targets: ReadonlySet<string>,
@@ -246,7 +246,13 @@ function finishedSql(
   ].join(' AND ');
 }
 
-function parentOf(storage: StorageTargetPayloadV1, entity: MergeEntity) {
+export function parentOf(
+  storage: StorageTargetPayloadV1,
+  entity: MergeEntity,
+): {
+  readonly link: StorageTargetPayloadV1['relations'][number];
+  readonly parent: MergeEntity;
+} | null {
   const link = storage.relations.find(
     (r) =>
       r.sourceEntityId === entity.entityId &&

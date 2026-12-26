@@ -25,6 +25,7 @@ import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/l
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
+import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
   HELD_PRICE_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
@@ -340,6 +341,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     ORDERED_PARTS_SURFACE_READER,
     HAS_LINE_OPERATION_READER,
     LINE_FILL_AMOUNT_OPERATION_READER,
+    // START-UNDO-1, in the family of pages.
+    TAKE_BACK_SURFACE_READER,
     FINISHED_PIECE_OPERATION_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,

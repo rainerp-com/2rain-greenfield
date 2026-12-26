@@ -220,6 +220,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moments',
       // SMALL-GAPS-275: what is still to bill of many records, on one list.
       'kind=ready',
+      // START-UNDO-1: one yes that calls off all that a press made.
+      'kind=takeBack',
     ],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
@@ -371,6 +373,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=unusedTime',
             'kind=correctedTime',
             'kind=ready',
+            // START-UNDO-1: one yes that calls off all that a press made.
+            'kind=takeBack',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>

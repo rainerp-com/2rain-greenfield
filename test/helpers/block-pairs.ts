@@ -2266,6 +2266,8 @@ export const CHOICES = {
     credit: ['stock+raise', 'raise+owed'],
     // Time billed ahead and not used, by the price rule that promises it back.
     unusedTime: ['raise+price', 'raise+owed'],
+    // START-UNDO-1: calls off what a press made, while nothing stands on it.
+    takeBack: ['record+raise', 'stage+raise', 'raise+owed', 'stock+raise'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
     // The page of what a button has not billed yet.

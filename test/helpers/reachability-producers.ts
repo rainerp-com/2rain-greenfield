@@ -147,6 +147,7 @@ export const reachabilityProducers = [
     'test/unit/price-days.test.ts',
     'test/unit/job-gaps-276.test.ts',
     'test/unit/app-size-once.test.ts',
+    'test/unit/press-undo.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',

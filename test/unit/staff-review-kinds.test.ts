@@ -148,22 +148,19 @@ test('prices that differ wait for a name of their own in a price rule set, and w
   assert.equal(waits(rule({}, { bindings: { rhythm: {} } }), ...all), true);
   assert.equal(waits(rule({}, { schedule: { closingDay: 5 } }), ...all), true);
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
-  assert.equal(
-    waits(
-      {
-        kind: 'changeSet',
-        patches: [
-          {
-            kind: 'declareDocumentGeneration',
-            target: { kind: 'correctedTime' },
-          },
-        ],
-      },
-      ...all,
-    ),
-    true,
-    'a credit for corrected time is taken',
-  );
+  // START-UNDO-1: one yes that calls off all that a press made.
+  for (const kind of ['correctedTime', 'takeBack'])
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [{ kind: 'declareDocumentGeneration', target: { kind } }],
+        },
+        ...all,
+      ),
+      true,
+      `a button of the kind ${kind} is taken`,
+    );
   // SMALL-GAPS-275: what is still to bill of many records, on one list.
   assert.equal(
     waits(
