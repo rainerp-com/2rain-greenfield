@@ -1,6 +1,6 @@
 # APP-SIZE-1 — one company with everything: about 150 record types of its own in one application
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). Migration 0327. No table, role, permission, account or tax rule. Design read: ACCEPT at `d7039e69b`. Code review: **ACCEPT** at `1687ca5ce`, nothing blocking. No question is open.
 
@@ -42,8 +42,14 @@ Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. T
 ## Controls (`APP-SIZE-1.expected-red.json`)
 `shared-release-is-one-whole-load` (a go-live that only adds "price minus cost" withholds it at once), `every-kept-release-is-proved`, `renewal-by-its-own-token`, `renewal-is-the-workers-alone`: all four run red and restored. All 7,759 older entries still name live text. Three older tests were changed with the limits they state: 513 surfaces is now one more than the limit, the byte boundary is the new number, and 33 changes in a store for 32 compile one again, not 33.
 
-## Gates (final tree, sandbox)
-Still running: the whole suites on the final tree. PostgreSQL so far: `app-size-once` 1/1 (at cure 1), `staff-review-requests` 1/1, `customize-ready-to-draft` 1/1. The compile budget at the new size waits for a quiet machine.
+## Gates (final tree, sandbox, Node 22.22.2)
+- Types, eslint and prettier on touched files, `regen-shared --check`: clean.
+- Unit 6,627 of 6,627, walkthroughs 511, `compile-perf-combined` 5 of 5, integration 480, compiler 241, agent 110, web contracts 92. In `compile-perf-combined` one line changed: a kept step is compared byte for byte, no longer as the same object.
+- Compile budget at the new size, alone on a quiet machine: 846 ms for 6,651,889 bytes, 1,261 ms for the most fields; allowed 5,000 ms. Page budget 1 of 1.
+- PostgreSQL: `app-size-once` 1, `staff-review-requests` 1, `customize-ready-to-draft` 1, `customize-release-switch` 2, `item-cost-hidden` 16, `request-runtime-view` 21, all green.
+- Architecture 448 of 455; one of the seven was this packet's and is cured (`expected-red-live-target` 13 of 13). **To be run by the orchestrator, they need a real Docker or a user who is not root:** "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "matrix pre-lock guard does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition", "matrix lock and legacy-process waits fail busy at their bounded deadline", "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
+- Database snapshot: the same set as the committed one; in this sandbox the two `attest_booking_approval` come in the other order, so `check:schema` is red here. The file keeps the committed order with the one new function.
+- Not run: full CI, the browser journeys, an upgrade file on PostgreSQL.
 
 ## Test it yourself
 1. `node --import tsx --test test/compiler/app-size-limits.test.ts`: 150 record types compile; it prints both sizes.
