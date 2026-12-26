@@ -25,7 +25,10 @@ import {
   DRAFT_CUSTOMIZATION_TOOL,
   draftPatchFromRequest,
 } from '../../packages/customization/src/index.js';
-import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
+import {
+  holdersSentence,
+  moveConditionLines,
+} from '../../packages/customization/src/guard-move.js';
 import {
   everyKindOpened,
   openedKinds,
@@ -231,12 +234,35 @@ test('the form, the assistant and the approver say the same change', async () =>
     said,
     /^Write off, Scrap, Scrap from check and Scrap from repair on Pumps is refused while a Pumps is booked/u,
   );
-  assert.match(said, /or anything else has it, such as a check or a repair/u);
-  assert.match(said, /which slip is still to be made: a stock adjustment\./u);
-  assert.doesNotMatch(said, /can still be booked/u);
-  // "Sold" does not stop bookings in this design: the approver reads it.
+  assert.match(said, /or anything else has it\. Each is named with its day/u);
   assert.match(
-    lines(authored, made(authored, free('Sell', 'sale'))),
+    said,
+    /takes nothing out of stock\. .*which slip does: a stock adjustment\./u,
+  );
+  // What counts as having it, and what does not, with the reason.
+  assert.match(
+    said,
+    /these count as having a Pumps: .*“Start check” on Checks; “Take the pump in” on Repairs/u,
+  );
+  assert.match(said, /a Repairs record that “Damaged” opens/u);
+  assert.match(
+    said,
+    /These do not count: “Look at it” on Deals, because neither “Available” nor “Small remark” stops bookings\./u,
+  );
+  assert.equal(
+    target.holders,
+    holdersSentence(authored as never, entity(PUMP)),
+  );
+  // Nothing that takes one: only bookings are looked at, and that is said.
+  assert.match(
+    holdersSentence({ ...authored, stateMachines: [] } as never, entity(PUMP)),
+    /^Only bookings are looked at: /u,
+  );
+  assert.doesNotMatch(said, /can still be booked/u);
+  // Before "Sold" stops bookings the approver reads that it does not.
+  const before = composeSteps(SELL_STEPS.slice(0, -1)).authored;
+  assert.match(
+    lines(before, made(before, free('Sell', 'sale'))),
     /A Pumps in “Sold” can still be booked: that stage does not stop bookings\./u,
   );
 });
@@ -294,7 +320,7 @@ test('which slip: only from the rule, whatever the stages are called or marked',
       null,
       null,
     ),
-    'P-1 is also stock. “Sell” does not change the stock. If it was sold, the slip of the sale takes it out of stock; if not, a stock adjustment of -1 does. If that is not done yet, it is still to be done.',
+    'P-1 is also stock. “Sell” takes nothing out of stock. If no slip (that of the sale, or else a stock adjustment of -1) has taken this one out yet, make one. If one has, do not make a second.',
   );
 });
 
@@ -302,7 +328,7 @@ test('closed in the real sign-in, in the worker and in the database', () => {
   const opened = openedKinds(['guardMove']);
   assert.equal(everyKindOpened(booked('Sell') as never, opened), true);
   assert.equal(everyKindOpened(free('Sell') as never, opened), false);
-  const sql = readFileSync('db/migrations/0327_sell_home_closed.sql', 'utf8');
+  const sql = readFileSync('db/migrations/0327_sell_home.sql', 'utf8');
   for (const part of ['nobodyHas', 'stockLeaves'])
     assert.ok(sql.includes(`('guardMove','$.**.${part}')`), part);
 });

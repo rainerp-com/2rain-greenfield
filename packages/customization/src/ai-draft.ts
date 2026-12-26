@@ -539,6 +539,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               linkedLifecycles,
               booked,
               stocked,
+              holders,
               lineAnswers,
               parts,
               clocks,
@@ -547,7 +548,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               signatures,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked and nobodyHas are possible)' : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),

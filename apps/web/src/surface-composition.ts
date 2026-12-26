@@ -7053,7 +7053,22 @@ async function submitTaskStage(
               ? [resolveValue(bound, current.data, inputs, {}, {})]
               : [];
         for (const id of ids)
-          if (typeof id === 'string' && id)
+          if (typeof id === 'string' && id) {
+            // SELL-HOME-1: a press that would be refused is not offered.
+            const stop = current.data.scope
+              ? await gateways.operationGateway.previewMoveStop(
+                  view as never,
+                  step.operation.targetId,
+                  id,
+                  current.data.scope,
+                  'nobodyHas',
+                )
+              : null;
+            if (stop)
+              return taskDocument(
+                () =>
+                  `<div role="alert" data-task-review-refusal><p>${h(stop)}</p></div>${back}`,
+              );
             looked.push(
               ...(await gateways.operationGateway.previewMoveWarnings(
                 view as never,
@@ -7062,6 +7077,7 @@ async function submitTaskStage(
                 current.data.scope,
               )),
             );
+          }
       }
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>

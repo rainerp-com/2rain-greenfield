@@ -8,12 +8,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { linkedStepRefusalMessage } from '../../apps/web/src/linked-step-review.js';
 import {
   OperationsAgentSession,
   type PlanForApproval,
 } from '../../packages/operations-agent/src/index.js';
+import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { RECORD_FACT_ANSWERS } from '../../packages/postgres-provider/src/record-facts.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   CHECK,
@@ -95,7 +102,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
         assert.match(said, WHY);
         assert.match(
           said,
-          /P-1-S1 is not free: Hires Hire from \S+, handed over, \d{4}-\d\d-\d\d 09:00 to \d{4}-\d\d-\d\d 09:00\. Nothing was changed\./u,
+          /P-1-S1 is not free: Hires Hire from \S+, handed over, \d{4}-\d\d-\d\d 09:00 to \d{4}-\d\d-\d\d 09:00\. Return it, or finish or cancel that first\. Nothing was changed\./u,
         );
         // The same sentence stands on the review, before the yes.
         assert.ok(said.includes((await stop(action, y.p1))!));
@@ -143,9 +150,22 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
             /P-1-S2 is not free: Repairs Seal has it since /u,
           );
         assert.equal(await state(y.p1), 'in_repair');
-        // The repair's own button lets go of it and writes it off in one press.
+        // The repair's own button writes it off, and it still has it afterwards.
         await w.move(REPAIR, repair, 'give_up');
         assert.equal(await state(y.p1), 'written_off');
+        // A check's own button lets go of what it throws away. Another record's
+        // button does not take it out of that check.
+        const next = await outSince(y, y.p3);
+        await w.clock(Date.now());
+        const [last] = await opened(CHECK, () => next.back());
+        const deal = await w.create(DEAL, { name: 'Early' }, { pump: y.p3 });
+        assert.match(
+          await refusal(w.move(DEAL, deal, 'hand_it_over')),
+          /refused at the review|MODULE_LINKED_STEP_REFUSED/u,
+        );
+        assert.equal(await state(y.p3), 'in_check');
+        await w.move(CHECK, last!, 'throw_away');
+        assert.equal(await state(y.p3), 'written_off');
         // Sent to repair by hand, nothing has it: the company offers the action.
         await w.move(PUMP, y.p2, 'send_to_repair');
         await w.move(PUMP, y.p2, 'sell_from_repair');
@@ -190,7 +210,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
         );
         assert.match(
           await notes('scrap', y.p1),
-          /A stock adjustment of -1 takes it out/u,
+          /If no stock adjustment of -1 has taken this one out yet, make one/u,
         );
         // The page of the action says it, before the button that confirms it.
         const review = await pressed(PUMP, y.p1, 'sell');
@@ -202,7 +222,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
         // Undo: the action says which slip to reverse; both are then as before.
         assert.match(
           await notes('keep_it_after_all', y.p1),
-          /“Keep it after all” does not change the stock\. If a slip took it out, Reverse on that stock adjustment puts it back/u,
+          /“Keep it after all” puts nothing back in stock\. If a stock adjustment of -1 took this one out, reverse that slip\. If none did, there is nothing to reverse\./u,
         );
         await w.move(PUMP, y.p1, 'keep_it_after_all');
         assert.equal(await state(y.p1), 'available');
@@ -233,12 +253,84 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
       await w.move(CHECK, check!, 'in_order');
       assert.match(
         JSON.stringify(await planned(op('sell'), y.p2)),
-        /The slip of the sale takes it out of stock/u,
+        /If no slip of the sale has taken this one out yet, make one/u,
       );
       assert.equal(await state(y.p2), 'sold');
       await w.move(DEAL, deal, 'hand_it_over');
       assert.equal(await state(y.p1), 'sold');
     });
+
+    await t.test(
+      'what the pressing record has by a step is let go, its own booking never',
+      async () => {
+        const y = await three();
+        const one = await outSince(y, y.p1);
+        const [check] = await opened(CHECK, () => one.back());
+        assert.ok(check);
+        const two = await outSince(y, y.p2);
+        const reader = new pg.Pool({
+          connectionString: String(
+            Object.assign(new URL(w.world.databaseUrl), {
+              username: 'north_star_runtime',
+            }),
+          ),
+        });
+        reader.on('error', () => undefined);
+        try {
+          /** The sentence of the rule, for a step of this record. */
+          const said = (recordId: string, type: string, holder: string) =>
+            w.world.runtime.entry.run(manager, async (view) => {
+              const storage = await storageOf(reader, view);
+              return withTrustedRequestTransaction(
+                reader,
+                trustedContextForRequestRuntimeView(view),
+                (client) =>
+                  withModuleRuntimeRole(client, () =>
+                    RECORD_FACT_ANSWERS.notBooked({
+                      client,
+                      storage: storage as never,
+                      given: {
+                        view,
+                        releaseId: view.release.releaseId,
+                        principalId: view.principalId,
+                        entityId: `${N}entity.${PUMP}`,
+                        recordId,
+                        company: COMPANY,
+                        subject: 'It',
+                        pressing: {
+                          entityId: `${N}entity.${type}`,
+                          recordId: holder,
+                        },
+                      },
+                      condition: {
+                        kind: 'notBooked',
+                        nobodyHas: true,
+                        otherwise: 'refuse',
+                      },
+                      names: {
+                        type: () => 'One',
+                        title: () => Promise.resolve('named'),
+                        state: () => '',
+                        mayRead: () => true,
+                      },
+                    }),
+                  ),
+              );
+            });
+          assert.equal(await said(y.p1, CHECK, check), null);
+          assert.match(
+            String((await said(y.p1, HIRE, one.id))?.sentence),
+            /One named has it since/u,
+          );
+          assert.match(
+            String((await said(y.p2, HIRE, two.id))?.sentence),
+            /One named, handed over/u,
+          );
+        } finally {
+          await reader.end();
+        }
+      },
+    );
 
     await t.test('a Hold and a sale at one moment: one of them', async () => {
       const y = await three();
@@ -268,7 +360,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
       const said = await refusal(w.move(PUMP, y.p1, 'sell'));
       assert.match(
         said,
-        /P-1-S7 is not free: a record that is not shown to you has it or booked it\. Nothing was changed\./u,
+        /P-1-S8 is not free: a record that is not shown to you has it or booked it\. Return it, or finish or cancel that first\. Nothing was changed\./u,
       );
       assert.doesNotMatch(said, /Hire from|\d{4}-\d\d-\d\d/u);
     });

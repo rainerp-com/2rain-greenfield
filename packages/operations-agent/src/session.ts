@@ -3510,7 +3510,12 @@ const warnsBeforeMove = (
   // SELL-HOME-1: which slip its stock still needs.
   stockBesideMove(catalog, operation.effect) !== null ||
   (operation.effect.kind === 'transitionStateEffect' &&
-    operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
+    operation.effect.conditions?.some(
+      (c) =>
+        c.otherwise === 'warn' ||
+        // SELL-HOME-1: who has it is said before the yes, a refusal too.
+        (c.kind === 'notBooked' && c.nobodyHas === true),
+    ) === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
 

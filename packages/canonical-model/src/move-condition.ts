@@ -26,7 +26,8 @@ export {
  * - `linkedIn`: the record this one links to is in one of the named states
  *   (a record that links to none passes: there is nothing to wait for);
  * - `notBooked`: no booking of this record is held, confirmed or in use; with
- *   `nobodyHas` (SELL-HOME-1) nothing else has it either;
+ *   `nobodyHas` (SELL-HOME-1) nothing else has it either; a person who is
+ *   clocked in on something has it, but nobody has that person;
  * - `linesIn` (GREEN-TAG-1): every line of a line table, or every line marked
  *   by a yes/no field, has one of the named answers in a choice field;
  * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
@@ -625,9 +626,15 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       ...(hidden
         ? ['a record that is not shown to you has it or booked it']
         : []),
-    ].join('; ')}.`,
+    ].join('; ')}. Return it, or finish or cancel that first.`,
   hasIt: (by: string, since: string | null) =>
     `${by} has it${since ? ` since ${since}` : ''}`,
+  /** The booking engine's own time out of service: said, never refused. */
+  outOfService: (
+    subject: string,
+    times: readonly { readonly start: string; readonly end: string }[],
+  ) =>
+    `${subject} is recorded as out of service: ${times.map((one) => `${one.start} to ${one.end}`).join('; ')}.`,
   bookedIt: (one: WaitingBooking) =>
     `${one.by!}, ${BOOKING_WORDS[one.state]}, ${one.start} to ${one.end}`,
   /** GREEN-TAG-1: the record a step opens has what this one had. `others`: who

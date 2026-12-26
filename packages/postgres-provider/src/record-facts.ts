@@ -28,7 +28,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
 import { clocksToStop, whereClocked } from './record-finish.js';
-import { unitNow } from './record-holds.js';
+import { asRuntime as withRuntimeLogin, unitNow } from './record-holds.js';
 import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
@@ -46,6 +46,16 @@ export interface BookedBy {
   readonly from: string;
   readonly until: string;
 }
+/** The business calendar's zone; the role a record is written in may not ask. */
+const calendarZone = async (client: PoolClient, company: string | null) =>
+  (
+    await withRuntimeLogin(client, () =>
+      client.query<{ zone: string }>(
+        'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+        [company],
+      ),
+    )
+  ).rows[0]?.zone ?? null;
 export async function bookingsOfRecord(
   client: PoolClient,
   releaseId: string,
@@ -76,18 +86,43 @@ export async function bookingsOfRecord(
   if (booked.every((one) => one.start && one.end)) return booked;
   // Handed over at once ("now"): no hour was typed, so its own instant is
   // stated in the same business calendar.
-  const { rows: calendars } = await client.query<{ zone: string }>(
-    'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
-    [company],
-  );
+  const zone = await calendarZone(client, company);
   const wall = (instant: string) =>
     new Date(instant)
-      .toLocaleString('sv-SE', { timeZone: calendars[0]?.zone ?? 'UTC' })
+      .toLocaleString('sv-SE', { timeZone: zone ?? 'UTC' })
       .replace(' ', 'T');
   return booked.map((one) => ({
     ...one,
     start: one.start ?? wall(one.from),
     end: one.end ?? wall(one.until),
+  }));
+}
+
+/** SELL-HOME-1: the times the booking engine has it out of service, now or
+ * still to come (migration 0327), in the business calendar. */
+export async function outagesOfRecord(
+  client: PoolClient,
+  given: FactSubject,
+): Promise<readonly { readonly start: string; readonly end: string }[]> {
+  const { rows } = await client.query<{
+    found: readonly { from: string; until: string }[];
+  }>(
+    `SELECT north_star_internal.booking_move_open($1,$2,$3,'northstar.none:field.none',
+              'northstar.none:state.none',false,$4,$5,'{}')->'outages' AS found`,
+    [
+      given.releaseId,
+      given.entityId,
+      given.recordId,
+      given.principalId,
+      given.company,
+    ],
+  );
+  const { found } = rows[0]!;
+  if (!found.length) return [];
+  const zone = await calendarZone(client, given.company);
+  return found.map(({ from, until }) => ({
+    start: zoned(from, zone),
+    end: zoned(until, zone),
   }));
 }
 
@@ -141,6 +176,8 @@ export interface FactSubject {
   /** STEPS-1: the time blocks in which the move's own list stops the pressing
    * person's clock on this record (`ownClockOuts`). */
   readonly stops?: ReadonlySet<string>;
+  /** SELL-HOME-1: the record whose own step makes this move. */
+  readonly pressing?: { readonly entityId: string; readonly recordId: string };
 }
 export interface Asked<C> {
   readonly client: PoolClient;
@@ -393,7 +430,16 @@ const bookedFact: Answer<'notBooked'> = async ({
   const holders = new Map(
     (now?.who ?? [])
       .filter(
-        ({ holder }) =>
+        ({ source, holder }) =>
+          // A running clock has a person; who and when is not told here.
+          source !== 'clock' &&
+          // What the pressing record has by its own step is what lets it go;
+          // the hold is written before the move. Its booking still counts.
+          !(
+            source !== 'booking' &&
+            holder.entityId === given.pressing?.entityId &&
+            holder.recordId === given.pressing.recordId
+          ) &&
           !booked.some(
             (one) => one.recordId === holder.recordId && one.state === 'inUse',
           ),

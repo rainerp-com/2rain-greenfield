@@ -40,6 +40,7 @@ import {
 import {
   blockedStatesOf,
   mutualWaitUnchecked,
+  stepDoes,
 } from '../../canonical-model/src/record-hold.js';
 import {
   stateFieldIdOf,
@@ -312,6 +313,8 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly booked?: true;
   /** SELL-HOME-1: and it is stock, so a slip takes it out. */
   readonly stocked?: true;
+  /** SELL-HOME-1: what counts as having it, beside a booking. */
+  readonly holders?: string;
   /** GREEN-TAG-1: line tables whose lines carry an answer. */
   readonly lineAnswers?: readonly (LineAnswers & {
     /** EVERY-LINKED-1: they can be kept so on a finished record. */
@@ -490,7 +493,12 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
                   ]),
                 }))
               : moves,
-            ...(booked ? { booked: true as const } : {}),
+            ...(booked
+              ? {
+                  booked: true as const,
+                  holders: holdersSentence(source, entityId),
+                }
+              : {}),
             ...(booked && stockOfType(source.operations ?? [], entityId)
               ? { stocked: true as const }
               : {}),
@@ -1035,6 +1043,94 @@ function addMoveCondition(
   return null;
 }
 
+/**
+ * SELL-HOME-1: by which actions another record can have one of these, and which
+ * actions move it and do not count, with the reason. Read from the steps alone,
+ * by the same question the runtime asks (`stepDoes`), never from a name.
+ */
+export function holdersSentence(source: Source, entityId: string): string {
+  const design = mergedSteps(source);
+  const type = entityLabel(source, entityId);
+  const machine = activeMachine(source, entityId);
+  const moves = (machine?.transitions ?? []) as Row[];
+  const stage = (id: string) =>
+    String(
+      ((machine?.states ?? []) as Row[]).find((state) => state.stateId === id)
+        ?.label ?? id,
+    );
+  const stopped = machine
+    ? blockedStatesOf(
+        source.operations ?? [],
+        entityId,
+        stateFieldIdOf(machine),
+      )
+    : new Set<string>();
+  const counted = new Set<string>();
+  const not = new Set<string>();
+  const links = new Set<string>();
+  for (const own of design.stateMachines ?? []) {
+    if (own.lifecycle === 'retired') continue;
+    for (const move of (own.transitions ?? []) as Row[])
+      for (const step of stepsOfMove(design, move)) {
+        const operation = (source.operations ?? []).find(
+          (one) => one.operationId === step.operationId,
+        );
+        const moved =
+          step.operationKind === 'move' && operation?.lifecycle !== 'retired'
+            ? moves.find(
+                (one) =>
+                  one.transitionId ===
+                  ref((operation?.effect as Row | undefined)?.transition),
+              )
+            : undefined;
+        if (!moved) continue;
+        const [from, to] = [ref(moved.fromState), ref(moved.toState)];
+        const does = stepDoes(
+          { from, to, keeps: step.keeps, asked: step.rule !== undefined },
+          move.cancels === true,
+          stopped,
+        );
+        const action = `“${String(move.label)}” on ${entityLabel(source, ref(own.entity))}`;
+        if (does === 'keeps') counted.add(action);
+        else if (does === 'other')
+          not.add(
+            `${action}, because neither “${stage(from)}” nor “${stage(to)}” stops bookings`,
+          );
+        else if (does === 'asked' && stopped.has(to))
+          not.add(`${action}, because a company rule decides about it`);
+        if (does === 'keeps' || does === 'lets')
+          links.add(String(step.relationId));
+      }
+  }
+  // A record an action opens takes over what the first one had (`holdLinks`).
+  for (let grown = links.size > 0; grown;) {
+    grown = false;
+    for (const { lifecycle, opens, label: action } of source.operations ?? []) {
+      const { entityId: opened, header } = (opens ?? {}) as {
+        entityId?: string;
+        header?: { from: string; to: string }[];
+      };
+      if (lifecycle === 'retired' || !opened) continue;
+      for (const { from, to } of header ?? [])
+        if (links.has(from)) {
+          counted.add(
+            `a ${entityLabel(source, opened)} record that “${String(action)}” opens`,
+          );
+          if (links.has(to)) continue;
+          links.add(to);
+          grown = true;
+        }
+    }
+  }
+  return [
+    counted.size
+      ? `Beside a booking, these count as having a ${type}: ${[...counted].sort().join('; ')}.`
+      : `Only bookings are looked at: no action of another record takes a ${type} into a stage that stops bookings.`,
+    ...(not.size ? [`These do not count: ${[...not].sort().join('; ')}.`] : []),
+    `A record that only links to a ${type} does not count either; a rule that waits for the records that link to it looks at those.`,
+  ].join(' ');
+}
+
 /** SELL-HOME-1: the stages these actions lead to in which it can be booked. */
 function stillBookable(
   source: Source,
@@ -1092,10 +1188,11 @@ export function moveConditionSentence(
     if (!condition.nobodyHas)
       return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
     return [
-      `${moves} on ${type} ${ends} while a ${type} is booked (held, confirmed or handed over) or anything else has it, such as a check or a repair that took it. Each is named with its day, only to a person who may read it. A booking of any one of a kind is not looked at.`,
+      `${moves} on ${type} ${ends} while a ${type} is booked (held, confirmed or handed over) or anything else has it. Each is named with its day, only to a person who may read it. A booking of any one of a kind is not looked at.`,
+      holdersSentence(source, entityId),
       ...(stockOfType(source.operations ?? [], entityId)
         ? [
-            `The stock of the ${type} stays as it is. Before the yes the person reads which slip is still to be made: ${
+            `This takes nothing out of stock. Before the yes the person reads that, and which slip does: ${
               condition.stockLeaves === 'sale'
                 ? 'that of the sale'
                 : condition.stockLeaves === 'adjustment'

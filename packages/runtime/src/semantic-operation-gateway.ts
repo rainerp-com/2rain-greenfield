@@ -2624,6 +2624,10 @@ export class SemanticOperationGateway {
     operationId: string,
     recordId: string,
     company: string,
+    /** SELL-HOME-1: only an action that waits until nothing has its record, for
+     * the doors that say nothing of the older rules; also for whoever is asked
+     * to approve it. */
+    only?: 'nobodyHas',
   ): Promise<string | null> {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -2636,15 +2640,17 @@ export class SemanticOperationGateway {
       !definition.effect.conditions?.some(
         (one) =>
           one.otherwise === 'refuse' &&
-          (one.kind === 'partsBack' ||
-            one.kind === 'partsBilled' ||
-            one.kind === 'creditLimit' ||
+          ((!only &&
+            (one.kind === 'partsBack' ||
+              one.kind === 'partsBilled' ||
+              one.kind === 'creditLimit')) ||
             // SELL-HOME-1: who has it, before the press that would be refused.
             (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||
       !this.executor?.previewMoveRefusal ||
-      (await this.previewTaskEligibility(view, [operationId], company)) !==
-        'eligible'
+      ((await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible' &&
+        !(only && (await this.#mayDecideMove(view, definition, company))))
     )
       return null;
     return this.executor.previewMoveRefusal({

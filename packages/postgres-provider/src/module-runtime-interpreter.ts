@@ -459,7 +459,11 @@ import {
   linePartsOutRefusal,
 } from './line-stock-out.js';
 import { ownClockOuts } from './record-finish.js';
-import { factCatalogs, type FactSubject } from './record-facts.js';
+import {
+  factCatalogs,
+  outagesOfRecord,
+  type FactSubject,
+} from './record-facts.js';
 import {
   creditLimitAnswer,
   figuresSeen,
@@ -498,6 +502,11 @@ const appliedChangeHeaders = new WeakMap<object, string>();
 const movedCompanies = new WeakMap<object, string | null>();
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
+/** SELL-HOME-1: of a linked step's own request, the record that is pressed. */
+const pressedOn = new WeakMap<
+  object,
+  { readonly entityId: string; readonly recordId: string }
+>();
 
 /** X30 (X6): the stable refusals of a change that needs an approval. */
 const CHANGE_APPROVAL_CODES = Object.freeze({
@@ -2754,9 +2763,11 @@ export class PostgresModuleRuntimeInterpreter
               ),
           );
         };
-        const looked: { definition: MoveDefinition; recordId: string }[] = [
-          { definition: request.definition, recordId: request.recordId },
-        ];
+        const looked: {
+          definition: MoveDefinition;
+          recordId: string;
+          pressing?: FactSubject['pressing'];
+        }[] = [{ definition: request.definition, recordId: request.recordId }];
         for (const target of request.linkedMoveTargets) {
           const step = steps.find((one) => one.stepId === target.stepId);
           const linked = step
@@ -2797,13 +2808,17 @@ export class PostgresModuleRuntimeInterpreter
             looked.push({
               definition: moved.definition,
               recordId: linked.target!,
+              pressing: {
+                entityId: own.entity.targetId,
+                recordId: request.recordId,
+              },
             });
         }
         const warnings: string[] = [];
         const operations = parsePinnedOperationCatalog(
           request.view.projections.operation.payload,
         );
-        for (const { definition: declared, recordId } of looked) {
+        for (const { definition: declared, recordId, pressing } of looked) {
           const definition = saysWhoWaits(operations, declared);
           // BILLED-STANDS-1: what is billed, or not billed yet, where the
           // design does not say that this move closes it or takes it back.
@@ -2853,7 +2868,9 @@ export class PostgresModuleRuntimeInterpreter
             (condition) => condition.kind !== 'creditLimit',
           );
           const beside = stockBesideMove(operations, definition.effect);
-          if (!conditions.length && !credit.length && !beside) continue;
+          const asks = asksNobodyHas(definition);
+          if (!conditions.length && !credit.length && !beside && !asks)
+            continue;
           const granted = await readable(namingReads(request.view, definition));
           // CREDIT-LIMIT-2: the three figures and the limit stand on the review
           // before the yes, also of a record that stays within it.
@@ -2873,9 +2890,9 @@ export class PostgresModuleRuntimeInterpreter
               )
             ).flatMap(({ sentence }) => sentence ?? []),
           );
-          // SELL-HOME-1: its stock stays, and which slip is still to be made.
-          if (beside) {
-            const note = await withModuleRuntimeRole(client, async () => {
+          // SELL-HOME-1: a time out of service, and that its stock stays.
+          if (beside || asks) {
+            const said = await withModuleRuntimeRole(client, async () => {
               const { given, names } = await conditionSubject(
                 client,
                 storage,
@@ -2885,7 +2902,8 @@ export class PostgresModuleRuntimeInterpreter
                 request.company,
                 granted,
               );
-              return stockBesideNote(
+              const out = asks ? await outagesOfRecord(client, given) : [];
+              const note = await stockBesideNote(
                 client,
                 storage,
                 operations,
@@ -2894,8 +2912,14 @@ export class PostgresModuleRuntimeInterpreter
                 given.subject,
                 names,
               );
+              return [
+                ...(out.length
+                  ? [MOVE_CONDITION_SENTENCES.outOfService(given.subject, out)]
+                  : []),
+                ...(note ? [note] : []),
+              ];
             });
-            if (note) warnings.push(note);
+            warnings.push(...said);
           }
           if (!conditions.length) continue;
           warnings.push(
@@ -2909,6 +2933,7 @@ export class PostgresModuleRuntimeInterpreter
                 request.company,
                 conditions,
                 granted,
+                pressing,
               ),
             )),
           );
@@ -5245,6 +5270,16 @@ export class PostgresModuleRuntimeInterpreter
       readBackDefinition: target.readBackDefinition,
       view: parent.view,
     });
+    const pressed = parent.definition.effect;
+    const { recordId: pressedId } = parent.input as { recordId?: unknown };
+    if (
+      pressed.kind === 'transitionStateEffect' &&
+      typeof pressedId === 'string'
+    )
+      pressedOn.set(request, {
+        entityId: pressed.entity.targetId,
+        recordId: pressedId,
+      });
     let parsed = parseMutationInput(
       request.definition,
       request.input,
@@ -14151,15 +14186,12 @@ function namingReads(
   );
   for (const link of linksThatHold(catalog, definition.effect))
     reads.set(link.entityId, link.readQueryId);
-  // SELL-HOME-1: whoever has it, by a step or an opened record, and its stock.
+  // SELL-HOME-1: who may have it, and its stock, also for the way back.
   const beside = stockBesideMove(catalog, definition.effect);
   if (beside || asksNobodyHas(definition)) {
     const { targetId } = (
       definition.effect as { readonly entity: { readonly targetId: string } }
     ).entity;
-    for (const link of holdLinks(catalog))
-      if (link.heldEntityId === targetId)
-        reads.set(link.entityId, link.readQueryId);
     for (const read of recordFactReads(
       { kind: 'notBooked', nobodyHas: true, otherwise: 'warn' },
       targetId,
@@ -14313,6 +14345,7 @@ async function unmetConditionsOf(
   company: string | null,
   conditions: readonly CompiledMoveCondition[],
   readable: ReadonlySet<string>,
+  pressing?: FactSubject['pressing'],
 ): Promise<readonly string[]> {
   if (definition.effect.kind !== 'transitionStateEffect') return [];
   const { given, names } = await conditionSubject(
@@ -14324,7 +14357,13 @@ async function unmetConditionsOf(
     company,
     readable,
   );
-  return unmetConditions(client, storage, given, conditions, names);
+  return unmetConditions(
+    client,
+    storage,
+    pressing ? { ...given, pressing } : given,
+    conditions,
+    names,
+  );
 }
 
 /** What the conditions of a move are asked of, and how records are named. */
@@ -14411,6 +14450,7 @@ async function requireConditionsMet(
     company,
     conditions,
     holderReads.get(request) ?? new Set(),
+    pressedOn.get(request),
   );
   if (fact)
     throw failure(

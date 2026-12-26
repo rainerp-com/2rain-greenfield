@@ -72,23 +72,15 @@ export function stockBesideMove(
 }
 
 const SLIPS = {
-  leaves: {
-    sale: 'The slip of the sale takes it out of stock, at its cost.',
-    adjustment:
-      'A stock adjustment of -1 takes it out of stock, at its cost; where stock is in the books the cost goes to Stock differences.',
-    unsaid:
-      'If it was sold, the slip of the sale takes it out of stock; if not, a stock adjustment of -1 does.',
-  },
-  returns: {
-    sale: 'the return of the slip of the sale puts it back, at the cost it left at.',
-    adjustment:
-      'Reverse on that stock adjustment puts it back, at the cost it left at.',
-    unsaid:
-      'the return of the slip of the sale, or Reverse on the stock adjustment, puts it back at the cost it left at.',
-  },
+  sale: 'slip of the sale',
+  adjustment: 'stock adjustment of -1',
+  unsaid: 'slip (that of the sale, or else a stock adjustment of -1)',
 } as const;
 
-/** `item` and `place` are null for a person who may not read them. */
+/**
+ * Nothing links a slip to the thing, so it is never said that one is missing or
+ * is there. `item` and `place` are null for a person who may not read them.
+ */
 export function stockBesideMoveWords(
   { way, by }: Pick<StockBesideMove, 'way' | 'by'>,
   subject: string,
@@ -96,9 +88,9 @@ export function stockBesideMoveWords(
   item: string | null,
   place: string | null,
 ): string {
-  const slip = SLIPS[way][by ?? 'unsaid'];
-  const what = `${subject} is also stock${item ? `: 1 of ${item}` : ''}${place ? `${item ? '' : ','} kept at ${place}` : ''}. “${move}” does not change the stock.`;
+  const slip = SLIPS[by ?? 'unsaid'];
+  const what = `${subject} is also stock${item ? `: 1 of ${item}` : ''}${place ? `${item ? '' : ':'} kept at ${place} by its own record` : ''}.`;
   return way === 'leaves'
-    ? `${what} ${slip} If that is not done yet, it is still to be done.`
-    : `${what} If a slip took it out, ${slip}`;
+    ? `${what} “${move}” takes nothing out of stock. If no ${slip} has taken this one out yet, make one. If one has, do not make a second.`
+    : `${what} “${move}” puts nothing back in stock. If a ${slip} took this one out, reverse that slip. If none did, there is nothing to reverse.`;
 }

@@ -471,6 +471,28 @@ const compiledGet = (
   return get ? [{ of: entityId, queryId: String(get.queryId) }] : [];
 };
 
+/** SELL-HOME-1: the gets of the record types that may have one of these. */
+const holderReads = (entityId: string, catalogs: FactCatalogs): FactRead[] =>
+  (catalogs.operations as readonly Json[]).flatMap((operation) => {
+    if (!active(operation)) return [];
+    const effect = operation.effect as Json;
+    const opens = operation.opens as { readonly entityId: string } | undefined;
+    return [
+      ...(rows(effect, 'linkedSteps').some(
+        (step) =>
+          step.operationKind === 'move' && step.targetEntityId === entityId,
+      )
+        ? [
+            {
+              of: target(effect.entity),
+              queryId: String(operation.readBackQueryId),
+            },
+          ]
+        : []),
+      ...(opens ? compiledGet(catalogs, opens.entityId) : []),
+    ];
+  });
+
 /**
  * What "line 2 (SKU) has 3 not taken" is read from: the line that asks, the
  * slips and returns that settle it, and the item it names. A read the release
@@ -593,7 +615,10 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
             ]
           : [];
       }),
-      // SELL-HOME-1: the item and the place of its stock.
+      // SELL-HOME-1: every type whose action moves it by a step, or that an
+      // action opens with a link to it: each may have it.
+      ...(c.nobodyHas ? holderReads(entityId, catalogs) : []),
+      // The item and the place of its stock.
       ...(c.nobodyHas && stockOfType(catalogs.operations, entityId)
         ? ['item', 'location'].flatMap((type) =>
             compiledGet(catalogs, `${entityId.split(':')[0]!}:entity.${type}`),
