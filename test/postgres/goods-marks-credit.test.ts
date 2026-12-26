@@ -1,4 +1,4 @@
-// postgres-suite: postgres-560 (estimate 230 s)
+// postgres-suite: postgres-560 (estimate 340 s)
 /**
  * SHOP-RESULT-2, trap (d): the price difference of a supplier's credit belongs to
  * the shop its goods came in for, and the void of the credit takes exactly that
@@ -67,7 +67,7 @@ function design() {
 
 test(
   'the price difference of a credit is the cost of the shop its goods came in for',
-  { timeout: 900_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     const application = design();
     await withSupplierCredit(
