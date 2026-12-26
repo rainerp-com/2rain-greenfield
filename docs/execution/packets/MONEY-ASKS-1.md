@@ -1,7 +1,7 @@
 # MONEY-ASKS-1 — a deposit is held only up to what the work is worth, and Void asks why and what becomes due again
 
 Status: BUILT (finished by the joining lane of BATCH-273; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51888075373
 Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROOF-2 rows MAKE 32 and REPAIR S38. Review: ACCEPT, round 4, at `b811eac8e`. Critical by content: one migration, money.
 
 ## Claims

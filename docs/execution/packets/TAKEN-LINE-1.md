@@ -1,7 +1,7 @@
 # TAKEN-LINE-1: parts on a job: a line with parts out, a part added later, two on the shelf of five, what is still to come at the end
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51888075373
 Branch `packet/TAKEN-LINE-1` from `packet/BATCH-270` at `50bda0f31`. PROOF-2: REPAIR S26, S30, S35, MAKE 23. No migration, permission, grant, role, account or tax rule. No question for the owner.
 
 ## What it does now

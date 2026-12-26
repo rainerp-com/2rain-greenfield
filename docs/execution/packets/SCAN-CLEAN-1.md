@@ -1,7 +1,7 @@
 # SCAN-CLEAN-1: seven high code-scan alerts of batch 270
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51888075373
 
 Today: `canonical-model/src/linear-text.ts` (HARDEN-1) already has the linear `withoutTrailing`.
 Missing: three flagged places still used `/0+$/u`. Slice: they use the helper; no new helper.
