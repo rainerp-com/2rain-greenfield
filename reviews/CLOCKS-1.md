@@ -1,3 +1,49 @@
+Verdict: ACCEPT
+9c6f98df56598f5c5dd9e1b2cfe1e7679fd95577
+
+# Second read: only the difference since 27546b599
+
+Read only; nothing was run. No migration and no database function changed.
+
+## B1 is cured
+
+`selfPricedBy` (`packages/canonical-model/src/clock-starts.ts:253-322`) now follows worked-out values, one made of the next, in any order. Held against the real evaluator (`evaluateDerivedField`): there an absent operand anywhere makes the value absent, "an empty one counts as" fills it (also for a field read through a link), and a condition picks one side. The check asks the same, and takes either side of a condition, which is the safe side.
+
+- **Repair shop:** Price x Quantity, empty counts as 45.00 and 1: refused with the choice, not offered, and refused when the formula comes after the choice.
+- **Fabrication shop:** a step's price worked out from its work's "Price per step": refused in both orders.
+- **Still allowed:** Price x Quantity with nothing said about empty ones. It has no value.
+- **Where it stands:** in the compiler's check, so no order of changes and no other door goes round it. Both designs without the choice are ones the real compiler takes (`test/postgres/clocks-fabrication.test.ts`), which the old test's design was not.
+- Totals worked out only at reading are left out, rightly: a bill refuses them as an amount (`document-generation.ts:1584`).
+- One control, aimed at the new part.
+
+## The five Filed points brought nothing new
+
+1. Hours billed at a rate kept elsewhere: page and approver both say so now, from the same function.
+3. A list colours the figure it shows. Hidden and unread totals still judge nothing.
+4. One lock per record that work is named on, taken before any row and before the person's lock, always in that order; the number is read after it. No deadlock found.
+5. and 6. Words only, right in the cases read.
+
+## Is the place for LINK-START-1 usable? Yes, in three small steps
+
+The set `links` is asked by starting values and by formulas alike, and the loop goes round until nothing is added, so links that wait for each other are found. **Nothing of it is active yet:** without these steps the join compiles and the hole of join note 5 below is open.
+
+1. In `starts`: also `rows(rule, 'next').some((one) => behind(one.relationId))`.
+2. In the loop, where a rule's `fieldId` is a link of the type: also `links.add(fieldId)`. Adding it to `given` alone, as the loop does by itself, is not enough: a price looked up through that link asks `links`.
+3. Pass over a rule with `suggest: true`. It fills nothing in without a person, and would otherwise be refused for nothing.
+
+Prices from a list (277) need no fourth step: their `relationId` is the link to the item. Tests: a line whose Item starts from its job and whose Price starts from that item (refused); the same with a price list (refused); an Item that is only suggested (allowed); a price whose second place (`next`) is the job (refused).
+
+## Filed
+
+- A Price with a fixed default in a hand-written definition is taken as given and not named as a price. Customize has no way to make one; name it at the join if it costs nothing.
+- A number that is no price ("Estimated hours" taken from the job, a position worked out from the line number) is refused with the words "would be charged". The safe side, but the sentence will puzzle somebody.
+
+The other join notes below stand (migration 0348, reader 256, `clocks > 0`, shared lists).
+
+---
+
+# First read (27546b599), as it was
+
 Verdict: REVISE
 27546b5998175b2bea7e331b2de8ac1e6bb8a191
 
