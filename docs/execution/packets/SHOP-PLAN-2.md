@@ -2,28 +2,58 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/SHOP-PLAN-2` from `packet/BATCH-276` 0b441ccf4. Second slice of SHOP-PLAN-1. No question for the owner so far: no role, permission, ledger role, account, tax rule or migration. Two trades: a fabrication shop (booth, two welders, a helper) and a repair shop (a technician and one of two bays).
+Branch `packet/SHOP-PLAN-2` from `packet/BATCH-276` 0b441ccf4. Second slice of SHOP-PLAN-1. Critical by content: bookings, rights. No migration, role, permission, ledger role, account or tax rule; no STOP, no question for the owner. Page reader 248 (provisional), PostgreSQL shard 675 (provisional). Two trades: a fabrication shop (a booth, two welders, a helper) and a repair shop (a technician and one of its lifts).
 
-## There already, reused as it is
-`planWork` and its order (agreed before quoted, priority, due, oldest); `workLinks` (waits, begins together, circles); `planAroundDiary`, `dayRoom` (working hours, days off, bookings); `readWorkPlan` under one snapshot; `workPlanPage`, the one place that decides what leaves the read; change kind `addWorkPlan`, its form and the assistant's draft; the ordinary Edit of a record with its own right; `FollowHost` and `pressed` of RECORD-FOLLOWS; the change documents and receipts every write leaves.
+## Reused
+`planWork` with its order, links and words; `planAroundDiary`, `dayRoom`; `readWorkPlan` under one snapshot; `workPlanPage`, the one place that decides what leaves the read; the change `addWorkPlan`; the ordinary Edit; `FollowHost` and `pressed` of RECORD-FOLLOWS; the change documents and receipts every write leaves.
 
-## New
-**The change `addWorkPlan` gets optional parts; without them a design keeps its bytes and its reader (207/236):**
-1. `also`, up to five more places: a link to a machine or person, the field with its hours (empty: as long as the work), and "any of": a yes/no or a choice on that machine or person. `anyOf` says the same for the first place.
-2. `whole`: this kind of work waits for a shift that holds it uncut: all of it, or only where a yes/no or a choice of the record says so. Else it is stretched, as today.
-3. `startFieldId`, `endFieldId`: the dates "Use these dates" writes.
-**Rule of a place:** a name a person chose stays. Nobody chosen and "any of" set: the plan chooses, where the hours of the place are filled in; else the place is not needed. Nobody chosen and no "any of": not needed. The approver reads this.
-**A second planner,** `planWorkAtTimes` (pure, no clock), used only where a plan of the same machines or people names 1 or 2. It gives every piece of work real times. Work goes on only while all it still needs are free together; a place whose hours are used is free again. It starts at the first moment at which everybody can; people are matched to places, so one who can do two things is not wasted; the earliest end wins, then name and ID. A count of steps ends it with a reason, never a clock.
-**Each type of machine or person keeps its own hours, days off and diary.** All plans that share any of them are placed together, so nobody is planned twice; what the reader may not read is "Other work".
-**"Use these dates":** ticks on the plan; a page with old and new dates, what stays and why, the due dates it misses, and what follows; one yes writes all or none through the ordinary Edit, under the person's own right, and what follows comes with it (`invokeAll`, new in the operation gateway). The plan is worked out again at the yes: another date than shown writes nothing.
-**Typed by hand:** the last change of the field is looked up. Its request key is made of the record and its revision by this press alone, so a date counts as the plan's own only if this press wrote it last. An empty date is written too. Everything else stays and is named.
-**On the plan:** a written date that no longer fits is named with the planned one; "due Friday, planned Tuesday".
+## What a person sees
+1. **Customize, Work plan:** up to five times "It also needs, at the same time": which machine or person, for how many hours from the start, and "Nobody chosen: the plan chooses one of …" (a yes/no or a choice on that machine or person, such as "Can weld: yes"). The same choice for the first machine. "Work that does not fit before the end of a shift": goes on over it, waits, or waits where a yes/no or choice of the record says so. Whose hours the clock adds up. The two dates "Use these dates" writes.
+2. **The plan:** start and end with their time of day, who does it, "chosen by the plan", for whom it waited, "Due Fri …, planned Tue …", and a list "Written dates that no longer fit".
+3. **Use these dates:** ticks, then old and new dates, what stays and why, missed due dates and what follows; one yes writes all of it or none.
 
-## Doors and functions that change
-`plannedWork` source schema, `workPlanProblem`, `workPlanFields`, `timelineReader` (a new page reader), `planAroundDiary`/`placeWork`/`workPlanPage`, `readWorkPlan`, the timeline check of the query gateway (reads of every named type), `draftWorkPlan`, `workPlanSentences`, `workPlanForm`, `workPlanSlots`. New: `planWorkAtTimes`, `SemanticOperationGateway.invokeAll`, `workPlanDates` (provider), a page beside the plan.
+## Rules
+- **At once:** work starts at the first moment at which all it needs are free, goes on only while all it still needs are free, and none of them is planned elsewhere meanwhile. One whose hours are used is free again.
+- **Chosen by the plan:** a chosen name stays. People are matched to places, so one who can do two things is not wasted; then the earliest end, then name, then ID. Nothing chosen by the plan is saved: a sick person or a machine that is down shows at the next reading.
+- **Nobody chosen:** a further place is needed only where its hours are filled in and the plan may choose. Hours filled in where it may not: a mark says that nobody is chosen.
+- **Wait:** uncut from start to end, also round a booking. What fits into no shift is not planned, and says so.
+- **Each kind keeps its own hours, days off and bookings.** All plans that share a machine or person are placed together. Kinds that only another plan names count and are never shown.
+- **A booking stands,** and whom agreed work needs then is held for it before anything is placed. One who is not free then is named.
+- **Typed by hand:** the last change of the field is looked up in the history. A write of this button has a request key made of the record and its revision, so a date is the plan's own only if this button wrote it last and nothing changed it since, not even back to the same day. Empty dates are written; dates set by an import or another rule stay like typed ones. A due date is never written.
+- **The yes** is bound to the dates read, their revisions and the sentences of what follows. Anything else: nothing is written and the page shows what stands now.
 
-## Refused in Customize
-A date to write that the plan itself reads, that is due, or that a booking or a price rule reads; one link twice; "any of" on a further place without its hours field; a machine or person without working hours or bookings that can be read.
+## Doors and functions
+Schema `plannedWork` (`anyOf`, `also`, `clockedBy`, `whole`, `startFieldId`, `endFieldId`), `workPlanProblem`, `workPlanFields`, `timelineReader`; new `timedPlacer` (`work-plan-times.ts`), used only where a plan names several places, a choice or uncut work; `readWorkPlan`; the query gateway asks the right to read every kind of machine and person; new `invokeAll` (gateway, routed by release) and `pressAllWithFollowers`; new `workPlanDates`; `useWorkPlanDates` (page).
+**Refused in Customize:** one link twice; a choice without its hours field; a kind without working hours or readable bookings; a date the plan reads itself, or that a booking, a billing rule or a follow rule uses.
 
-## Closed, and where it meets others
-The real sign-in: `addWorkPlan` waits whole for its own review (`staff-review-kinds.ts`), so `staff_member_closed_part` needs no row. **CLOCKS-1** changes what a sum of hours says while a clock runs: this plan reads finished hours by itself (`time_seconds_for_records`) and is not touched by it; the join decides whether the plan follows.
+## Measured
+200 pieces of work, each with two welders of ten and some with a helper: through the database median 282 and 343 ms (5 reads each); the arithmetic alone 30 ms. 2,000 pieces with 60 people: 1.2 s of arithmetic. A count of steps ends it (120 million, some 3 s) with "too many machines and people to choose from"; it reads no clock, so the same input gives the same answer.
+
+## Company B
+A shop with SHOP-PLAN-1's plan, and one with "starts together": the authored design, its compiled size and the approver's sentences are the same as on the base. The planner of before is untouched for them; over 200 made-up shops the new one gives plain work the same days. Customer B's pinned texts moved in one place, the offer of a work plan (`says`, `written`): both texts compared, the pin taken again.
+
+## Controls (`test/evidence/SHOP-PLAN-2.expected-red.json`, 5)
+@@CONTROLS@@
+
+## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
+@@GATES@@
+
+## Test it yourself
+1. Customize: a type Person (Name, "Can weld" yes/no) with working hours under bookings. On Job three links to it (Welder one, Welder two, Helper), "Welder hours", "Helper hours", "In one go", "Planned start", "Planned end".
+2. Work plan of Job: the two welders with "Welder hours" and "Can weld: yes", the helper with "Helper hours", waits where "In one go: yes", and the two dates. Approve, go live.
+3. A job on the booth with 2 welder hours: the plan names two who can weld. Choose one by name: that name stays. Set a person to Away: the next reading has another.
+4. Tick jobs, "Use these dates", read, write. Type another start by hand and press again: it stays, and the page says so.
+
+## Limits
+- Several pieces that start together (link "Starts with") and choose from the same few people may start later than the very first moment, never twice with one person.
+- Work booked and then not plannable (what it waits for has no plan) still holds whom it needs at that time.
+- "Hours needed" is the time of the first machine; people beside it have their own hours. Without a choice under "whose hours", clocked hours count as one after the other.
+- A record in a stage closed for editing has no tick; Customize names those stages.
+- One press writes 50 pieces of work at most. Working hours past midnight still cannot be declared.
+- Closed in the real sign-in: `addWorkPlan` waits whole for its own review, so `staff_member_closed_part` needs no row; the page's button is wired in the local app only.
+
+## Where it meets others
+**CLOCKS-1** changes what a sum of hours says while a clock runs. This plan asks `time_seconds_for_records` itself and still takes no running clock off; it says so. If the join wants the plan to follow, it is that one read in `readWorkPlan`. The page reader (248) and the shard are given at the join.
+
+## Filed
+@@FILED@@

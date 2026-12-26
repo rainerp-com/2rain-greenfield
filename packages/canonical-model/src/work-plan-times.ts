@@ -200,6 +200,16 @@ interface Found {
   /** The time the work goes on, in the order it is worked. */
   readonly run: readonly Stretch[];
 }
+/** Work with a booking of its own: that time stands, and who else it needs
+ * is held for it. Agreed work does this before anything is placed. */
+interface Held {
+  readonly lead: string;
+  readonly run: readonly Stretch[];
+  readonly booked: readonly Stretch[];
+  readonly chosen: readonly Chosen[];
+  readonly missing: readonly string[];
+  readonly short: number;
+}
 /** What the plan says of the machines and people of one piece of work. */
 export interface WorkPlaces {
   /** When it begins and ends, on the clock of `WorkDayRoom.free`. */
@@ -585,16 +595,6 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     );
   };
 
-  /** Work with a booking of its own: that time stands, and who else it needs
-   * is held for it. Agreed work does this before anything is placed. */
-  interface Held {
-    readonly lead: string;
-    readonly run: readonly Stretch[];
-    readonly booked: readonly Stretch[];
-    readonly chosen: readonly Chosen[];
-    readonly missing: readonly string[];
-    readonly short: number;
-  }
   const held = new Map<string, Held | null>();
   const holdBooked = (w: WorkItem): Held | null => {
     const known = held.get(w.id);
