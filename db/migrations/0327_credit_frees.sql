@@ -191,12 +191,19 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND CASE WHEN num_nulls(north_star_internal.billing_days_kind(c.occurrence),north_star_internal.billing_days_kind(l.occurrence))=0 THEN north_star_internal.billing_line_days(l) && c.days
         ELSE l.occurrence=c.occurrence END
   UNION
+  -- Found record by record through the indexes on sources and origins (0159, 0262), never
+  -- by looking through all that was ever billed.
   SELECT n.line_id FROM s CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
-    JOIN platform.open_item_supplied_lines n ON (n.tenant_id,n.environment_id,n.legal_entity_id)=(s.tenant_id,s.environment_id,s.legal_entity_id)
-      AND n.released_at IS NULL AND n.line_id<>line
-      AND (n.sources @> jsonb_build_array(jsonb_build_object('recordId',x->>'recordId'))
-        OR n.origin_line_id::text=x->>'recordId' OR n.origin_line_id=s.origin_line_id)
-    WHERE NOT EXISTS (SELECT FROM charge)
+    CROSS JOIN LATERAL (
+      SELECT a.* FROM platform.open_item_supplied_lines a WHERE a.released_at IS NULL
+        AND a.sources @> jsonb_build_array(jsonb_build_object('recordId',x->>'recordId'))
+      UNION ALL SELECT a.* FROM platform.open_item_supplied_lines a WHERE a.released_at IS NULL
+        AND a.sources @> jsonb_build_array(jsonb_build_object('recordId',s.origin_line_id::text)) AND s.origin_line_id IS NOT NULL
+      UNION ALL SELECT a.* FROM platform.open_item_supplied_lines a WHERE a.released_at IS NULL
+        AND (a.tenant_id,a.environment_id,a.legal_entity_id)=(s.tenant_id,s.environment_id,s.legal_entity_id)
+        AND a.origin_line_id IN ((x->>'recordId')::uuid,s.origin_line_id)) n
+    WHERE NOT EXISTS (SELECT FROM charge) AND n.line_id<>line
+      AND (n.tenant_id,n.environment_id,n.legal_entity_id)=(s.tenant_id,s.environment_id,s.legal_entity_id)
       AND left(n.supply_key,11)<>'["$unused",' AND left(n.supply_key,13)<>'["$timeback",'
       AND CASE WHEN s.quantity_line_id IS NOT NULL THEN
           n.quantity_line_id=s.quantity_line_id
