@@ -154,6 +154,23 @@ test('who may not read a place gets nothing, in the same words, and never the ne
     'Not filled in: “Keyholder of Site” is not shown to you',
     'Not filled in: “Keyholder of Site” is not shown to you',
   ]);
+  // The first place is not shown and the next one is: that one is not taken
+  // for it, whether the customer has a salesperson or not.
+  await give({ company: null, without: ['party_read'] });
+  for (const customer of [await s.customer(lee), plain]) {
+    const job = await s.create(
+      JOBS,
+      {},
+      { customer, site: full },
+      { who: ben },
+    );
+    assert.deepEqual(
+      await s.linkOf(JOBS, job, 'lead'),
+      [null, 'Not filled in: “Salesperson of Customer” is not shown to you'],
+      'the readable next place was taken for the one not shown',
+    );
+  }
+  await give({ company: null, without: [`${SITES}_read`] });
   // The first place has one: nobody asks for the others.
   const sold = await s.customer(kim);
   const job = await s.create(

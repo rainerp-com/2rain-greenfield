@@ -39,11 +39,10 @@ test(
   () =>
     withProofWorld(
       'link-start-off',
-      [
-        step('A field of the customers', CUSTOMER_FIELD),
-        step('Contracts and sites', LINK_START_TYPES),
-      ],
+      [step('A field of the customers', CUSTOMER_FIELD)],
       async (w) => {
+        // Customers take a link once a field of their own is live.
+        await w.ship([step('Contracts and sites', LINK_START_TYPES)]);
         const site = await w.create(SITES, {
           name: 'Mill',
           access_note: 'Blue gate',

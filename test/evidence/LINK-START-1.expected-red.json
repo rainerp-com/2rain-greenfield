@@ -65,7 +65,7 @@
         {
           "file": "test/postgres/link-start-rights.test.ts",
           "name": "who may not read a place gets nothing, in the same words, and never the next one",
-          "expected": "the next place was taken for one not shown"
+          "expected": "the readable next place was taken for the one not shown"
         }
       ]
     },
