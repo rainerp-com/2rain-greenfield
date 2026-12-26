@@ -466,6 +466,12 @@ import {
   linePartsOut,
   linePartsOutRefusal,
 } from './line-stock-out.js';
+import {
+  activeLineCostMove,
+  costForKept,
+  LINE_COST_OTHER_RECORD,
+  newLineCostFor,
+} from './line-cost-for.js';
 import { ownClockOuts } from './record-finish.js';
 import { asRuntime, factCatalogs, type FactSubject } from './record-facts.js';
 import {
@@ -2252,7 +2258,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               line,
               request.create,
-              seed,
+              await withCostFor(client, view, line, request.create, seed, true),
               this.#documentNumbers,
             );
             const derived = await deriveStoredDecimals(
@@ -2308,6 +2314,14 @@ export class PostgresModuleRuntimeInterpreter
               this.#documentNumbers,
             );
             generated.push(id);
+            await keepCostFor(
+              client,
+              scope.storage,
+              view,
+              line,
+              id,
+              request.create.operationId,
+            );
             // TAKEN-LINE-1: a copied line is held as an added one is.
             await settleHeldLine(
               client,
@@ -3620,7 +3634,15 @@ export class PostgresModuleRuntimeInterpreter
                   client,
                   currentEntity,
                   request.definition,
-                  parsedInput,
+                  verifier
+                    ? parsedInput
+                    : await withCostFor(
+                        client,
+                        request.view,
+                        currentEntity,
+                        request.definition,
+                        parsedInput,
+                      ),
                   this.#documentNumbers,
                 );
                 const numbered = touchesDateTime
@@ -3955,7 +3977,7 @@ export class PostgresModuleRuntimeInterpreter
                 ): Promise<void> => {
                   const { line, create } = target;
                   for (const row of rows) {
-                    const seed = parseMutationInput(
+                    const given = parseMutationInput(
                       create,
                       {
                         recordId: row.recordId,
@@ -3968,6 +3990,16 @@ export class PostgresModuleRuntimeInterpreter
                       },
                       surfacePayload,
                     );
+                    const seed = verifier
+                      ? given
+                      : await withCostFor(
+                          client,
+                          request.view,
+                          line,
+                          create,
+                          given,
+                          true,
+                        );
                     // ADR-0094 gap d: the template path derives, locks and
                     // counts like any line create.
                     await lockTotalledParents(
@@ -4022,6 +4054,15 @@ export class PostgresModuleRuntimeInterpreter
                       request.view.projections.operation.payload,
                       this.#documentNumbers,
                     );
+                    if (!verifier)
+                      await keepCostFor(
+                        client,
+                        currentStorage,
+                        request.view,
+                        line,
+                        seed.recordId,
+                        request.definition.operationId,
+                      );
                     await validateSelectionSources(
                       client,
                       currentStorage,
@@ -7467,6 +7508,7 @@ async function refillAfterLinkSet(
     entity,
     asEdit,
     prepared.input,
+    verifying,
   );
   await updateRecord(
     client,
@@ -9910,6 +9952,7 @@ async function rederiveLine(
     line,
     request,
     input,
+    verifying,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
@@ -12644,6 +12687,7 @@ async function partsOutKept(
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
+  verifying: boolean,
 ): Promise<() => Promise<void>> {
   const { definition, view } = request;
   const company = async () =>
@@ -12661,7 +12705,20 @@ async function partsOutKept(
       company,
     },
   );
+  // PARTS-BY-SECTION-1: what the line's parts are for, wherever it is written.
+  // Verification arranges records that belong to nothing and archives them.
+  const costFor =
+    verifying || definition.effect.kind === 'archiveRecordEffect'
+      ? null
+      : await costForKept(client, view, storage, {
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          creates: definition.effect.kind === 'createRecordEffect',
+        });
   return async () => {
+    const other = await costFor?.();
+    if (other)
+      throw failure(LINE_COST_OTHER_RECORD, other, definition.operationId);
     if (!before.length) return;
     const refused = await linePartsOutRefusal(
       client,
@@ -12673,6 +12730,50 @@ async function partsOutKept(
     if (refused)
       throw failure(LINE_STOCK_PARTS_OUT, refused, definition.operationId);
   };
+}
+
+/** PARTS-BY-SECTION-1: a line written beside its record's own press (copied,
+ * filled in, raised with it) says what its parts are for as a typed one does. */
+async function keepCostFor(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  line: StorageEntity,
+  recordId: string,
+  operationId: string,
+): Promise<void> {
+  const other = await (
+    await costForKept(client, view, storage, {
+      entityId: line.entityId,
+      recordId,
+      creates: true,
+    })
+  )();
+  if (other) throw failure(LINE_COST_OTHER_RECORD, other, operationId);
+}
+
+/** The links of a new line, with what its parts are for. */
+async function withCostFor(
+  client: PoolClient,
+  view: SemanticOperationExecutionRequest['view'],
+  entity: StorageEntity,
+  definition: SemanticOperationExecutionRequest['definition'],
+  input: MutationInput,
+  copied = false,
+): Promise<MutationInput> {
+  if (definition.effect.kind !== 'createRecordEffect') return input;
+  const relations = await newLineCostFor(client, view, {
+    entityId: entity.entityId,
+    relations: input.relations,
+    company: writerCompany(entity, input),
+    writes: (definition.inputContract?.relationInputs ?? []).map(
+      (relation) => relation.relationId,
+    ),
+    copied,
+  });
+  return relations === input.relations
+    ? input
+    : Object.freeze({ ...input, relations: Object.freeze({ ...relations }) });
 }
 
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
@@ -12820,6 +12921,7 @@ async function executeMutationOnClient(
     entity,
     request,
     input,
+    mode === 'verificationSentinel',
   );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
@@ -14136,6 +14238,18 @@ export const LINK_SET_REFUSALS = Object.freeze({
     code: 'MODULE_LINK_SET_UNCHANGED',
     message: 'This link already points there, so nothing was changed.',
   },
+  // PARTS-BY-SECTION-1 (A9): a link of a saved line, from any door but the
+  // page of its record.
+  line: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'A saved line goes to another record only from the page of its record, where a person reads what moves and says yes. Nothing was changed.',
+  },
+  changed: {
+    code: 'MODULE_LINK_SET_CHANGED',
+    message:
+      'Something changed since you looked. Nothing was moved. Check it again.',
+  },
   // Review N3: on a company-owned type the entry must name the record's
   // company; a set is never addressed as "whichever row has the id".
   company: {
@@ -14241,6 +14355,7 @@ async function prepareLinkSet(
   // A required link is create-only (note §3.4): never cleared, never moved.
   if (!relation.relationColumn.nullable)
     throw linkSetRefusal('required', relation.relationId);
+  await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
   // operations in the pinned release, read now, not a copy made when the set
   // operation was emitted. None means no edit, so no link change either.
@@ -14375,6 +14490,71 @@ async function prepareLinkSet(
     projectedRevision: prior.revision + 1,
     recordId: input.recordId,
   };
+}
+
+/**
+ * PARTS-BY-SECTION-1, A9's header guard: a line that is held is followed by
+ * its record (ADR-0094 point 9: line, then header), and only then is what the
+ * person agreed to read again, the revision of that record with it. A line
+ * goes where an edit of it is allowed: not while a slip waits, nor once it is
+ * billed. The record's own states are asked with the write itself.
+ */
+async function requireLineMoveAgreed(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<void> {
+  const parent = storage.relations.find(
+    (relation) =>
+      relation.sourceEntityId === entity.entityId &&
+      relation.ownership === 'parentScopedChild',
+  );
+  if (!parent) return;
+  const { linkSet, recordId, editCompany } = input;
+  const { operationId } = request.definition;
+  const move = activeLineCostMove({
+    entityId: entity.entityId,
+    recordId,
+    operationId,
+    target: linkSet!.target,
+  });
+  if (!move || !editCompany) throw linkSetRefusal('line', linkSet!.relationId);
+  const header = requiredEntity(storage, parent.targetEntityId);
+  const held = await client.query(
+    `SELECT FROM north_star_module.${quoted(header.physicalTableName)} h
+      WHERE h.${quoted(header.legalEntity!.column)} = $2::uuid
+        AND h.${quoted(header.recordIdentity.column)} =
+          (SELECT l.${quoted(parent.relationColumn.physicalName)}
+             FROM north_star_module.${quoted(entity.physicalTableName)} l
+            WHERE l.${quoted(entity.recordIdentity.column)} = $1
+              AND l.${quoted(entity.legalEntity!.column)} = $2::uuid)
+      FOR SHARE`,
+    [recordId, editCompany],
+  );
+  if (held.rowCount !== 1 || !(await move.agreed(client)))
+    throw linkSetRefusal('changed', linkSet!.relationId);
+  const asEdit = {
+    operationId,
+    effectKind: 'updateRecordEffect',
+    entityId: entity.entityId,
+    recordId,
+    relations: {},
+    company: () => Promise.resolve(editCompany),
+  };
+  const refuse = (code: string, message: string) =>
+    failure(code, message, operationId);
+  const catalog = request.view.projections.operation.payload;
+  await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
+  await requireNotInvoiced(
+    client,
+    storage,
+    request.view.projections.surface.payload,
+    catalog,
+    asEdit,
+    refuse,
+  );
 }
 
 /**

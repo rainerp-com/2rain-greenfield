@@ -18,6 +18,7 @@ import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
   givenTextsOf,
   lineCountsOf,
+  linkedHereBy,
   linkedHereOf,
   MAX_LINKED_HERE,
   type LineCount,
@@ -32,6 +33,9 @@ export const LinkedHereRequirement = z.strictObject({
   kind: z.literal('linkedHereIn'),
   /** The other record type's link (relation ID) to this one. */
   link: id,
+  /** The link is one of its lines: the stage is that of the record a line
+   * stands on. Closed for a signed-in owner until its own review. */
+  throughLines: z.literal(true).optional(),
   /** Stage labels of that other record type. */
   states: z.array(label).min(1).max(12),
   /** A record nothing links to may still move. */
@@ -117,7 +121,9 @@ export function recordFactOffers(
   canStay: (sourceEntityId: string) => boolean = () => false,
 ): RecordFactOffers {
   const linkedHere = linkedHereOf(source, entityId).map((from) =>
-    canStay(from.sourceEntityId) ? { ...from, stays: true as const } : from,
+    !from.throughLines && canStay(from.sourceEntityId)
+      ? { ...from, stays: true as const }
+      : from,
   );
   const counts = lineCountsOf(source, entityId);
   const texts = givenTextsOf(source, entityId);
@@ -225,6 +231,12 @@ export function recordFactCondition(
   );
   if (!from)
     return `No record type with stages links to ${type} through "${requires.link}".`;
+  if (Boolean(from.throughLines) !== Boolean(requires.throughLines))
+    return from.throughLines
+      ? `What names ${type} there is a line. Say that the stage of the record it stands on is asked: ${from.label}.`
+      : `What links to ${type} there has stages of its own: ${from.label}. Its own stage is asked, not that of a record above it.`;
+  if (from.throughLines && requires.stays)
+    return `What a line of ${from.label} says cannot be kept so on a finished ${type}. Leave that out.`;
   const stateIds: string[] = [];
   for (const wanted of requires.states) {
     const state = from.states.find((one) => same(one.label, wanted));
@@ -235,6 +247,7 @@ export function recordFactCondition(
   return {
     kind: 'linkedHereIn',
     relationId: from.relationId,
+    ...(from.throughLines && { throughLines: true as const }),
     stateIds,
     ...(requires.whenNone ? { whenNone: requires.whenNone } : {}),
     ...(requires.stays ? { stays: requires.stays } : {}),
@@ -302,15 +315,15 @@ export function recordFactSentence(
     );
     return `${moves} on ${type} ${ends} while something on its ${count?.linesLabel ?? 'lines'} is not yet counted by ${count?.countedBy ?? 'the count'}. What is left is named only to a person who may read all that decides it. For anybody else it counts as not finished, so ${condition.otherwise === 'warn' ? 'they are always warned' : 'they cannot do this'}. A ${type} without any line ${ends} too.`;
   }
-  const from = linkedHereOf(source, entityId).find(
-    (one) => one.relationId === condition.relationId,
-  );
+  const from = linkedHereBy(source, entityId, condition);
   const linked = from?.label ?? 'a linked record';
   const wanted = either(
     condition.stateIds.map(
       (state) => from?.states.find((one) => one.id === state)?.label ?? state,
     ),
   );
+  if (from?.throughLines)
+    return `${moves} on ${type} ${ends} while a record of ${linked} that names it is not ${wanted}: the stage is that of the record the line stands on. Which ones is told only to a person who may read them. A ${type} that no line names ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived line or record is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} such records it is refused. This is looked at when the action is made: a line can still be added afterwards.` : ''}`;
   return `${moves} on ${type} ${ends} while a ${linked} record that links to it is not ${wanted}. Which ones is told only to a person who may read them. A ${type} that no ${linked} record links to ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived one is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} that are not archived it is refused.${condition.stays ? ` ${staysSentence(type, linked)}` : ` This is looked at when the action is made: a ${linked} record can still be added or reopened afterwards.`}` : ''}`;
 }
 
@@ -437,6 +450,7 @@ export function draftedRecordFact(
     ? {
         kind: 'linkedHereIn',
         link: wanted.link,
+        ...(from?.throughLines && { throughLines: true as const }),
         states: states as string[],
         ...(wanted.whenNone ? { whenNone: wanted.whenNone } : {}),
         ...(wanted.stays ? { stays: wanted.stays } : {}),

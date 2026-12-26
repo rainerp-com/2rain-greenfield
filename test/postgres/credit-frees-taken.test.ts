@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 150 s)
+// postgres-suite: postgres-617 (estimate 150 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL, for deliveries: 7 taken at 5.00 were billed at
  * 35.00 and credited whole because of a wrong price. "Bill it again" bills what

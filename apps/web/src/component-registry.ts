@@ -135,6 +135,9 @@ import {
   linkedFiguresWords,
   marginColumns,
   marginWords,
+  partsForWords,
+  takenForWords,
+  type PartsForWords,
   type MarginParts,
   type RaisedFromRecords,
 } from './record-invoiced.js';
@@ -206,6 +209,13 @@ import {
   type RecordMergeAsk,
   type RecordMergeStanding,
 } from './record-merge.js';
+import {
+  LINE_MOVE_REFUSALS,
+  lineMoveEffects,
+  lineMoveHref,
+  type LineMoveAnswer,
+  type LineMoveAsk,
+} from './line-cost-move.js';
 import {
   calledByNumber,
   labelOrName,
@@ -7365,6 +7375,7 @@ function renderCostObjectProfitAndLoss(
     posted: report,
     labour: record.labourCost,
     invoiced: billed,
+    partsFor: record.partsFor,
   };
   const one = hasOneMargin(parts);
   const body =
@@ -7403,12 +7414,38 @@ function renderCostObjectProfitAndLoss(
         '</div>'
       : '') +
     renderCostPlan(record?.costPlan, clocked) +
+    renderPartsFor(record.partsFor) +
     invoiced +
     renderLabourCost(record) +
     (one ? renderOneMargin(parts) : '') +
     linked +
     '</section>'
   );
+}
+
+/** PARTS-BY-SECTION-1: the parts by what their lines name. */
+function renderPartsFor(partsFor: SemanticRecordDto['partsFor']): string {
+  const table = (words: PartsForWords | null, caption: string) =>
+    !words
+      ? ''
+      : (words.rows.length
+          ? htmlTable(
+              caption,
+              [...words.heads],
+              words.rows.map((row) => [...row]),
+            )
+          : '') +
+        words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('');
+  const both = partsFor?.status === 'available' && partsFor.own;
+  const body =
+    table(partsForWords(partsFor), 'Parts by what their lines name') +
+    (both
+      ? table(
+          takenForWords(partsFor),
+          'Parts taken on this record or below it, by what their lines name',
+        )
+      : '');
+  return body ? `<div data-parts-for>${body}</div>` : '';
 }
 
 /** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */
@@ -11486,6 +11523,61 @@ export function recordMergeBody(
     : `<p>No other record matches.</p>`;
   return page(
     `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
+  );
+}
+
+/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
+export function lineMoveBody(
+  ask: LineMoveAsk,
+  answer: LineMoveAnswer,
+  link: (entityId: string, recordId: string) => string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Move a line';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}`,
+  });
+  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
+  if (answer.kind === 'refused')
+    return page(
+      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
+        answer.reason === 'changed'
+          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
+          : ask.to
+            ? again
+            : ''
+      }`,
+    );
+  const named = (entityId: string, side: MergeSide) => {
+    const href = link(entityId, side.recordId);
+    return href
+      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
+      : escapeHtml(side.label);
+  };
+  const record = named(answer.record.entityId, answer.record);
+  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
+  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
+  if (answer.kind === 'moved')
+    return page(
+      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
+    );
+  if (answer.kind === 'choose')
+    return page(
+      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
+        answer.choices.length
+          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
+          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
+      }`,
+    );
+  return page(
+    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
+      answer,
+    )
+      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
+      .join(
+        '',
+      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
   );
 }
 

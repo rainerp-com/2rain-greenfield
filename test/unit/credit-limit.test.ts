@@ -313,6 +313,8 @@ test('it is closed for a signed-in owner until its own review', () => {
     // SMALL-GAPS-275
     'kind=linkedActive',
     'kind=linksAgree',
+    // PARTS-BY-SECTION-1: a condition that looks through a line.
+    'throughLines',
   ]);
 });
 

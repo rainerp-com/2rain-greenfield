@@ -134,7 +134,8 @@ export function declareJournalCostObject(
   return null;
 }
 
-function collectCosts(authored: Json, entityId: string): Outcome | null {
+/** Marks a record type as one that collects costs. */
+export function collectCosts(authored: Json, entityId: string): Outcome | null {
   const reject = (message: string) =>
     refusal('CUSTOMIZE_POSTING_CONFLICT', message);
   if (!linkTarget(authored, entityId)?.companyOwned)

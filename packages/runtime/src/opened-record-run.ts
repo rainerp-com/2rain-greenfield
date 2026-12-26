@@ -257,6 +257,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'LINE_STOCK_DRAFT_REFUSED',
   // TAKEN-LINE-1: parts are out for the line; says how many and the way back.
   'LINE_STOCK_PARTS_OUT',
+  // PARTS-BY-SECTION-1: the line names what belongs to another record.
+  'LINE_COST_OTHER_RECORD',
   'MODULE_RECORD_STILL_HELD',
   // HAS-NOW-1: the opened record would finish with something still out.
   'MODULE_RECORD_STILL_HAS',

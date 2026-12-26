@@ -266,16 +266,37 @@ export interface LinkedHere {
   readonly stateFieldId: string;
   readonly states: readonly { readonly id: string; readonly label: string }[];
   readonly readQueryId: string;
+  /** PARTS-BY-SECTION-1: it is a line of that type that links here; the stage
+   * is the one of the record the line stands on. */
+  readonly throughLines?: LinkedThroughLines;
 }
-/** Lines of the record are not among them: `linesIn` looks at those. */
+export interface LinkedThroughLines {
+  readonly lineEntityId: string;
+  /** From the line to its record. */
+  readonly parentRelationId: string;
+}
+/**
+ * Lines of the record itself are not among them: `linesIn` looks at those.
+ *
+ * What links here is asked for its own stage; a line without stages of its own
+ * for the stage of the record it stands on, and the condition says so
+ * (`throughLines`). `through` reads a condition by what it says and never by
+ * what the design has now, so one that was approved keeps its meaning and its
+ * bytes when the lines get stages later.
+ */
 export function linkedHereOf(
   revision: unknown,
   entityId: string,
+  through?: boolean,
 ): LinkedHere[] {
   const owned = (of: string) => {
     const entity = rows(revision, 'entities').find((e) => e.entityId === of);
     return active(entity) && entity.companyOwnership === 'entityOwned';
   };
+  const machineOf = (of: string) =>
+    rows(revision, 'stateMachines').find(
+      (m) => active(m) && target(m.entity) === of,
+    );
   if (!owned(entityId)) return [];
   return rows(revision, 'relations').flatMap((r) => {
     if (
@@ -285,17 +306,35 @@ export function linkedHereOf(
       target(r.targetEntity) !== entityId
     )
       return [];
-    const sourceEntityId = target(r.sourceEntity);
-    const machine = rows(revision, 'stateMachines').find(
-      (m) => active(m) && target(m.entity) === sourceEntityId,
-    );
+    const from = target(r.sourceEntity);
+    const parent =
+      (through ?? !machineOf(from))
+        ? rows(revision, 'relations').find(
+            (p) =>
+              active(p) &&
+              p.ownership === 'parentScopedChild' &&
+              target(p.sourceEntity) === from,
+          )
+        : undefined;
+    if (through && !parent) return [];
+    const sourceEntityId = parent ? target(parent.targetEntity) : from;
+    if (parent && sourceEntityId === entityId) return [];
+    const machine = machineOf(sourceEntityId);
     const get = getOf(revision, sourceEntityId);
     return machine && get && owned(sourceEntityId)
       ? [
           {
             relationId: String(r.relationId),
             sourceEntityId,
-            label: labelOf(revision, sourceEntityId),
+            label: parent
+              ? `${labelOf(revision, sourceEntityId)} with a line of ${labelOf(revision, from)}`
+              : labelOf(revision, sourceEntityId),
+            ...(parent && {
+              throughLines: {
+                lineEntityId: from,
+                parentRelationId: String(parent.relationId),
+              },
+            }),
             stateFieldId: stateFieldIdOf(machine),
             states: rows(machine, 'states').map((s) => ({
               id: String(s.stateId),
@@ -306,6 +345,29 @@ export function linkedHereOf(
         ]
       : [];
   });
+}
+/** What a condition of the design looks at. */
+export const linkedHereBy = (
+  revision: unknown,
+  entityId: string,
+  condition: {
+    readonly relationId: string;
+    readonly throughLines?: true | undefined;
+  },
+): LinkedHere | undefined =>
+  linkedHereOf(revision, entityId, condition.throughLines === true).find(
+    (one) => one.relationId === condition.relationId,
+  );
+/** PARTS-BY-SECTION-1: an action waits for records by the link of their lines;
+ * an older runtime would look for that link on the record itself. */
+export function waitsThroughLines(revision: unknown): boolean {
+  return rows(revision, 'stateMachines').some((machine) =>
+    rows(machine, 'transitions').some((t) =>
+      rows(t, 'conditions').some(
+        (c) => c.kind === 'linkedHereIn' && c.throughLines === true,
+      ),
+    ),
+  );
 }
 const labelOf = (revision: unknown, entityId: string) =>
   String(
@@ -752,23 +814,21 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   /** Every record that links to this one is in one of these stages. */
   linkedHereIn: {
     problem: (revision, entityId, condition) => {
-      const from = linkedHereOf(revision, entityId).find(
-        (one) => one.relationId === condition.relationId,
-      );
+      const from = linkedHereBy(revision, entityId, condition);
       return from &&
+        !(from.throughLines && condition.stays) &&
         condition.stateIds.every((id) => from.states.some((s) => s.id === id))
         ? null
         : 'a condition on what links here names the link of a record type with states that the same company owns and people can read, and states of that type';
     },
     compile: (revision, entityId, c) => {
-      const from = linkedHereOf(revision, entityId).find(
-        (one) => one.relationId === c.relationId,
-      );
+      const from = linkedHereBy(revision, entityId, c);
       return from
         ? {
             kind: c.kind,
             relationId: c.relationId,
             sourceEntityId: from.sourceEntityId,
+            ...(from.throughLines && { throughLines: from.throughLines }),
             sourceStateFieldId: from.stateFieldId,
             stateIds: [...c.stateIds],
             ...(c.whenNone ? { whenNone: c.whenNone } : {}),

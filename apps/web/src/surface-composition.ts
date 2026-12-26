@@ -28,6 +28,7 @@ import {
 } from './time-correction.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
+import { lineMoveHref, lineMoveLabel } from './line-cost-move.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -3139,6 +3140,8 @@ function lineName(
 interface LineLink {
   readonly href: string;
   readonly name: string | null;
+  /** PARTS-BY-SECTION-1: to another record its parts are for. */
+  readonly move: { readonly href: string; readonly label: string } | null;
 }
 
 /**
@@ -3161,9 +3164,18 @@ function lineLinks(
   const get =
     page && registeredSemanticQueryFromPinnedView(view, page.dataSourceQueryId);
   if (!page || get?.permissionId !== list.permissionId) return null;
+  const entityId = list.sourceEntityId;
+  const label = lineMoveLabel(view, entityId);
   return (line) => ({
     href: linePageHref(view, page, line.recordId, company),
     name: lineName(view, page, line),
+    move:
+      label && !line.archived
+        ? {
+            href: lineMoveHref({ entityId, lineId: line.recordId, to: null }),
+            label,
+          }
+        : null,
   });
 }
 
@@ -3304,8 +3316,11 @@ async function loadLineRecord(
 
 /** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
  * may have an action of that name beside its lines. */
-const lineLink = ({ href, name }: LineLink) =>
-  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>`;
+const lineLink = ({ href, name, move }: LineLink) =>
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>` +
+  (move
+    ? ` <a class="line-open" data-line-move href="${h(move.href)}"${name ? ` aria-label="${h(`${move.label}, line ${name}`)}"` : ''}>${h(move.label)}</a>`
+    : '');
 
 function renderPresentedChild(
   child: CompositionData['children'][number],
@@ -8999,6 +9014,7 @@ function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
     labourCost?: unknown;
     finishedGoods?: unknown;
     costPlan?: unknown;
+    partsFor?: unknown;
   } = {
     ...record,
   };
@@ -9006,6 +9022,7 @@ function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
   // MAKE-STOCK-1: nor what a record's goods cost.
   delete kept.finishedGoods;
   delete kept.costPlan;
+  delete kept.partsFor;
   return kept as unknown as SemanticRecordDto;
 }
 /** What a Task's journal stores of a step's read-back. */

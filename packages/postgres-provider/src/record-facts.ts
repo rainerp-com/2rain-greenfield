@@ -507,13 +507,15 @@ async function hangingOn<R extends QueryResultRow>(
   ) => string,
   /** Which of them, as a condition on `s` and its parameter `$2`. */
   only?: { readonly sql: string; readonly value: readonly string[] },
+  /** How `s` hangs on this record, where not by a link of its own. */
+  hangs?: string,
 ): Promise<readonly (R & { readonly id: string })[]> {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
   const source = storage.entities.find((e) => e.entityId === sourceEntityId);
   const link = storage.relations.find(
     (r) =>
       r.relationId === relationId &&
-      r.sourceEntityId === sourceEntityId &&
+      (hangs !== undefined || r.sourceEntityId === sourceEntityId) &&
       r.targetEntityId === given.entityId,
   );
   if (!own || !source || !link)
@@ -541,7 +543,7 @@ async function hangingOn<R extends QueryResultRow>(
               s.${q(source.archive.archivedAtColumn)} IS NOT NULL AS archived,
               ${columns(source, column)}
          FROM north_star_module.${q(source.physicalTableName)} s
-        WHERE ${here} AND s.${q(link.relationColumn.physicalName)} = $1
+        WHERE ${here} AND ${hangs ?? `s.${q(link.relationColumn.physicalName)} = $1`}
           ${only ? `AND (${only.sql})` : ''}
         ORDER BY s.${q(source.recordIdentity.column)}
         ${locks ? 'FOR SHARE NOWAIT' : ''}`,
@@ -553,6 +555,29 @@ async function hangingOn<R extends QueryResultRow>(
       throw busy(given.subject);
     throw error;
   }
+}
+
+/** PARTS-BY-SECTION-1: the records of which a live line names this one. */
+function throughLines(
+  storage: Storage,
+  {
+    throughLines: by,
+  }: Extract<CompiledMoveCondition, { kind: 'linkedHereIn' }>,
+  source: Storage['entities'][number],
+  link: Storage['relations'][number],
+): string | undefined {
+  if (!by) return undefined;
+  const line = storage.entities.find((e) => e.entityId === by.lineEntityId);
+  const parent = storage.relations.find(
+    (r) => r.relationId === by.parentRelationId,
+  );
+  if (!line || !parent)
+    throw new Error(`move condition ${link.relationId} has no storage`);
+  return `EXISTS (SELECT 1 FROM north_star_module.${q(line.physicalTableName)} l
+             WHERE l.tenant_id = s.tenant_id AND l.environment_id = s.environment_id
+               AND l.${q(parent.relationColumn.physicalName)} = s.${q(source.recordIdentity.column)}
+               AND l.${q(link.relationColumn.physicalName)} = $1
+               AND l.${q(line.archive.archivedAtColumn)} IS NULL)`;
 }
 
 /**
@@ -573,7 +598,8 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
   const link = storage.relations.find(
     (r) =>
       r.relationId === condition.relationId &&
-      r.sourceEntityId === condition.sourceEntityId &&
+      r.sourceEntityId ===
+        (condition.throughLines?.lineEntityId ?? condition.sourceEntityId) &&
       r.targetEntityId === given.entityId,
   );
   const stage = source?.columns.find(
@@ -581,6 +607,7 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
   );
   if (!source || !link || !stage)
     throw new Error(`move condition ${condition.relationId} has no storage`);
+  const hangs = throughLines(storage, condition, source, link);
   const state = `s.${q(stage.physicalName)}::text`;
   const company = source.legalEntity
     ? `s.${q(source.legalEntity.column)}::text`
@@ -590,7 +617,7 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
   const from = `FROM north_star_module.${q(source.physicalTableName)} s
         WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
           AND s.environment_id = north_star_internal.trusted_environment_id()
-          AND s.${q(link.relationColumn.physicalName)} = $1`;
+          AND ${hangs ?? `s.${q(link.relationColumn.physicalName)} = $1`}`;
   const say = (seen: FactValue['records'] | null, unmet = 0): FactAnswer => {
     const stage = (id: string) => names.state(condition.sourceEntityId, id);
     const sentence = MOVE_CONDITION_SENTENCES.linkedHere(
@@ -671,6 +698,7 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
           : `${live} OR ${open}`,
       value: condition.stateIds,
     },
+    hangs,
   );
   const now = await look();
   // One added between the look and the lock is there now, and not yet held.

@@ -16,6 +16,7 @@ import {
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
+import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import {
@@ -325,6 +326,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DOCGEN_READY_SURFACE_READER,
     LINKED_RECORD_OPERATION_READER,
     MOVE_NUMBERING_OPERATION_READER,
+    // PARTS-BY-SECTION-1.
+    LINE_COST_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

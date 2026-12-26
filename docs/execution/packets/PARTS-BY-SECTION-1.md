@@ -1,0 +1,80 @@
+# PARTS-BY-SECTION-1: one work order for several sections, each part's cost under its own section
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: cost figures, one migration (0334; 0327 in the lane). "Section" is only an example: the company names its own record type (a section of a job, a machine of a repair, a place of a hire). No new role, permission, ledger role, account, tax rule or kind of change; nothing is posted.
+
+## The three stops, as ruled on 26 December (c547c6269)
+1. **Built: a button puts a saved line on another section.** A9 of `LINK-SET-LATER.md` is lifted for this one link and nothing else.
+2. **Splitting a line off to a new work order is not this packet:** filed as SPLIT-WORK-ORDER-1.
+3. **Narrowing the list of the line editor is filed.** The button's own page offers only sections of the same job.
+
+## What a person gets
+1. **Customize, "Planned cost", "Count the parts of each line for what it names"** (`declareCostPlan`, `keeping: byLine`): the one link of the line, and by which record "of the same job" is known, chosen from a list. What it names collects costs from then on. Chosen once. Closed in the real sign-in with its kind.
+2. **A line of another job is refused, from either side:** at every write of the line, of its record and of the section (B1). A new line gets the section its record names, else the only one there is; with two it stays empty (R2). A copied line keeps its section where that still fits.
+3. **The section's page:** its parts by month, when a line came or went, and a margin of its own with its parts in a column of their own. It says that hours clocked on lines have no cost there (R4). **The work order and the job:** the parts by section. On the work order the rows are its cost in the books: also "No ... named", what no line caused, and "Gone into finished goods" (R3).
+4. **A section on a shared work order is started, finished and billed** (B2): the existing condition "every linked record is in one of these stages" also takes the link of a line; the stage is that of the record the line stands on. It cannot "stay so".
+5. **"Change “For section”" beside each line on the work order's page:** choose a section of the same job, read both names, the day it counts from and the cost that goes along ("CAD 22.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate"), press "Move the line". Who may not see costs reads that the amount is not shown. A line cannot be put on no section by it.
+
+## The button, and why it is safe
+- One action, made only by `declareCostPlan` `byLine` (`costFor.setBy`), with the permission that edits the line; the compiler refuses one on any other link of a line, a second one, and one with another right.
+- The writer refuses it from every door but the page (`activeLineCostMove`): a plain press, the API and the assistant are tested with a valid yes; a workflow, a link or a set reaches the same writer without the page's mark. The assistant is not offered it.
+- Line, then record, are held (ADR-0094 point 9). What was agreed to is read again there: both revisions, both sections, the day, the cost, what waits. Any difference writes nothing.
+- Where an edit of the line is refused, so is this: a waiting slip, a closed record and a missing right are tested; a billed line and an approval go through the same checks as the edit and are not tested here.
+- **Found on the way:** any release with a link-setting action opened no page at all (`INVALID_SURFACE_BINDING`), as no design had one before. Cured in `surface-contract.ts`.
+
+## The figures (PostgreSQL)
+| Case | Result |
+|---|---|
+| 4 parts at 7.25: 3 for the frame, 1 for the gate | 21.75 and 7.25; 29.00 on the work order and the job |
+| one of the frame put back | 14.50 and 7.25 |
+| 1.00 of freight on 10, 3 of them out; undone | 14.70 and 7.35, together 22.05; back to before |
+| the frame's line to the gate next month | gate 29.00; this month stays, next month -21.75 and +21.75; no entry, no account changes |
+| the books closed up to the end of next month | the move counts on the first day after it |
+| both parts made into stock | 7.35, 7.35, -14.70, together 0.00 |
+| the frame has a work order of its own | 14.70 once; the work order beside it adds the gate's 7.35, never 22.05 |
+| gate billed 600.00, on a shared work order | margin 592.75; the frame keeps 21.75 |
+
+## How
+- `lineStock.host.costFor` and migration 0334: `line_cost_places` (where a line stood from which day, by whom, no amount) and `stock_cost_taken` (the cents of a later cost for each movement, by a trigger after all shares of that cost, from the entry's own cents by largest remainder; an undo mirrors them). `line_cost_read` works every figure out from the movements: what was booked up to a day, each line at the section it named at the end of it (B5). One earlier function is stated again: `staff_member_closed_part`, from 0332's text with one row more (`guardMove`, `throughLines`).
+- Every door writes through `line-cost-for.ts`. Release verification is left out: it arranges records that belong to nothing.
+- Who may see what items cost and may read the work orders sees it; others read "not shown to you" (R5). Reader 245 (240 in the lane), also for the condition through a line.
+- An hour (task) and a part name their section by two links of two line tables; only the part's link asks whether the job is the same.
+- **Not a mark of the books** (confirmed by the design read): three kinds at most for all companies together.
+
+## The round of the code review (accepted at 420382a07)
+- **A line type with stages of its own keeps them:** a condition approved before compiles to the same bytes; one through a line says `throughLines` and stays closed in the real sign-in (`STAFF_PARTS_CLOSED` and the database).
+- **Each rule answers for itself** (`line_cost_read`): 21.75 + 7.25 = 29.00 and no row of -21.75 that nobody booked.
+- **Where every line must name its section** the choice works, without the button; the approver reads why.
+
+## Limits
+- A later cost booked before this migration has no cents for each movement: the work order shows it under "Not from a line", the section does not (14.50, not 14.70). No company is live (ADR-0066).
+- Own records only (READ-SCOPE-1) is not asked apart: who may read the type reads the sums (R5, half).
+- A move's own amount on the section's page is what the line had cost on that day, for show only.
+- Two actions that wait for each other through lines are not found by the ring check.
+- A design in which something else holds the link in place gets no button, and the approver reads that. A block added later that needs the link to stay is not checked against the button.
+- The page lists up to 1,000 sections of a job, without a search.
+
+## Filed
+- **SPLIT-WORK-ORDER-1:** one task or line split off to a new work order by a press, what was done staying where it was done. It needs: the open rest of the line on the new order and the old line cut to what was taken; the hold and what was ordered for the line moved with the rest in the same transaction; hours, slips, returns and bills left on the old line; the plan of both orders; the stages and the approval in which it may be pressed; a yes that names both orders and each quantity.
+- **LINE-LIST-WITHIN-1:** the line editor's list of sections shows other jobs' too (refused in words, nothing saved); `reference.within` narrows only lists a parent owns, so the shared editor has to change.
+
+## Controls (`test/evidence/PARTS-BY-SECTION-1.expected-red.json`, 16)
+14 of the 16 run by the runner on this branch, each red for its declared reason, then restored green: `pbs-other-job-refused`, `pbs-only-where-one` (it broke the whole migration before, by a `$$` the runner writes as `$`; it changes one word now), `pbs-later-cost-forgotten`, `pbs-return-forgotten`, `pbs-move-rewrites-months`, `pbs-into-closed-month`, `pbs-cost-told`, `pbs-margin-without-parts`, `pbs-linked-counted-twice`; for the button `pbs-other-door`, `pbs-agreed-again` (the work order changes while the writer waits for its lock), `pbs-a9-others`, `pbs-same-right`, `pbs-slip-waits`. The two of the round: see BATCH-275. No older control was deleted or changed in this session; all 7,772 entries still name live text.
+
+## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
+- Types, eslint on every changed file, `regen-shared --check`, boundaries, app release check, database snapshot check (327 migrations, no drift): clean. The replay snapshot comes out the same.
+- **PostgreSQL**, tests passed, none failed: `parts-by-section` 8, `-moved` 7, `-billed` 4, `-button` 8, `proof2-make-build` 19, `link-set-later` 17, `line-host` 12, `cost-plan` 11, `structure-writers` 6, `line-host-automation` 1, `line-host-clicks` 1 (Chromium). After most of them only the page's markup moved to another file and test lists changed; `-button` ran again on that.
+- **Compiler and integration:** 729; the two time budgets refused to measure on a busy machine and passed alone (7 of 7).
+- **Unit, full:** 7,008, 8 failed, all accounted for: `learn-tour` and `merge-points-at` were this packet's lists, cured and green; `language-conformance-ledger` (out of memory) and `fab-project-discovery` (4, a 90 s limit) passed alone; `new-change-kind` 1 is red on the base 2d55460ef too. `compile-perf-combined` failed beside the other runs and passed alone (5 of 5).
+- **Architecture:** 455. This packet's own (markup outside the registry, two tables without a tenant class, a new member of the design language) are cured and their files green. **Left for the orchestrator, by name:** in `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains"; in `repository-hygiene` "matrix lock and legacy-process waits fail busy"; in `test-lock-observability` "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease" (a real Docker, or not root).
+- **Red without this packet, for the join:** `test-lock-observability` "each derived container-bearing entry point ..." and "the matrix downgrades only after ...": `declare-result-mark-customize.test.ts` reaches a database world by its imports.
+
+## Not verified
+Hosted CI and the full matrix; the button in a real browser or at phone width (the test presses it over HTTP); a real model call.
+
+## Test it yourself
+1. Customize, "Planned cost" of the work order: "Count the parts of each line for what it names". Approve and publish.
+2. A job with two sections, one work order, two lines, one for each. Open it and take the parts: both sections show their own cost.
+3. On the work order press "Change “For section”" beside line 1, choose the other section, read the page, press "Move the line". Both sections and the work order show it; the work order's total is the same.
+4. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/parts-by-section-button.test.ts` (four minutes).

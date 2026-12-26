@@ -371,6 +371,7 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
+import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
   addNumbering,
@@ -710,6 +711,7 @@ import {
   budgetPasteBody,
   type BudgetPasteState,
   giveNumbersBody,
+  lineMoveBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -1637,6 +1639,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
+  readonly lineCostMoves?: LineMovePageGateway;
   /** NUMBER-OWN-1: numbers for records from before their type had them. */
   readonly recordNumbers?: GiveNumbersPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -20131,6 +20135,64 @@ async function mergeChoices(
           .slice(0, 120),
       };
     });
+}
+
+/** PARTS-BY-SECTION-1: `?moveLine=<line>&type=<type>`, and its confirmation. */
+export async function renderLineMove(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'lineCostMoves' | 'queryGateway' | 'taxSettings'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readLineMoveAsk(url);
+  const moves = gateways.lineCostMoves;
+  if (!ask || !moves || (submission && !ask.to))
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const answer = submission
+    ? await moves.confirm(view as never, {
+        ...ask,
+        token: submission.lineMoveToken ?? '',
+        digest: submission.lineMoveDigest ?? '',
+        requestKey: submission.lineMoveKey ?? '',
+      })
+    : await moves.preview(view as never, ask);
+  const { title, html } = lineMoveBody(
+    ask,
+    answer,
+    mergeRecordLink(
+      view,
+      selection.surfaces,
+      answer.kind === 'refused' ? null : answer.company,
+    ),
+    randomUUID(),
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel record-merge">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode:
+      answer.kind !== 'refused'
+        ? 200
+        : answer.reason === 'notFound' || answer.reason === 'unavailable'
+          ? 404
+          : answer.reason === 'notAllowed'
+            ? 403
+            : 409,
+  });
 }
 
 /** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */
