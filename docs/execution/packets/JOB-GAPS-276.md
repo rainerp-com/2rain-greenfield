@@ -1,7 +1,7 @@
 # JOB-GAPS-276 — small gaps of a job: a kit brings its prices, an action asks for a line, for a photo and for a price
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Lane 2026-12-26, `packet/JOB-GAPS-276` from `packet/BATCH-274` 610cd3762. PROOF-3 rows (1), (2), (9). One migration, 0335 (0327 in the lane; the closed parts of the sign-in, one text with all rows). Two reader rungs, 240 and 241. All three numbers are provisional. No permission, role, account, tax rule or dependency. No question for the owner.
 Code review: ACCEPT at 50f60bfd0, no blocking point. Its three points for the lane are done after it, and that later code is not reviewed yet: `costsOf` made public, `givenNumbersOf`, one sentence.
 

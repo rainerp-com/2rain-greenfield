@@ -1,7 +1,7 @@
 # MOVE-IN-BOOKS-1 — a transfer by hand in a company with stock in its books, and "Kept at" that can be put right
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/MOVE-IN-BOOKS-1` from `packet/BATCH-274` 610cd3762; PROOF-3 merged at its accepted fed57069a (tests only), because its company and its row are needed. Critical: money and stock. Cures (10) of PROOF-3. Migration `0346_move_in_books.sql`, operation reader rung 240: both provisional.
 Trades: hire yards, workshops and vans, shops with a back store. No trade word in the code. No question for the owner: no new role, permission, ledger role, account or tax rule.
 

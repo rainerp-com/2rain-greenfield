@@ -1,7 +1,7 @@
 # COST-HOME-1 — What goods cost comes from the movement that brought them in, whoever's record it is
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/COST-HOME-1` from `packet/BATCH-274` 610cd3762. Critical: stock figures and who sees a cost. One migration, **0342** (0327 in the lane). No new right, role, account, change kind or AI exception; nothing new opens in the real sign-in.
 
 ## For the owner
