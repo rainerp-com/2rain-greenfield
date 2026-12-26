@@ -5903,6 +5903,12 @@ async function submitPlaceChange(
     if (!record || !goes)
       return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
     const now = record.relationLabels?.[change.relationId]?.recordId;
+    // LINK-SET-LATER S2: what customers hold and would stop working.
+    const stops = await gateways.documents?.linkSetDisclosure?.(
+      view,
+      { surfaceId: surface.surfaceId, recordId, companyId: company },
+      change.operationId,
+    );
     return renderConfirmationTransition(
       surface,
       { label: label.toLowerCase(), capabilityId: null },
@@ -5926,6 +5932,8 @@ async function submitPlaceChange(
         columns: [],
         rows: [],
       },
+      false,
+      stops?.sentence ?? undefined,
     );
   } catch (error) {
     const said = plainRefusalSentence(error);

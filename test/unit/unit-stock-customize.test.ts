@@ -38,6 +38,7 @@ import {
 import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
 import { applySlotStock } from '../../packages/customization/src/booking-slot-stock.js';
 import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { changeMemberKindEffects } from '../../packages/customization/src/change-member.js';
@@ -396,6 +397,39 @@ test('MOVE-IN-BOOKS-1: the place may be changed on a saved record, only where th
   ]);
   assert.equal(op(swapped, PLACE).lifecycle, 'retired');
   assert.ok(op(swapped, `${ns}operation.custom_tool_out_at_change_place`));
+});
+
+test('MOVE-IN-BOOKS-1: the assistant does not offer the change, which its card cannot explain', () => {
+  const [choice] = draftSlotStock(slotStockTargets(apply(linked)), {
+    ...LINK,
+    placeChanges: true,
+  });
+  const { compiled } = parseCompiledApplication(
+    release(apply([...linked, choice])),
+  ).application;
+  const payloads = compiled.bundle.artifacts.flatMap((artifact) =>
+    artifact.artifactKind === 'projectionChunk'
+      ? [
+          JSON.parse(
+            new TextDecoder().decode(artifact.canonicalBytes),
+          ) as Authored,
+        ]
+      : [],
+  );
+  const payload = (kind: string) => ({
+    payload: payloads.find((one) => one.kind === kind)!,
+  });
+  const offered = pinnedCatalog({
+    projections: {
+      agent: payload('agentDiscoveryPayload'),
+      operation: payload('operationCatalogPayload'),
+      query: payload('queryCatalogPayload'),
+      surface: payload('surfaceManifestPayload'),
+    },
+  } as never);
+  const ids = offered.operations.map((o) => o.operationId);
+  assert.ok(ids.includes(`${ns}operation.custom_tool_update`));
+  assert.ok(!ids.includes(`${ns}operation.custom_tool_kept_at_change_place`));
 });
 
 test('MOVE-IN-BOOKS-1: one choice for a record that two roles hand over, and no other required link', () => {
