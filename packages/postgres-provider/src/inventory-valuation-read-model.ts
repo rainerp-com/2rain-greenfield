@@ -632,7 +632,9 @@ export const inventoryValuationReadModel =
       const input = await valuationHistory(reader);
       const { history } = input;
       const book =
-        pool && model.binding === VALUATION_ITEM_BINDING
+        // COST-HOME-1: a shipment, an invoice and an order read the stored costs
+        // too where nothing else says what goods cost.
+        pool && (model.binding === VALUATION_ITEM_BINDING || !reader.builtIn)
           ? await readFrozenCostBook(
               pool,
               context.view,
@@ -737,7 +739,18 @@ export const inventoryValuationReadModel =
             `${ns}:option.shipment_state_posted`,
         });
       }
-      const costs = deriveShipmentCosts(history, replay, sources, orderLines);
+      // Of an item with a cost this person may not read nothing is stated, on
+      // any document its goods left with.
+      const shown = {
+        ...replay,
+        items: new Map(
+          [...replay.items].map(([item, state]) => [
+            item,
+            untold.has(item) ? { ...state, complete: false } : state,
+          ]),
+        ),
+      };
+      const costs = deriveShipmentCosts(history, shown, sources, orderLines);
       if (model.binding === VALUATION_SHIPMENT_LINE_BINDING)
         return emit((row) => {
           const cost = costs.shipmentLines.get(row.recordId);
@@ -856,10 +869,13 @@ export const inventoryValuationReadModel =
     }
   };
 
-export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecutor =
+export const commercialReadModelWithStoredCost =
+  (pool?: Pool): SemanticQueryReadModelExecutor =>
   async (context) => {
     const result = await commercialReadModel(context);
     return context.definition.readModel!.resultFields.cost_of_goods
-      ? inventoryValuationReadModel()({ ...context, result })
+      ? inventoryValuationReadModel(pool)({ ...context, result })
       : result;
   };
+export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecutor =
+  commercialReadModelWithStoredCost();

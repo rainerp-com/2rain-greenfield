@@ -28,7 +28,7 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
 });
 
-const BUILT_IN_COSTS = [
+export const BUILT_IN_COSTS: readonly string[] = [
   'goods_receipt',
   'goods_receipt_line',
   'vendor_bill',
@@ -205,6 +205,9 @@ export function withShipmentValuation<
     surfaces: Record<string, unknown>[];
   },
 >(namespace: string, application: T): T {
+  // COST-HOME-1: without the built-in receipts, bills and purchase orders what
+  // left is stated at its stored cost, and they are not asked for.
+  const costs = itemCostSources(namespace, application.queries);
   const dependencies = Object.fromEntries(
     [
       'inventory_movement',
@@ -220,13 +223,17 @@ export function withShipmentValuation<
       'vendor_bill_line',
       'purchase_order',
       'purchase_order_line',
-    ].map((local) => [
-      local,
-      ref(
-        'queryReference',
-        `${namespace}:query.${local === 'sales_order_line' ? 'commercial_lines' : local === 'purchase_order_line' ? 'commercial_purchase_lines' : `${local}_list`}`,
-      ),
-    ]),
+    ]
+      .filter(
+        (local) => !BUILT_IN_COSTS.includes(local) || costs.includes(local),
+      )
+      .map((local) => [
+        local,
+        ref(
+          'queryReference',
+          `${namespace}:query.${local === 'sales_order_line' ? 'commercial_lines' : local === 'purchase_order_line' ? 'commercial_purchase_lines' : `${local}_list`}`,
+        ),
+      ]),
   );
   const outputs = (margin: boolean) =>
     Object.fromEntries(

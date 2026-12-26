@@ -157,7 +157,7 @@ import { servingPointersSql } from './verified-release-generation.js';
 import { VALUATION_CAPABILITY_ID } from '../../domain/src/inventory/valuation.js';
 import {
   inventoryValuationReadModel,
-  commercialReadModelWithInventoryCost,
+  commercialReadModelWithStoredCost,
 } from './inventory-valuation-read-model.js';
 import { FULFILLMENT_CAPABILITY_ID } from './fulfillment.js';
 import { withAccountLinkState } from './account-link-read-model.js';
@@ -340,7 +340,7 @@ export function composeServingGateways(
     },
     [COMMERCIAL_CAPABILITY_ID]: withAccountLinkState(
       runtimePool,
-      commercialReadModelWithInventoryCost,
+      commercialReadModelWithStoredCost(runtimePool),
     ),
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
