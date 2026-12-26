@@ -60,3 +60,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - **The three pieces to come:** start `staff_member_closed_part`, `staff_part_waits` and `booking_fulfil` from 0343, `booking_move_open` from 0341; do not state `ledger_mark_copied` again. LOST-UNIT-2's added line on the pressed record must stop START-UNDO-1's undo: a test. Measure the design limit again with all 17 in.
 - PRICES-HOME-1: BUILT, take `4fa16250d` (the last three lines read by the orchestrator).
 - MOVE-IN-BOOKS-1: BUILT, take `cdf2db538`. With it 16 of 17; only LOST-UNIT-2 is left.
+- ORDERED-PARTS-1's record is final at `153491063` (only its record moved): merge it.
