@@ -41,7 +41,15 @@ test(
         ).rows[0]!.app;
       await f.live({ kind: 'changeSet', patches: PAPER_TYPES });
       const quote = paperOf(offers(await design()), 'hire', QUOTE);
-      await f.live(quote);
+      // It reads nothing through a link, so no older check asks about it.
+      const plain = paperOf(offers(await design()), 'hire', {
+        label: 'Price sheet',
+        documentKind: 'quote',
+        identityField: field('hire_name'),
+        fields: [field('hire_name'), field('hire_price')],
+        format: { currency: 'CAD' },
+      });
+      await f.live({ kind: 'changeSet', patches: [quote, plain] });
       const clerk = {
         kind: 'saveStaffRole',
         role: {
@@ -79,6 +87,7 @@ test(
       await hold(HIRE, ['makePapers']);
       const clerks = await make(target, quote);
       const managers = await make(target, quote, 'manager');
+      const priced = await make(target, plain, 'manager');
       whole(await open(target, managers));
       // Hidden while the design still prints it: the paper is refused, not cut.
       await f.live({
@@ -98,11 +107,13 @@ test(
       // it opens papers without the tick, and this one no more than with it.
       await hold([...HIRE, 'legal_entity'], ['openFiles'], { at: null });
       await refused(open(target, managers), 404, NOT_SEEN);
+      await refused(open(target, priced), 404, NOT_SEEN);
       await hold([...HIRE, 'legal_entity'], ['openFiles'], {
         at: null,
         key: 'desk',
       });
       whole(await open(target, managers));
+      assert.match(await open(target, priced), /451\.25/u);
 
       await f.live(
         paperOf(
