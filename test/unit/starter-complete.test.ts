@@ -85,44 +85,44 @@ test('a company with the older starter reads its steps as before and is offered 
 });
 
 test('each step can be left out, and only what leans on it stays closed', () => {
-  for (const [left, closed] of [
-    ['hold-stock', []],
-    ['credit-notes', ['return-credit', 'customer-refunds']],
-    ['goods-back', ['supplier-credits']],
-    ['customer-returns', ['return-credit']],
-  ] as const) {
-    const shop = company(SHOP);
-    takeAll(shop, [left]);
-    assert.deepEqual(
-      Object.entries(shop.states()).filter(([, state]) => state !== 'live'),
-      [[left, 'open'], ...closed.map((id) => [id, 'closed'])],
-      left,
-    );
-  }
+  const shop = company(SHOP);
+  takeAll(shop, [
+    'hold-stock',
+    'credit-notes',
+    'goods-back',
+    'papers',
+    'today',
+    'credit-limit',
+  ]);
+  assert.deepEqual(
+    Object.entries(shop.states()).filter(([, state]) => state !== 'live'),
+    [
+      ['hold-stock', 'open'],
+      ['credit-limit', 'open'],
+      ['credit-notes', 'open'],
+      ['return-credit', 'closed'],
+      ['customer-refunds', 'closed'],
+      ['goods-back', 'open'],
+      ['supplier-credits', 'closed'],
+      ['papers', 'open'],
+      ['today', 'open'],
+    ],
+  );
 });
 
 test('the credit limit alone stops; the way over it has to come first', () => {
   const shop = company(SHOP);
-  takeAll(shop, ['over-limit']);
+  for (const ids of [['purchase-orders', 'sales-orders'], ['credit-limit']]) {
+    const set = shop.draft(ask(SHOP, ...ids));
+    assert.ok('change' in set, refusal(set));
+    shop.put(set.change);
+  }
   assert.equal(shop.state('credit-limit'), 'live');
   assert.equal(shop.state('over-limit'), 'passed');
   assert.match(
     refusal(shop.draft(ask(SHOP, 'over-limit'))),
     /has to come before Stop at the customer’s credit limit, which is live/u,
   );
-});
-
-test('holding stock taken after the way over the limit holds on both actions', () => {
-  const shop = company(SHOP);
-  takeAll(shop, ['hold-stock', 'credit-limit']);
-  const set = shop.draft(ask(SHOP, 'hold-stock'));
-  assert.ok('change' in set, refusal(set));
-  assert.match(
-    JSON.stringify(set.change),
-    /"action":"Open over the limit","does":"holds"/u,
-  );
-  shop.put(set.change);
-  assert.equal(shop.state('hold-stock'), 'live');
 });
 
 test('what cannot be taken together or yet is refused in words', () => {

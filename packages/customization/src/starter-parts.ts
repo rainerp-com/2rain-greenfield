@@ -42,6 +42,7 @@ import {
   recordAdditionOffers,
   type RecordAdditions,
 } from './record-additions.js';
+import { oncePerRelease } from './release-authored.js';
 import type { StarterLive, StarterNames } from './starter.js';
 import { documentOffers } from './targets.js';
 
@@ -96,14 +97,24 @@ type StarterForm =
       readonly waitsFrom: string;
     }
   /**
-   * One more action beside one that is there, between the same stages. Where
-   * the record holds stock it does to held stock what the first one does.
+   * One more action of the record between two of its stages. Where the record
+   * holds stock, the action does this to it; and where its lines take stock at
+   * every stage, they do so from then on only in `takeIn`, which an approval
+   * asks for.
    */
   | {
-      readonly form: 'actionBeside';
+      readonly form: 'action';
       readonly on: StarterTypeRef;
       readonly action: string;
-      readonly beside: string;
+      readonly from: string;
+      readonly to: string;
+      readonly does: 'holds' | 'releases';
+      readonly takeIn?: readonly string[];
+      /**
+       * It needs an approval. Stock is held and taken without this one: it is
+       * asked for this action alone.
+       */
+      readonly approval?: true;
     }
   /** A credit note or payment against bills or invoices; makes two types. */
   | {
@@ -258,16 +269,6 @@ function changeThere(design: Design, change: Row): boolean {
       return buyingOrderHosts(design).some(
         (host) => host.entityId === entity && host.ordering,
       );
-    case 'requireApproval':
-      return rows(design, 'operations').some((one) => {
-        const effect = one.effect as Row | undefined;
-        return (
-          active(one) &&
-          effect?.kind === 'updateRecordEffect' &&
-          target(effect.entity) === entity &&
-          one.changeApproval !== undefined
-        );
-      });
     case 'guardMove': {
       const kind = (change.requires as Row).kind;
       return rows(
@@ -337,6 +338,12 @@ function cardChanges(
   ];
 }
 
+/** An approval on the record that no hold and no take waits for. */
+const beforeApproval = (
+  stages: readonly string[],
+  moves: readonly string[],
+) => ({ take: [...stages], hold: [...moves] });
+
 function wantedHolds(
   design: Design,
   place: StarterPlace,
@@ -394,7 +401,10 @@ export function starterPartThere(
       case 'change':
         return changeThere(design, filled(place, part.change) as Row);
       case 'additions': {
-        const offer = recordAdditionOffers(design, typeOf(place, part.on));
+        const entity = typeOf(place, part.on);
+        const offer = oncePerRelease(design, `starter.boxes.${entity}`, () =>
+          recordAdditionOffers(design, entity),
+        );
         return Object.keys(part.boxes).every(
           (box) =>
             (offer?.[box as keyof RecordAdditions] as { state?: string })
@@ -411,8 +421,10 @@ export function starterPartThere(
           wanted.found.moves.some((one) => one.does === 'holds')
         );
       }
-      case 'actionBeside':
-        return !!actionOf(design, typeOf(place, part.on), part.action);
+      case 'action': {
+        const found = actionOf(design, typeOf(place, part.on), part.action);
+        return !!found && (!part.approval || !!found.approval);
+      }
       case 'settlement':
       case 'refund':
         return starterPartMakes(place, part).every((id) =>
@@ -473,38 +485,66 @@ function drafted(
           moves: wanted.moves,
           takeIn: part.takeIn,
           waitsFrom: part.waitsFrom,
+          ...(wanted.found.approval && {
+            beforeApproval: beforeApproval(
+              part.takeIn,
+              Object.keys(wanted.moves).filter(
+                (name) => wanted.moves[name] === 'holds',
+              ),
+            ),
+          }),
         })
       );
     }
-    case 'actionBeside': {
+    case 'action': {
       const entity = typeOf(place, part.on);
-      const machine = machineOf(design, entity);
-      const first = actionOf(design, entity, part.beside);
-      const stage = (at: unknown) =>
-        rows(machine, 'states').find((one) => one.stateId === target(at))
-          ?.label;
-      const from = stage(first?.fromState);
-      const to = stage(first?.toState);
-      if (!first || !from || !to) return null;
-      const held = lineStockEditTargets(design).find(
+      const stock = lineStockEditTargets(design).find(
         (one) => one.recordType === entity,
       );
-      const does = held?.moves.find((one) =>
-        same(one.label, part.beside),
-      )?.does;
-      return {
+      const holding = (stock?.moves ?? [])
+        .filter((one) => one.does === 'holds')
+        .map((one) => one.label);
+      const taking = (stock?.states ?? [])
+        .filter((one) => one.take)
+        .map((one) => one.label);
+      const takeIn = taking.length ? undefined : part.takeIn;
+      // The approval stands before it is said what does not wait for it.
+      const early = {
+        ...(takeIn && { takeIn }),
+        beforeApproval: beforeApproval(takeIn ?? taking, [
+          ...holding,
+          ...(holding.length && part.does === 'holds' ? [part.action] : []),
+        ]),
+      };
+      const extend = (
+        transitions: readonly unknown[],
+        change: Readonly<Record<string, unknown>>,
+      ) => ({
         kind: 'extendLifecycle',
         entity,
         states: [],
-        transitions: [{ label: part.action, from, to }],
-        ...(held &&
-          does &&
-          does !== 'leaves' && {
-            stock: {
-              lines: held.lines,
-              moves: [{ action: part.action, does }],
-            },
+        transitions,
+        ...(stock &&
+          Object.keys(change).length > 0 && {
+            stock: { lines: stock.lines, ...change },
           }),
+      });
+      const added = [{ label: part.action, from: part.from, to: part.to }];
+      const moves = holding.length
+        ? { moves: [{ action: part.action, does: part.does }] }
+        : {};
+      if (!part.approval)
+        return extend(added, {
+          ...moves,
+          ...(stock?.approval && holding.length && early),
+        });
+      return {
+        kind: 'changeSet',
+        patches: [
+          extend(added, stock?.approval ? { ...moves, ...early } : moves),
+          { kind: 'requireApproval', entity, action: part.action },
+          ...(stock && !stock.approval ? [extend([], early)] : []),
+        ],
       };
     }
     case 'settlement':

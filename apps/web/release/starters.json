@@ -149,7 +149,8 @@
             ],
             "releases": [
               "Close",
-              "Cancel"
+              "Cancel",
+              "Change"
             ],
             "takeIn": [
               "Open"
@@ -264,39 +265,24 @@
         "id": "approve-changes",
         "kind": "parts",
         "name": "A change after opening needs an approval",
-        "about": "Once an order is open, a change of it or of its lines waits until somebody who may approve changes says yes. Until then it stays as it was agreed.",
+        "about": "Adds the action “Change”: an order that is open goes back to a draft, and only after somebody who may approve it says yes. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. From then on its lines are taken from stock only while it is open; holding and taking wait for no approval.",
         "needs": [
           "sales-orders"
         ],
         "parts": [
           {
-            "form": "change",
-            "change": {
-              "kind": "requireApproval",
-              "entity": {
-                "ref": "type",
-                "step": "sales-orders"
-              },
-              "changes": true,
-              "whileIn": [
-                "Open"
-              ]
-            }
-          },
-          {
-            "form": "change",
-            "change": {
-              "kind": "requireApproval",
-              "entity": {
-                "ref": "type",
-                "step": "sales-orders",
-                "lines": true
-              },
-              "changes": true,
-              "whileIn": [
-                "Open"
-              ]
-            }
+            "form": "action",
+            "on": {
+              "step": "sales-orders"
+            },
+            "action": "Change",
+            "from": "Open",
+            "to": "Draft",
+            "does": "releases",
+            "takeIn": [
+              "Open"
+            ],
+            "approval": true
           }
         ]
       },
@@ -325,12 +311,14 @@
             }
           },
           {
-            "form": "actionBeside",
+            "form": "action",
             "on": {
               "step": "sales-orders"
             },
             "action": "Open over the limit",
-            "beside": "Open"
+            "from": "Draft",
+            "to": "Open",
+            "does": "holds"
           }
         ]
       },

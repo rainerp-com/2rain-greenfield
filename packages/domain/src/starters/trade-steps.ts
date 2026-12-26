@@ -34,6 +34,7 @@ export interface TradeNames {
 
 /** Every document of the Builder that is opened has these. */
 const OPEN = 'Open';
+const CHANGE = 'Change';
 const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
 const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
 const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
@@ -128,7 +129,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
           form: 'holds',
           on: orders,
           holds: [OPEN],
-          releases: ['Close', 'Cancel'],
+          releases: ['Close', 'Cancel', CHANGE],
           takeIn: [OPEN],
           waitsFrom: OPEN,
         },
@@ -183,17 +184,20 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'approve-changes',
       kind: 'parts',
       name: 'A change after opening needs an approval',
-      about: `Once ${sell.one} is open, a change of it or of its lines waits until somebody who may approve changes says yes. Until then it stays as it was agreed.`,
+      about: `Adds the action “${CHANGE}”: ${sell.one} that is open goes back to a draft, and only after somebody who may approve it says yes. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. From then on its lines are taken from stock only while it is open; holding and taking wait for no approval.`,
       needs: [sell.step],
-      parts: [orders, orderLines].map((of) => ({
-        form: 'change' as const,
-        change: {
-          kind: 'requireApproval',
-          entity: type(of),
-          changes: true,
-          whileIn: [OPEN],
+      parts: [
+        {
+          form: 'action',
+          on: orders,
+          action: CHANGE,
+          from: OPEN,
+          to: 'Draft',
+          does: 'releases',
+          takeIn: [OPEN],
+          approval: true,
         },
-      })),
+      ],
     },
     {
       id: 'over-limit',
@@ -211,7 +215,14 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
             field: { label: REASON, type: 'text' },
           },
         },
-        { form: 'actionBeside', on: orders, action: OVER, beside: OPEN },
+        {
+          form: 'action',
+          on: orders,
+          action: OVER,
+          from: 'Draft',
+          to: OPEN,
+          does: 'holds',
+        },
       ],
     },
     {
