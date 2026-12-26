@@ -66,7 +66,7 @@
     {
       "name": "b277-list-takes-the-kind",
       "file": "db/migrations/0352_kind_count.sql",
-      "claim": "Bookings and stock: a list of steps takes the kind's row with the machine, before any stock.",
+      "claim": "Bookings and stock: a list of steps, such as the undo of a loss, takes the kind's row with the machine, before any stock.",
       "original": "       OR EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key\n         WHERE m.class_key=d.resource_key AND (u.tenant_id",
       "replacement": "       OR false AND EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key\n         WHERE m.class_key=d.resource_key AND (u.tenant_id",
       "test": {
@@ -75,7 +75,7 @@
       "kills": [
         {
           "file": "test/postgres/batch-277-kind-races.test.ts",
-          "name": "one reported lost, another handed over",
+          "name": "the loss taken back, the other brought back",
           "expected": "ERR_ASSERTION"
         }
       ]
