@@ -6398,6 +6398,14 @@ export function firstPageBody(
             },
           )}</div>`,
         ];
+      case 'report':
+        // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
+        if (part.chart?.parts.length)
+          return [
+            'charts',
+            `<section class="panel first-page-chart" data-first-page-part="${escapeHtml(part.key)}"><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map())}</section>`,
+          ];
+      // falls through
       default:
         return [
           'links',
@@ -6423,13 +6431,15 @@ export function firstPageBody(
       : '';
   return `<section class="surface-grid" data-first-page>${row(`<h1>${escapeHtml(title)}</h1>`)}${choice}${groups
     .map(({ group, html }) =>
-      row(
-        group === 'tiles'
-          ? `<ul>${html.join('')}</ul>`
-          : group === 'links'
-            ? `<div class="surface-heading__actions">${html.join('')}</div>`
-            : html.join(''),
-      ),
+      group === 'charts'
+        ? `<div class="first-page-charts">${html.join('')}</div>`
+        : row(
+            group === 'tiles'
+              ? `<ul>${html.join('')}</ul>`
+              : group === 'links'
+                ? `<div class="surface-heading__actions">${html.join('')}</div>`
+                : html.join(''),
+          ),
     )
     .join('')}${
     missing.noCompany
@@ -9117,7 +9127,15 @@ function renderFormFields(
             formSectionDomId(index),
           ),
         )
-        .join(''),
+        .join('')
+        // One section named as the panel around it is not named twice.
+        .replace(
+          layout.sections.length === 1 &&
+            layout.sections[0]!.label.text === 'Details'
+            ? '<legend>'
+            : /^$/u,
+          (found) => (found ? '<legend class="sr-only">' : found),
+        ),
       legend,
       summary,
       fillable: fillableIds,
@@ -11789,6 +11807,17 @@ function reportChartHtml(
   /** The groups whose rows are on this page of the table. */
   rows: ReadonlyMap<string, string>,
 ): string {
+  const figures = reportFigures(chart, rows);
+  return figures
+    ? `<div class="report-with-chart"${chart.shape === 'heat' ? ' data-wide' : ''}><div>${figures}</div><div>${table}</div></div>`
+    : table;
+}
+
+/** The chart itself, one figure for each currency or unit. */
+function reportFigures(
+  chart: ReportChart,
+  rows: ReadonlyMap<string, string>,
+): string {
   const h = escapeHtml;
   const figureOf = (point: Pick<ChartPoint, 'unit' | 'value'>) =>
     point.value === null
@@ -11890,9 +11919,7 @@ function reportChartHtml(
         )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${mark(p, h(p.label))}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
     );
   });
-  return parts.length
-    ? `<div class="report-with-chart"${chart.shape === 'heat' ? ' data-wide' : ''}><div>${parts.join('')}</div><div>${table}</div></div>`
-    : table;
+  return parts.join('');
 }
 
 export function groupedReportHtml(

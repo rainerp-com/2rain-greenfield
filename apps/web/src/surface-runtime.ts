@@ -358,6 +358,7 @@ import {
 } from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
+import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
 import { DocumentPostingBinding } from '../../../packages/canonical-model/src/document-posting.js';
 import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
@@ -19211,6 +19212,52 @@ async function firstPageParts(
   return { parts, failed, noCompany };
 }
 
+/** The charts one first page draws; its other reports stay links. */
+const MOST_FIRST_PAGE_CHARTS = 4;
+
+/**
+ * SCREENS-UPGRADE-1: the reports of a first page with their charts, each read
+ * as its own page reads it: with this person's rights, after the page's
+ * snapshot. One that gives no chart now stays the link it was.
+ */
+async function withReportCharts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  parts: readonly FirstPageShown[],
+  company: string | null,
+  gateways: FirstPageGateways,
+): Promise<readonly FirstPageShown[]> {
+  const { groupedReports = [] } = view.projections.query.payload as unknown as {
+    readonly groupedReports?: readonly RegisteredReport[];
+  };
+  const drawn: FirstPageShown[] = [];
+  let left = MOST_FIRST_PAGE_CHARTS;
+  for (const part of parts) {
+    const url = new URL('href' in part ? part.href : '/', 'http://first.page');
+    const registered =
+      part.kind === 'report' && company && left > 0
+        ? groupedReports.find(
+            (one) =>
+              one.surfaceId === url.searchParams.get('surface') &&
+              reportChartOf(one.revision.body),
+          )
+        : undefined;
+    let chart;
+    if (registered && company)
+      try {
+        const answer = await gateways.queryGateway.invokeGrouped(
+          view,
+          reportRequest(registered, url, company),
+        );
+        if (answer.kind === 'page') chart = answer.chart;
+      } catch {
+        // The link says no less, and its page says why.
+      }
+    if (chart) left -= 1;
+    drawn.push(chart && part.kind === 'report' ? { ...part, chart } : part);
+  }
+  return drawn;
+}
+
 /**
  * FIRST-PAGE-1: the page the company made for a role of this person, at `/`
  * and at its own address; null where Today is what opens: no role with a page,
@@ -19278,9 +19325,10 @@ async function renderFirstPage(
   }
   found ??= bare;
   if (!found) return null;
-  const { page, parts } = found;
+  const { page } = found;
   await loadShellMenu(view, gateways);
   await finishReads?.();
+  const parts = await withReportCharts(view, found.parts, company, gateways);
   const href = (roleKey: string) =>
     '/?' +
     new URLSearchParams({

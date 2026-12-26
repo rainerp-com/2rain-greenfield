@@ -1,0 +1,45 @@
+# SCREENS-UPGRADE-1 — Screens one can move, read at a glance, and make one's own
+
+Owner, 2026-12-25: build the Gantt, board, tables, charts, forms and company
+look on the side, on this branch, outside the orchestrator's batches. Every part
+is a Customize choice or a person's own view. No migration; no posting, booking
+or permission rule changes.
+
+1. **Gantt.** Bars with progress, the lines between steps, today, weekends, and
+   warnings in words for an overlap or a step that starts too early. A bar is
+   dragged or stretched; the record's Edit form opens with the new dates and the
+   person saves.
+2. **Board.** Cards are dragged to a stage; the same review and confirm follow.
+   A board now reads its dates as days, not as raw instants.
+3. **Tables.** Rows grouped by a column (the server sorts them), a person's own
+   columns, values typed into a row, and a bar for a percentage.
+4. **Charts.** Parts stacked in one bar, a shaded grid, an area under a line;
+   marks lead to their row. A report with a chart is drawn on a role's first
+   page. Every company report used to stand in one twelfth of its page; fixed.
+5. **Forms.** An optional field may show only for some answers of another. A
+   field with a value always shows, and all show without the script.
+6. **Company look** (`declareCompanyLook`). Seven accents, corners, row height,
+   and light or dark, from closed lists. Each person may choose light or dark.
+
+Decision — ADR-0036 gains behaviours 8 (dragging) and 9 (how a page is shown);
+ADR-0086 is amended: a drop prefills, never saves.
+Decision — new readers 240 to 244, so an older runtime refuses these designs.
+Other open branches hold 235 to 238; 236 also changes `resource-timeline.ts`.
+Decision — staff may not open `declareCompanyLook` until it is ruled on.
+Left out — a logo picture (it needs file storage and its own checks), a running
+total while typing (the server computes money), and free days shown under a date.
+
+## Test it yourself
+
+Customize: “Company look”, “Arrange a form”, a report's chart, a list's looks,
+a timeline and a board. Then drag a bar and a card, and press Display on a list.
+
+```sh
+node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-state,layout-show-when,declare-company-look-customize}.test.ts
+```
+
+## Evidence
+
+The tests above, `test/postgres/board-policy.test.ts` and
+`test/postgres/first-page.test.ts`. The full CI run has not been made: this
+branch is not pushed.

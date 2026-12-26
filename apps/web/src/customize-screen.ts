@@ -3045,6 +3045,7 @@ function overviewGroups(
       title: 'Company settings',
       content:
         '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>' +
+        listedChangeKindForms(targets, true) +
         timeRulesForm(targets),
     },
   ].filter(({ content }) => content);
@@ -8741,10 +8742,15 @@ export function formulaSubmission(
  * SERVICE-DUE-1: a way to each declarative form its kind asks to be listed,
  * one choice per record type it can be used on.
  */
-function listedChangeKindForms(targets: CustomizationTargets): string {
+function listedChangeKindForms(
+  targets: CustomizationTargets,
+  /** SCREENS-UPGRADE-1: what is of the whole company, not of a record type. */
+  ofTheCompany = false,
+): string {
   const h = escapeHtml;
   return CHANGE_KINDS.flatMap((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
+    if ((descriptor.kind === 'declareCompanyLook') !== ofTheCompany) return [];
     const { listed, reviewLabel, offerLabel } = descriptor.builder;
     const offers = listed
       ? changeKindOffers(descriptor, targets as ServiceTargets)
