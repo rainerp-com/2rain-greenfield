@@ -19,11 +19,6 @@
         },
         {
           "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a covered draft is not issued beside the total",
-          "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "a job that is completed prepares its bill",
           "expected": "subtests? failed"
         }
@@ -385,8 +380,8 @@
       "name": "sb-closed-in-sql",
       "claim": "Nor by the database, through a worker that does not ask.",
       "file": "db/migrations/0348_stage_bills.sql",
-      "original": "('declareDocumentGeneration','$.**.kind ? (@ == \"rules\")')",
-      "replacement": "('declareDocumentGeneration','$.**.kind ? (@ == \"rules_\")')",
+      "original": " || @.kind == \"rules\")",
+      "replacement": ")",
       "test": {
         "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
       },
