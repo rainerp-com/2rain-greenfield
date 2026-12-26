@@ -106,9 +106,11 @@ import {
   boundCompanyBudget,
   type BoundCompanyBudget,
 } from '../../../packages/canonical-model/src/company-budget.js';
-import type {
-  ChartPoint,
-  ReportChart,
+import {
+  chartGroup,
+  type ChartGrid,
+  type ChartPoint,
+  type ReportChart,
 } from '../../../packages/runtime/src/report-chart.js';
 import {
   barsAt,
@@ -9073,7 +9075,13 @@ function renderFormFields(
         inline === null
           ? ''
           : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
+      // SCREENS-UPGRADE-1: which answers of which field this one waits for.
+      const waits = layout?.showWhen?.find((rule) => rule.field === fieldId);
+      const waiting =
+        waits && !refused
+          ? ` data-show-when="value:${escapeHtml(waits.on)}" data-show-values="${escapeHtml(JSON.stringify(waits.values))}"`
+          : '';
+      const html = `<div class="form-field" id="${domId}"${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -11775,52 +11783,122 @@ function mergeAlikeHtml(
 
 /** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
  * One ink, and every bar has its name and figure as text. */
-function reportChartHtml(chart: ReportChart, table: string): string {
+function reportChartHtml(
+  chart: ReportChart,
+  table: string,
+  /** The groups whose rows are on this page of the table. */
+  rows: ReadonlyMap<string, string>,
+): string {
   const h = escapeHtml;
-  const figureOf = (point: ChartPoint) =>
+  const figureOf = (point: Pick<ChartPoint, 'unit' | 'value'>) =>
     point.value === null
       ? 'No value'
       : point.value + (point.unit ? ` ${point.unit}` : '');
+  // SCREENS-UPGRADE-1: a mark leads to its own row, where that row is on this
+  // page; pointed at or reached by key it says what it is.
+  const mark = (point: ChartPoint, html: string) => {
+    const row = point.group === undefined ? undefined : rows.get(point.group);
+    return row
+      ? `<a href="#${h(row)}" aria-label="${h(`${point.label}: ${figureOf(point)}`)}">${html}</a>`
+      : html;
+  };
+  const says = (point: ChartPoint) =>
+    `<title>${h(`${point.label}: ${figureOf(point)}`)}</title>`;
+  const stackedHtml = (grid: ChartGrid) => {
+    const known = (cells: readonly (ChartPoint | null)[]) =>
+      cells.reduce((sum, cell) => sum + Number(cell?.value ?? 0), 0);
+    const longest = Math.max(...grid.rows.map((row) => known(row.cells))) || 1;
+    const slot = (i: number) =>
+      grid.rest && i === grid.across.length - 1 ? 'rest' : String(i + 1);
+    const legend = `<ul class="report-chart-key">${grid.across.map((name, i) => `<li data-series="${slot(i)}">${h(name)}</li>`).join('')}</ul>`;
+    return `${legend}<ul>${grid.rows
+      .map((row) => {
+        let from = 0;
+        const parts = row.cells.map((cell, i) => {
+          const width = (Number(cell?.value ?? 0) / longest) * 100;
+          if (!cell || width <= 0) return '';
+          const x = from;
+          from += width;
+          return mark(
+            cell,
+            `<rect data-series="${slot(i)}" x="${x.toFixed(2)}%" width="${width.toFixed(2)}%" height="100%">${says(cell)}</rect>`,
+          );
+        });
+        const unit = row.cells.find((cell) => cell?.unit)?.unit;
+        return `<li data-chart-stack><span>${h(row.label)}</span><span>${h(figureOf({ value: row.total, ...(unit ? { unit } : {}) }))}</span><svg role="group" aria-label="${h(row.cells.flatMap((cell, i) => (cell ? [`${grid.across[i]!} ${figureOf(cell)}`] : [])).join(', '))}">${parts.join('')}</svg></li>`;
+      })
+      .join('')}</ul>`;
+  };
+  const heatHtml = (grid: ChartGrid, title: string) => {
+    const largest = Math.max(
+      ...grid.rows.flatMap((row) =>
+        row.cells.map((cell) => Math.abs(Number(cell?.value ?? 0))),
+      ),
+    );
+    const step = (value: string | null) =>
+      value === null || !largest || Number(value) === 0
+        ? 0
+        : Math.max(1, Math.ceil((Math.abs(Number(value)) / largest) * 5));
+    return `<div class="report-heat"><table><caption class="sr-only">${h(title)}, shaded by size</caption><thead><tr><td></td>${grid.across.map((name) => `<th scope="col">${h(name)}</th>`).join('')}</tr></thead><tbody>${grid.rows
+      .map(
+        (row) =>
+          `<tr><th scope="row">${h(row.label)}</th>${row.cells
+            .map((cell) =>
+              cell
+                ? `<td data-heat="${String(step(cell.value))}"${Number(cell.value ?? 0) < 0 ? ' data-below' : ''} title="${h(`${cell.label}: ${figureOf(cell)}`)}">${mark(cell, h(cell.value ?? '—'))}</td>`
+                : '<td><span class="sr-only">Nothing</span></td>',
+            )
+            .join('')}</tr>`,
+      )
+      .join('')}</tbody></table></div>`;
+  };
   const parts = chart.parts.map((part) => {
     const title =
       chart.measure + (part.partition ? ` · ${part.partition}` : '');
     const notes = part.notes.map((n) => `<p>${h(n)}</p>`).join('');
     const figure = (html: string) =>
       `<figure class="report-chart" data-report-chart="${chart.shape}"><figcaption>${h(title)}</figcaption>${html}${notes}</figure>`;
-    if (chart.shape === 'bars') {
+    if (part.grid)
+      return figure(
+        chart.shape === 'heat'
+          ? heatHtml(part.grid, title)
+          : stackedHtml(part.grid),
+      );
+    if (chart.shape !== 'line') {
       const at = barsAt(part.points);
       return figure(
         `<ul>${part.points
           .map((point, i) => {
             const bar = at[i];
-            return `<li data-chart-bar><span>${h(point.label)}</span><span>${h(figureOf(point))}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
+            return `<li data-chart-bar><span>${mark(point, h(point.label))}</span><span>${h(figureOf(point))}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
           })
           .join('')}</ul>`,
       );
     }
-    const { dots, pieces, stops, zero } = lineAt(part.points);
+    const { dots, pieces, areas, stops, zero } = lineAt(part.points);
     const { width, height } = LINE_BOX;
     const named = namedPoints(part.points);
     return figure(
-      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}"><line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
+      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}">${areas.map((p) => `<polygon points="${p}"/>`).join('')}<line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
         .map((dot, i) =>
           dot
-            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4"><title>${h(`${part.points[i]!.label}: ${figureOf(part.points[i]!)}`)}</title></circle>`
+            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4">${says(part.points[i]!)}</circle>`
             : '',
         )
         .join(
           '',
-        )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${h(p.label)}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
+        )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${mark(p, h(p.label))}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
     );
   });
   return parts.length
-    ? `<div class="report-with-chart"><div>${parts.join('')}</div><div>${table}</div></div>`
+    ? `<div class="report-with-chart"${chart.shape === 'heat' ? ' data-wide' : ''}><div>${parts.join('')}</div><div>${table}</div></div>`
     : table;
 }
 
 export function groupedReportHtml(
   report: RegisteredReport,
   url: URL,
+  /** As people call it. */
   company: string,
   answer: Exclude<ReportResult, { kind: 'csv' }>,
   canExport: boolean,
@@ -11926,8 +12004,15 @@ export function groupedReportHtml(
   ];
   const cell = (label: string, text: string) =>
     '<td data-label="' + escapeHtml(label) + '">' + escapeHtml(text) + '</td>';
+  const groupRows = new Map(
+    answer.chart && !answer.pivot
+      ? answer.groups.map((r, i) => [chartGroup(r), `report-row-${String(i)}`])
+      : [],
+  );
   const row = (r: GroupedRow, total: boolean) =>
-    '<tr>' +
+    (!total && groupRows.size
+      ? '<tr id="' + groupRows.get(chartGroup(r))! + '">'
+      : '<tr>') +
     answer.dimensionLabels
       .map((label, i) =>
         cell(
@@ -11945,7 +12030,9 @@ export function groupedReportHtml(
       .map((c, i) => {
         const m = effectiveMeasures(report)[i]!;
         const coverage =
-          m.operator.kind !== 'count' && m.operator.kind !== 'distinctTargets'
+          c.recordsWithoutMeasure > 0 &&
+          m.operator.kind !== 'count' &&
+          m.operator.kind !== 'distinctTargets'
             ? ' <small>' +
               c.recordsWithoutMeasure +
               (c.recordsWithoutMeasure === 1
@@ -11955,7 +12042,7 @@ export function groupedReportHtml(
               '</small>'
             : '';
         return (
-          '<td data-label="' +
+          '<td class="report-figure" data-label="' +
           escapeHtml(m.label) +
           '">' +
           // Tagged absence (an empty min, max or average) is never zero.
@@ -11981,7 +12068,16 @@ export function groupedReportHtml(
       escapeHtml(report.label) +
       '</caption><thead><tr>' +
       headings
-        .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
+        .map(
+          (label, i) =>
+            '<th scope="col"' +
+            (i >= headings.length - answer.measureLabels.length
+              ? ' class="report-figure"'
+              : '') +
+            '>' +
+            escapeHtml(label) +
+            '</th>',
+        )
         .join('') +
       '</tr></thead><tbody>' +
       answer.groups.map((r) => row(r, false)).join('') +
@@ -11994,24 +12090,27 @@ export function groupedReportHtml(
   csv.set('export', 'csv');
   csv.set('result', answer.resultDigest);
   return (
+    '<section class="report-page">' +
     form +
-    '<p>Company ' +
+    '<p class="report-asof">' +
     escapeHtml(company) +
     ' · Business date ' +
     escapeHtml(answer.horizon.businessDate) +
-    ' · ' +
-    escapeHtml(answer.horizon.zone) +
-    ' at ' +
-    escapeHtml(answer.horizon.boundary) +
-    ' · Read at ' +
-    escapeHtml(answer.horizon.readInstant) +
-    '</p>' +
-    (answer.chart ? reportChartHtml(answer.chart, table) : table) +
+    ' in ' +
+    escapeHtml(answer.horizon.zone.replaceAll('_', ' ')) +
+    (/^00:00(?::00)?$/u.test(answer.horizon.boundary)
+      ? ''
+      : ', from ' + escapeHtml(answer.horizon.boundary)) +
+    ' · Read ' +
+    escapeHtml(answer.horizon.readInstant.slice(0, 16).replace('T', ' ')) +
+    ' UTC</p>' +
+    (answer.chart ? reportChartHtml(answer.chart, table, groupRows) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
     (answer.next
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'
       : '') +
-    (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
+    (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '') +
+    '</section>'
   );
 }
 

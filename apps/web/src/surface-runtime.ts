@@ -1,6 +1,10 @@
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
+  STANDARD_LOOK,
+  companyLookOf,
+} from '../../../packages/canonical-model/src/company-look.js';
+import {
   OLD_TAX_CODES,
   TAX_TITLE,
   taxHref,
@@ -2693,7 +2697,9 @@ async function renderSurfaceRuntimeWithDataInContext(
         reportHtml: groupedReportHtml(
           registered,
           url,
-          reportCompany,
+          workspaceContext?.options.find(
+            (option) => option.recordId === reportCompany,
+          )?.label ?? `Company ${reportCompany}`,
           answer,
           canExport,
         ),
@@ -20532,7 +20538,7 @@ function shellDocument(
   const enhance =
     enhanceTaskDialog || sidebarHtml.includes('class="navigation-group"');
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${lookAttributes(view)}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -20560,6 +20566,7 @@ function shellDocument(
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${dailyStock}
+          <fieldset class="theme-choice" data-theme-choice hidden><legend>Light or dark</legend><button type="button" value="">Standard</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></fieldset>
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -20569,6 +20576,21 @@ function shellDocument(
     ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;
+}
+
+/** SCREENS-UPGRADE-1: the company's look, where it chose one of its own. */
+function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
+  const look = companyLookOf(view.projections.surface.payload);
+  if (!look) return '';
+  return [
+    ['accent', look.accent, STANDARD_LOOK.accent],
+    ['corners', look.corners, STANDARD_LOOK.corners],
+    ['density', look.rows, STANDARD_LOOK.rows],
+    ['theme', look.mode, STANDARD_LOOK.mode],
+  ]
+    .filter(([, chosen, standard]) => chosen !== standard)
+    .map(([name, chosen]) => ` data-${name!}="${escapeHtml(chosen!)}"`)
+    .join('');
 }
 
 /** Up to two capitals from a name's first words: the sidebar's mark. */

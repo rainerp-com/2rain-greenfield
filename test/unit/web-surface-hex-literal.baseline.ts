@@ -19,8 +19,11 @@
 // VISUAL V1 (2026-12-06) moved it from 66 to 71: the approved palette adds
 // `--field-border` (light and two dark copies) and `--danger`/`--on-danger`,
 // all inside the token block.
+// SCREENS-UPGRADE-1 (2026-12-25) moved it from 71 to 179: six colours for the
+// parts of a chart and six accents a company may choose, each stated as light
+// and as both dark copies, all inside the token block.
 export const WEB_SURFACE_HEX_LITERAL_BASELINE = Object.freeze({
-  occurrenceCount: 71,
+  occurrenceCount: 179,
   sourceRoot: 'apps/web/src',
   tokenBlock: Object.freeze({
     end: '/* token-definition-block:end */',

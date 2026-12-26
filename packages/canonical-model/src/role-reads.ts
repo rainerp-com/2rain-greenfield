@@ -231,6 +231,7 @@ function refusedByPlace(
 const PART_WORDS: Readonly<Record<string, string>> = {
   billingPlans: 'a price or billing rule',
   costObjects: 'the cost of a record',
+  companyLook: 'how the application looks',
   connectorBindings: 'an address looked up on a map',
   customerLinks: 'a link sent to a customer',
   documentCategories: 'the files of a record',

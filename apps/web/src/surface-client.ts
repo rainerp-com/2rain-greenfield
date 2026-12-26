@@ -7,6 +7,30 @@ import { createHash } from 'node:crypto';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+  // SCREENS-UPGRADE-1: light or dark, as this person chose it in this browser;
+  // without a choice, or a script, the company's look and the device decide.
+  const root = document.documentElement;
+  const standard = root.getAttribute('data-theme');
+  const key = 'northstar-theme:' + (document.querySelector('nav[data-principal]')?.getAttribute('data-principal') || '');
+  const read = () => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
+  const choice = document.querySelector('[data-theme-choice]');
+  const show = (theme) => {
+    if (theme === 'light' || theme === 'dark') root.setAttribute('data-theme', theme);
+    else if (standard) root.setAttribute('data-theme', standard);
+    else root.removeAttribute('data-theme');
+    for (const button of choice?.querySelectorAll('button') || []) button.setAttribute('aria-pressed', String(button.value === theme));
+  };
+  show(read());
+  if (!choice) return;
+  choice.hidden = false;
+  choice.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    try { if (button.value) localStorage.setItem(key, button.value); else localStorage.removeItem(key); } catch {}
+    show(button.value);
+  });
+})();
+(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
   // start closed, except the group holding the current page and the first
   // (top work) group, and remember in this browser, per person, what was
@@ -48,6 +72,26 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       try { localStorage.setItem(key, JSON.stringify(chosen)); } catch {}
     });
   wide.addEventListener('change', apply);
+})();
+(() => {
+  // SCREENS-UPGRADE-1: a field a company shows only for some answers of
+  // another waits, still in the form and still empty, until one is chosen. One
+  // that holds a value is never hidden, and nothing is cleared or refused here.
+  for (const form of document.querySelectorAll('form:has([data-show-when])')) {
+    const fields = [...form.querySelectorAll('[data-show-when]')];
+    const update = () => {
+      for (const field of fields) {
+        const on = form.elements.namedItem(field.dataset.showWhen);
+        if (!on) continue;
+        const controls = [...field.querySelectorAll('input:not([type=hidden]),select,textarea')];
+        const filled = controls.some((control) => (control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value !== ''));
+        field.hidden = !filled && !field.contains(document.activeElement) && !JSON.parse(field.dataset.showValues).includes(on.value);
+      }
+    };
+    form.addEventListener('change', update);
+    form.addEventListener('reset', () => setTimeout(update));
+    update();
+  }
 })();
 (() => {
   // OWNER-JOURNEYS-5 (ruling 6): while one of the author's review requests

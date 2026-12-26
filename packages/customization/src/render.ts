@@ -186,6 +186,7 @@ import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { firstPageSentences } from './first-page-words.js';
+import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
@@ -938,6 +939,7 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   lines.push(...firstPageSentences(from, to));
+  lines.push(...companyLookSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(
     from as unknown as Json,
@@ -2618,6 +2620,23 @@ export function renderReleaseDiff(input: {
             : section.label.text;
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
+        .concat(
+          (body.showWhen ?? []).map((rule) => {
+            const label = (id: string) =>
+              body.sections.flatMap((s) => s.fields).find((f) => f.id === id)!
+                .label.text;
+            const type = [...to.fields, ...from.fields].find(
+              (f) => f.fieldId === rule.on,
+            )?.fieldType as
+              { options?: { optionId: string; label: string }[] } | undefined;
+            const says = rule.values.map(
+              (value) =>
+                type?.options?.find((o) => o.optionId === value)?.label ??
+                (value === 'true' ? 'Yes' : value === 'false' ? 'No' : value),
+            );
+            return `“${label(rule.field)}” shows only when “${label(rule.on)}” is ${says.join(' or ')}`;
+          }),
+        )
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),
@@ -3387,6 +3406,13 @@ function describeV2(
     .join('')}record ID.`;
 }
 
+const CHART_WORDS = {
+  bars: 'bars, the largest by name and the others as one',
+  line: 'a line over time',
+  stacked: 'one bar for each first group, divided by the second,',
+  heat: 'a shaded grid of the first group by the second',
+} as const;
+
 /** What a report comes as. A chart says what it draws and that it adds no
  * right: it is made of the rows the same person reads in the table. */
 function outputWords(body: ReportRevision['body']): string {
@@ -3395,7 +3421,7 @@ function outputWords(body: ReportRevision['body']): string {
   return (
     body.outputs.map((o) => o.kind).join(', ') +
     (chart
-      ? ` (${chart.shape === 'line' ? 'a line over time' : 'bars, the largest by name and the others as one'} of ${measure?.kind === 'inline' ? measure.label : 'the approved measure'}, drawn from the rows this person reads in the table)`
+      ? ` (${CHART_WORDS[chart.shape]} of ${measure?.kind === 'inline' ? measure.label : 'the approved measure'}, drawn from the rows this person reads in the table)`
       : '')
   );
 }

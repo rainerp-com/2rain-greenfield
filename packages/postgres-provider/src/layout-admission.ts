@@ -2,6 +2,8 @@ import {
   canonicalize,
   layoutDigest,
   hidesFillFromFile,
+  declaresShowWhen,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
@@ -43,7 +45,8 @@ export function layoutBindingsProblem(
     (declaring.length && floor < LAYOUT_SURFACE_READER) ||
     (hidesFillFromFile(declaring)
       ? floor < LAYOUT_FILL_SURFACE_READER
-      : floor === LAYOUT_FILL_SURFACE_READER)
+      : floor === LAYOUT_FILL_SURFACE_READER) ||
+    (declaresShowWhen(declaring) && floor < LAYOUT_SHOW_WHEN_SURFACE_READER)
   )
     return 'The surface reader floor and declared layouts disagree.';
   for (const surface of declaring) {

@@ -102,6 +102,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BUDGET_INVALID: true,
   // FIRST-PAGE-1: every refusal names what to choose instead.
   CUSTOMIZE_FIRST_PAGE_INVALID: true,
+  CUSTOMIZE_COMPANY_LOOK_INVALID: true,
   CUSTOMIZE_STEP_DEADLINE_INVALID: true,
   // NUMBER-OWN-1: every refusal names what to correct.
   CUSTOMIZE_NUMBERING_INVALID: true,

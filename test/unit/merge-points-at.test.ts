@@ -368,6 +368,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'calculatedDisplayFields',
       'canonicalizationProfileVersion',
       'capabilityRequirements',
+      'companyLook',
       'changeHistories',
       'createOnlyFields',
       'dateTimeFields',

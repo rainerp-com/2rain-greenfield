@@ -216,10 +216,13 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'down',
         'hideFill',
         'showFill',
+        'showWhen',
       ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
+      on: id.optional(),
+      values: z.array(z.string().min(1).max(512)).max(64).optional(),
     }),
   }),
   addAddressField: z.strictObject({
@@ -537,7 +540,7 @@ export const DRAFTER_KINDS = {
   addReportRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addReportRevision,
     guidance:
-      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, or line when the one group is a calendar dimension; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
+      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, line when the one group is a calendar dimension, stacked for a count or sum by exactly two groups (a bar for each first one, divided by the second), or heat for a shaded grid of exactly two groups; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
   },
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
@@ -570,7 +573,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back. showWhen shows an optional field (member) only while another field of the same create or edit form (on, one listed under answers) has one of the listed values; without on, the field always shows again. Use it for "only ask for X when Y": it arranges the form and is no check. Set it on both the create and the edit form.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),

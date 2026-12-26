@@ -5650,6 +5650,41 @@ function layoutEditor(target: LayoutTarget) {
     }</fieldset></form>`
     );
   };
+  // SCREENS-UPGRADE-1: which optional fields wait for an answer of another.
+  const waitControls = (id: string, label: string, required: boolean) => {
+    const rule = body.showWhen?.find((one) => one.field === id);
+    const offers = (target.answers ?? []).filter(
+      (one) =>
+        one.field !== id &&
+        one.values.length <= 64 &&
+        !body.showWhen?.some((r) => r.field === one.field),
+    );
+    if (
+      required ||
+      (!rule && (!offers.length || body.showWhen?.some((r) => r.on === id)))
+    )
+      return '';
+    const name = (field: string) =>
+      body.sections.flatMap((s) => s.fields).find((f) => f.id === field)?.label
+        .text ?? field;
+    const start =
+      '<form method="post" data-layout-wait>' + source + input('member', id);
+    return `<details class="panel"${rule ? ' open' : ''}><summary>${rule ? `Shows only for some answers of “${escapeHtml(name(rule.on))}”` : 'Show only for some answers'}</summary><p>${escapeHtml(label)} stays out of sight until the answer is chosen. A field that holds something always shows.</p>${offers
+      .map(
+        (offer) =>
+          `${start}${input('on', offer.field)}<fieldset><legend>When “${escapeHtml(name(offer.field))}” is</legend>${offer.values
+            .map(
+              (v) =>
+                `<label><input type="checkbox" name="answer:${escapeHtml(v.value)}" value="yes"${rule?.on === offer.field && rule.values.includes(v.value) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`,
+            )
+            .join(
+              ' ',
+            )}</fieldset><button class="secondary-action" name="edit" value="showWhen">Show only then</button></form>`,
+      )
+      .join(
+        '',
+      )}${rule ? `${start}<button class="secondary-action" name="edit" value="showWhen">Always show</button></form>` : ''}</details>`;
+  };
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
     (body.mode === 'detail'
@@ -5668,16 +5703,17 @@ function layoutEditor(target: LayoutTarget) {
           );
         const fields = arrangeableLayoutFields(body, section);
         return `<section><h2>${escapeHtml(section.label.text)}</h2>${moveControls(id, section.label.text, body.order, false, true)}${fields
-          .map((f) =>
-            moveControls(
-              f.id,
-              f.label.text,
-              fields
-                .filter((entry) => entry.tier === f.tier)
-                .map((entry) => entry.id),
-              true,
-              true,
-            ),
+          .map(
+            (f) =>
+              moveControls(
+                f.id,
+                f.label.text,
+                fields
+                  .filter((entry) => entry.tier === f.tier)
+                  .map((entry) => entry.id),
+                true,
+                true,
+              ) + waitControls(f.id, f.label.text, f.required),
           )
           .join('')}</section>`;
       })
@@ -5704,6 +5740,12 @@ function layoutSubmission(
     member: form.member,
     destination: form.destination,
     label: form.label,
+    on: form.on,
+    values: Object.keys(form).flatMap((key) =>
+      key.startsWith('answer:') && form[key] === 'yes'
+        ? [key.slice('answer:'.length)]
+        : [],
+    ),
   });
 }
 
@@ -6367,7 +6409,7 @@ function chartChoice(
   measures: ReturnType<typeof measureChoices>,
 ) {
   const chart = body && reportChartOf(body);
-  return `<fieldset class="panel"><legend>Chart</legend><label>Chart beside the table<select name="chart">${option('', 'No chart', !chart)}${option('bars', 'Bars, one for each group', chart?.shape === 'bars')}${option('line', 'Line over time (one group, by day, week or month)', chart?.shape === 'line')}</select></label><label>Of the measure<select name="chartMeasure">${option('', 'The first one chosen above', !chart)}${measures.map((m) => option(String(m.value.measureId), m.label, chart?.measureId === m.value.measureId)).join('')}</select></label></fieldset>`;
+  return `<fieldset class="panel"><legend>Chart</legend><label>Chart beside the table<select name="chart">${option('', 'No chart', !chart)}${option('bars', 'Bars, one for each group', chart?.shape === 'bars')}${option('line', 'Line over time (one group, by day, week or month)', chart?.shape === 'line')}${option('stacked', 'Stacked bars (two groups: a bar for each first one, divided by the second)', chart?.shape === 'stacked')}${option('heat', 'Shaded grid (two groups: rows by columns)', chart?.shape === 'heat')}</select></label><label>Of the measure<select name="chartMeasure">${option('', 'The first one chosen above', !chart)}${measures.map((m) => option(String(m.value.measureId), m.label, chart?.measureId === m.value.measureId)).join('')}</select></label></fieldset>`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */

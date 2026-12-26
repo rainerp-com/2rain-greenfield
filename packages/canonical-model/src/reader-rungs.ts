@@ -85,6 +85,7 @@ import { ORDERED_COST_SURFACE_READER } from './ordered-cost.js';
 import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
+import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import { OWN_NUMBERING_OPERATION_READER } from './field-numbering.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
@@ -234,7 +235,10 @@ import {
 } from './declared-report-v2.js';
 import { DECLARED_REPORT_READER } from './declared-report.js';
 import { REPORT_PIVOT_SURFACE_READER } from './report-pivot.js';
-import { REPORT_CHART_SURFACE_READER } from './report-chart.js';
+import {
+  REPORT_CHART_GRID_SURFACE_READER,
+  REPORT_CHART_SURFACE_READER,
+} from './report-chart.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   STOCK_COST_OBJECT_OPERATION_READER,
@@ -279,6 +283,7 @@ import {
   TRANSITION_GUARD_OPERATION_READER,
 } from './formula-validation-bindings.js';
 import {
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_SURFACE_READER,
@@ -500,6 +505,9 @@ export const SURFACE_READER_RUNGS = rungTable({
   WORKFLOW_SURFACE_FLOOR,
   TIMELINE_DETAIL_READER,
   PRESENTATION_BAR_READER,
+  REPORT_CHART_GRID_SURFACE_READER,
+  COMPANY_LOOK_SURFACE_READER,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   WORK_PLAN_READER,
   STATEMENT_SURFACE_READER,
   STOCK_NUMBERS_SURFACE_READER,

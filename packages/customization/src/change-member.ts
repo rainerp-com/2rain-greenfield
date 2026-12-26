@@ -158,6 +158,8 @@ const KIND_EFFECTS: Readonly<
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   declareFirstPage: NONE,
+  // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
+  declareCompanyLook: NONE,
   declareStepDeadline: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
   declareStartingValue: PRICE,
@@ -260,6 +262,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',
+  declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',
 };
 

@@ -2696,6 +2696,7 @@ export const NO_PART: Readonly<Record<string, string>> = {
   addPopupActionRevision: 'a button of a page for an existing action',
   addPresentationRevision: 'colours and widths of a list',
   addRecordTemplateBindingRevision: 'suggested values of a form',
+  declareCompanyLook: 'colours, corners and rows; it names no other part',
   unNarrowPermission: 'takes role.narrow off',
   removeCompanyRule:
     'takes a company rule off, which no owner puts on: only our own setup does',

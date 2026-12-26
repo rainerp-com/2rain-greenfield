@@ -36,7 +36,7 @@ with no third-party dependency. It is inlined into the served document and
 Pinning matters: the CSP currently blocks everything, and admitting script must be a
 deliberate, hash-bound exception rather than a relaxation that later admits anything.
 
-### 2. Exactly eight behaviours — a closed set (amended 2026-09-15, 2026-09-25, 2026-09-26, 2026-12-25)
+### 2. Exactly nine behaviours — a closed set (amended 2026-09-15, 2026-09-25, 2026-09-26, 2026-12-25)
 
 1. Pending-state toggling.
 2. Polling **one** operation-status resource to drive server-rendered determinate progress.
@@ -108,6 +108,16 @@ deliberate, hash-bound exception rather than a relaxation that later admits anyt
    server declared. It confirms nothing, computes no date, and moves nothing
    ahead of the save. Touch, keyboard and script-off use **Move card** and
    **Change dates**.
+
+9. How a page is shown, never what it says (owner, 2026-12-25,
+   SCREENS-UPGRADE-1). Three choices, all of them presentation: a form field the
+   company shows only for some answers of another field waits out of sight while
+   it is empty; the columns and grouping a person chose for a list are opened
+   again as that list's own address; and light or dark, as this person chose it.
+   The last two are kept in this browser for this person. Nothing is fetched,
+   filtered, computed, cleared or refused here: the server admits every value as
+   before, and a field that holds one always shows. With the script off every
+   field shows, a list opens as declared, and the device decides light or dark.
 
 The owner approved this bounded amendment for RAIN-META-SALES on 2026-09-15:
 document context is essential while reserving and partially shipping. Native HTML

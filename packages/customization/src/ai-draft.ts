@@ -1214,6 +1214,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(
+            (t.answers ?? []).map(
+              (one) =>
+                'answers of ' +
+                one.field +
+                ': ' +
+                one.values.map((v) => `${v.value} "${v.label}"`).join(', '),
+            ),
+            (t.body.showWhen ?? []).map(
+              (rule) =>
+                `${rule.field} shows only when ${rule.on} is ${rule.values.join(' or ')}`,
+            ),
+          )
           .join('; '),
     ),
     'Lists you can arrange:',

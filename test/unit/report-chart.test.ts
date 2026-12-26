@@ -22,7 +22,7 @@ import { reportChart } from '../../packages/runtime/src/report-chart.js';
 
 const M = 'northstar.app:measure.t_amount';
 const FIELD = 'northstar.app:field.t_customer';
-const chart = (shape: 'bars' | 'line'): ReportChartChoice => ({
+const chart = (shape: ReportChartChoice['shape']): ReportChartChoice => ({
   kind: 'chart',
   shape,
   measureId: M,
@@ -75,6 +75,13 @@ const drawn = (
   groups: GroupedRow[],
   totals: GroupedRow[] = [],
 ) => reportChart(r, { groups, totals }, words);
+/** The figures of a chart, without the group of the table each one leads to. */
+const figures = (points: readonly object[]) =>
+  points.map((point) =>
+    Object.fromEntries(
+      Object.entries(point).filter(([key]) => key !== 'group'),
+    ),
+  );
 const month = { kind: 'calendar', fieldId: FIELD, unit: 'month' };
 
 test('without the choice there is no chart', () => {
@@ -87,7 +94,7 @@ test('few groups: every one by name, the largest first, with the figure of the t
     row('B', '1200.50'),
     row('C', null),
   ])!;
-  assert.deepEqual(c.parts[0]!.points, [
+  assert.deepEqual(figures(c.parts[0]!.points), [
     { label: 'B', value: '1200.50' },
     { label: 'A', value: '10.00' },
     { label: 'C', value: null },
@@ -235,9 +242,10 @@ test('the page has the chart and the table, names and figures as text', () => {
   const withChart = html({ chart: drawn(r, groups) });
   assert.match(
     withChart,
-    /<li data-chart-bar><span>A &lt;b&gt;<\/span><span>10\.00<\/span>/u,
+    /<li data-chart-bar><span><a href="#report-row-0" aria-label="A &lt;b&gt;: 10\.00">A &lt;b&gt;<\/a><\/span><span>10\.00<\/span>/u,
   );
   assert.match(withChart, /<table class="grouped-report-table">/u);
+  assert.match(withChart, /<tr id="report-row-0"/u);
   // The page's rules allow no script and no inline style.
   assert.ok(!/style=|<script/u.test(withChart));
   assert.ok(!html({}).includes('report-chart'));
@@ -307,9 +315,10 @@ test('a quantity keeps its unit in the chart', () => {
       },
     ],
   };
-  assert.deepEqual(drawn(report([chart('bars')]), [hours])!.parts[0]!.points, [
-    { label: 'A', value: '14.10', unit: 'hour' },
-  ]);
+  assert.deepEqual(
+    figures(drawn(report([chart('bars')]), [hours])!.parts[0]!.points),
+    [{ label: 'A', value: '14.10', unit: 'hour' }],
+  );
 });
 
 test('a report that may not be shown whole has no chart either', () => {
@@ -341,4 +350,89 @@ test('a report that may not be shown whole has no chart either', () => {
     );
   assert.ok('chart' in answer(2));
   assert.deepEqual(answer(1), { kind: 'narrow' });
+});
+
+const pair = (first: string, second: string, value: string): GroupedRow => ({
+  ...row(null, value),
+  keys: [first, second],
+});
+const byTwo = (shape: ReportChartChoice['shape'], operator = 'sum') => {
+  const two = report([{ kind: 'table' }, chart(shape)], operator);
+  (two.revision.body as unknown as { dimensions: object[] }).dimensions = [
+    { kind: 'direct', fieldId: FIELD },
+    { kind: 'direct', fieldId: FIELD },
+  ];
+  return two;
+};
+const twoWords = {
+  ...words,
+  group: (r: GroupedRow, at = 0) => String(r.keys[at] ?? 'Unspecified'),
+};
+const grid = (r: RegisteredReport, groups: GroupedRow[]) =>
+  reportChart(r, { groups, totals: [] }, twoWords)!.parts[0]!;
+
+test('stacked: parts keep their place, small ones stand together, and each bar adds up', () => {
+  const groups = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].flatMap((part, at) => [
+    pair('North', part, `${String(70 - at * 10)}.10`),
+    ...(at ? [pair('South', part, '1.05')] : []),
+  ]);
+  const { grid: drawnGrid, notes } = grid(byTwo('stacked'), groups);
+  assert.deepEqual(drawnGrid!.across, ['a', 'b', 'c', 'd', 'e', 'Other']);
+  assert.deepEqual(
+    drawnGrid!.rows.map(({ label, total }) => [label, total]),
+    [
+      ['North', '280.70'],
+      ['South', '6.30'],
+    ],
+  );
+  assert.equal(drawnGrid!.rows[0]!.cells.at(-1)!.value, '30.20');
+  // What South has none of stays empty: its other parts keep their colour.
+  assert.equal(drawnGrid!.rows[1]!.cells[0], null);
+  assert.match(notes.join(' '), /other 2 together as Other/u);
+});
+
+test('stacked: a figure below zero has a bar of its own, and it is said', () => {
+  const part = grid(byTwo('stacked'), [
+    pair('North', 'a', '5.00'),
+    pair('North', 'b', '-2.00'),
+  ]);
+  assert.equal(part.grid, undefined);
+  assert.equal(part.points.length, 2);
+  assert.match(part.notes[0]!, /below zero/u);
+});
+
+test('a shaded grid of an average has no totals and leaves out nothing silently', () => {
+  const groups = Array.from({ length: 14 }, (_, at) =>
+    pair('North', `t${String(at)}`, String(at + 1)),
+  );
+  const { grid: drawnGrid, notes } = grid(byTwo('heat', 'average'), groups);
+  assert.equal(drawnGrid!.rows[0]!.total, null);
+  assert.equal(drawnGrid!.rest, false);
+  assert.match(notes.join(' '), /in the table/u);
+});
+
+test('both need two groups, and only what adds up is stacked', () => {
+  const two = [
+    { kind: 'direct', fieldId: FIELD },
+    { kind: 'direct', fieldId: FIELD },
+  ];
+  const choices = (shape: ReportChartChoice['shape'], dimensions: object[]) =>
+    ({
+      outputs: [{ kind: 'table' }, chart(shape)],
+      dimensions,
+      measures: [{ measureId: M }],
+      filters: [],
+    }) as unknown as Parameters<typeof chartChoiceProblem>[0];
+  const yes = () => true;
+  const no = () => false;
+  assert.match(
+    chartChoiceProblem(choices('heat', two.slice(1)), yes, yes)!,
+    /exactly two groups/u,
+  );
+  assert.match(
+    chartChoiceProblem(choices('stacked', two), yes, no)!,
+    /does not add up/u,
+  );
+  assert.equal(chartChoiceProblem(choices('heat', two), yes, no), null);
+  assert.equal(chartChoiceProblem(choices('stacked', two), yes, yes), null);
 });
