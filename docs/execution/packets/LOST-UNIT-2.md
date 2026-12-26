@@ -1,6 +1,6 @@
 # LOST-UNIT-2 — "Report lost" on today's code, and what the trial found
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LOST-UNIT-2` from `packet/BATCH-274` 610cd3762, with `packet/LOST-UNIT-1B` 4ff70084d merged. Critical: money, stock, bookings, rights. No new role, permission, ledger role, account or tax rule. No question is open. First read of the review: REVISE at 0b8c985c7 (B1, B2), both repaired; second read, step 3 included: **ACCEPT at d760933ce**; third read, of what that one filed: **ACCEPT at 59b1c0318**.
 
@@ -42,7 +42,13 @@ Migration 0294 is **0327**: its seven booking functions stood unchanged since 02
 `lu2-`: the-booked-number-leaves, an-unknown-number-is-refused, a-finished-booking-counts, a-chosen-nothing-is-billed, costs-are-the-reason-only-alone, roles-told-to-who-may-press, who-was-first-under-own-read, a-lost-line-is-billed, a-line-does-four-steps-above, coverage-before-the-rows, numbers-told-to-who-may-read, steps-above-closed-in-sign-in.
 
 ## Gates
-@@GATES@@
+Run in the lane, each file by itself; product code last changed at d77fdef72, tests at a40c19760. One full run of the quick suites at 72828dd6a; what was red there was repaired and run again.
+- Types, ESLint and Prettier over the whole tree: clean. `regen-shared --check` current. `expected-red validate`: OK, 7802 entries. Schema picture: 327 migrations, no drift.
+- Unit 489 files, compiler 20, integration 30, architecture 46, `surface-runtime-contract`: 586 files, 8297 tests green, 12 red. Of the 12, four were ours and are green now (`shop-stock`, `several-units-twice`, two of `test-lock-observability`), two are the compile budget, green on an idle machine (7 of 7). **Six this sandbox cannot run:** three of `dependency-boundaries` (real Docker), one of `repository-hygiene` and two of `test-lock-observability` (they need a user that is not root).
+- PostgreSQL, own files: `lost-unit` 11, `lost-unit-pages` 11, `lost-unit-bare` 12, `lost-of-several` 9, `lost-unit-taxed` 1, `lost-unit-dates` 8, `lost-unit-ahead` 2, `migrations` 10, `lost-unit-clicks` 1, `lost-of-several-locks` 3. Neighbours (steps, followers, several units, stock, bookings, corrections, bills, tax, rules, history): 57 files, and six more that say what is billed too much, all green in the end. Red first: `line-stock` (out of memory, green alone) and `hire-corrections-bills` and `-dates` (the longer sentence).
+- Browser: `message-catalog` 19 of 19 and `composed-application` 20 of 20, on the installed Chromium instead of the pinned build.
+- Controls: all 12 and the two of LOST-UNIT-1B with a new text (`lu1b-payment-unnamed`, `lu1b-credit-on-earlier-invoice-forgotten`) red and restored; the three of unit tests at e0214280c, before the last change of code, which touches none of their files.
+- **Not run:** the other PostgreSQL files and browser specs, walkthroughs, and the older controls (their text is checked). They ride the batch.
 
 ## Decisions
 - The undo's own reads of numbers go by type, as Generate's words do, not by single record.
