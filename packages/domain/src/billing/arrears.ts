@@ -739,24 +739,27 @@ function reviewCharges(
     quote = rate(cycle.end);
   }
   const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
-  // BATCH-275: the same where a bill for later time stands and an earlier one
-  // was taken back, and the periods are others now (another rhythm): an ended
-  // period costs less than that later bill. Nothing is too much while all the
-  // time until now costs at least what is billed: the later periods bill it.
-  if (
-    cycle &&
-    !early &&
-    takesBack(quote) &&
-    !addsToBills(quote) &&
-    !overBilledOf(plan, structuredClone(evidence), use, said)
-  )
-    while (!addsToBills(quote)) {
+  // BATCH-275: the same where bills for later time stand and the periods are
+  // others now (another rhythm): an ended period costs less than those bills.
+  // Nothing is too much while all the time until now costs at least what is
+  // billed: the later periods bill the rest. Once the service has ended, only
+  // its last period can say how much is too much; while it runs, the first says.
+  if (cycle && !early && takesBack(quote) && !addsToBills(quote)) {
+    const over = overBilledOf(plan, structuredClone(evidence), use, said);
+    const ended =
+      evidence.serviceEnd !== null &&
+      instant(evidence.serviceEnd) <= instant(evidence.asOf);
+    while ((!over || ended) && !addsToBills(quote)) {
       const later = laterPeriod(cycle.end);
-      if (!later) return { status: 'notDue' as const, ...next };
+      if (!later) {
+        if (!over) return { status: 'notDue' as const, ...next };
+        break;
+      }
       cycle = later;
       evidence.periodStart = cycle.start;
       quote = rate(cycle.end);
     }
+  }
   // PAUSE-RENT-1: the same for down time entered after a bill: later periods
   // take off what the earlier ones cost less. One whose time costs nothing more
   // is passed too, or it would read as if nothing after it were due. A period

@@ -140,8 +140,8 @@
       "name": "rc-earlier-bill-freed-under-another-rhythm",
       "claim": "Money lost and a credit nobody owes: June, billed ahead and taken back while July's bill stands, is never billed again once the hire is billed every 28 days; 70.00 are told as paid and not used.",
       "file": "packages/domain/src/billing/arrears.ts",
-      "original": "    !overBilledOf(plan, structuredClone(evidence), use, said)\n",
-      "replacement": "    false\n",
+      "original": "    while ((!over || ended) && !addsToBills(quote)) {\n",
+      "replacement": "    while (over && ended && !addsToBills(quote)) {\n",
       "test": {
         "files": ["test/unit/billing-rhythm.test.ts"]
       },
@@ -150,6 +150,23 @@
           "file": "test/unit/billing-rhythm.test.ts",
           "name": "the first bill taken back while later ones stand: billed again under any rhythm",
           "expected": "-7000 read as billed too much"
+        }
+      ]
+    },
+    {
+      "name": "rc-given-back-by-the-whole-hire",
+      "claim": "Money: a hire billed 840.00 ahead, billed every 7 days since and back after 10 days gets 510.00 back instead of 240.00, because only its first 7 days are counted.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    while ((!over || ended) && !addsToBills(quote)) {\n",
+      "replacement": "    while (!over && !addsToBills(quote)) {\n",
+      "test": {
+        "files": ["test/unit/billing-rhythm.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rhythm.test.ts",
+          "name": "back early under another rhythm: what is given back is what the whole hire does not cost",
+          "expected": "-510 !== -240"
         }
       ]
     }

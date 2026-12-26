@@ -205,6 +205,18 @@ test('billed ahead as the customer says', { timeout: 1_200_000 }, async (t) => {
         },
       );
 
+      await t.test(
+        'every 7 days since, back after 10 days: 240.00, not what 7 days cost less',
+        async () => {
+          const weekly = await issuedAhead();
+          await says(w, HIRE.local, weekly.id, { days: 7, ahead: false });
+          await weekly.lateBack('2027-06-11T00:00');
+          assert.equal(await givenBack(weekly), 240);
+          await billed(weekly, '2027-06-29T01:00', ['840.00']);
+          await billed(weekly, '2027-06-29T01:00', ['840.00']);
+        },
+      );
+
       await t.test('ahead, then by the month, ahead or not', async () => {
         const after = await issuedAhead();
         await says(w, HIRE.local, after.id, { day: 31 });
