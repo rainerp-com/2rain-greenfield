@@ -308,6 +308,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       billed: id,
       words: LineWordsSchema.nullable(),
     }),
+    // SMALL-GAPS-275: the stages in which a record of a live billing button is
+    // ready to bill; none takes its list "Ready to bill" away.
+    z.strictObject({
+      kind: z.literal('ready'),
+      button: id,
+      states: z.array(id).max(12),
+    }),
   ]),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedGenerationIdsSchema.optional(),
@@ -409,7 +416,9 @@ export function recordGenerationIds(
   taken?: (operationId: string) => boolean,
 ): DeclareDocumentGeneration {
   // Words on a live button name that button and make nothing of their own.
-  return patch.ids || patch.target.kind === 'words'
+  return patch.ids ||
+    patch.target.kind === 'words' ||
+    patch.target.kind === 'ready'
     ? patch
     : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }

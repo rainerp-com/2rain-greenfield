@@ -9797,6 +9797,11 @@ export interface ListTotals {
     string,
     Readonly<Record<string, string | { readonly missing: string }>>
   >;
+  /** SMALL-GAPS-275: the figures that could be read, for a colour rule. */
+  readonly figures?: ReadonlyMap<
+    string,
+    Readonly<Record<string, SemanticRecordDto['values'][string]>>
+  >;
 }
 
 /**
@@ -9850,6 +9855,7 @@ export function withListTotals(
       );
       return {
         ...record,
+        values: { ...record.values, ...totals?.figures?.get(record.recordId) },
         displayValues: { ...(record.displayValues ?? {}), ...texts },
       };
     }),

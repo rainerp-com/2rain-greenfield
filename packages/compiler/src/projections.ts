@@ -68,6 +68,7 @@ import {
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
+  DOCGEN_READY_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,
@@ -1458,6 +1459,10 @@ export function lowerBaseProjectionPayloads(
             }),
         )
           ? DOCGEN_PRICED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // SMALL-GAPS-275: a button that names what is ready to bill.
+        generations.some((g) => g.readyStateIds !== undefined)
+          ? DOCGEN_READY_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)

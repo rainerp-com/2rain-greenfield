@@ -144,7 +144,7 @@ function labelQuery(
  * shown rests on it. Nothing is readable when the record is not.
  */
 export async function readableLabelFields(
-  gateway: SemanticQueryGateway,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
   view: IssuedRequestRuntimeView,
   entityId: string,
   id: string,
@@ -182,7 +182,7 @@ export function readableOf(
 }
 
 async function readLabelRow(
-  gateway: SemanticQueryGateway,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
   view: IssuedRequestRuntimeView,
   query: RegisteredQueryDefinition,
   id: string,
@@ -217,7 +217,7 @@ async function readLabelRow(
 
 /** One record's label through the type's get, read as the person. */
 export async function readRecordLabel(
-  gateway: SemanticQueryGateway,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
   view: IssuedRequestRuntimeView,
   query: RegisteredQueryDefinition,
   fields: LabelFields,
@@ -251,7 +251,7 @@ export async function readRecordLabel(
  * review itself proceeds.
  */
 export async function readRecordLabels(
-  gateway: SemanticQueryGateway,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
   view: IssuedRequestRuntimeView,
   entityId: string,
   ids: readonly string[],

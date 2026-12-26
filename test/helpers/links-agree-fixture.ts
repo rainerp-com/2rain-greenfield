@@ -4,7 +4,7 @@
  * Estimate makes a Job by a button. A hire firm: a Rental names a Customer and
  * a Contract, and the Contract names its Customer. Test words only (rule 17).
  */
-import { N, entity, field, relation, type Json } from './proof-names.js';
+import { entity, field, relation, type Json } from './proof-names.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
 export const MACHINE = 'custom_machines';

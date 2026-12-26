@@ -1,3 +1,4 @@
+import { draftReadyStages, type ReadyButton } from './ready-to-bill-draft.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
   billStagesOf,
@@ -1517,6 +1518,17 @@ const ButtonWords = z.strictObject({
   /** Absent takes the listed suggestion, null writes none. */
   words: LineWordsSchema.nullable().optional(),
 });
+const ReadyToBill = z.strictObject({
+  /** A listed live button. */
+  button: id,
+  /** Its listed stages that mean the work is done; none takes the page off. */
+  states: z.array(id).max(12),
+});
+const ReadyDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  readyToBill: ReadyToBill,
+});
 const ButtonWordsDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().min(1).max(60),
@@ -1540,6 +1552,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   billWords: LineWordsSchema.nullable().optional(),
   // INVOICE-WORDS-1: the words of a listed button that is already live.
   buttonWords: ButtonWords.optional(),
+  // SMALL-GAPS-275: which stages of a live button's record are ready to bill.
+  readyToBill: ReadyToBill.optional(),
   // BILL-TAKEN-1: which listed amount is the line's total.
   billTotal: id.optional(),
   // PAIRS-FIX-1: which listed account its lines are posted to.
@@ -1583,6 +1597,7 @@ export function draftDocumentGenerationFromInput(
     readonly collect?: readonly CollectTarget[];
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
+    readonly readyButtons?: readonly ReadyButton[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
@@ -1599,6 +1614,22 @@ export function draftDocumentGenerationFromInput(
       );
     const { words, ...key } = parsed.data.buttonWords;
     return draftButtonWords(targets.wordedButtons ?? [], key, words).member;
+  }
+  // SMALL-GAPS-275: and so does what is ready to bill.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { readyToBill?: unknown }).readyToBill !== undefined
+  ) {
+    const parsed = ReadyDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'Ready to bill has only kind, label (the button’s own) and readyToBill (a listed button and its listed stages).',
+      );
+    return draftReadyStages(
+      targets.readyButtons ?? [],
+      parsed.data.readyToBill,
+    );
   }
   // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
   if (

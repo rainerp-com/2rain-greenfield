@@ -197,6 +197,7 @@ import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
+import { readySentence } from './ready-to-bill-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -1450,6 +1451,7 @@ export function renderReleaseDiff(input: {
       lines.push(
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
+        ...changedReadySentences(to, before, generation),
       );
       continue;
     }
@@ -4914,6 +4916,31 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
         out.add(caution);
   }
   return out;
+}
+
+/** SMALL-GAPS-275: what the page "Ready to bill" of a live button shows now. */
+function changedReadySentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = after.readyStateIds ?? [];
+  if (JSON.stringify(before.readyStateIds ?? []) === JSON.stringify(now))
+    return [];
+  const labels = new Map(
+    (to.stateMachines ?? [])
+      .flatMap((machine) => (machine.states as Json[] | undefined) ?? [])
+      .map((state) => [state.stateId, String(state.label)] as const),
+  );
+  return [
+    readySentence(
+      String(
+        to.entities.find((e) => e.entityId === after.sourceEntityId)?.label,
+      ),
+      after.label,
+      now.map((id) => `“${labels.get(id) ?? id}”`),
+    ),
+  ];
 }
 
 /** INVOICE-WORDS-1: what a new draft of this button is called. */

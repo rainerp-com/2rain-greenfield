@@ -12,6 +12,7 @@
  * its revision. The refusal sentences come from the same binder the compiler
  * calls (`documentGenerationProblem`), so an applied generation compiles.
  */
+import { readyStagesProblem } from '../../../canonical-model/src/document-generation.js';
 import {
   DOCGEN_CAPABILITY,
   docgenLineUnit,
@@ -123,6 +124,7 @@ function buildGeneration(
 ): Outcome | null {
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
+  if (target.kind === 'ready') return setReadyStages(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
@@ -806,6 +808,43 @@ function setLineWords(
   if (words) now.words = words;
   else delete now.words;
   const problem = documentGenerationProblem(
+    normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
+    button,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
+  return null;
+}
+
+/** SMALL-GAPS-275: the button, its amounts and its right stay as they are. */
+function setReadyStages(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'ready' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const button = (
+    (work.documentGenerations ??
+      []) as unknown as (DocumentGenerationDeclaration & {
+      readyStateIds?: string[];
+    })[]
+  ).find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  if (!button)
+    return invalid('Choose a button that bills the lines of a record.');
+  const same = (a: readonly string[], b: readonly string[]) =>
+    JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (same(asked.states, button.readyStateIds ?? []))
+    return invalid(
+      `“${button.label}” already says that. Choose other stages for “Ready to bill”.`,
+    );
+  if (asked.states.length) button.readyStateIds = [...asked.states];
+  else delete button.readyStateIds;
+  const problem = readyStagesProblem(
     normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
     button,
   );

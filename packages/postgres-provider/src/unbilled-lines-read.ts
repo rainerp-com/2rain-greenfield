@@ -34,7 +34,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import {
   billedMinor,
@@ -51,6 +54,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { readRecordLabels } from './record-labels.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   suppliedClaims,
@@ -69,6 +73,7 @@ import {
   readRecord,
 } from './record-invoiced-read.js';
 import { withTrustedRequestCheck } from './request-context.js';
+import { auditFieldId } from './module-runtime-interpreter.js';
 
 interface RecordKey {
   readonly entityId: string;
@@ -373,6 +378,99 @@ function slipsOf(
       .replace(':relation.', ':entity.')
       .replace(/_parent$/u, ''),
   ];
+}
+
+/** The records one look at "Ready to bill" works out. */
+export const READY_PAGE = 25;
+export interface ReadyLine {
+  readonly record: SemanticRecordDto;
+  /** Whom it is billed to; null when this person may not read that record. */
+  readonly customer: string | null;
+  /** The instant it came into the stages that mean done. */
+  readonly since: string;
+  readonly amount: string;
+}
+export type ReadyLines =
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'read';
+      readonly rows: readonly ReadyLine[];
+      /** The company's own time zone, for the day each came there. */
+      readonly zone: string;
+      /** Records looked at whose amount this person cannot be told. */
+      readonly unread: number;
+      /** More records are in those stages than this page looked at. */
+      readonly more: boolean;
+    };
+
+/** The live records of a company in some stages, longest there first. When a
+ * record came there is read from its own history: its last move into them from
+ * outside, or its first save. */
+async function recordsInStages(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  entityId: string,
+  states: readonly string[],
+  customerRelationId: string,
+): Promise<
+  readonly {
+    readonly recordId: string;
+    readonly since: string;
+    readonly customer: string | null;
+  }[]
+> {
+  const entity = storage.entities.find((e) => e.entityId === entityId);
+  const stateFieldId = stageFieldOf(view, entityId);
+  const stage = entity?.columns.find(
+    (c) => c.canonicalFieldId === stateFieldId,
+  );
+  const customer = storage.relations.find(
+    (r) => r.relationId === customerRelationId && r.sourceEntityId === entityId,
+  );
+  if (!entity?.legalEntity || !stateFieldId || !stage || !customer)
+    throw new Error('The release has no such stages');
+  const { rows: there } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string; customer: string | null }>(
+      `SELECT record_id::text AS id,
+              ${identifier(customer.relationColumn.physicalName)}::text AS customer
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+          AND ${identifier(entity.legalEntity!.column)}=$3::uuid
+          AND ${identifier(stage.physicalName)}::text=ANY($4::text[])`,
+      [view.tenantId, view.environmentId, company, [...states]],
+    ),
+  );
+  const { rows } = await client.query<{ id: string; since: string }>(
+    `SELECT r.id, to_char(coalesce(came.at, made.at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS since
+       FROM unnest($4::text[]) r(id)
+      CROSS JOIN LATERAL (
+        SELECT max(d.recorded_at) AS at
+          FROM platform.trust_business_change_documents d, jsonb_array_elements(d.changes) c
+         WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=r.id
+           AND d.invocation_outcome='SUCCEEDED' AND c->>'fieldId'=$5
+           AND c#>>'{newState,value}'=ANY($6::text[])
+           AND coalesce(c#>>'{oldState,value}'<>ALL($6::text[]), true)) came
+      CROSS JOIN LATERAL (
+        SELECT min(d.recorded_at) AS at FROM platform.trust_business_change_documents d
+         WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=r.id) made
+      ORDER BY coalesce(came.at, made.at), r.id`,
+    [
+      view.tenantId,
+      view.environmentId,
+      entityId,
+      there.map(({ id }) => id),
+      auditFieldId(stateFieldId),
+      [...states],
+    ],
+  );
+  const billed = new Map(there.map((row) => [row.id, row.customer]));
+  return rows.map(({ id, since }) => ({
+    recordId: id,
+    since,
+    customer: billed.get(id) ?? null,
+  }));
 }
 
 /** What slips of this record have out that no live bill or draft holds. */
@@ -742,6 +840,103 @@ export function unbilledLinesRead(
       } catch {
         return { status: 'withheld' };
       }
+    },
+
+    /**
+     * SMALL-GAPS-275: the records in the stages the owner calls done that this
+     * button has not billed in full, the one that got there first on top, one
+     * page at a time. Every record and amount is read under the person's own
+     * rights; without them nothing is told, not even how many there are.
+     */
+    async ready(
+      view: RequestRuntimeView,
+      company: string,
+      button: DocumentGenerationDeclaration,
+      page: number,
+    ): Promise<ReadyLines> {
+      const { target, sourceEntityId, readyStateIds } = button;
+      if (
+        target.kind !== 'bill' ||
+        target.lines.kind === 'time' ||
+        !readyStateIds?.length ||
+        !(await mayRead(view, company, [
+          getOf(sourceEntityId),
+          listOf(sourceEntityId),
+          listOf(
+            target.lines.relationId
+              .replace(':relation.', ':entity.')
+              .replace(/_parent$/u, ''),
+          ),
+          getOf(target.documentEntityId),
+        ]))
+      )
+        return { status: 'withheld' };
+      const { found, zone, customerEntityId } = await reading(
+        view,
+        async (client, storage) => ({
+          found: await recordsInStages(
+            client,
+            view,
+            storage,
+            company,
+            sourceEntityId,
+            readyStateIds,
+            target.counterpartyRelationId,
+          ),
+          customerEntityId: storage.relations.find(
+            (r) => r.relationId === target.counterpartyRelationId,
+          )!.targetEntityId,
+          zone:
+            (
+              await client.query<{ zone: string }>(
+                'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+                [company],
+              )
+            ).rows[0]?.zone ?? 'UTC',
+        }),
+      );
+      const from = (page - 1) * READY_PAGE;
+      const rows: ReadyLine[] = [];
+      let unread = 0;
+      const looked = found.slice(from, from + READY_PAGE);
+      const names = await readRecordLabels(
+        queries,
+        view,
+        customerEntityId,
+        looked.flatMap(({ customer }) => (customer ? [customer] : [])),
+        company,
+      );
+      for (const { recordId, since, customer } of looked) {
+        let record: SemanticRecordDto | null;
+        try {
+          record = await readRecord(queries, view, company, {
+            entityId: sourceEntityId,
+            recordId,
+          });
+        } catch {
+          unread += 1;
+          continue;
+        }
+        // Not this person's to read: not even that it is there.
+        if (!record) continue;
+        const left = await this.lines(view, company, button, recordId);
+        if (left.status === 'none') continue;
+        if (left.status !== 'open') unread += 1;
+        else
+          rows.push({
+            record,
+            customer: (customer && names.get(customer)) || null,
+            since,
+            amount: left.amount,
+          });
+      }
+      return {
+        status: 'read',
+        rows,
+        zone,
+        unread,
+        more: found.length > from + READY_PAGE,
+      };
     },
 
     /** BILLED-STANDS-1: what is not billed of the agreed prices of a record
