@@ -29,8 +29,12 @@ test(
       const y = await kindYard(w, '', {
         since: new Date(Date.now() - 6 * 86_400_000).toISOString(),
       });
-      const [p1, p2] = y.pumps as [string, string, string];
+      const [p1] = y.pumps as [string, string, string];
       const l = await lostOfSeveral(w, '-B');
+      // Of the same kind and another item: no key of its stock is shared, so
+      // only the kind's row brings the two in one order.
+      const other = l.pumps[0]!;
+      assert.equal(await y.belongs('add', y.kind, other), 'succeeded');
       await w.edit(PUMP, p1, { replacement_price: '9400' });
       const draft = await (
         await y.order(await w.party('Ash'))
@@ -45,7 +49,7 @@ test(
       const birk = await y.lineOf('Birk', start, wall(3));
       for (const [one, pump] of [
         [alder, p1],
-        [birk, p2],
+        [birk, other],
       ] as const) {
         await one.order.move('agree');
         await one.unit.hold(pump);
@@ -74,9 +78,9 @@ test(
         assert.equal(await deadlocks(w), before);
         assert.equal(await w.state(UNIT, alder.unit.line), 'lost');
         assert.equal((await y.live(birk.unit.line, SLOT))?.state, 'inUse');
-        // Of three one is out and one is gone.
-        assert.equal(await y.pieces(), '1/1');
-        assert.equal(await y.free(wall(30), wall(32)), 2);
+        // One is out and one is gone.
+        assert.deepEqual([await y.pieces(), await l.pieces()], ['2/0', '19/1']);
+        assert.equal(await y.free(wall(30), wall(32)), 3);
       });
 
       await t.test('the loss taken back, the other brought back', async () => {
@@ -92,8 +96,8 @@ test(
         assert.equal(await deadlocks(w), before);
         assert.equal(await w.state(UNIT, alder.unit.line), 'agreed');
         assert.equal(await y.live(birk.unit.line, SLOT), undefined);
-        assert.equal(await y.pieces(), '2/1');
-        assert.equal(await y.free(wall(30), wall(32)), 3);
+        assert.deepEqual([await y.pieces(), await l.pieces()], ['2/1', '20/0']);
+        assert.equal(await y.free(wall(30), wall(32)), 4);
       });
 
       await t.test(
@@ -102,7 +106,7 @@ test(
           await now();
           const later = [wall(30), wall(32)] as const;
           const cedar = await y.lineOf('Cedar', ...later);
-          assert.equal(await cedar.asks.hold('3', ...later), 'succeeded');
+          assert.equal(await cedar.asks.hold('4', ...later), 'succeeded');
           assert.equal(await cedar.asks.confirm(), 'succeeded');
           assert.equal(await y.short(y.kind), null);
           // It is gone, whoever asked for it: the loss is never refused.
@@ -113,7 +117,7 @@ test(
               one.asked,
               one.missing,
             ]),
-            [[cedar.unit.line, 3, 1]],
+            [[cedar.unit.line, 4, 1]],
           );
           await l.undo(alder.unit.line);
           await now();
