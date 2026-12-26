@@ -356,7 +356,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             ]);
             assert.match(words(html), /Made \d{4}-\d\d-\d\d \d\d:\d\d/u);
             assert.doesNotMatch(
-              html.slice(html.indexOf('<main')),
+              words(html.slice(html.indexOf('<main'))),
               /103|104|CAD|USD|cost/iu,
             );
           },

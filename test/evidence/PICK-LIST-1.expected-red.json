@@ -118,6 +118,21 @@
           "file": "test/postgres/pick-sheet-booked.test.ts",
           "name": "one without a place stands on every shop’s list, with its name and its hire",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "a kind with two links to a place waits for the owner’s choice, and says so",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "one the reader may not open: chosen, and no name, number or place of it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "without the right to the kind at all, the same, never “not chosen yet”",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }
