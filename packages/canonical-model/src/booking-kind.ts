@@ -33,3 +33,21 @@ export function kindsNameTheirMembers(
         b.bindingVersion === 'booking.fulfilment/v1'),
   );
 }
+
+/** KIND-COUNT-1: whether a booking by kind belongs to a role that books by
+ * name, whose rules it takes over; its slot has the pick. */
+export const followsRole = (
+  source: unknown,
+  booking: { readonly slotId?: unknown; readonly kind?: unknown },
+): boolean =>
+  booking.kind === 'class' &&
+  record(source) &&
+  Array.isArray(source.operations) &&
+  source.operations.some(
+    (op) =>
+      record(op) &&
+      op.lifecycle !== 'retired' &&
+      record(op.booking) &&
+      op.booking.operation === 'chooseUnit' &&
+      op.booking.slotId === booking.slotId,
+  );

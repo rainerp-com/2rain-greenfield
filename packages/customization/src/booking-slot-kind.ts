@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
+import { slotDatesTaskId } from './booking-slot-dates.js';
 import {
   actionsOf,
   active,
@@ -74,13 +75,21 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
   schemaVersion: 'v6',
 });
-const ASK = ['hold', 'confirm', 'cancel'] as const;
-const VERBS = [...ASK, 'chooseUnit', 'addMember', 'removeMember'] as const;
+const ASK = ['hold', 'confirm', 'cancel', 'changeInterval'] as const;
+const VERBS = [
+  ...ASK,
+  'chooseUnit',
+  'changeCount',
+  'addMember',
+  'removeMember',
+] as const;
 type Verb = (typeof VERBS)[number];
 const SUFFIX: Record<Verb, string> = {
   hold: 'kind_hold',
   confirm: 'kind_confirm',
   cancel: 'kind_cancel',
+  changeInterval: 'kind_changeinterval',
+  changeCount: 'kind_changecount',
   chooseUnit: 'kind_choose',
   addMember: 'kind_add',
   removeMember: 'kind_remove',
@@ -121,6 +130,12 @@ const chooseOf = (source: unknown, slotId: string) =>
     (op) =>
       active(op) &&
       op.operationId === slotKindIds(slotId).operations.chooseUnit,
+  );
+/** Whether something new can be asked for by kind in this role. */
+const asks = (source: unknown, slotId: string) =>
+  rows(source, 'operations').some(
+    (op) =>
+      active(op) && op.operationId === slotKindIds(slotId).operations.hold,
   );
 /** Every pick, of any role, from the kinds of one record type. */
 const choosersOf = (source: unknown, kindEntity: unknown) =>
@@ -250,7 +265,7 @@ function roleProblem(source: unknown, hold: Row): string | null {
     return SLOT_KIND_SENTENCES.noKinds(labelOf(source, resource));
   if (
     !chooseOf(source, String(b.slotId)) &&
-    actionsOf(page).length + 4 > RECORD_ACTION_DISPLAY_LIMIT
+    actionsOf(page).length + 5 > RECORD_ACTION_DISPLAY_LIMIT
   )
     return SLOT_KIND_SENTENCES.pageFull(owner);
   return null;
@@ -263,7 +278,9 @@ export function slotKindTargets(source: unknown): SlotKindTarget[] {
       const b = bookingOf(hold)!;
       const slotId = String(b.slotId);
       const resource = String(b.resourceEntity);
-      const now = bookingOf(chooseOf(source, slotId) ?? {});
+      const now = asks(source, slotId)
+        ? bookingOf(chooseOf(source, slotId) ?? {})
+        : undefined;
       const problem = roleProblem(source, hold);
       return {
         slotId,
@@ -309,7 +326,7 @@ export function slotKindSentence(t: SlotKindTarget): string {
     day
       ? `One with a ${day} still to come counts only from that day; one without a ${day} counts today.`
       : '',
-    `Whoever may book picks one of them: from then on it is booked by its name, for the same hours, and one less is asked for. When one is lost, sold or down, nothing is cancelled; the bookings that are short are named. Whoever may edit a ${byKind.kindLabel} says which ${t.resourceLabel} belong to it; one that belongs to none is not counted. In which stages it may be asked for is chosen apart, as for every role.`,
+    `Whoever may book picks one of them: from then on it is booked by its name, for the same hours, and one less is asked for. When one is lost, sold or down, nothing is cancelled; the bookings that are short are named. Whoever may edit a ${byKind.kindLabel} says which ${t.resourceLabel} belong to it; one that belongs to none is not counted. The stages in which “${t.role}” may be booked, giving it back on leaving them, what must match and where its hours come from hold for the asking too, also when they change later. “See ${byKind.kindLabel} availability” is a new right, given by name only: until you give it to a role, nobody sees how many are free.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -336,7 +353,7 @@ export function slotKindChangeSentences(from: unknown, to: unknown): string[] {
       .filter(([slotId]) => !after.has(slotId))
       .map(
         ([, t]) =>
-          `“${t.role}” on a ${t.ownerLabel} can no longer be asked for by kind. What was asked for already stays, is counted, and can be cancelled.`,
+          `“${t.role}” on a ${t.ownerLabel} can no longer be asked for by kind. What was asked for already stays, is counted, and can still be picked, changed or cancelled.`,
       ),
   ];
 }
@@ -412,7 +429,7 @@ export function applySlotKind(
   const owner = String(b.ownerEntity);
   const resource = String(b.resourceEntity);
   const page = ownerPage(authored, owner);
-  const held = chooseOf(authored, slotId);
+  const held = asks(authored, slotId) && chooseOf(authored, slotId);
   if (!choices.byKind) {
     if (!held) return refuse(SLOT_KIND_SENTENCES.absent(name));
     return stopAsking(authored, slotId, page);
@@ -473,7 +490,8 @@ export function applySlotKind(
   return null;
 }
 
-/** Nothing new is asked for; what was asked for is still cancelled or picked. */
+/** Nothing new is asked for and nothing joins the kind. What was asked for is
+ * still picked, changed or cancelled, and counted as before. */
 function stopAsking(
   authored: Row,
   slotId: string,
@@ -483,16 +501,9 @@ function stopAsking(
   const gone = [operations.hold, operations.addMember];
   for (const op of rows(authored, 'operations'))
     if (gone.includes(String(op.operationId))) op.lifecycle = 'retired';
-  const choose = rows(authored, 'operations').find(
-    (op) => op.operationId === operations.chooseUnit,
-  )!;
-  // The pick goes too, unless another role keeps the kind's count alive.
-  choose.lifecycle = 'retired';
-  const tasks = [...gone, operations.chooseUnit].map(taskOf);
-  for (const at of [
-    page,
-    ownerPage(authored, String(bookingOf(choose)!.resourceEntity)),
-  ]) {
+  const kind = bookingOf(chooseOf(authored, slotId)!)!.resourceEntity;
+  const tasks = gone.map(taskOf);
+  for (const at of [page, ownerPage(authored, String(kind))]) {
     const composition = at?.composition as Row | undefined;
     if (composition)
       composition.actions = actionsOf(at).filter(
@@ -500,6 +511,110 @@ function stopAsking(
       );
   }
   return null;
+}
+
+const same = (a: unknown, b: unknown) =>
+  canonicalize(a ?? null) === canonicalize(b ?? null);
+/**
+ * The asking follows the role that books by name, whatever changes there: the
+ * stages it may be used in, giving back on leaving them, what must match, the
+ * two dates its hours come from, and Change dates. Run after every change of a
+ * design, so neither form nor assistant can leave the two apart; the compiler
+ * refuses a release in which they are (`kindRulesDiffer`).
+ */
+export function settleKindRules(authored: Row): void {
+  const operations = rows(authored, 'operations');
+  for (const pick of operations) {
+    const names = active(pick)
+      ? ((bookingOf(pick)?.names ?? null) as { slotId: string } | null)
+      : null;
+    if (!names) continue;
+    const { slotId } = names;
+    const ids = slotKindIds(slotId);
+    const find = (id: string) =>
+      operations.find((op) => active(op) && op.operationId === id);
+    const byName = (verb: string) =>
+      operations.find((op) => {
+        const b = bookingOf(op);
+        return (
+          active(op) &&
+          b?.bindingVersion === 'booking.commitment/v1' &&
+          b.slotId === slotId &&
+          b.operation === verb &&
+          b.overbook === undefined
+        );
+      });
+    const hold = byName('hold');
+    if (!hold) continue;
+    for (const [verb, from] of [
+      ['hold', hold],
+      ['confirm', byName('confirm') ?? hold],
+      ['changeInterval', byName('changeInterval') ?? hold],
+      ['changeCount', byName('changeInterval') ?? hold],
+    ] as const) {
+      const op = find(ids.operations[verb]);
+      if (!op || same(op.precondition, from.precondition)) continue;
+      if (from.precondition === undefined) delete op.precondition;
+      else op.precondition = structuredClone(from.precondition);
+    }
+    const asking = find(ids.operations.hold);
+    if (asking)
+      for (const key of ['releaseOutsideStates', 'resourceEligibility']) {
+        const rule = bookingOf(hold)![key];
+        if (same(bookingOf(asking)![key], rule)) continue;
+        if (rule === undefined) delete bookingOf(asking)![key];
+        else bookingOf(asking)![key] = structuredClone(rule);
+      }
+    settleKindPage(authored, slotId, hold);
+  }
+}
+
+/** The hours of the asking, and its Change dates, as the role has them. */
+function settleKindPage(authored: Row, slotId: string, hold: Row) {
+  const page = ownerPage(authored, String(bookingOf(hold)!.ownerEntity));
+  const composition = page?.composition as Row | undefined;
+  if (!composition) return;
+  const ids = slotKindIds(slotId);
+  const actions = actionsOf(page);
+  const interval = (actionId: string) =>
+    rows(
+      actions.find((a) => a.actionId === actionId),
+      'inputs',
+    ).find((i) => i.type === 'interval');
+  const [own, asked] = [
+    interval(taskOf(String(hold.operationId))),
+    interval(taskOf(ids.operations.hold)),
+  ];
+  if (own && asked)
+    for (const key of ['periodFrom', 'required']) {
+      if (same(own[key], asked[key])) continue;
+      if (own[key] === undefined) delete asked[key];
+      else asked[key] = structuredClone(own[key]);
+    }
+  const changes = actions.find((a) => a.actionId === slotDatesTaskId(slotId));
+  const mine = slotDatesTaskId(ids.slotId);
+  const now = actions.find((a) => a.actionId === mine);
+  if (!changes) {
+    if (now) composition.actions = actions.filter((a) => a !== now);
+    return;
+  }
+  if (!now && actions.length >= RECORD_ACTION_DISPLAY_LIMIT) return;
+  const local = slotId.split(':slot.')[1]!;
+  const copy = JSON.parse(
+    JSON.stringify(changes)
+      .replaceAll(`:slot.${local}"`, `:slot.${local}_kind"`)
+      .replaceAll(`.${local}_change_dates`, `.${local}_kind_change_dates`)
+      .replaceAll(
+        /"([^"]+):operation\.[^"]+"/gu,
+        `"${ids.operations.changeInterval}"`,
+      ),
+  ) as Row;
+  copy.label = `${String(changes.label)} by kind`;
+  copy.description = `Change from when until when some of a kind are asked for here.`;
+  copy.orderKey = now?.orderKey ?? nextOrder(actions as never);
+  if (now) {
+    if (!same(now, copy)) actions[actions.indexOf(now)] = copy;
+  } else (composition.actions as Row[]).push(copy);
 }
 
 /** How many of a kind are free: a read like that of every bookable type. */
@@ -539,6 +654,8 @@ function kindAvailability(
     ...structuredClone(read),
     permissionId: at('permission'),
     label: 'See ' + labelOf(authored, kind.entityId) + ' availability',
+    // Nobody has it until the company gives it, by its name.
+    byNameOnly: true,
   });
   queries.push({
     ...structuredClone(detail),
@@ -600,6 +717,8 @@ function writeKind(
     hold: `Hold ${role} by kind`,
     confirm: `Confirm ${role} by kind`,
     cancel: `Cancel ${role} by kind`,
+    changeInterval: `Change hours for ${role} by kind`,
+    changeCount: `Change how many ${role} by kind`,
     chooseUnit: `Choose the ${role}`,
     addMember: `Add a ${resource}`,
     removeMember: `Take a ${resource} out`,
@@ -647,7 +766,7 @@ function writeKind(
         }),
       },
     };
-    // The stages of a role are its own rule; a pick asks that of the role.
+    // The role's own rules follow in `settleKindRules`; a pick asks them itself.
     delete operation.precondition;
     if (hold.precondition !== undefined)
       operation.precondition = {
@@ -775,7 +894,7 @@ function writeTasks(
     {
       actionId: taskOf(ids.operations.chooseUnit),
       label: `Choose the ${role}`,
-      description: `Say which ${resource} it is. From then on it is booked by its name for this ${ownerLabel}, and one less is asked for by kind.`,
+      description: `Say which ${resource} it is. From then on it is booked by its name for this ${ownerLabel}, and one less is asked for by kind. Its price is known then.`,
       conditions: [state('notEquals', null)],
       inputs: [
         picks(
@@ -804,6 +923,27 @@ function writeTasks(
         argument('resourceId', typed(input('chosen'))),
         ...(lines ? [argument('intoRecordId', typed(input('into')))] : []),
         argument('reason', typed(input('choose_note'))),
+      ]),
+    },
+    {
+      actionId: taskOf(ids.operations.changeCount),
+      label: `Change how many ${role} by kind`,
+      description: `Ask for more or for fewer of the kind for this ${ownerLabel}, for the same hours.`,
+      conditions: [state('notEquals', null)],
+      inputs: [
+        {
+          inputId: input('new_count'),
+          label: 'How many now',
+          orderKey: 1,
+          type: 'quantity',
+          required: true,
+        },
+        note('count_note', 'Note', 2),
+      ],
+      steps: step('changeCount', [
+        ...pinned,
+        argument('quantity', typed(input('new_count'))),
+        argument('reason', typed(input('count_note'))),
       ]),
     },
     {

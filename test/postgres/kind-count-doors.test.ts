@@ -174,6 +174,9 @@ test('every door asks the one count', { timeout: 900_000 }, (t) =>
             lines: [],
             hidden: 1,
             unsure: 0,
+            closed: 0,
+            more: false,
+            loose: [],
           });
         });
       },

@@ -8,7 +8,10 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import type { KindShortPanel } from '../../canonical-model/src/kind-short-words.js';
+import {
+  kindShortSaysAnything,
+  type KindShortPanel,
+} from '../../canonical-model/src/kind-short-words.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -36,6 +39,11 @@ const Short = z.strictObject({
   ),
   hidden: z.int().nonnegative(),
   unsure: z.int().nonnegative(),
+  closed: z.int().nonnegative(),
+  more: z.boolean(),
+  loose: z.array(
+    z.strictObject({ entityId: z.string(), count: z.int().positive() }),
+  ),
 });
 
 /** The picks of the release: which types ask by kind, and for which kinds. */
@@ -81,12 +89,12 @@ export function kindShortRead(pool: Pool, queries: SemanticQueryGateway) {
           ],
         );
         return {
-          answer: Short.parse(rows[0]!.answer),
+          answer: Short.nullable().parse(rows[0]!.answer),
           zone: rows[0]!.zone,
         };
       },
     );
-    if (!answer.short.length && !answer.hidden && !answer.unsure) return null;
+    if (!answer) return null;
     const names = new Map<string, string>();
     const idsOf = new Map<string, Set<string>>();
     for (const one of answer.short)
@@ -108,7 +116,7 @@ export function kindShortRead(pool: Pool, queries: SemanticQueryGateway) {
       (one) =>
         (names.get(one.ownerId) ?? UNOPENABLE_RECORD) !== UNOPENABLE_RECORD,
     );
-    return {
+    const panel: KindShortPanel = {
       lines: told.map((one) => ({
         by: {
           entityId: one.ownerEntity,
@@ -127,6 +135,10 @@ export function kindShortRead(pool: Pool, queries: SemanticQueryGateway) {
           .filter((one) => !told.includes(one))
           .reduce((sum, one) => sum + one.missing, 0),
       unsure: answer.unsure,
+      closed: answer.closed,
+      more: answer.more,
+      loose: answer.loose,
     };
+    return kindShortSaysAnything(panel) ? panel : null;
   };
 }

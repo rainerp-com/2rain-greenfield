@@ -11292,6 +11292,17 @@ async function prepareMutationBody(
         input.recordId,
       ])
       .catch((error: unknown) => {
+        // KIND-COUNT-1: a kind and its things belong together until they are parted.
+        const ofKind =
+          error instanceof Error &&
+          {
+            'booking.kindHasThings':
+              'Things are still counted under this one. Take them out on its page first, then archive it. Nothing was changed.',
+            'booking.classMemberActive':
+              'This one is still counted under its kind. Take it out on the page of the kind first, then archive it. Nothing was changed.',
+          }[error.message];
+        if (ofKind)
+          throw failure('MODULE_ARCHIVE_BOOKED', ofKind, entity.entityId);
         if (
           !(error instanceof Error) ||
           error.message !== 'booking.activeAllocation'

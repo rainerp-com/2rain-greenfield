@@ -63,6 +63,8 @@ test('a line asks for stock by kind and books it by name', () => {
   const authored = accepted(KIND_STEPS('stop'));
   assert.deepEqual(bookings(authored, `${SLOT}_kind`).sort(), [
     'cancel',
+    'changeCount',
+    'changeInterval',
     'chooseUnit',
     'confirm',
     'hold',
@@ -119,7 +121,7 @@ test('stop or warn is asked, never chosen for the company', () => {
   assert.deepEqual(slotKindChangeSentences(warn, warn), []);
 });
 
-test('taken off again, nothing new is asked for and what was asked is cancelled', () => {
+test('taken off again, nothing new is asked for and what was asked is still served', () => {
   const steps = KIND_STEPS('stop');
   const off: Step = {
     name: 'No more by kind',
@@ -132,6 +134,9 @@ test('taken off again, nothing new is asked for and what was asked is cancelled'
   const authored = accepted([...steps, off]);
   assert.deepEqual(bookings(authored, `${SLOT}_kind`).sort(), [
     'cancel',
+    'changeCount',
+    'changeInterval',
+    'chooseUnit',
     'confirm',
   ]);
   assert.equal(slotKindTargets(authored)[0]!.byKind, undefined);

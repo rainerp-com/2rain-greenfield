@@ -8891,7 +8891,7 @@ function bookingSlotKindForms(targets: readonly SlotKindTarget[]): string {
           ? form(
               'stopByKind',
               `Stop asking for ${name} by kind`,
-              'Nothing more can be asked for by kind. What was asked for already stays, is counted, and can be cancelled.',
+              'Nothing more can be asked for by kind. What was asked for already stays, is counted, and can still be picked, changed or cancelled.',
               'Review removal',
             )
           : '')

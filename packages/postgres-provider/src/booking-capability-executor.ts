@@ -35,6 +35,7 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../canonical-model/src/cancel-effects.js';
+import { followsRole } from '../../canonical-model/src/booking-kind.js';
 import { BOOKING_LIMITED_COMMANDS } from '../../canonical-model/src/booking.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -175,6 +176,7 @@ const callKeys = {
   // KIND-COUNT-1: `asNow`, whatever else joined or left the kind meanwhile.
   addMember: ['resourceId', 'membershipRevision', 'reason', 'asNow'],
   removeMember: ['resourceId', 'membershipRevision', 'reason', 'asNow'],
+  changeCount: ['bookingId', 'bookingRevision', 'quantity', 'reason'],
   // KIND-COUNT-1: the picked one, and the record that takes it by name when
   // that is not the one that asked.
   chooseUnit: [
@@ -461,6 +463,34 @@ async function refuseSecondPossession(
       return refused('booking.possessionAlreadyRecorded');
     if (state !== 'none') return refused();
   }
+}
+
+/**
+ * KIND-COUNT-1: a record keeps one booking by name in a role, so a record that
+ * is no line can hand over one picked thing only. More than one asked for there
+ * could never be served, and would be kept from everybody else.
+ */
+function refuseMoreThanLines(
+  request: Execution,
+  storage: StorageTargetPayloadV1,
+) {
+  const { booking } = request.definition;
+  const { input } = request;
+  if (
+    booking?.kind !== 'class' ||
+    !['hold', 'changeCount'].includes(booking.operation) ||
+    !object(input) ||
+    !object(input.arguments) ||
+    !(Number(input.arguments.quantity) > 1) ||
+    !followsRole(request.view.projections.operation.payload, booking) ||
+    storage.relations.some(
+      (r) =>
+        r.sourceEntityId === booking.ownerEntity &&
+        r.ownership === 'parentScopedChild',
+    )
+  )
+    return;
+  refused('booking.kindNeedsLines');
 }
 
 /**
@@ -836,6 +866,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
+    refuseMoreThanLines(
+      request,
+      this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1,
+    );
     // BOOKING-EDGES-1: the record that booked has the other one from now on.
     const settle =
       (await this.#settleExchange(request, command)) ??
@@ -932,6 +967,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           throw error instanceof ExchangeMoveRefused ? error.cause : error;
         });
     if (result.refused) return refused(result.refused);
+    const missing = await this.#missingNow(request, command);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const read = await this.service.queryGateway.invoke(request.view, {
@@ -954,7 +990,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       operationId: request.definition.operationId,
       outcome: 'succeeded',
       readBack: record,
-      ...(record ? { capabilityResult: bookingDecision(result) } : {}),
+      ...(record
+        ? {
+            capabilityResult: {
+              ...bookingDecision(result),
+              ...(missing === undefined ? {} : { missingOfKind: missing }),
+            },
+          }
+        : {}),
       trust: {
         changeDocumentId: result.changeDocumentId,
         domainEventId: result.domainEventId,
@@ -963,6 +1006,49 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       },
       unsupportedReason: null,
     };
+  }
+
+  /**
+   * KIND-COUNT-1: where a company wants to be told and not stopped, the answer
+   * of the press says how many are missing for the record's own booking now;
+   * its page names them. Undefined for every other booking.
+   */
+  async #missingNow(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<number | undefined> {
+    const { booking } = request.definition;
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    if (booking?.kind !== 'class' || !company) return undefined;
+    const told = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ).some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.bindingVersion === 'booking.class/v1' &&
+        op.booking.slotId === booking.slotId &&
+        op.booking.short === 'warn',
+    );
+    if (!told) return undefined;
+    // Only told: a read that fails takes nothing back from a press that is made.
+    return withTrustedRequestRead(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ missing: number | null }>(
+            `SELECT (SELECT sum((one->>'missing')::int)::int FROM jsonb_array_elements(answer->'short') one) AS missing
+               FROM platform.booking_kind_short($1,$2,$3,$4,NULL) answer`,
+            [
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+              company,
+              command.recordId,
+            ],
+          )
+        ).rows[0]?.missing ?? 0,
+    ).catch(() => undefined);
   }
 
   /**

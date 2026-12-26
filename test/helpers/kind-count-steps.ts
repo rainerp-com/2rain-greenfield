@@ -179,7 +179,7 @@ export const jigSteps = ({
               kind: 'declareResourceEligibility',
               eligibility: {
                 action: 'declare',
-                holdOperationId: `${N}operation.${JOB}_jig_kind_hold`,
+                holdOperationId: `${N}operation.${JOB}_jig_hold`,
                 condition: {
                   source: 'candidate',
                   required: true,

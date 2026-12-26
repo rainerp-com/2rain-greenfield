@@ -13,6 +13,7 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
+import { followsRole } from '../../../packages/canonical-model/src/booking-kind.js';
 import { pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import {
@@ -1205,6 +1206,18 @@ export function bookingNotices(
         {
           kind: 'group',
           sentence: `${role} is booked with a group; change it from the group.`,
+        },
+      ];
+    const some = followsRole(view.projections.operation.payload, {
+      slotId: b.slotId,
+      kind: 'class',
+    });
+    // KIND-COUNT-1: what a price on this page is for, before one is picked.
+    if (some)
+      return [
+        {
+          kind: 'byKind',
+          sentence: `${b.quantity ?? '1'} of ${bookings.titles.get(b.bookingId) ?? 'a kind'} ${b.quantity === undefined || Number(b.quantity) === 1 ? 'is' : 'are'} asked for by kind, ${periodWords(b.agreed, bookings.zone)}, and not picked yet. A price shown here is for one; it is known, and billed, from the pick on.`,
         },
       ];
     const locked = datesStageNotice(view, composition, b, role, owner, value);

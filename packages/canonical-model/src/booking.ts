@@ -1,3 +1,4 @@
+import { followsRole } from './booking-kind.js';
 import {
   BookingOperationBinding,
   type BookingResourceBlocks,
@@ -638,7 +639,8 @@ export function bookingDeclarationProblem(
       b.releaseOutsideStates &&
       (b.bindingVersion !== 'booking.commitment/v1' ||
         b.operation !== 'hold' ||
-        b.kind === 'class' ||
+        // KIND-COUNT-1: a kind may where it belongs to a role that books by name.
+        (b.kind === 'class' && !followsRole(pkg, b)) ||
         !bookingStateLimit(operation.precondition))
     )
       return operation.operationId;
@@ -831,6 +833,25 @@ export function bookingDeclarationProblem(
         )
           return operation.operationId;
         kindCounts.set(b.resourceEntity, counting);
+        // The asking keeps the rules of the role: its stages, giving back and
+        // what must match.
+        const asking = pkg.operations.find(
+          (o) =>
+            o.lifecycle === 'active' &&
+            'booking' in o &&
+            o.booking?.slotId === b.slotId &&
+            o.booking.operation === 'hold',
+        );
+        const rules = (o: typeof asking) => {
+          const held = o && 'booking' in o ? o.booking : undefined;
+          return JSON.stringify([
+            bookingStateLimit(o?.precondition ?? null) ?? null,
+            held?.releaseOutsideStates ?? null,
+            held?.resourceEligibility ?? null,
+          ]);
+        };
+        if (asking && rules(asking) !== rules(hold as typeof asking))
+          return operation.operationId;
       }
     }
     if (b.bindingVersion === 'booking.exactSet/v1') {
@@ -1018,8 +1039,9 @@ export function bookingDeclarationProblem(
     if (
       limit === undefined ||
       (limit &&
-        (b.bindingVersion !== 'booking.commitment/v1' ||
-          !BOOKING_LIMITED_COMMANDS.includes(b.operation) ||
+        (((b.bindingVersion !== 'booking.commitment/v1' ||
+          !BOOKING_LIMITED_COMMANDS.includes(b.operation)) &&
+          b.operation !== 'changeCount') ||
           !machine ||
           !limit.states.every((state) =>
             machine.states.some((s) => s.stateId === state),

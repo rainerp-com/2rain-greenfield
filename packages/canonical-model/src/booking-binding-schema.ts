@@ -305,6 +305,7 @@ const classCommand = commitment.extend({
     'removeMember',
     'recordOutage',
     'chooseUnit',
+    'changeCount',
   ]),
   kind: z.literal('class'),
   memberEntity: id,
@@ -367,6 +368,8 @@ const liveBooking = z.object({
   agreed: z.object({ start: z.string(), end: z.string() }),
   resourceId: z.string().nullable(),
   deadline: z.string().nullable(),
+  /** KIND-COUNT-1: how many, where some of a kind are asked for. */
+  quantity: z.string().optional(),
 });
 export type LiveBooking = z.infer<typeof liveBooking>;
 /** UNIT-EXCHANGE-1: one booking that was exchanged, with each unit it had. A

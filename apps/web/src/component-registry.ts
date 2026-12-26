@@ -40,8 +40,8 @@ import {
   type HasNowPanel,
 } from '../../../packages/canonical-model/src/has-now-words.js';
 import {
-  KIND_SHORT_TITLE,
   kindShortRest,
+  kindShortTitle,
   kindShortWords,
   type KindShortPanel,
 } from '../../../packages/canonical-model/src/kind-short-words.js';
@@ -7185,8 +7185,14 @@ export function renderKindShort(
     const name = escapeHtml(line.by.name);
     return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, line.by.recordId, false, context))}">${name}</a>` : name}${escapeHtml(kindShortWords(line))}</li>`;
   });
-  return `<section class="panel" role="status" data-kind-short="${String(short.lines.length)}"><h2>${escapeHtml(KIND_SHORT_TITLE)}</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}${kindShortRest(
+  return `<section class="panel" role="status" data-kind-short="${String(short.lines.length)}"><h2>${escapeHtml(kindShortTitle(short))}</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}${kindShortRest(
     short,
+    (entityId) => {
+      const page = recordPageOf(context, entityId);
+      return page
+        ? page.label.replace(/\s+(?:detail|form|list)$/iu, '')
+        : 'Records';
+    },
   )
     .map((said) => `<p>${escapeHtml(said)}</p>`)
     .join('')}</section>`;

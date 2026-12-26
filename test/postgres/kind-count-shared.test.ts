@@ -117,12 +117,19 @@ test('jigs that two companies share', { timeout: 600_000 }, () =>
     await s.ask(north, theirs, kind, '1');
     // One count over both companies: the thing can only be in one place.
     assert.equal(await s.free(kind, COMPANY), 1);
+    // A job has no lines, so it could never get more than one.
     assert.match(
       await said(s.ask(w as never, ours, kind, '2')),
-      /booking\.classCapacityTaken/u,
+      /booking\.kindNeedsLines/u,
     );
     await s.ask(w as never, ours, kind, '1');
     assert.equal(await s.free(kind, COMPANY), 0);
+    assert.match(
+      await said(
+        s.ask(w as never, await w.create(JOB, { name: 'Fence' }), kind, '1'),
+      ),
+      /booking\.classCapacityTaken/u,
+    );
     // Both go: each company reads of its own booking, and not even the number
     // of the other one's.
     await w.pool.query(
@@ -157,11 +164,11 @@ test('two shops, each with its own', { timeout: 600_000 }, () =>
     const [east, west] = [await job('Gate', 'East'), await job('Rail', 'West')];
     assert.equal(await s.free(kind, COMPANY, east), 1);
     assert.equal(await s.free(kind, COMPANY, west), 2);
+    await s.ask(w as never, east, kind, '1');
     assert.match(
-      await said(s.ask(w as never, east, kind, '2')),
+      await said(s.ask(w as never, await job('Hatch', 'East'), kind, '1')),
       /booking\.classCapacityTaken/u,
     );
-    await s.ask(w as never, east, kind, '1');
     // The one in the east is spoken for; the west has both of its own.
     const byName = async (jobId: string, jigId: string) =>
       said(
@@ -178,15 +185,13 @@ test('two shops, each with its own', { timeout: 600_000 }, () =>
       await byName(await job('Door', 'East'), eastern),
       /booking\.classCapacityTaken/u,
     );
-    await s.ask(w as never, west, kind, '2');
+    for (const one of [west, await job('Post', 'West')])
+      await s.ask(w as never, one, kind, '1');
     assert.equal(await s.free(kind, COMPANY, await job('Step', 'West')), 0);
     // Nobody picked anything yet: every one of them is still asked for.
     const { rows } = await w.pool.query(
-      `SELECT slot_id, quantity::int AS n FROM platform.booking_commitments ORDER BY n`,
+      `SELECT slot_id, count(*)::int AS n FROM platform.booking_commitments GROUP BY 1`,
     );
-    assert.deepEqual(rows, [
-      { slot_id: `${JIG_SLOT}_kind`, n: 1 },
-      { slot_id: `${JIG_SLOT}_kind`, n: 2 },
-    ]);
+    assert.deepEqual(rows, [{ slot_id: `${JIG_SLOT}_kind`, n: 3 }]);
   }),
 );
