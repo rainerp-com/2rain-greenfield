@@ -1,8 +1,8 @@
 # BATCH-274 — six accepted pieces joined, and their crossings with batches 271 to 273
 
-Status: BUILDING (all pieces joined at `2d55460ef`, join review repaired; the last checks run, batch 273 is not BUILT again yet)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with `d42f5db7b` merged (272 and 273 as they were BUILT). Integrator lane: no new feature.
+Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with 273 merged up to `e18868e4b` (it holds 271 and 272 with every cure). Join review: REVISE at `2d55460ef`, ACCEPT at `abbfa803b`. Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Accepted, joined | Migration, reader | For the owner |
@@ -22,13 +22,16 @@ Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with `d42f5db7b` 
 5. **Followers and the plan.** A job made or moved with its unit stands on its new day at once; agreed work first, the quote after it. `batch-274-followed-plan`.
 6. **Days to pay and the other doors.** Issue is the one door; an opening bill and a typed date keep theirs (`opening-bills`, `customer-terms`).
 7. **Shops and units.** An invoice for several units leaves its shop empty: "Not marked" until a person fills it.
+8. **The four crossings with 273.** An invoice that was void, then a unit removed: 270.00 comes off the new draft, the void one keeps both lines (`batch-274-line-leaves`). An approval that is declined: nothing held, nothing planned; approved: 2 and 3 parts held and the work on its day in one yes; the parts are taken and no day moves (`batch-274-approved-plan`, two of the four). A paper made after a line was removed prints the section and its other line (`linked-paper`).
+
 Owed by RECORD-FOLLOWS-1: (a) without any right on the second type the neutral sentence is said also where none is there yet; (b) what is left to do is read after "Save and place", after a save that leaves one alone, and where the record may not be read.
 
 ## Found on the way
 - **Lock order, RECORD-FOLLOWS-1, cured.** A press from a page read the first record's company WITH a row lock, before the keys and before its lines. It reads it without one now.
 - **Join review, REVISE at `2d55460ef`, one point, repaired.** A unit taken off a record with a follower held the draft invoice before the company; a line typed on that draft goes the other way. Now, as ADR-0094 point 9 has it: the order's coverage, its lines on drafts, the bookings, then the company, then the draft. The same cure covers "Filed 1": an edit of its line on the draft. Red before, green now, each on two connections (`batch-274-line-leaves`): beside Generate, beside a typed line or a line fill (company, then draft), beside an edit of the line; PostgreSQL ends none.
 - **Can the coverage row cross with keys or turns? No.** The coverage is taken after every key and turn of the press, and Generate, which holds it, asks for no key and no turn.
-- The assistant's short list (cured on 273 too), and `still-to-come.ts` on the list of doors that mint a confirmation. **For the join review: please read that door too.**
+- The assistant's short list (cured on 273 too), and `still-to-come.ts` on the list of doors that mint a confirmation (read by the join review: sound).
+- A unit test of SHOP-RESULT-1A started a database through its helper; its design stands apart now. The scaffold of a new change kind looked behind a kind that no longer stood last. Two tests of SEVERAL-UNITS-1 dated an invoice by the UTC day and failed in the evening; they use the company's day now.
 
 ## The general rule: does a compile check become stricter for something that could be live?
 No, for all: each new refusal needs the piece's own new choice. SEVERAL-UNITS-1: a price on a line was refused before. RECORD-FOLLOWS-1: "a button on a line makes one record, once" replaces a refusal of every button on a line.
@@ -37,19 +40,21 @@ No, for all: each new refusal needs the piece's own new choice. SEVERAL-UNITS-1:
 Both texts compared after each piece: release, prompt and approver's text are the same bytes; new are only the offers, schemas and words of the new kinds.
 
 ## Shards
-594 (CI-TIMES-1's measured times kept, no repack asked). The evidence download fails from 602: 7 are left.
+593, repacked once with 273's tags. The evidence download fails from 602: 8 are left.
 
 ## Controls
-- New here, red and restored: `batch-274-no-right-not-told`. Repaired: `bc1-write-does-not-wait-for-issue` (its line changed).
+- Red and restored here: `batch-274-no-right-not-told` (new), `bc1-write-does-not-wait-for-issue` (repaired, its line changed), `follows-` 2, `ct-` 5, `sob-mixed-draft-joined`, `su-removed-line-comes-off`, `su-issued-line-stays`.
 - Deleted, outside the five areas, tests stay: `ci9-shard-estimate-table-drift` (named a shard tag every packing moves); by the lanes: `shop-plan-day-given-once`, `shop-plan-one-place-each`, `shop-plan-waits`, `batch-258-press-asks-for-a-second-connection`, `invoice-words-rates-name-nothing`.
-- **To run on GitHub:** the 37 new ones (BATCH-274 1, CUSTOMER-TERMS-1 5, PLAN-DATES-1 5, RECORD-FOLLOWS-1 2, SEVERAL-UNITS-1 16, SHOP-RESULT-1A 8) and the 92 that were re-pointed: ACCOUNTING-1 s1a-i 15 and s1a-ii 3, OO-1 7, REVERSE-1 7, ME-3a 6, BILLING-MANY-1 5, JOB-MARK-1 5, X22-S1A-GATES 4, BATCH-268 3, DEFERRED-REVENUE-1 3, POSTING-RULES-1 3, PREPAID-SPREAD-1 3, BOOKING-1 2, JOB-PROFITABILITY-1 2 and -2 2, X21-S1-COST-OBJECT 2, and one each of APPROVE-BY-AMOUNT-1, BATCH-266, -271, -272, BILLED-CHARGE-1, BILLING-BINDINGS-1B2, BUDGET-CHARTS-1, CLOCK-FIX-1, CLOSE-1, COST-MANY-1, DOCUMENT-POSTING-s1, G12-DOCUMENT-POST-s1, INV-BOOKS-RECEIVE, LEDGER-ENTRIES-1, LINK-DAYS-1, MADE-PLAN-1, PAPERS-LINKED-1, RENTAL-FORMS-1, REPEAT-BILL-1, ROLE-CHOICES-1.
+- **To run on GitHub:** the 37 new ones (BATCH-274 1, CUSTOMER-TERMS-1 5, PLAN-DATES-1 5, RECORD-FOLLOWS-1 2, SEVERAL-UNITS-1 16, SHOP-RESULT-1A 8) and the 94 that were re-pointed or changed: ACCOUNTING-1 s1a-i 15 and s1a-ii 3, OO-1 7, REVERSE-1 7, ME-3a 6, BILLING-MANY-1 5, JOB-MARK-1 5, X22-S1A-GATES 4, BATCH-268 3, DEFERRED-REVENUE-1 3, POSTING-RULES-1 3, PREPAID-SPREAD-1 3, BOOKING-1 2, JOB-PROFITABILITY-1 2 and -2 2, X21-S1-COST-OBJECT 2, and one each of APPROVE-BY-AMOUNT-1, BATCH-266, -271, -272, BILLED-CHARGE-1, BILLING-BINDINGS-1B2, BUDGET-CHARTS-1, CLOCK-FIX-1, CLOSE-1, COST-MANY-1, DOCUMENT-POSTING-s1, G12-DOCUMENT-POST-s1, INV-BOOKS-RECEIVE, LEDGER-ENTRIES-1, LINK-DAYS-1, MADE-PLAN-1, PAPERS-LINKED-1, RENTAL-FORMS-1, REPEAT-BILL-1, ROLE-CHOICES-1, SALES-TAX-T4A, SALES-TAX-T5.
 
 ## Gates
-On the joined tree `2d55460ef` unless said. Types, production build, ESLint on the whole tree, boundaries, app and demo release, `regen-shared --check`, packing, expected-red validate (7,758 entries), `git diff --check`: clean. Database picture made again on `C.utf8`, drift check PASS, 326 migrations; `released uuid` stands first.
-- PostgreSQL here: batch-274-units-due 3, -line-leaves 6 (with the repair), -followed-plan 1; several-units-joined 4, -bills 17, -kind 1; customer-terms 11, -sections 2, -steps 3, -supplier 1; record-follows 9, -people 5, -doors 5, -steps 5, -clicks 5 (Chromium), -posting 1, -billed 1; result-marks-bill 12, -credit 5, -journal 5, -same 9, -goods 1; docgen-bill 21, billable-sources 10, sections-one-bill 6, batch-272-sections 6, step-posting-words 10, opening-bills 18, batch-273-let-go 4, job-months-invoice 5: none red.
-- Units: running; the counts follow.
+On the last code: types, production build, ESLint on the whole tree, boundaries, app and demo release, `regen-shared --check`, packing, expected-red validate (7,755), `git diff --check`: clean. Database picture on `C.utf8`: 326 migrations, no drift, `released uuid` first; the fresh-tenant picture came out unchanged. Page budget 1/0; `compile-perf-combined` 5/0.
+- **Unit, compiler and integration: 546 files.** 7,815 passed; two files were red and are green since: the scaffold (above), and the language ledger, which the sandbox had ended for want of memory (24/0 alone). Most ran on `2d55460ef`; every such file that changed afterwards ran again.
+- **Architecture: 449 passed, 6 red, all the sandbox** (no Docker, or root), for the orchestrator: `matrix pre-lock guard sweeps a planted stale PostgreSQL container`, `matrix pre-lock guard does not touch a concurrent lane container`, `matrix refuses to start when a recent planted container remains after lock acquisition`, `matrix lock and legacy-process waits fail busy at their bounded deadline`, `the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`.
+- **PostgreSQL, 44 files, none red on its last run.** New: batch-274-units-due 3, -line-leaves 7, -followed-plan 1, -approved-plan 1. several-units 26, -bills 17, -joined 4, -sixty 4, -kind 1; customer-terms 11, -sections 2, -steps 3, -supplier 1; record-follows 9, -people 5, -doors 5, -steps 5, -clicks 5 (Chromium), -posting 1, -billed 1; result-marks-bill 12, -credit 5, -journal 5, -same 9, -goods 1; plan-dates 6, work-plan 17; linked-paper 12, taken-line 9, put-back-rollback-later 3, batch-272-menu 7, batch-272-sections 6, batch-273-let-go 4, money-asks-void 10, -deposit 9; docgen-bill 21, billable-sources 10, sections-one-bill 6, step-posting-words 10, opening-bills 18, job-months-invoice 5, standing-authority 15, staff-finished-goods-closed 1, migrations 10 (on `C.utf8`; on `en_US` its picture sorts otherwise).
 
 ## Not verified
-- The full run on GitHub, and the controls above.
-- The shop on an invoice for several units stays empty until somebody fills it in, so its income is "Not marked" until then.
-- 273 after `d42f5db7b` (the page budget's cure of 272): merged once its record says BUILT again; the page budget is run then.
+- The full run on GitHub, the controls above, and the six architecture tests.
+- Most PostgreSQL files ran before the last merges of 273, whose changes to the product are the menu's question, `stock_read_held` and the tax report.
+- `check:language-coverage` needs the token of a full run.
+- The shop on an invoice for several units stays empty until somebody fills it in: "Not marked" until then.
