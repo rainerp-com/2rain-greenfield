@@ -1,6 +1,6 @@
 # RHYTHM-CUSTOMER-1 — How often it is billed follows the order, the customer, then the company
 
-Status: BUILDING
+Status: CODE FINAL (gates green in lane; code review asked)
 CI tier: pending full
 Branch `packet/RHYTHM-CUSTOMER-1` from `packet/BATCH-274` 2d55460ef. Slice 4 of SEVERAL-UNITS-1. Critical: money. No question for the owner: no new role, permission, account or tax rule. Migration 0327 (CREDIT-FREES-1 takes it too) and surface reader 240 are provisional.
 Trades: hire of machines or vehicles; storage, rooms and service agreements without a booking. No trade word stands in the code.
@@ -46,3 +46,29 @@ B1 (time billed ahead under a rule in arrears was not given back): `mayGiveTimeB
 ## Doors and functions that changed
 `billing.ts`, `billing-rhythm.ts` (rule), `-resolves.ts`, `billing-normalization.ts`, `occurrences.ts`, `postgres-provider/billing-rhythm.ts` (reads), `billing-quote.ts` (`reviewService`), `billing-generate.ts`, `charge-so-far.ts`, `unused-time-plan.ts`, `document-generation.ts`, `billing-pauses.ts`, `apply/billing-binding.ts`, both rule forms, `render.ts`, compiler `billing.ts`; SQL: new `billing_rhythm_said`, `billing_value_at`; `staff_member_closed_part`, `staff_part_waits` whole from 0325. No lock is added.
 Closed in the real sign-in, in the worker and in SQL; no name opens it.
+
+## Test it yourself
+1. Customize, a price rule on your hires with day, week and 28-day prices: choose "How often it is billed follows the record, then its customer, then this rule". Read who is asked, approve, go live.
+2. On customer Birch type 31 in “Billed monthly, through this day”; on Cedar 28 in “Billed every so many days”. Hire out one thing to each from 1 June, back on 1 August: 1,020.00 and 990.00; 840.00, 840.00 and 330.00.
+3. Change Cedar to 31 while it is out: its bills stay. Type 31 on the hire itself: the next bill ends with the month, and nothing is billed twice.
+4. Type both 28 and 31 on one hire: Generate names the record and what to take off.
+
+## Controls (`test/evidence/RHYTHM-CUSTOMER-1.expected-red.json`, 7, each run red for its named reason and restored)
+`rc-`: as-it-was-agreed, two-answers-refused, record-before-customer, short-month-ends, given-back-after-ahead, closed-in-sign-in, closed-in-sql. None for company separation: the read asks for the record's own company and a customer is shared.
+Older ones: 15 name 0327 now, which holds the live text of the two functions restated (`su-closed-in-sql` run red again). `credit-ahead-older-reader`, `credit-ahead-no-button`, `su-closed-in-sign-in` follow the changed text, run red again. `rc1-week-after-month-price` was short of five tests that joined since, on the base too: it is measured on the test that states its claim now, run red. None deleted.
+
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16, 4 cores, 15 GB)
+- PostgreSQL, own: `billing-rhythm` 9/0, `-ahead` 7/0, `-units` 4/0 (the daily run among them). Neighbours, 24 files, none red: several-units (4 files), credit-ahead (4), charge-so-far (2), bill-at-cap, prepared-bills, price-kind, rate-card, rate-start, billing-many-bindings, billing-binding-rollback, proof2-hire-rhythm, reached-percentages, early-out-moves, merge-running-time, hire-corrections-bills, ready-to-bill, staff-finished-goods-closed. After four of them (several-units, -due, credit-ahead-press, -periods) only the reason text of a percentage changed.
+- `several-units-bills` and `-joined` were red on the base too between 00:00 and 06:00 UTC: they dated an invoice by UTC, not by the company's day; one word in each, now green.
+- Unit, integration, compiler, architecture: the 214 files that name billing, customization or a reader, 3,410 passed; red only `repository-hygiene` 9 (it wants a user who is not root).
+- Typecheck, eslint and prettier on what changed, boundaries, app release, language coverage, `regen-shared --check`, shards, `check-records`, `expected-red validate` (7,765): clean. The schema snapshot was made anew here; two entries sort the other way in this sandbox, so `check:schema` itself is for CI (compared without their order: the same).
+- Customer B (`company-rule-pins.json`: `schema`, `words`): release, prompt and approver's text are the same bytes; only the texts of `bindRatePlan` and `addRatePlanVersion` grew.
+
+## Not verified / gaps
+- No page was clicked in a browser; full CI has not run. Here for want of a user who is not root: `repository-hygiene` 9.
+- The company's own closing day (`schedule.closingDay`) is on the price rule's choices and in a rate plan, not on a form's screen yet.
+
+## Filed
+- "Agreed" of a record without a booking is the day it was made, not a stage the owner names; a person can type another answer on the record.
+- A record is called by its type's label ("The Hires says ..."), as the days to pay do.
+- 29 to 31 in “Billed monthly, through this day” end a shorter month with its last day.
