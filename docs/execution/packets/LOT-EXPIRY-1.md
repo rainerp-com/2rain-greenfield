@@ -1,6 +1,6 @@
 # LOT-EXPIRY-1 — The day a lot is good to: asked when it arrives, the company's own rule, and what runs out soon
 
-Status: CODE FINAL (review round 1 answered; the second read is owed)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LOT-EXPIRY-1` from `packet/BATCH-274` at `610cd3762`. Critical: stock, one migration (`0327_lot_expiry_arrival.sql`). No new role, permission, ledger role, account, tax rule, change kind or reader rung. No question for the owner, no STOP.
 
@@ -25,7 +25,8 @@ Locks: the lock on one lot's day is taken alone, several in one order, in a tran
 
 ## Review
 - Round 1, REVISE at `24d2afe81`, one point. **B1, reproduced and cured:** a lot nobody knew the cost of was valued at the average of the item's other units (6 found beside 10 bought at 3.25 showed CAD 19.50). `unvalued_quantity` is read too. Red first: a unit row and a PostgreSQL row. Also done: a failed read of the values leaves the list standing.
-- **Filed:** a day typed wrong for a lot that then did not come in is corrected once it is there; the values are read 100 items at a time, each time over the whole cost history; a refused file names a lot that has another day by the lot, and only the first wrong row; two people at one moment are tested one after the other; the French words have no test.
+- Round 2, **ACCEPT at `0c9877aba`**. After it, one small product change (`bcb6fcd8e`): "Edit inputs" lost an attribute it did not need, so that the tour's list knows the button; arrival, finish and clicks ran again.
+- **Filed:** a day typed wrong for a lot that then did not come in is corrected once it is there; the values are read 100 items at a time, each time over the whole cost history; a refused file names a lot that has another day by the lot, and only the first wrong row; two people at one moment are tested one after the other; the French words have no test; a read of the values that really fails is tested by the page's words only.
 
 ## Controls (`test/evidence/LOT-EXPIRY-1.expected-red.json`)
 7, each run red for its declared reason and restored in a worktree of its own: `le1-refused-lot-leaves`, `le1-yes-where-refused`, `le1-rule-by-a-colleague`, `le1-rule-of-another-company`, `le1-day-changed-in-silence`, `le1-receipt-past-a-refused-day`, `le1-finish-past-a-refused-day`. The rest (file, list, value, paper) is outside the five areas and has ordinary tests.
@@ -33,7 +34,11 @@ Six of SHOP-STOCK-1 follow their function into 0327: `ss1-yes-for-less`, `ss1-ye
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
 - PostgreSQL, this packet, 0 failed: `lot-expiry-arrival` 12, `-finish` 3, `-paper` 2; changed: `shop-stock-expiry`, `-ship`, `-pick`, `owner-clicks-shop-stock` (a found lot's day typed in the dialog, in a browser).
-- STILL RUNNING when this was pushed: neighbouring PostgreSQL files, unit, compiler, integration and agent suites.
+- PostgreSQL, 41 files (the packet's paper test and 40 neighbours), 0 failed: `shop-stock-pick`, `-pick-units`, `stock-tracking` and its `-trade`, `-take`, `-documents`, `-units`, `-many`, `stock-finish`, `-again`, `-people`, `count-books`, `-scrap`, `-units`, `opening-stock`, `inventory-posting`, `inventory-valuation`, `item-cost-hidden`, `take-quantity`, `line-stock`, `-hold`, `fulfillment`, `counter-sale`, `receiving-authorization`, `supplier-return`, `confirmation-grant-stock`, `-survive`, `document-templates`, `linked-paper`, `-signed`, `customer-statements`, `proof2-make-paper`, `proof2-repair-hours`, `batch-272-menu`, `migrations`, `application-grants`, `engine-grants-explicit`, `staff-open-kinds`, `standing-authority`, `tenant-isolation`. Most ran before the cure of B1, which touches only the list.
+- Unit: every file run, in parts, and green. Two lists needed our entries (the table in `merge-points-at`, the buttons in `learn-tour`). `logistics-discovery` and `compile-perf-combined` ran out of their 90 s beside other work and pass alone.
+- Compiler, integration, agent: 839 tests, 3 skipped, 0 failed (`performance-budget` alone on an idle machine, 7 of 7).
+- Architecture on the last commit: 449 of 455. The 6 others fail the same on the base commit here: 3 "matrix pre-lock guard" and 1 "matrix lock" want a real Docker, 2 leases cannot be refused to root. For the orchestrator to run: `repository-hygiene`, `test-lock-observability` and `dependency-boundaries`.
+- Types, production types, ESLint, Prettier, boundaries, `regen-shared --check`, schema check, `expected-red validate` (7,762): clean.
 
 ## Not verified
 The full CI and hosted runners; the performance suite; the long owner-click journeys.
