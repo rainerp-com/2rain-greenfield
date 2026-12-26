@@ -13,7 +13,7 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 | RHYTHM-CUSTOMER-1 | `073dd8026`, `cc592f236` | 0329, surface 240 | How often a hire is billed can follow the hire, its order, or its customer. A change never bills a day twice or leaves one out. |
 | SHOP-RESULT-2 | `e91edda58`, `fc9599777` | 0330, operation 241 | Goods sold, used, returned, counted or finished stand in the result of their shop. They keep the shop they had when they went. |
 | PRICE-DAYS-1 | `560e15878`, `788f9d62f` | none, surface 241 | A part of a longer price is charged by started days. A price per month goes by the calendar: a whole month costs exactly its price. |
-| MARKUP-1 | `dd2dc4ff5`, @@MU@@ | none, operation 242 | A price can start from a cost on the same line plus a percentage or your own table. When the cost changes later, the price stays and a note says the difference. |
+| MARKUP-1 | `dd2dc4ff5`, `7a0ab88fa` | none, operation 242 | A price can start from a cost on the same line plus a percentage or your own table. When the cost changes later, the price stays and a note says the difference. |
 
 ## Where they meet
 1. **Two units, four jobs (owed).** Two units of one order, each with its delivery and its collection in one list: four jobs, never five. Another last day moves that unit's collection alone; a unit taken off calls off its own two. `batch-275-joined`.
