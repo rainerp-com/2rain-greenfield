@@ -87,6 +87,67 @@ test(
           purchase_price_variance: 200,
         });
         assert.equal(await marked(), 0, 'a balance line took a mark');
+        // SHOP-RESULT-1B: the report names that difference as not divided yet.
+        const reader = await w.pool.connect();
+        try {
+          await reader.query('BEGIN');
+          const scope = [w.scope.t, w.scope.e];
+          await reader.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+            scope,
+          );
+          // Whoever may read that list, given the right to read the books too.
+          const {
+            rows: [who],
+          } = await reader.query<
+            Record<'principal' | 'role' | 'kind' | 'company', string>
+          >(
+            `SELECT m.principal_id AS principal,m.role_id AS role,d->>'dimensionId' AS kind,x.company_id AS company
+               FROM platform.active_release_pointers p CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(
+                 p.release_id,'northstar.compiler:projection-family.query-catalog')#>'{ledgerDimensions,kinds}') d
+               JOIN platform.current_policy_permission_grants g ON (g.tenant_id,g.environment_id,g.permission_id)=
+                 (p.tenant_id,p.environment_id,d#>>'{read,permissionId}')
+               JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id,m.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+               CROSS JOIN (SELECT DISTINCT company_id FROM platform.ledger_entries) x
+              WHERE (p.tenant_id,p.environment_id)=($1,$2) AND d ? 'label' AND coalesce(m.legal_entity_id,x.company_id)=x.company_id LIMIT 1`,
+            scope,
+          );
+          assert.ok(who, 'nobody reads the list the bill names');
+          await reader.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+             VALUES ($1,$2,$3,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal') ON CONFLICT DO NOTHING`,
+            [...scope, who.role],
+          );
+          await reader.query(
+            "SELECT set_config('north_star.principal_id',$1,true)",
+            [who.principal],
+          );
+          const {
+            rows: [read],
+          } = await reader.query<{ page: { undivided: unknown } | null }>(
+            `SELECT platform.ledger_result_page($3,p.release_id,p.fence,'northstar.current-policy/'||coalesce(
+                 (SELECT policy_version::text FROM platform.current_policy_epochs e WHERE (e.tenant_id,e.environment_id)=($1,$2)),'0'),
+                 $4,'2099-12-31','2000-01-01',NULL) AS page
+               FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+            [...scope, who.company, who.kind],
+          );
+          assert.deepEqual(
+            read!.page?.undivided,
+            [
+              {
+                origin: 'goods',
+                currency_code: 'CAD',
+                minor_unit: 2,
+                income: '0',
+                expense: '200',
+              },
+            ],
+            'a price difference on goods is not named as undivided',
+          );
+        } finally {
+          await reader.query('ROLLBACK');
+          reader.release();
+        }
         await w.voidIt(T.credit, given);
         const other = await draft(
           await bought('2', '5'),

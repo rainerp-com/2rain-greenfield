@@ -13,6 +13,27 @@ interface Marked {
   readonly dimensions?: readonly ResultMark[];
 }
 
+/** SHOP-RESULT-1B: the kinds the company gave a name, and the list of each. */
+export function namedResultKinds(view: IssuedRequestRuntimeView): readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly entityId: string;
+}[] {
+  const { ledgerDimensions } = view.projections.query.payload as {
+    readonly ledgerDimensions?: {
+      readonly kinds: readonly {
+        dimensionId: string;
+        entityId: string;
+        label?: string;
+      }[];
+    };
+  };
+  return (ledgerDimensions?.kinds ?? []).flatMap(
+    ({ dimensionId, entityId, label }) =>
+      label === undefined ? [] : [{ id: dimensionId, label, entityId }],
+  );
+}
+
 /** Each declared kind by its ID, as the company calls it. */
 export function resultKinds(
   view: IssuedRequestRuntimeView,

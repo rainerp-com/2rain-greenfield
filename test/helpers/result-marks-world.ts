@@ -23,6 +23,7 @@ export async function withResultMarks(
   papers: Papers,
   body: (world: MarksWorld) => Promise<void>,
   plain = false,
+  options?: Parameters<typeof withJobMonths>[5],
 ) {
   await withJobMonths(
     tenantSlug,
@@ -30,6 +31,7 @@ export async function withResultMarks(
     async (world) => body({ ...world, ...(await marks(world)) }),
     undefined,
     applicationFromFixture(markedDesign(papers, plain) as never),
+    options,
   );
 }
 
