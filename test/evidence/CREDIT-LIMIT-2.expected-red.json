@@ -547,7 +547,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "it is closed for a signed-in owner until its own review",
-          "expected": "\\+ undefined"
+          "expected": "the credit limit is open to a signed-in owner"
         }
       ]
     },

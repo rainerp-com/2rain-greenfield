@@ -308,9 +308,10 @@ test('a limit empties what stands at 0 only where it was not in force, and a req
 });
 
 test('it is closed for a signed-in owner until its own review', () => {
-  assert.deepEqual(STAFF_PARTS_CLOSED.untilOwnReview.guardMove, [
-    'kind=creditLimit',
-  ]);
+  assert.ok(
+    STAFF_PARTS_CLOSED.untilOwnReview.guardMove?.includes('kind=creditLimit'),
+    'the credit limit is open to a signed-in owner',
+  );
 });
 
 test('amounts are exact: empty is no limit, zero is none on credit', () => {

@@ -16,6 +16,11 @@
           "file": "test/postgres/sell-home.test.ts",
           "name": "in a check, and in repair: each with its reason",
           "expected": "is not free"
+        },
+        {
+          "file": "test/postgres/sell-home.test.ts",
+          "name": "what the pressing record has by a step is let go, its own booking never",
+          "expected": "One named has it since"
         }
       ]
     },
