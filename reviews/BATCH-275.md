@@ -1,4 +1,47 @@
-Verdict: ACCEPT
+Verdict: REVISE
+b2635504ed64f315f8c25de09f4dd9115d93e6a4
+Fourth read: only the commit `b2635504e`, as money code. Git texts and figures by hand, nothing was run. The earlier reads stand below.
+
+## What I had wrong in the third read
+- **"June freed, then every 28 days: 620.00 more" did not hold.** I read that the review starts at the last ended period. It starts at the period the last kept bill reached into: 11 June. 860.00 is less than July's 930.00, so June was never billed again. This commit cures it.
+- **The July case does make two bills**, 240.00 and 690.00, also on 1 August. The comment in the test is right; my "one bill" and the filed line about that comment are not.
+
+## Blocking
+**B1. With the hire over and really billed too much, the credit is worked out at the wrong period.** `packages/domain/src/billing/arrears.ts:746-759`, used by `unusedTimeOf` (`billing-generate.ts`) and `unused-time-plan.ts`.
+The new loop is left out when `overBilledOf` finds a real over-billing. The review then stays at the first period of the new rhythm, and all that this one period costs less than the bills is offered as "paid and not used". Time after that period is forgotten.
+
+| Case (return written down late, as the tests do) | Costs | Stands | Owed back | Credit drafted |
+|---|---|---|---|---|
+| 90.00 / 330.00 / 840.00; 28 days ahead from 1 June, issued 29 June; then "every 7 days", not ahead; back on 11 June after 10 days | 600.00 | 840.00 | **240.00** | 330.00 - 840.00: **510.00** |
+| 930.00 a month from 11 June, both months ahead and issued; then every 7 days; back on 10 July | 890.00 | 1,550.00 | **660.00** | period to 2 July, 650.00: **900.00** |
+| the same, June credited and freed; then every 28 days | 890.00 | 930.00 | **40.00** | 860.00 - 930.00: **70.00** |
+
+- The check at Issue asks the same review, so it lets the credit through. The next presses of Generate bill the difference again (270.00, 240.00, 30.00), so the sum comes right only if somebody presses once more on a hire that is over. Until then that money is missing, and the customer holds a wrong credit note.
+- It is older than this commit: it came with RHYTHM-CUSTOMER-1, it is not on main, and **I missed it in three reads**. The commit cures the same cause only where nothing is over-billed. The tests miss it because their early returns end inside the first period ("when it is done", or the same number of days).
+- The rule "as soon as the 28-day price is reached" has it right already: its loop (`:722`) goes on to the last period, "only the whole service, once it has ended, can say that something has to be given back".
+
+**Cure:** pass on also when the service has ended (`serviceEnd` not after `asOf`), over-billed or not. When no later period is left: not over-billed, `notDue` as now; over-billed, keep the last period's quote. Its shortage is the true one. A hire that still runs and is over-billed stays as it is.
+**Tests, red first:** the three rows in `billing-rhythm.test.ts`; the first one also in `billing-rhythm-ahead.test.ts`, with the button: 240.00 given back, and then nothing more to bill. One control on the new condition.
+
+## Checked, and right
+1. **No period is passed that should be billed, none billed twice.** A period is passed only when no line of it adds anything. Time is one running total less what stands, so the next period that costs more bills all of the rest. June freed, July 930.00 standing: every 28 days, by the month and once at the end 620.00; through the 15th 140.00 + 480.00; every 7 days 140.00 + 210.00 + 210.00 + 60.00; always 620.00.
+2. **Nothing over-billed and no later period:** `notDue`. Before, Generate refused, or told of money "paid and not used" that later time had used. Right.
+3. **One rhythm only.** The new code is entered only when a period costs less than what stands and adds nothing. Everything that bills, or comes to zero, runs as before, with the same periods and digests: time billed ahead, minimum charge, deposits, prices changed on the way. Under one rhythm the review of an ended hire is at its last period, so its credit is exact. The 28-day rule with "as soon as its price is reached" does not enter it (`!early`).
+4. **Down time.** `laterPeriod` is the old text, word for word in effect. One difference: where nothing is over-billed and no later period is left, the answer is now `notDue` instead of `due` with `waits`; Generate makes nothing of either.
+5. **`periodStart`, days and digest.** It moves with the period, as in the two older loops. The 620.00 line is for 11 to 30 June exactly. The first period that adds is the same at Issue as at the draft, so the digest holds.
+6. **It ends:** each later period starts at or after the end of the one before, and there are finitely many.
+7. **Speed.** The copy and the second calculation are made only for a record whose period costs less than its bills. An ordinary order pays nothing.
+8. **Test and control.** Without the condition the unit test reads -70.00 and is red with the declared words. The control's text stands once. The PostgreSQL case now says exactly 620.00 and 930.00, stricter than before.
+
+## Filed
+- Freed June billed again through the 15th or every 7 days: the amounts are right, but the first line prints "11 to 30 June" beside 140.00, and the later ones print July days for what is June's money.
+
+## Still owed before the pull request
+B1 with its tests, then what the third read lists. The next read is only that change.
+
+---
+# Below: the third read, as it stood
+Verdict then: ACCEPT
 3042aa2e404525e5ce45298f4455132b74343ecc
 Third, short read: only what came after `4ada79e3f`. Git texts only, nothing was run. The second and the first read stand below.
 
