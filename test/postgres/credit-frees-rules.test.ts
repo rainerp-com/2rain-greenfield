@@ -164,7 +164,7 @@ test('days billed again by a changed rule', { timeout: 900_000 }, (t) =>
       },
     );
 
-    await w.ship([rule(UNIT, '1', 'days')], 'instead');
+    await w.ship([rule(UNIT, '1', 'unit_days')], 'instead');
     await price(UNIT, { price: '80' });
     await t.test(
       'the rule moved from the order to its lines: the same days, both ways round',
