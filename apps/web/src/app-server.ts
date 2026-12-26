@@ -64,7 +64,11 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
-import { LOT_EXPIRY_PARAMETER, PICK_LIST_PARAMETER } from './daily-stock.js';
+import {
+  LOT_EXPIRY_PARAMETER,
+  PICK_LIST_PARAMETER,
+  pickChoiceFor,
+} from './daily-stock.js';
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
@@ -110,6 +114,7 @@ import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/
 import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
+  withPickChoice,
   renderCustomizeUnavailable,
   renderStaffActivationSettings,
   renderStockTrackingSettings,
@@ -2151,12 +2156,21 @@ async function handleRequest(
         async (view) => {
           const service = await customize(view);
           return service
-            ? renderCustomizeScreen(
-                service,
-                url.href,
-                submission,
-                SURFACE_STYLESHEET.href,
-                trustedContextForRequestRuntimeView(view),
+            ? withPickChoice(
+                // Its first page alone, and never after a press.
+                submission || url.searchParams.size > 1
+                  ? null
+                  : pickChoiceFor(
+                      (await gateways?.dailyStock?.shown(view as never)) ??
+                        null,
+                    ),
+                await renderCustomizeScreen(
+                  service,
+                  url.href,
+                  submission,
+                  SURFACE_STYLESHEET.href,
+                  trustedContextForRequestRuntimeView(view),
+                ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
         },

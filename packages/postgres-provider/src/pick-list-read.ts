@@ -6,7 +6,7 @@
  * and what is held and free is told only to somebody who may read both. It
  * writes nothing and decides nothing: Take and Hand over check again.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { BOOKING_USAGE_BINDING } from '../../canonical-model/src/booking.js';
@@ -83,6 +83,8 @@ export interface PickRow {
   readonly record: PickRecord;
   /** The place's name; null where the line or unit names none. */
   readonly place: string | null;
+  /** Its ID, of a booked unit. */
+  readonly placeId?: string | null;
   readonly what: string;
   readonly unit: string | null;
   readonly take: string;
@@ -126,7 +128,10 @@ const words = (id: string) => {
 };
 
 /** A field's own words, from any list or record page that shows it. */
-function fieldLabel(view: RequestRuntimeView, fieldId: string): string | null {
+export function fieldLabel(
+  view: RequestRuntimeView,
+  fieldId: string,
+): string | null {
   for (const surface of surfacesOf(view)) {
     const { columns } = (surface.list ?? {}) as { columns?: readonly Row[] };
     const { fields } = (surface.composition ?? {}) as {
@@ -138,7 +143,7 @@ function fieldLabel(view: RequestRuntimeView, fieldId: string): string | null {
   }
   return null;
 }
-function typeLabel(view: RequestRuntimeView, entityId: string): string {
+export function typeLabel(view: RequestRuntimeView, entityId: string): string {
   const queryId = queryOf(entityId);
   const list = surfacesOf(view).find(
     (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,
@@ -147,7 +152,7 @@ function typeLabel(view: RequestRuntimeView, entityId: string): string {
 }
 
 /** The record types that book something, each role with what it books. */
-function slotsOf(view: RequestRuntimeView) {
+export function slotsOf(view: RequestRuntimeView) {
   const slots = new Map<string, Map<string, string>>();
   for (const op of parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -193,7 +198,7 @@ function usageOf(view: RequestRuntimeView, entityId: string) {
 }
 /** Where a unit is kept: as its stock says (`documentStock/v6`, effect
  * `transfer`), else its type's one link to a place. */
-function placeOf(
+export function placeOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   entityId: string,
@@ -266,6 +271,117 @@ const notTheirs = (error: unknown): boolean =>
     error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND');
 
 const least = (a: bigint, b: bigint) => (a < b ? a : b);
+
+/** One line that still takes stock, as its record's own page counts it. */
+export interface NeededLine {
+  readonly line: HoldLine;
+  /** What the next press takes, in the line's own unit. */
+  readonly take: bigint;
+  readonly held: bigint;
+  /** The lines of prepared slips that name it, not confirmed yet. */
+  readonly waiting: readonly string[];
+}
+/**
+ * PICK-LIST-1: the lines of these records that still take stock, for the list
+ * of one record type and for the list of the day. The needs are the Take
+ * step's own (`lineStockPosition`), and so is the most one press takes.
+ */
+export async function neededLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  { operationId, binding }: Bound,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  company: string,
+  hostIds: readonly string[],
+  /** Whether the reader may know what is held. */
+  stock: boolean,
+): Promise<NeededLine[]> {
+  if (!hostIds.length) return [];
+  const storage = new LineStockStorage(target);
+  const host = storage.entity(binding.host.entity);
+  const { takeIn, limitPerSlip } = binding.host;
+  const lines = await readLinesOf(client, target, storage, binding, company, {
+    hostIds,
+  });
+  const lineIds = lines.map(({ id }) => id);
+  const slips = await slipLinesOf(
+    client,
+    target,
+    storage,
+    catalog,
+    operationId,
+    binding,
+    lineStockMachines(catalog, operationId, binding),
+    hostIds,
+    company,
+  );
+  const holds = stock
+    ? await heldForLines(client, target, scope, company, lineIds)
+    : new Map<string, readonly { quantity: string }[]>();
+  const states = takeIn
+    ? new Set(
+        (
+          await client.query<{ id: string }>(
+            `SELECT ${storage.id(host)}::text AS id FROM ${storage.table(host)}
+              WHERE ${storage.company(host)}=$1::uuid AND ${storage.id(host)}=ANY($2::uuid[])
+                AND ${storage.column(host, takeIn.field)}::text=ANY($3::text[])`,
+            [company, hostIds, takeIn.states],
+          )
+        ).rows.map(({ id }) => id),
+      )
+    : new Set(hostIds);
+  const perSlip = new Map<string, string>();
+  if (limitPerSlip && lines.length) {
+    const line = storage.entity(binding.host.lineEntity);
+    const { rows } = await client.query<{ id: string; most: string }>(
+      `SELECT ${storage.id(line)}::text AS id,trim_scale(${storage.column(line, limitPerSlip)})::text AS most
+         FROM ${storage.table(line)} WHERE ${storage.company(line)}=$1::uuid
+          AND ${storage.id(line)}=ANY($2::uuid[]) AND ${storage.column(line, limitPerSlip)} IS NOT NULL`,
+      [company, lineIds],
+    );
+    for (const { id, most } of rows) perSlip.set(id, most);
+  }
+  const position = lineStockPosition(
+    lines.map((l) => ({
+      lineId: l.id,
+      lineNumber: Number(l.number),
+      itemId: l.item,
+      stocked: l.stocked,
+      quantity: l.quantity,
+      // DROP-SHIP-1: goods the supplier delivers are on no shelf.
+      direct: l.direct,
+    })),
+    slips.filter((s) => s.slipState === 'taken'),
+  );
+  const owed = new Map(
+    position.lines.map((p) => [
+      p.lineId,
+      p.status.kind === 'toTake' ? decimalUnits(p.status.quantity) : 0n,
+    ]),
+  );
+  const waiting = Map.groupBy(
+    slips.filter((s) => s.slipState === 'waiting'),
+    (s) => s.hostLineId,
+  );
+  return lines.flatMap((line) => {
+    const most = perSlip.get(line.id);
+    const all = owed.get(line.id) ?? 0n;
+    const take = most === undefined ? all : least(all, decimalUnits(most));
+    if (take <= 0n || !states.has(line.hostId)) return [];
+    return [
+      {
+        line,
+        take,
+        held: (holds.get(line.id) ?? []).reduce(
+          (sum, hold) => sum + decimalUnits(hold.quantity),
+          0n,
+        ),
+        waiting: (waiting.get(line.id) ?? []).map((s) => s.slipLineId),
+      },
+    ];
+  });
+}
 
 export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
   const booked = bookedStockRead(queries).places;
@@ -372,8 +488,109 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
     return found.sort((a, b) => a.label.localeCompare(b.label));
   };
 
+  const placeNamer = (
+    view: RequestRuntimeView,
+    company: string,
+    ns: string,
+  ) => {
+    const names = new Map<string, string>();
+    return async (id: string) => {
+      if (!names.has(id))
+        for (const [key, name] of await readRecordLabels(
+          queries,
+          view,
+          `${ns}:entity.location`,
+          [id],
+          company,
+          true,
+        ))
+          names.set(key, name);
+      return names.get(id)!;
+    };
+  };
+  /** Units that are booked by these records and not yet out. */
+  const unitsOut = async (
+    view: RequestRuntimeView,
+    company: string,
+    target: StorageTargetPayloadV1,
+    entityId: string,
+    records: readonly PickRecord[],
+  ): Promise<{
+    readonly rows: PickRow[];
+    readonly unread: PickList['unread'][number][];
+  }> => {
+    const rows: PickRow[] = [];
+    const unread: PickList['unread'][number][] = [];
+    const storage = new LineStockStorage(target);
+    const placeName = placeNamer(view, company, entityId.split(':')[0]!);
+    const slots = slotsOf(view).get(entityId);
+    const usage = slots && usageOf(view, entityId);
+    if (!usage || !records.length) return { rows, unread };
+    if (!(await mayRead(view, company, [usage.queryId]))) {
+      unread.push({
+        what: 'bookings',
+        denied: true,
+        names: records.map(({ name }) => name),
+      });
+      return { rows, unread };
+    }
+    await inBatches(records, async (record) => {
+      const row = await get(view, company, usage.queryId, record.recordId, {
+        usage: { live: true },
+      }).catch(() => null);
+      const live = BookingOwnerLiveSchema.safeParse(row?.values[usage.field]);
+      if (!live.success) {
+        unread.push({ what: 'bookings', denied: false, names: [record.name] });
+        return;
+      }
+      for (const booking of live.data.bookings) {
+        const unitType = slots.get(booking.slotId);
+        const link = unitType && placeOf(view, target, unitType);
+        if (booking.state === 'inUse' || !unitType || !link) continue;
+        const unitId = booking.resourceId;
+        const name = unitId
+          ? (
+              await readRecordLabels(queries, view, unitType, [unitId], company)
+            ).get(unitId)!
+          : `${words(unitType)}, not chosen yet`;
+        let place: string | null = null;
+        let placeId: string | null = null;
+        if (unitId && name !== UNOPENABLE_RECORD) {
+          const unit = storage.entity(unitType);
+          const { rows: at } = await moduleRead(pool, view, (client) =>
+            client.query<{ place: string | null }>(
+              `SELECT ${storage.relation(unit, link)}::text AS place
+                 FROM ${storage.table(unit)}
+                WHERE ${storage.id(unit)}=$1::uuid AND ${storage.company(unit)}=$2::uuid`,
+              [unitId, company],
+            ),
+          );
+          placeId = at[0]?.place ?? null;
+          if (placeId) place = await placeName(placeId);
+        }
+        rows.push({
+          record,
+          place,
+          placeId,
+          what: name,
+          unit: null,
+          take: '1',
+          here: null,
+          short: null,
+          lots: null,
+          from: booking.agreed.start,
+          held: booking.state === 'hold' ? { until: booking.deadline } : null,
+          unknown: null,
+        });
+      }
+    });
+    return { rows, unread };
+  };
+
   return {
     types,
+    placeNamer,
+    unitsOut,
     async list(
       view: RequestRuntimeView,
       company: string,
@@ -457,20 +674,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
       const everyName = records.map(({ name }) => name);
       const ns = entityId.split(':')[0]!;
       const rows: PickRow[] = [];
-      const placeNames = new Map<string, string>();
-      const placeName = async (id: string) => {
-        if (!placeNames.has(id))
-          for (const [key, name] of await readRecordLabels(
-            queries,
-            view,
-            `${ns}:entity.location`,
-            [id],
-            company,
-            true,
-          ))
-            placeNames.set(key, name);
-        return placeNames.get(id)!;
-      };
+      const placeName = placeNamer(view, company, ns);
 
       // Lines that take stock.
       let stockWithheld = false;
@@ -491,103 +695,21 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           unread.push({ what: 'lines', denied: true, names: everyName });
           continue;
         }
-        const takeIn = binding.host.takeIn;
-        const { lines, slips, holds, states } = await moduleRead(
-          pool,
-          view,
-          async (client) => {
-            const ids = [...of.keys()];
-            const lines = await readLinesOf(
-              client,
-              target,
-              storage,
-              binding,
-              company,
-              { hostIds: ids },
-            );
-            return {
-              lines,
-              slips: await slipLinesOf(
-                client,
-                target,
-                storage,
-                catalog,
-                operationId,
-                binding,
-                lineStockMachines(catalog, operationId, binding),
-                ids,
-                company,
-              ),
-              holds: stock
-                ? await heldForLines(
-                    client,
-                    target,
-                    scope,
-                    company,
-                    lines.map(({ id }) => id),
-                  )
-                : new Map<string, readonly { quantity: string }[]>(),
-              states: takeIn
-                ? new Set(
-                    (
-                      await client.query<{ id: string }>(
-                        `SELECT ${storage.id(host)}::text AS id FROM ${storage.table(host)}
-                          WHERE ${storage.company(host)}=$1::uuid AND ${storage.id(host)}=ANY($2::uuid[])
-                            AND ${storage.column(host, takeIn.field)}::text=ANY($3::text[])`,
-                        [company, ids, takeIn.states],
-                      )
-                    ).rows.map(({ id }) => id),
-                  )
-                : new Set(ids),
-            };
-          },
+        const found = await moduleRead(pool, view, (client) =>
+          neededLines(
+            client,
+            target,
+            catalog,
+            bound,
+            scope,
+            company,
+            [...of.keys()],
+            stock,
+          ),
         );
-        const limits = binding.host.limitPerSlip;
-        const perSlip = new Map<string, string>();
-        if (limits && lines.length) {
-          const line = storage.entity(binding.host.lineEntity);
-          const { rows: found } = await moduleRead(pool, view, (client) =>
-            client.query<{ id: string; most: string }>(
-              `SELECT ${storage.id(line)}::text AS id,trim_scale(${storage.column(line, limits)})::text AS most
-                 FROM ${storage.table(line)} WHERE ${storage.company(line)}=$1::uuid
-                  AND ${storage.id(line)}=ANY($2::uuid[]) AND ${storage.column(line, limits)} IS NOT NULL`,
-              [company, lines.map(({ id }) => id)],
-            ),
-          );
-          for (const { id, most } of found) perSlip.set(id, most);
-        }
-        const position = lineStockPosition(
-          lines.map((l) => ({
-            lineId: l.id,
-            lineNumber: Number(l.number),
-            itemId: l.item,
-            stocked: l.stocked,
-            quantity: l.quantity,
-            // DROP-SHIP-1: goods the supplier delivers are on no shelf.
-            direct: l.direct,
-          })),
-          slips.filter((s) => s.slipState === 'taken'),
-        );
-        const owed = new Map(
-          position.lines.map((p) => [
-            p.lineId,
-            p.status.kind === 'toTake' ? decimalUnits(p.status.quantity) : 0n,
-          ]),
-        );
-        for (const line of lines) {
-          const most = perSlip.get(line.id);
-          const all = owed.get(line.id) ?? 0n;
-          const take =
-            most === undefined ? all : least(all, decimalUnits(most));
-          if (take <= 0n || !states.has(line.hostId)) continue;
+        for (const { line, take, held: kept } of found) {
           wanted.push({ line, take });
-          held.set(
-            line.id,
-            (holds.get(line.id) ?? []).reduce(
-              (sum, hold) => sum + decimalUnits(hold.quantity),
-              0n,
-            ),
-          );
+          held.set(line.id, kept);
         }
       }
       // The list's own order is the turn in which free stock is given out.
@@ -737,78 +859,9 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
         });
       }
 
-      // Units that are booked and not yet out.
-      const slots = slotsOf(view).get(entityId);
-      const usage = slots && usageOf(view, entityId);
-      if (usage && records.length) {
-        if (!(await mayRead(view, company, [usage.queryId])))
-          unread.push({ what: 'bookings', denied: true, names: everyName });
-        else
-          await inBatches(records, async (record) => {
-            const row = await get(
-              view,
-              company,
-              usage.queryId,
-              record.recordId,
-              { usage: { live: true } },
-            ).catch(() => null);
-            const live = BookingOwnerLiveSchema.safeParse(
-              row?.values[usage.field],
-            );
-            if (!live.success) {
-              unread.push({
-                what: 'bookings',
-                denied: false,
-                names: [record.name],
-              });
-              return;
-            }
-            for (const booking of live.data.bookings) {
-              const unitType = slots.get(booking.slotId);
-              const link = unitType && placeOf(view, target, unitType);
-              if (booking.state === 'inUse' || !unitType || !link) continue;
-              const unitId = booking.resourceId;
-              const name = unitId
-                ? (
-                    await readRecordLabels(
-                      queries,
-                      view,
-                      unitType,
-                      [unitId],
-                      company,
-                    )
-                  ).get(unitId)!
-                : `${words(unitType)}, not chosen yet`;
-              let place: string | null = null;
-              if (unitId && name !== UNOPENABLE_RECORD) {
-                const unit = storage.entity(unitType);
-                const { rows: at } = await moduleRead(pool, view, (client) =>
-                  client.query<{ place: string | null }>(
-                    `SELECT ${storage.relation(unit, link)}::text AS place
-                       FROM ${storage.table(unit)}
-                      WHERE ${storage.id(unit)}=$1::uuid AND ${storage.company(unit)}=$2::uuid`,
-                    [unitId, company],
-                  ),
-                );
-                if (at[0]?.place) place = await placeName(at[0].place);
-              }
-              rows.push({
-                record,
-                place,
-                what: name,
-                unit: null,
-                take: '1',
-                here: null,
-                short: null,
-                lots: null,
-                from: booking.agreed.start,
-                held:
-                  booking.state === 'hold' ? { until: booking.deadline } : null,
-                unknown: null,
-              });
-            }
-          });
-      }
+      const units = await unitsOut(view, company, target, entityId, records);
+      rows.push(...units.rows);
+      unread.push(...units.unread);
       return {
         records,
         more: open.length > PICK_RECORDS || hosts.length === LOOKED_AT,
