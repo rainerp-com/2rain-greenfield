@@ -310,7 +310,8 @@ async function dayOfOwnStop<V, R extends FollowResult>(
       entry.operationId === request.operationId &&
       entry.date?.stopOf !== undefined,
   );
-  const { recordId } = request.input as { readonly recordId?: unknown };
+  const recordId = (request.input as { readonly recordId?: unknown } | null)
+    ?.recordId;
   if (!own.length || typeof recordId !== 'string') return;
   for (const { entry, source } of await host.sources(view, own, [
     { entityId: own[0]!.sourceEntityId, recordId },
