@@ -1,6 +1,6 @@
 # STARTER-2: the ready-made company does what the built-in orders do
 
-Status: BUILDING (code final: review round 1 answered, gates green in lane; waits for the reviewer's yes)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/STARTER-2` from `packet/BATCH-276` `cbb12a54e`. Data and one generic reader of it; no migration, permission, role, account, tax rule, change kind or AI exception. Nothing built in is taken out.
 
@@ -58,8 +58,8 @@ Branch `packet/STARTER-2` from `packet/BATCH-276` `cbb12a54e`. Data and one gene
 `starter2-builder-closed`, `starter2-author-only` (permissions), `starter2-change-asks` (signing), `starter2-second-way-holds` (stock), `starter2-credit-not-payment` (money). No older control lost its text (7,900 entries in 642 files).
 
 ## Gates in the lane
-Types, ESLint, Prettier, `regen-shared --check`: clean. Unit, compiler and agent files: all run in parts before the review round, last results green (two files were killed for memory and two compile budgets missed under load; green alone); after it the starter and Customize files, 98/98. Integration 480/480 before the round. PostgreSQL after it: `starter-complete`, `-trades`, `-rights`, `starter-install`, `starter-install-guard`, `customization-boot-and-record-upgrade`, `customization-label-upgrade`, `staff-customize-page`, `owner-clicks-return-credit`, `supplier-credit-design-clicks`, all green; before it also `staff-field-preview`, `move-in-clicks`, `owner-clicks-customize`, `three-in-one-distribution`. Architecture 449 pass, 8 fail: six need a real Docker or a user who is not root; the other two are **red on the base too**: `each derived container-bearing entry point takes the exclusive lease` and `the matrix downgrades only after its last container-bearing suite` (`test/unit/billing-rhythm-forms.test.ts` reaches PostgreSQL). Not run: `check:language-coverage` (needs a full run).
-**For the join:** `starter-complete` takes 803 s here alone; its GitHub estimate of 960 s is a guess, the limit is 1,100 s.
+On the last tree: types, ESLint, Prettier, `check:boundaries`, `check:app-release`, `regen-shared --check` clean; starter and workflow unit and integration files 113/113; five controls red and restored; PostgreSQL files all green: `starter-complete` (1 test), `starter-complete-trades` (1, nine parts), `starter-complete-rights` (2), `starter-install-guard`, `customization-boot-and-record-upgrade`, `own-numbering-automation`, `workflow-consumer`. After round 1, before the three small points: `starter-install`, `customization-label-upgrade`, `staff-customize-page`, `owner-clicks-return-credit`, `supplier-credit-design-clicks`; the starter and Customize unit files 98/98. Before round 1: every unit, compiler and agent file, in parts (two files killed for lack of memory and two compile budgets missed under load, all green alone); integration 480/480; `staff-field-preview`, `move-in-clicks`, `owner-clicks-customize`, `three-in-one-distribution`. Architecture 449 pass, 8 fail: six need a real Docker or a user who is not root; the other two are **red on the base too**: `each derived container-bearing entry point takes the exclusive lease` and `the matrix downgrades only after its last container-bearing suite` (`test/unit/billing-rhythm-forms.test.ts` reaches PostgreSQL). Not run: `check:language-coverage` (needs a full run).
+**For the join:** `starter-complete` takes 803 s here alone and 1,091 to 1,165 s beside other suites; its GitHub estimate of 960 s is a guess and the limit is 1,100 s, so look at it in the first full run.
 
 ## Filed
 1. An edit refused with `LINE_STOCK_HOLD_REFUSED` has no plain sentence (older).
