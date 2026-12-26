@@ -4,7 +4,7 @@
 1. SHOP-RESULT-1B at 4cd59cf47 (migration called 0326 there).
 2. PROOF-3 at fed57069a (tests and records only; its four "wrong" rows stay as they are: batch 276 cures them).
 3. RECORD-FOLLOWS-2 at eade228d1 (0327 there).
-4. RHYTHM-CUSTOMER-1 at 5e62e9bdf (0327 there; the lane only finishes its record and one sentence of the form).
+4. RHYTHM-CUSTOMER-1 at 073dd8026, BUILT (0327 there).
 5. PRICE-DAYS-1: code accepted at 57ba35287; its second session corrects words and runs the gates: join its newest commit once line 3 of its record says "code final" or BUILT (reader 240 there, no migration).
 
 ## Still at work: join when this file says accepted
