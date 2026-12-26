@@ -133,7 +133,7 @@
     },
     {
       "name": "rs1-loss-before-the-collection",
-      "claim": "What was collected was not lost by the customer before that: such a loss would bill the customer for it.",
+      "claim": "What was collected was not lost by the customer before that. The database refuses such a loss anyway; the page says why, and both ways out.",
       "file": "packages/postgres-provider/src/press-steps.ts",
       "original": "  if (collected && Date.parse(at) < Date.parse(collected)) {",
       "replacement": "  if (collected && !at) {",
@@ -144,7 +144,7 @@
         {
           "file": "test/postgres/rent-stops-lost.test.ts",
           "name": "RENT-STOPS-1: lost before it was collected is refused; lost on its way back is charged until the stop",
-          "expected": "strictly equal"
+          "expected": "inconsistentTimeline"
         }
       ]
     }
