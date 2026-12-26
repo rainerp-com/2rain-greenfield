@@ -55,6 +55,24 @@
           "expected": "a credit left the income on the shop it was booked for"
         }
       ]
+    },
+    {
+      "name": "cla-asset-line-refused",
+      "claim": "A credit never lowers a fixed asset's account beside the asset register, which keeps and writes down the full cost.",
+      "file": "db/migrations/0327_credit_line_accounts.sql",
+      "original": "WHERE lines#>>ARRAY[l.value, 'role'] = 'northstar.ledger:role.fixed_asset')",
+      "replacement": "WHERE false)",
+      "test": {
+        "files": ["test/postgres/credit-line-accounts.test.ts"],
+        "namePattern": "a credit lowers the account each of its lines was billed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-line-accounts.test.ts",
+          "name": "a credit lowers the account each of its lines was billed to",
+          "expected": "a credit took a fixed asset off its account"
+        }
+      ]
     }
   ]
 }

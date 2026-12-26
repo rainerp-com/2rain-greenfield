@@ -5,6 +5,7 @@
  * All of it is design data, drafted as the Builder's forms draft it.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
@@ -18,7 +19,11 @@ import { openDocument } from '../../packages/customization/src/linked-document-d
 import { billInitialWith, type creditBench } from './staff-credit-lines.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { BILL, TYPED, TYPED_LINE } from './staff-held-money.js';
-import { planGrant, type planningSession } from './staff-planning-session.js';
+import {
+  ownerHolds,
+  planGrant,
+  type planningSession,
+} from './staff-planning-session.js';
 import { PHASE, PROJECT, projects } from './shares-setup.js';
 import {
   type composeSteps,
@@ -33,6 +38,7 @@ export const OTHER_INCOME = 'northstar.ledger:role.other_income';
 
 export const EXPENSE = 'northstar.ledger:role.expense';
 export const OTHER_EXPENSE = 'northstar.ledger:role.other_expense';
+export const FIXED_ASSET = 'northstar.ledger:role.fixed_asset';
 export const SUPPLIER_BILL = 'custom_supplier_bill';
 export const SUPPLIER_CREDIT = 'custom_supplier_credit';
 
@@ -65,6 +71,7 @@ const sold = choosing(BILL, 'Customer bill', 'CB', 'receivable', [
 ]);
 const bought = choosing(SUPPLIER_BILL, 'Supplier bill', 'SB', 'payable', [
   EXPENSE,
+  FIXED_ASSET,
   OTHER_EXPENSE,
 ]);
 const withTax = (type: string): Step => ({
@@ -185,6 +192,7 @@ export async function lineAccountBench(
   await account('2000', 'northstar.ledger:role.payable', 'Payables');
   await account('6000', EXPENSE, 'Running costs');
   await account('6900', OTHER_EXPENSE, 'Other costs');
+  await account('1500', FIXED_ASSET, 'Machines');
   const issued = async (type: string, party: string, rows: readonly Row[]) => {
     const id = await b.create(
       type,
@@ -260,6 +268,56 @@ export async function lineAccountBench(
           at + 1,
         );
       return id;
+    },
+    /** The asset bought by that bill's line, in the register: the program's own
+     * registration, and the number a person knows it by. */
+    registered: async (bill: string, principal: string) => {
+      await account(
+        '1590',
+        'northstar.ledger:role.accumulated_depreciation',
+        'Written off',
+      );
+      await ownerHolds(
+        pool,
+        { tenantId: f.realm.tenantId, environmentId: f.realm.environmentId },
+        {
+          permissionId: 'northstar.ledger:permission.assets_configure',
+          resourceId: 'northstar.ledger:capability.fixed_assets',
+        },
+      );
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+          [...scope.slice(0, 2), principal],
+        );
+        const { rows } = await client.query<{ made: { cost: string } }>(
+          `WITH code AS (SELECT account_code AS c, account_id AS id FROM platform.ledger_accounts
+                          WHERE (tenant_id,environment_id,company_id)=($1,$2,$3))
+           SELECT platform.fixed_asset_register($3,$4,jsonb_build_object('entityId','example.office:entity.machine',
+               'recordId',gen_random_uuid(),'sourceEntryId',x.entry_id,'sourceLineNumber',l.line_number,'residual','0',
+               'inService',x.accounting_date::text,'lifeMonths',12,'method','straightLine',
+               'accumulatedAccountId',(SELECT id FROM code WHERE c='1590'),'expenseAccountId',(SELECT id FROM code WHERE c='6000'),
+               'disposalAccountId',(SELECT id FROM code WHERE c='6900'))) AS made
+             FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+            WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$5) AND l.role_id=$6`,
+          [...scope, randomUUID(), bill, FIXED_ASSET],
+        );
+        await client.query(
+          `INSERT INTO platform.fixed_asset_numbers(tenant_id,environment_id,company_id,asset_number,asset_id,description,invocation_id)
+           SELECT tenant_id,environment_id,company_id,7,asset_id,'Press',gen_random_uuid() FROM platform.fixed_assets
+            WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)`,
+          scope,
+        );
+        await client.query('COMMIT');
+        return rows[0]!.made.cost;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
     },
     /** Why the review of a supplier's credit is refused. */
     supplierRefused: async (id: string, words: RegExp, what: string) => {

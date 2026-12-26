@@ -98,6 +98,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (tenant_id,environment_id,%I,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',
     names#>>ARRAY['at', credits->>'lineRelationId'], names->>'table', names#>>ARRAY['at', item#>>'{lines,relationId}'])
     INTO taken USING t, e, item_id, company;
+  -- The asset register keeps what a machine cost by itself, whether it is registered
+  -- already or later: its account is never lowered beside it.
+  IF EXISTS (SELECT FROM jsonb_each_text(taken) l WHERE lines#>>ARRAY[l.value, 'role'] = 'northstar.ledger:role.fixed_asset') THEN
+    RAISE EXCEPTION 'openItemPost.creditAssetLine: %', coalesce((SELECT string_agg('#' || n.asset_number, ', ' ORDER BY n.asset_number)
+      FROM platform.fixed_assets a JOIN platform.fixed_asset_numbers n USING (tenant_id, environment_id, company_id, asset_id)
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.source_entry_id) = (t, e, company, entry) AND a.withdrawn_at IS NULL), ''); END IF;
   -- A line of another invoice keeps the credit's own role; the plan refuses it.
   RETURN facts || jsonb_build_object('lines', (SELECT coalesce(jsonb_agg(l || jsonb_build_object('role',
         coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')) ORDER BY n), '[]')

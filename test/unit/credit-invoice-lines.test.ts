@@ -484,6 +484,12 @@ test('CREDIT-LINE-ACCOUNT-1: a refusal about a supplier’s bill speaks of a bil
     said('creditOverLine: CAD 1.00 2.00'),
     /of a bill line is left/u,
   );
+  assert.match(
+    said('creditAssetLine: #7'),
+    /takes back a bill line that was booked as a fixed asset\..* It is asset #7 in the register: withdraw that asset first\. .*void the bill and enter it again/u,
+  );
+  assert.doesNotMatch(said('creditAssetLine: '), /register/u);
+  assert.ok(said('creditAssetLine: #7').length <= 600);
   // A name somebody typed stays as it was typed.
   assert.match(
     said('creditAccountRetired: 6000 Late invoice fees'),

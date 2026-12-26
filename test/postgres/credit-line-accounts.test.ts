@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   lineAccountBench,
   EXPENSE,
+  FIXED_ASSET,
   lineAccountInitial,
   OTHER_EXPENSE,
   OTHER_INCOME,
@@ -311,6 +312,41 @@ test('a credit lowers the account each of its lines was billed to', async () => 
         c.voided(SUPPLIER_BILL, cost.id),
         /takes back lines of this bill|openItem\.(?:notOpen|applied)/u,
         'a credited supplier bill was voided',
+      );
+
+      // ---- a machine of 1,200.00 and a cost of 30.00: the asset register keeps
+      // the machine's cost by itself, so no credit line takes it off its account.
+      const both = await w.supplied(['1200', FIXED_ASSET], ['30', EXPENSE]);
+      const [machine, oil] = both.lines as [string, string];
+      const onAsset = await w.supplierCredit(both, [[machine, '1200']]);
+      await w.supplierRefused(
+        onAsset,
+        /booked as a fixed asset\. A credit would lower that account and not the asset/u,
+        'a credit took a fixed asset off its account',
+      );
+      // The other order: registered after that credit was tried, at what stands.
+      assert.equal(
+        await w.registered(both.id, session.actor.principalId),
+        '120000',
+      );
+      for (const part of [
+        onAsset,
+        await w.supplierCredit(both, [
+          [machine, '200'],
+          [oil, '1'],
+        ]),
+      ])
+        await w.supplierRefused(
+          part,
+          /It is asset #7 in the register: withdraw that asset first\./u,
+          'a credit left the asset register behind its account',
+        );
+      const other30 = await w.supplierCredit(both, [[oil, '30']]);
+      await b.issue(SUPPLIER_CREDIT, other30);
+      assert.deepEqual(await accounts(other30), ['2000 D 3000', '6000 C 3000']);
+      assert.equal(
+        (await accounts(both.id)).find((leg) => leg.startsWith('1500')),
+        '1500 D 120000',
       );
     },
     { drafts: true, initial: lineAccountInitial('plain') },
