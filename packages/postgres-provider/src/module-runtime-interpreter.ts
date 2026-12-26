@@ -16397,6 +16397,7 @@ async function readWorkPlan(
   // The hours done, one call per type, each record in its own company. A
   // record whose time the reader may not see is not answered for.
   const clocked = new Map<string, number>();
+  const running = new Set<string>();
   const timed = new Set<string>();
   const queries = req.view.projections.query.payload as {
     queries?: readonly Record<string, unknown>[];
@@ -16416,21 +16417,30 @@ async function readWorkPlan(
       (w) => w.entityId === body.entityId && w.company !== null,
     );
     if (!asked.length) continue;
+    const these = [
+      req.view.release.releaseId,
+      time.permissionId,
+      body.entityId,
+      asked.map((w) => w.storedId),
+      asked.map((w) => w.company),
+      asked.map(() => true),
+    ];
     const { rows } = await unmemoised(client).query<{
       record: string;
       seconds: string;
     }>(
       `SELECT record::text, seconds::text
          FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])`,
-      [
-        req.view.release.releaseId,
-        time.permissionId,
-        body.entityId,
-        asked.map((w) => w.storedId),
-        asked.map((w) => w.company),
-        asked.map(() => true),
-      ],
+      these,
     );
+    // OPENED-FILLS-1: a clock that still runs has no hours yet, but has begun.
+    const open = await unmemoised(client).query<{ record: string }>(
+      `SELECT record::text
+         FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])
+        WHERE clocks > 0`,
+      these,
+    );
+    for (const row of open.rows) running.add(body.entityId + ' ' + row.record);
     for (const row of rows)
       clocked.set(
         body.entityId + ' ' + row.record,
@@ -16474,6 +16484,7 @@ async function readWorkPlan(
         clocked:
           clocked.get(w.entityId + ' ' + w.storedId) ??
           (timed.has(w.entityId) ? null : 0),
+        running: running.has(w.entityId + ' ' + w.storedId),
         diary: diaryOf(w.entityId),
         inCompany: w.company === ask.company,
       })),

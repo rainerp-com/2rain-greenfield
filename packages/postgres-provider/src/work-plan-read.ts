@@ -38,6 +38,8 @@ export interface WorkRow {
   readonly visible: boolean;
   /** Seconds clocked; null when the reader may not see its time. */
   readonly clocked: number | null;
+  /** Somebody's clock runs on it now. */
+  readonly running?: boolean;
   /** Which diary names the bookings of this kind of work; 0 is the page's. */
   readonly diary: number;
   /** It belongs to the company the diary is read for. No reader is told whose
@@ -317,6 +319,7 @@ export function placeWork(
     resourceId: w.resourceId,
     needed: neededSeconds(w),
     done: w.clocked ?? 0,
+    begun: w.clocked !== 0 || w.running === true,
     after:
       w.afterId === null
         ? null

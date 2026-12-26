@@ -863,3 +863,23 @@ test('the same with 1,400 bookings, three a day on 20 of them: a whole plan in t
     );
   }
 });
+
+test('a “not before” day gone by is marked until a clock starts on the work', async () => {
+  const w = await world();
+  const saw = await station(w, 'Slipped saw', '6');
+  const late = await job(w, {
+    name: 'Slipped',
+    on: saw,
+    hours: '6',
+    more: { [field('job', 'not_before')]: '2020-01-06' },
+  });
+  const marks = async () => line(await plan(w), late).marks;
+  assert.deepEqual(await marks(), ['earliestPassed']);
+  const opened = await w.clockIn(w.ana, JOB, late);
+  try {
+    // It still runs, so it has no hours yet; but somebody has begun.
+    assert.deepEqual(await marks(), []);
+  } finally {
+    await w.clockOut(w.ana, JOB, late, String(opened.entryId), 1);
+  }
+});
