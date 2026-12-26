@@ -352,6 +352,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         'Only another line of the same record can take it. Choose one of its lines, or leave it empty.',
       returnsToEntry: true,
     },
+    'booking.kindEnded': {
+      sentence: (w) =>
+        `Nothing more is asked for by kind here: your company has switched it off. Book the ${w.role} by its name. Nothing was held.`,
+      returnsToEntry: true,
+    },
     'booking.kindNeedsLines': {
       sentence: (w) =>
         `This ${w.owner} takes one ${w.role} only, because it has no lines. Ask for one here, or ask on the lines of a record, one line for each.`,

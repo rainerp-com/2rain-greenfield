@@ -320,6 +320,9 @@ const classCommand = commitment.extend({
   /** On `chooseUnit` only: the day from which a member counts, one of its own
    * date fields. Not arrived before that day; one without a day is here. */
   countsFrom: id.optional(),
+  /** On `chooseUnit` only: the company no longer asks by kind here. What was
+   * asked for keeps its rules, is counted and can be picked; nothing new. */
+  ended: z.literal(true).optional(),
   /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
    * has one of these values. The class record's own status stays
    * `resourceBlocks`. */

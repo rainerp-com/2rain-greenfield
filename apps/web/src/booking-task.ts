@@ -151,25 +151,14 @@ export function slotBinding(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const of = (verb: string) =>
-    catalog.filter((op) => {
-      const b = (op as { booking?: Record<string, unknown> }).booking;
-      return (
-        op.lifecycle === 'active' &&
-        b?.bindingVersion === 'booking.commitment/v1' &&
-        b.slotId === slotId &&
-        b.operation === verb
-      );
-    });
-  // KIND-COUNT-1: where nothing more is asked for by kind, what was asked for
-  // is still shown and picked; its Confirm says the same as the Hold did.
-  const asked = (op: (typeof catalog)[number]) =>
-    followsRole(view.projections.operation.payload, { slotId, kind: 'class' })
-      ? [op]
-      : [];
-  for (const op of [...of('hold'), ...of('confirm').flatMap(asked)]) {
+  for (const op of catalog) {
     const b = (op as { booking?: Record<string, unknown> }).booking;
-    if (b) {
+    if (
+      op.lifecycle === 'active' &&
+      b?.bindingVersion === 'booking.commitment/v1' &&
+      b.slotId === slotId &&
+      b.operation === 'hold'
+    ) {
       // One operation of the booked type carries its block, whichever it is.
       const blockFieldId = catalog
         .filter((one) => one.lifecycle === 'active')
@@ -192,7 +181,7 @@ export function slotBinding(
         ownerEntity: String(b.ownerEntity),
         resourceEntity: String(b.resourceEntity),
         resourceReadPermission: String(b.resourceReadPermission),
-        roleLabel: (op.label ?? '').replace(/^(?:Hold|Confirm)\s+/u, ''),
+        roleLabel: (op.label ?? '').replace(/^Hold\s+/u, ''),
         ...(blockFieldId ? { blockFieldId } : {}),
         ...(catalog.some((one) => {
           const pick = (one as { booking?: Record<string, unknown> }).booking;

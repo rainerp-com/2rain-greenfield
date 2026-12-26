@@ -113,9 +113,9 @@
     {
       "name": "booking-blocked-class-witness",
       "claim": "Every class witness, including the speculative pick, uses eligible members.",
-      "file": "db/migrations/0345_kind_count.sql",
-      "original": "AND NOT (m.unit_key=ANY(blocked_units)) ORDER BY m.unit_key);",
-      "replacement": " ORDER BY m.unit_key);",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "AND NOT (m.unit_key=ANY(blocked_units));",
+      "replacement": ";",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^class admission and auto-pick exclude blocked members$"

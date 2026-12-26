@@ -297,6 +297,7 @@
     "authoredLanguage:$.operations[].booking.$presence",
     "authoredLanguage:$.operations[].booking.bindingVersion",
     "authoredLanguage:$.operations[].booking.countsFrom.$presence",
+    "authoredLanguage:$.operations[].booking.ended.$presence",
     "authoredLanguage:$.operations[].booking.fulfilmentMode",
     "authoredLanguage:$.operations[].booking.kind",
     "authoredLanguage:$.operations[].booking.names.$presence",

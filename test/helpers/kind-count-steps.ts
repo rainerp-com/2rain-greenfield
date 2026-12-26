@@ -25,6 +25,7 @@ import {
   OPEN_STEPS,
   PUMP,
   SLOT,
+  UNIT,
   UNIT_STEPS,
 } from './several-units-steps.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
@@ -144,6 +145,37 @@ export const KIND_STEPS = (short: 'stop' | 'warn'): readonly Step[] => [
   askByKind(short),
 ];
 
+/** A line takes only a machine of its own shop. */
+export const SHOPS: readonly Step[] = [
+  {
+    name: 'Machines and lines have a shop',
+    draft: () =>
+      set(
+        [PUMP, UNIT].map((type) => ({
+          kind: 'addField',
+          entity: entity(type),
+          field: { label: 'Shop', type: 'text' },
+        })),
+      ),
+  },
+  {
+    name: 'What a line books is of its own shop',
+    draft: (authored) =>
+      draftResourceEligibility(bookingRuleTargets(authored as never), {
+        kind: 'declareResourceEligibility',
+        eligibility: {
+          action: 'declare',
+          holdOperationId: `${N}operation.${UNIT}_pump_hold`,
+          condition: {
+            source: 'candidate',
+            required: true,
+            workFields: [field(`${UNIT}_shop`)],
+            fieldId: field(`${PUMP}_shop`),
+          },
+        },
+      }),
+  },
+];
 /** The same on an order without stages, with a price, a sum of its lines and
  * a hand-over that can be put right. */
 export const PRICED_KIND_STEPS: readonly Step[] = [

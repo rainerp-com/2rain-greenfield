@@ -27,18 +27,24 @@ export async function severalUnits(
   since?: string,
   /** Another set of pumps beside the first, in the same books. */
   code = '',
+  /** Each piece has the number of its pump, P-1 and so on. */
+  numbered = false,
 ) {
   if (!code) await w.books();
   const item = await w.create('item', {
     sku: `PUMP${code}`,
     name: `Pump${code}`,
     base_unit: 'EA',
+    ...(numbered && { tracking: `${N}option.item_tracking_unit` }),
   });
   const place = (code: string, name: string) =>
     w.create('location', { code, name, type: `${N}option.warehouse` });
   const depot = await place(`DEPOT${code}`, `Depot${code}`);
   const out = await place(`OUT${code}`, `With customers${code}`);
-  await openingStock(w.world, item, depot, stocked, since);
+  if (numbered)
+    for (let k = 1; k <= Number(stocked); k += 1)
+      await openingStock(w.world, item, depot, '1', since, `P-${String(k)}`);
+  else await openingStock(w.world, item, depot, stocked, since);
   const pump = (name: string) =>
     w.create(PUMP, { name }, { stock_item: item, kept_at: depot, out_at: out });
   const pumps = [await pump('P-1'), await pump('P-2'), await pump('P-3')];

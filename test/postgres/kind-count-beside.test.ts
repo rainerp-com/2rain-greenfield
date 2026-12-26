@@ -154,5 +154,49 @@ test('a pick beside the others at the desk', { timeout: 900_000 }, (t) =>
         assert.equal(await y.free(hour(3), hour(4)), 0);
       },
     );
+
+    await t.test(
+      'two asked for, two bills of 270.00, nothing twice',
+      async () => {
+        const y = await yard('-M');
+        const [from, to] = ['2027-06-01T09:00', '2027-06-04T09:00'];
+        await w.clock('2027-05-31T09:00');
+        const one = await y.lineOf('Elm', from, to);
+        const two = await one.order.unit(from, to);
+        const three = await one.order.unit(from, to);
+        await w.publish(UNIT, one.unit.line, RULE, {
+          day: '90',
+          week: '630',
+          fourWeek: '2520',
+        });
+        assert.equal(await one.asks.hold('2', from, to), 'succeeded');
+        assert.equal(await one.asks.confirm(), 'succeeded');
+        const only = y.asks(three.line);
+        assert.equal(await only.hold('1', from, to), 'succeeded');
+        assert.equal(await only.confirm(), 'succeeded');
+        assert.match(await one.unit.page(), /A price shown here is for one/u);
+        assert.equal(await one.asks.choose(y.pumps[0]!), 'succeeded');
+        assert.equal(await one.asks.choose(y.pumps[1]!, two.line), 'succeeded');
+        const lines = [one.unit.line, two.line, three.line];
+        const billed = async () => {
+          const cents = [];
+          for (const line of lines)
+            cents.push((await w.charges(line, INVOICE)).map((c) => c.cents));
+          return cents;
+        };
+        await w.clock(from);
+        for (const line of lines.slice(0, 2)) await y.handOver(line, 'start');
+        assert.equal(await y.pieces(), '1/2');
+        await w.clock(to);
+        for (const line of lines.slice(0, 2)) await y.handOver(line, 'return');
+        assert.equal(await y.pieces(), '3/0');
+        assert.match(await y.preview(one.order.id), /Total CAD 540\.00/u);
+        for (const press of ['once', 'again']) {
+          const said = await w.generate(ORDER, one.order.id);
+          if (press === 'once') assert.equal(said, 'succeeded');
+          assert.deepEqual(await billed(), [['27000'], ['27000'], []], press);
+        }
+      },
+    );
   }),
 );

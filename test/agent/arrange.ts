@@ -65,6 +65,7 @@ export async function openingStock(
   location: string,
   quantity: string,
   effectiveAt = now(),
+  trackingNumber?: string,
 ): Promise<void> {
   const id = randomUUID();
   const document = await world.create(
@@ -92,6 +93,7 @@ export async function openingStock(
       line_number: '1',
       quantity,
       unit_id: 'EA',
+      ...(trackingNumber && { tracking_number: trackingNumber }),
     },
     { transaction: document.recordId },
   );
@@ -179,14 +181,15 @@ export async function salesOrder(
   };
 }
 
-/** Reserve and ship one order line in full from one location. */
-export async function ship(
+/** Reserve one order line in full at one location. */
+export async function reserve(
   world: AgentWorld,
   order: Arranged,
   item: string,
   quantity: string,
   location: string,
-): Promise<void> {
+  trackingNumber?: string,
+): Promise<string> {
   const reservation = await world.create(
     'reservation',
     {
@@ -197,17 +200,32 @@ export async function ship(
       reason: 'Arranged',
       state: `${NS}:option.reservation_state_draft`,
       unit_id: 'EA',
+      ...(trackingNumber && { tracking_number: trackingNumber }),
     },
     { order_line: order.lines[0]! },
   );
   await succeed(world, 'reservation_reserve', reservation);
+  return reservation.recordId;
+}
+
+/** Reserve and ship one order line in full from one location. */
+export async function ship(
+  world: AgentWorld,
+  order: Arranged,
+  item: string,
+  quantity: string,
+  location: string,
+  /** The number that is kept and shipped. */
+  trackingNumber?: string,
+): Promise<void> {
   await shipReserved(
     world,
     order,
-    reservation.recordId,
+    await reserve(world, order, item, quantity, location, trackingNumber),
     item,
     quantity,
     location,
+    trackingNumber,
   );
 }
 
@@ -219,6 +237,7 @@ export async function shipReserved(
   item: string,
   quantity: string,
   location: string,
+  trackingNumber?: string,
 ): Promise<void> {
   const shipment = await world.create(
     'shipment',
@@ -245,6 +264,7 @@ export async function shipReserved(
       quantity,
       unit_id: 'EA',
       reversal_of_movement_id: null,
+      ...(trackingNumber && { tracking_number: trackingNumber }),
     },
     {
       shipment: shipment.recordId,

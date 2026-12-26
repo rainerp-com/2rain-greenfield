@@ -132,11 +132,10 @@ const chooseOf = (source: unknown, slotId: string) =>
       op.operationId === slotKindIds(slotId).operations.chooseUnit,
   );
 /** Whether something new can be asked for by kind in this role. */
-const asks = (source: unknown, slotId: string) =>
-  rows(source, 'operations').some(
-    (op) =>
-      active(op) && op.operationId === slotKindIds(slotId).operations.hold,
-  );
+const asks = (source: unknown, slotId: string) => {
+  const pick = chooseOf(source, slotId);
+  return pick !== undefined && bookingOf(pick)!.ended === undefined;
+};
 /** Every pick, of any role, from the kinds of one record type. */
 const choosersOf = (source: unknown, kindEntity: unknown) =>
   rows(source, 'operations').filter(
@@ -491,25 +490,36 @@ export function applySlotKind(
 }
 
 /** Nothing new is asked for and nothing joins the kind. What was asked for is
- * still picked, changed or cancelled, and counted as before. */
+ * still picked, changed or cancelled, and counted as before; its Hold stays,
+ * without a button, because its stages, giving back and dates hang on it. */
 function stopAsking(
   authored: Row,
   slotId: string,
   page: Row | undefined,
 ): Problem | null {
   const { operations } = slotKindIds(slotId);
-  const gone = [operations.hold, operations.addMember];
+  const pick = bookingOf(chooseOf(authored, slotId)!)!;
+  pick.ended = true;
   for (const op of rows(authored, 'operations'))
-    if (gone.includes(String(op.operationId))) op.lifecycle = 'retired';
-  const kind = bookingOf(chooseOf(authored, slotId)!)!.resourceEntity;
-  const tasks = gone.map(taskOf);
-  for (const at of [page, ownerPage(authored, String(kind))]) {
-    const composition = at?.composition as Row | undefined;
-    if (composition)
-      composition.actions = actionsOf(at).filter(
-        (a) => !tasks.includes(String(a.actionId)),
-      );
-  }
+    if (op.operationId === operations.addMember) op.lifecycle = 'retired';
+  const kindPage = ownerPage(authored, String(pick.resourceEntity))
+    ?.composition as Row | undefined;
+  if (kindPage)
+    kindPage.actions = rows(kindPage, 'actions').filter(
+      (a) => a.actionId !== taskOf(operations.addMember),
+    );
+  const ask = actionsOf(page).find(
+    (a) => a.actionId === taskOf(operations.hold),
+  );
+  // Never both: the button is not offered any more.
+  if (ask)
+    ask.conditions = [
+      ...rows(ask, 'conditions'),
+      ...rows(ask, 'conditions').map((c) => ({
+        ...structuredClone(c),
+        operator: 'notEquals',
+      })),
+    ];
   return null;
 }
 

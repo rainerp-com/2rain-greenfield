@@ -1,0 +1,304 @@
+// postgres-suite: postgres-655 (estimate 300 s)
+/**
+ * KIND-COUNT-1, the figures of the code review. A shortage stays in its shop
+ * and in its days: it never refuses a booking elsewhere, and never pays for a
+ * new one. Things with a number are kept like things without; and a sale takes
+ * its turn with every booking of the kind, the very first one too.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { reserve, salesOrder, ship } from '../agent/arrange.js';
+import { outcome } from '../helpers/billing-drafts-world.js';
+import { KIND_STEPS, SHOPS } from '../helpers/kind-count-steps.js';
+import {
+  askPage,
+  atOnce,
+  customerOf,
+  kindYard,
+} from '../helpers/kind-count-world.js';
+import {
+  withProofWorld,
+  type Json,
+  type ProofWorld,
+} from '../helpers/proof-world.js';
+import { KIND, PUMP, SLOT } from '../helpers/several-units.js';
+
+const june = (day: number) => `2027-06-${String(day).padStart(2, '0')}T09:00`;
+const july = (day: number) => `2027-07-${String(day).padStart(2, '0')}T09:00`;
+const TAKEN = /booking\.classCapacityTaken/u;
+const NOT_WITHOUT = /asks for things of this kind without saying which ones/u;
+
+/** A sale of some of the yard's machines, reserved and shipped. */
+async function seller(w: ProofWorld, y: Awaited<ReturnType<typeof kindYard>>) {
+  const buyer = await customerOf(w, 'Buyer');
+  return async (quantity: string, number?: string) => {
+    const order = await salesOrder(w.world, buyer, [
+      { item: y.item, quantity, price: '25.00' },
+    ]);
+    return outcome(
+      ship(w.world, order, y.item, quantity, y.depot, number).then(() => ({
+        outcome: 'succeeded',
+      })),
+    );
+  };
+}
+
+test('stopped', { timeout: 900_000 }, (t) =>
+  withProofWorld(
+    'kind-count-apart',
+    [...KIND_STEPS('stop'), ...SHOPS],
+    async (w) => {
+      await w.clock('2027-06-01T09:00');
+      /** Machines that all stand in one shop. */
+      const oneShop = async (
+        code: string,
+        more: Parameters<typeof kindYard>[2] = {},
+      ) => {
+        const y = await kindYard(w, code, more);
+        for (const pump of y.pumps) await w.edit(PUMP, pump, { shop: 'North' });
+        const asker = await y.lineOf('Asker', undefined, undefined, 'North');
+        return {
+          ...y,
+          free: (from?: string, to?: string) =>
+            y.free(from, to, undefined, asker.unit.line),
+          lineOf: (name: string, from?: string, to?: string) =>
+            y.lineOf(name, from, to, 'North'),
+        };
+      };
+
+      await t.test('one missing in North stops nobody in South', async () => {
+        const y = await kindYard(w, '-S', { stocked: '10' });
+        const south: string[] = [];
+        for (const [k, pump] of y.pumps.entries())
+          await w.edit(PUMP, pump, { shop: k < 2 ? 'North' : 'South' });
+        for (let k = 4; k <= 10; k += 1) {
+          const pump = await y.pump(`P-${String(k)}`);
+          await w.edit(PUMP, pump, { shop: 'South' });
+          assert.equal(await y.belongs('add', y.kind, pump), 'succeeded');
+          south.push(pump);
+        }
+        const alder = await y.lineOf('Alder', june(8), june(14), 'South');
+        const birk = await y.lineOf('Birk', june(9), june(12), 'North');
+        assert.equal(
+          await alder.asks.hold('5', june(8), june(14)),
+          'succeeded',
+        );
+        assert.equal(await birk.asks.hold('2', june(9), june(12)), 'succeeded');
+        assert.equal(await alder.asks.confirm(), 'succeeded');
+        await w.move(PUMP, y.pumps[0]!, 'report_lost');
+        assert.deepEqual(
+          (await y.short(y.kind))?.lines.map((one) => [
+            one.by.recordId,
+            one.missing,
+          ]),
+          [[birk.unit.line, 1]],
+        );
+        // The page says three in South, and three can be booked.
+        const cedar = await y.lineOf('Cedar', june(9), june(12), 'South');
+        assert.match(
+          await askPage(w, cedar.unit.line, y.kind, '3', june(9), june(12)),
+          /3 of Small-S are free for these hours\./u,
+        );
+        await cedar.unit.hold(south[0]!);
+        await cedar.unit.confirm();
+        assert.equal(
+          await cedar.asks.hold('2', june(9), june(12)),
+          'succeeded',
+        );
+        assert.equal(await cedar.asks.confirm(), 'succeeded');
+        const dune = await y.lineOf('Dune', june(9), june(12), 'South');
+        assert.match(await dune.asks.hold('1', june(9), june(12)), TAKEN);
+        assert.equal(await alder.asks.choose(south[1]!), 'succeeded');
+        await w.clock(june(9));
+        await y.handOver(cedar.unit.line, 'start');
+        assert.equal((await y.live(cedar.unit.line, SLOT))?.state, 'inUse');
+        await w.clock(june(1));
+      });
+
+      await t.test(
+        'one missing in June does not pay for one in July',
+        async () => {
+          for (const how of ['by kind', 'by name']) {
+            const y = await oneShop(how === 'by kind' ? '-K' : '-N');
+            const birk = await y.lineOf('Birk', june(10), june(12));
+            const cedar = await y.lineOf('Cedar', june(10), june(12));
+            const dune = await y.lineOf('Dune', july(1), july(3));
+            assert.equal(
+              await birk.asks.hold('2', june(10), june(12)),
+              'succeeded',
+            );
+            if (how === 'by kind')
+              assert.equal(
+                await cedar.asks.hold('1', june(10), june(12)),
+                'succeeded',
+              );
+            else await cedar.unit.hold(y.pumps[0]!);
+            assert.equal(
+              await dune.asks.hold('2', july(1), july(3)),
+              'succeeded',
+            );
+            await w.move(PUMP, y.pumps[2]!, 'report_lost');
+            assert.equal(await y.free(july(1), july(3)), 0);
+            const move = (from: string, to: string) =>
+              how === 'by kind'
+                ? cedar.asks.dates(from, to)
+                : y.moveNamed(cedar.unit.line, from, to);
+            assert.match(await move(july(1), july(3)), TAKEN, how);
+            // Longer over days that are free, although it is short already;
+            // and to days on which one is left.
+            assert.equal(await move(june(10), june(20)), 'succeeded', how);
+            assert.equal(await move(july(5), july(7)), 'succeeded', how);
+            assert.equal(await y.short(y.kind), null, how);
+          }
+        },
+      );
+
+      for (const numbered of [false, true])
+        await t.test(
+          `${numbered ? 'with' : 'without'} a number: nothing leaves from under it`,
+          async () => {
+            const y = await oneShop(numbered ? '-W' : '-O', { numbered });
+            const birk = await y.lineOf('Birk');
+            assert.equal(await birk.asks.hold('3'), 'succeeded');
+            assert.equal(await birk.asks.confirm(), 'succeeded');
+            const which = numbered ? 'P-2' : undefined;
+            const sell = await seller(w, y);
+            const tries = {
+              sale: () => sell('1', which),
+              'moved away': () => y.slip('1', which),
+              'written off': () => y.slip('1', which, true),
+            };
+            for (const [what, run] of Object.entries(tries))
+              assert.match(await run(), NOT_WITHOUT, what);
+            assert.equal(await y.pieces(), '3/0');
+            assert.equal(await y.short(y.kind), null);
+            assert.equal(await birk.asks.count('1'), 'succeeded');
+            for (const [what, run] of Object.entries(tries).slice(0, 2)) {
+              assert.equal(await run(), 'succeeded', what);
+              if (numbered) break;
+            }
+            assert.equal(await y.free(), numbered ? 1 : 0);
+            assert.equal(await y.short(y.kind), null);
+          },
+        );
+
+      await t.test(
+        'one from its reservation and one that is free, on one slip',
+        async () => {
+          const y = await oneShop('-R');
+          const birk = await y.lineOf('Birk');
+          const order = await salesOrder(
+            w.world,
+            await customerOf(w, 'Buyer'),
+            [{ item: y.item, quantity: '1', price: '25.00' }],
+          );
+          const held = await reserve(w.world, order, y.item, '1', y.depot);
+          assert.equal(await birk.asks.hold('2'), 'succeeded');
+          // No page of today makes such a slip, so its rows are written here.
+          const slip = async (pieces: number) => {
+            const db = await w.pool.connect();
+            try {
+              await db.query('BEGIN');
+              const { rows } = await db.query<{ plan: Json; id: string }>(
+                `SELECT north_star_internal.booked_stock_plan(tenant_id,environment_id,release_id) AS plan FROM platform.active_release_pointers`,
+              );
+              const plan = rows[0]!.plan as {
+                reservation: Record<string, string>;
+                facts: Record<string, Record<string, string>>;
+              };
+              const { kept, left, of } = plan.reservation;
+              const [[fact, cols] = ['', {} as Record<string, string>]] =
+                Object.entries(plan.facts);
+              await db.query(
+                `UPDATE north_star_module."${kept!}" SET "${left!}"=0 WHERE "${of!}"=$1`,
+                [held],
+              );
+              const names = await db.query<{ names: string }>(
+                `SELECT string_agg(quote_ident(column_name),',') AS names FROM information_schema.columns
+                  WHERE table_schema='north_star_module' AND table_name=$1 AND is_generated='NEVER'`,
+                [fact],
+              );
+              const made = await db.query(
+                `INSERT INTO north_star_module."${fact}" (${names.rows[0]!.names}) SELECT ${names.rows[0]!.names} FROM
+                   (SELECT (jsonb_populate_record(m,$3::jsonb)).* FROM north_star_module."${fact}" m
+                     WHERE m."${cols.itemId!}"=$1 AND m."${cols.locationId!}"=$2 LIMIT 1) made`,
+                [
+                  y.item,
+                  y.depot,
+                  JSON.stringify({
+                    record_id: randomUUID(),
+                    [cols.quantityDelta!]: -pieces,
+                    [cols.sourceId!]: randomUUID(),
+                    [cols.sourceLine!]: randomUUID(),
+                  }),
+                ],
+              );
+              assert.equal(made.rowCount, 1);
+              await db.query('SET CONSTRAINTS ALL IMMEDIATE');
+              return 'succeeded';
+            } catch (error) {
+              return (error as Error).message;
+            } finally {
+              await db.query('ROLLBACK');
+              db.release();
+            }
+          };
+          assert.equal(await slip(1), 'succeeded');
+          assert.equal(await slip(2), 'stock.askedByKind');
+        },
+      );
+
+      await t.test('a sale beside the very first request', async () => {
+        const y = await oneShop('-F');
+        const birk = await y.lineOf('Birk');
+        const said = await atOnce(w, y.kind, [
+          () => birk.asks.hold('3'),
+          () => y.slip('1'),
+        ]);
+        assert.deepEqual(
+          said.map((one) => one === 'succeeded').sort(),
+          [false, true],
+          said.join('\n'),
+        );
+        // Whoever waits reads the result, or is told to try again: never both.
+        assert.match(
+          said.join(),
+          /classCapacityTaken|without saying which|Try again/u,
+        );
+        assert.equal(await y.short(y.kind), null);
+      });
+
+      await t.test('two items of one kind sold at once', async () => {
+        const [x, y] = [await oneShop('-X'), await oneShop('-Y')];
+        const either = await w.create(KIND, { name: 'Either' });
+        for (const [yard, pump] of [
+          [x, x.pumps[0]!],
+          [y, y.pumps[0]!],
+        ] as const) {
+          assert.equal(
+            await yard.belongs('remove', yard.kind, pump),
+            'succeeded',
+          );
+          assert.equal(await yard.belongs('add', either, pump), 'succeeded');
+        }
+        const birk = await x.lineOf('Birk');
+        assert.equal(
+          await birk.asks.hold('1', undefined, undefined, either),
+          'succeeded',
+        );
+        const said = await atOnce(w, either, [
+          () => x.slip('3'),
+          () => y.slip('3'),
+        ]);
+        assert.deepEqual(
+          said.map((one) => one === 'succeeded').sort(),
+          [false, true],
+          said.join('\n'),
+        );
+        assert.match(said.join(), /without saying which|Try again/u);
+      });
+    },
+  ),
+);

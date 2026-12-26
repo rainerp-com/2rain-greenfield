@@ -20,7 +20,7 @@ export interface KindShortPanel {
   readonly lines: readonly KindShortLine[];
   /** How many are missing for bookings this person may not see. */
   readonly hidden: number;
-  /** Kinds with too many bookings to work it out. */
+  /** Kinds with too many bookings to check every one: more may be missing. */
   readonly unsure: number;
   /** Kinds of which this person may not see how many are free. */
   readonly closed: number;
@@ -58,7 +58,7 @@ export function kindShortRest(
       : []),
     ...(unsure
       ? [
-          'There are too many bookings to work out which ones are short. Look at the days one by one.',
+          'There are too many different bookings to check every one of them: more may be missing than is said here. Look at the days one by one.',
         ]
       : []),
     ...(closed

@@ -6,8 +6,8 @@
       "name": "kc1-more-than-there-is",
       "claim": "More of a kind are never booked than there are, by name or by kind, where the company wants to be stopped.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "      RAISE EXCEPTION 'booking.classCapacityTaken'; END IF;\n    SELECT * INTO s",
-      "replacement": "      CONTINUE; END IF;\n    SELECT * INTO s",
+      "original": "      IF s.worse THEN RAISE EXCEPTION 'booking.classCapacityTaken'; END IF;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/kind-count-doors.test.ts"]
       },
@@ -65,10 +65,10 @@
     },
     {
       "name": "kc1-pick-refused-by-order",
-      "claim": "The totals before and after are compared, so a pick at the hand-over goes through whoever asked last.",
+      "claim": "What is missing is compared with what was missing, so a pick at the hand-over goes through whoever asked last.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "      IF s.deficiency<=(SELECT coalesce(sum(v::integer),0) FROM jsonb_each_text(prior_answers->c::text) x(k,v)) OR (kind",
-      "replacement": "      IF (kind",
+      "original": "worse:=(p.sure AND b.sure AND p.missing>b.missing)",
+      "replacement": "worse:=(p.sure AND b.sure AND p.missing>0)",
       "test": {
         "files": ["test/postgres/kind-count-sums.test.ts"]
       },
@@ -77,6 +77,74 @@
           "file": "test/postgres/kind-count-sums.test.ts",
           "name": "two of three are down: the hand-over goes through in either order",
           "expected": "classCapacityTaken"
+        }
+      ]
+    },
+    {
+      "name": "kc1-shortage-of-another-shop",
+      "claim": "What is missing in one shop is not missing in another: requests hang together only where one thing could serve both.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "string_agg(CASE WHEN x.v && y.v THEN 'y' ELSE 'n' END,'' ORDER BY y.nr)",
+      "replacement": "string_agg('y','' ORDER BY y.nr)",
+      "test": {
+        "files": ["test/postgres/kind-count-corners.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "one missing in North, and eight in South",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-days-pay-for-each-other",
+      "claim": "A shortage that ends never pays for one that begins on other days.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "  SELECT EXISTS (SELECT FROM sums GROUP BY mask,at",
+      "replacement": "  SELECT false AND EXISTS (SELECT FROM sums GROUP BY mask,at",
+      "test": {
+        "files": ["test/postgres/kind-count-corners.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "two months do not pay for each other",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-number-sold-from-under",
+      "claim": "A thing with a number that leaves was there before it left, so its sale asks like any other.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "h0.own && h0.still OR (h0.numbered",
+      "replacement": "(h0.numbered",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "with a number: nothing leaves from under it",
+          "expected": "PLACEHOLDER"
+        }
+      ]
+    },
+    {
+      "name": "kc1-first-request-overtaken",
+      "claim": "A sale takes its turn with every booking of the kind, the very first one too, and with other sales.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "  IF cardinality(asked)>0 THEN BEGIN",
+      "replacement": "  IF false THEN BEGIN",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a sale beside the very first request",
+          "expected": "PLACEHOLDER"
         }
       ]
     },
@@ -101,7 +169,7 @@
       "name": "kc1-stock-sold-from-under",
       "claim": "Stock does not leave from under what is asked for by kind.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "    PERFORM north_star_internal.booking_kind_stock_keep(t,e,r,c,item,place,-(moved->>(cols->>'quantityDelta'))::numeric); END IF;",
+      "original": "    PERFORM north_star_internal.booking_kind_stock_keep(t,e,r,c,item,place,beyond.pieces,beyond.numbers); END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
         "files": ["test/postgres/kind-count-sums.test.ts"]
@@ -118,8 +186,8 @@
       "name": "kc1-stock-promised-from-under",
       "claim": "Stock that is asked for by kind is not promised to an order.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "    IF NOT s.turned THEN PERFORM north_star_internal.booking_kind_stock_keep(t,e,r,made.c,made.item,made.place,made.pieces); END IF;\n",
-      "replacement": "",
+      "original": "    IF NOT s.turned THEN PERFORM north_star_internal.booking_kind_stock_keep(",
+      "replacement": "    IF false THEN PERFORM north_star_internal.booking_kind_stock_keep(",
       "test": {
         "files": ["test/postgres/kind-count-sums.test.ts"]
       },
@@ -135,8 +203,8 @@
       "name": "kc1-machine-without-a-piece",
       "claim": "A thing that has no piece in stock is not free.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "ORDER BY named DESC,stopped,record_id) AS nth FROM things x WHERE lies IS NULL)",
-      "replacement": "ORDER BY named DESC,stopped,record_id) AS nth FROM things x WHERE false)",
+      "original": "SELECT key FROM placed WHERE nth>pieces UNION ALL",
+      "replacement": "SELECT key FROM placed WHERE false UNION ALL",
       "test": {
         "files": ["test/postgres/kind-count-sums.test.ts"]
       },

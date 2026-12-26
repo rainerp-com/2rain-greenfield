@@ -1,4 +1,4 @@
-// postgres-suite: postgres-655 (estimate 300 s)
+// postgres-suite: postgres-620 (estimate 300 s)
 /**
  * KIND-COUNT-1, the figures of the design's review: a pick never makes a kind
  * shorter, whoever picks first; a lost thing counts once; every reason has its
@@ -327,6 +327,8 @@ test('the sums of a kind', { timeout: 900_000 }, (t) =>
         // It is counted as before, by name too.
         assert.equal(await y.free(), 1);
         assert.equal(await line.asks.count('1'), 'succeeded');
+        // The stages and giving back hold until the last one is over.
+        await assert.rejects(line.unit.move('close'), /Pump by kind/u);
         assert.equal(await line.asks.choose(p1), 'succeeded');
         assert.equal((await y.live(line.unit.line, SLOT))?.state, 'confirmed');
         await none.unit.hold(p2);

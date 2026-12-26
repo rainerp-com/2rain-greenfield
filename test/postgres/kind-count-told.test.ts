@@ -120,5 +120,30 @@ test('told, not stopped', { timeout: 900_000 }, (t) =>
       assert.equal(await y.free('2027-06-11T09:00', '2027-06-12T09:00'), 2);
       assert.match(await birk.asks.choose(p4), /booking\.kindNotArrived/u);
     });
+
+    await t.test('moved into days that are full: made, and named', async () => {
+      const own = await kindYard(w, '-J');
+      const [from, to] = ['2027-07-01T09:00', '2027-07-03T09:00'];
+      const [one, two, three] = [
+        await own.lineOf('Gale'),
+        await own.lineOf('Hill'),
+        await own.lineOf('Isle', from, to),
+      ];
+      assert.equal(await one.asks.hold('2'), 'succeeded');
+      await w.clock('2027-06-01T09:10');
+      assert.equal(await two.asks.hold('1'), 'succeeded');
+      assert.equal(await three.asks.hold('2', from, to), 'succeeded');
+      await w.move(PUMP, own.pumps[2]!, 'report_lost');
+      const short = async () =>
+        (await own.short(own.kind))?.lines.map((l) => [
+          l.by.recordId,
+          l.missing,
+        ]);
+      assert.deepEqual(await short(), [[two.unit.line, 1]]);
+      assert.equal(await two.asks.dates(from, to), 'succeeded');
+      // Nobody is short in June any more. In July Hill asked before Isle did.
+      const [[who, missing] = []] = (await short()) ?? [];
+      assert.deepEqual([who, missing], [three.unit.line, 1]);
+    });
   }),
 );

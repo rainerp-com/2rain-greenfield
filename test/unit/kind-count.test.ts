@@ -140,6 +140,7 @@ test('taken off again, nothing new is asked for and what was asked is still serv
     'changeInterval',
     'chooseUnit',
     'confirm',
+    'hold',
   ]);
   assert.equal(slotKindTargets(authored)[0]!.byKind, undefined);
   accepted([...steps, NO_MORE_BY_KIND, askByKind('warn')]);

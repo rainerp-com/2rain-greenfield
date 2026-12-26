@@ -8,8 +8,20 @@ import { randomUUID } from 'node:crypto';
 import { COMPANY } from '../agent/agent-world.js';
 import { outcome } from './billing-drafts-world.js';
 import { BY_KIND, SERVICE } from './kind-count-steps.js';
-import { at, N, words, type Json, type ProofWorld } from './proof-world.js';
+import {
+  at,
+  field,
+  N,
+  relation,
+  words,
+  type Json,
+  type ProofWorld,
+} from './proof-world.js';
 import { KIND, PUMP, SLOT, UNIT, severalUnits } from './several-units.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from './stock-tracking-owner.js';
 import { untilTheyWait } from './two-connections.js';
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -25,9 +37,17 @@ export async function kindYard(
     stocked = '3',
     since,
     stages = true,
-  }: { stocked?: string; since?: string; stages?: boolean } = {},
+    numbered = false,
+  }: {
+    stocked?: string;
+    since?: string;
+    stages?: boolean;
+    /** Every machine is stock by its own number. */
+    numbered?: boolean;
+  } = {},
 ) {
-  const s = await severalUnits(w, stocked, since, code);
+  if (numbered) await followNumbers(w);
+  const s = await severalUnits(w, stocked, since, code, numbered);
   const kind = await w.create(KIND, { name: `Small${code}` });
   const belongs = async (how: 'add' | 'remove', of: string, pump: string) =>
     w.tried(verb(how), {
@@ -42,11 +62,17 @@ export async function kindYard(
     end: to,
   });
   /** How many are free, by the read behind the page. */
-  const free = async (from = FROM, to = TO, of = kind) => {
-    const answer = await availability(of, from, to);
+  const free = async (from = FROM, to = TO, of = kind, line?: string) => {
+    const answer = await availability(of, from, to, line);
     return Number(answer.available);
   };
-  const availability = async (of: string, from: string, to: string) => {
+  const availability = async (
+    of: string,
+    from: string,
+    to: string,
+    /** The line that asks, where only some things suit it. */
+    line?: string,
+  ) => {
     const queryId = `${N}query.${KIND}_availability`;
     const found = await w.world.runtime.entry.run(manager, (view) =>
       w.world.runtime.queryGateway.invoke(view, {
@@ -58,6 +84,13 @@ export async function kindYard(
           availability: {
             from: new Date(at(from)).toISOString(),
             until: new Date(at(to)).toISOString(),
+            ...(line && {
+              work: {
+                operationId: `${N}operation.${verb('hold')}`,
+                recordId: line,
+                companyId: COMPANY,
+              },
+            }),
           },
         },
       } as never),
@@ -133,11 +166,29 @@ export async function kindYard(
       | undefined;
   };
   /** An agreed line of a new order of this customer. */
-  const lineOf = async (customer: string, from = FROM, to = TO) => {
+  const lineOf = async (
+    customer: string,
+    from = FROM,
+    to = TO,
+    shop?: string,
+  ) => {
     const order = await s.order(await w.party(customer));
     const unit = await order.unit(from, to);
+    if (shop) await w.edit(UNIT, unit.line, { shop });
     if (stages) await unit.move('agree');
     return { order, unit, asks: asks(unit.line) };
+  };
+  /** Other hours for what a line has by its name. */
+  const moveNamed = async (line: string, from: string, to: string) => {
+    const booked = (await live(line, SLOT))!;
+    return w.tried(
+      `${UNIT}_pump_change_interval`,
+      await w.onRecord(UNIT, line, {
+        bookingId: booked.bookingId,
+        bookingRevision: booked.revision,
+        interval: interval(from, to),
+      }),
+    );
   };
   /** Hand over or Return of what a line has by its name, with its stock. */
   const handOver = async (line: string, step: 'start' | 'return') => {
@@ -161,8 +212,9 @@ export async function kindYard(
       }),
     );
   };
-  /** Pieces of the yard's machines taken out by a slip; 'succeeded' or why not. */
-  const slip = (pieces: string) =>
+  /** Pieces of the yard's machines taken out by a slip, or written off;
+   * 'succeeded' or why not. */
+  const slip = (pieces: string, number?: string, off = false) =>
     outcome(
       (async () => {
         const recordId = randomUUID();
@@ -178,7 +230,7 @@ export async function kindYard(
             effective_at: at_,
             reason_code: 'MOVE',
             reason_narrative: 'Lent out',
-            type: `${N}option.inventory_transaction_type_transfer`,
+            type: `${N}option.inventory_transaction_type_${off ? 'adjustment' : 'transfer'}`,
           },
           {},
           recordId,
@@ -187,11 +239,12 @@ export async function kindYard(
           'inventory_transaction_line',
           {
             from_location_id: s.depot,
-            to_location_id: s.out,
+            to_location_id: off ? null : s.out,
             item_id: s.item,
             line_number: '1',
-            quantity: pieces,
+            quantity: off ? `-${pieces}` : pieces,
             unit_id: 'EA',
+            ...(number && { tracking_number: number }),
           },
           { transaction: recordId },
         );
@@ -246,14 +299,40 @@ export async function kindYard(
     asks,
     live,
     lineOf,
+    moveNamed,
     handOver,
   };
 }
 
+/** Somebody goods can be sold to. */
+export async function customerOf(w: ProofWorld, name: string) {
+  const party = await w.party(name);
+  await w.press('party_role_create', {
+    recordId: randomUUID(),
+    values: {
+      [field('party_role_kind')]: `${N}option.customer`,
+      [field('party_role_status')]: `${N}option.active`,
+    },
+    relations: { [relation('party_role_party')]: party },
+  });
+  return party;
+}
+/** The company follows stock by number, as its owner switches it on. */
+async function followNumbers(w: ProofWorld) {
+  const { tenantId, environmentId } = w.app.runtime.identity;
+  const scope = { tenantId, environmentId };
+  await switchStockTracking(
+    w.pool,
+    scope,
+    await seatStaffAccount(w.pool, scope, 'staff-owner'),
+    COMPANY,
+  );
+}
+
 /** The inputs of an interval as the page posts them. */
-const hoursOf = (inputId: string) => ({
-  [`${inputId}:start`]: FROM,
-  [`${inputId}:end`]: TO,
+const hoursOf = (inputId: string, from = FROM, to = TO) => ({
+  [`${inputId}:start`]: from,
+  [`${inputId}:end`]: to,
 });
 /** A Task of a line, up to what stands before the yes; in words. */
 async function reviewed(
@@ -290,9 +369,11 @@ export const askPage = (
   line: string,
   kind: string,
   count: string,
+  from = FROM,
+  to = TO,
 ) =>
   reviewed(w, line, verb('hold'), {
-    ...hoursOf(`${N}input.${UNIT}_pump_kind_when`),
+    ...hoursOf(`${N}input.${UNIT}_pump_kind_when`, from, to),
     [`${N}input.${UNIT}_pump_kind_which`]: kind,
     [`${N}input.${UNIT}_pump_kind_count`]: count,
   });

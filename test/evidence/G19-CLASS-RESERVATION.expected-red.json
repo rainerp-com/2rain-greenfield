@@ -89,9 +89,9 @@
     {
       "name": "booking-class-company-eligibility",
       "claim": "F5: admission and the automatic pick use only members whose company is shared or the owner's, within one tenant.",
-      "file": "db/migrations/0345_kind_count.sql",
-      "original": "(gr.company IS NULL OR gr.company=a.company)",
-      "replacement": "(true OR gr.company=a.company)",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "WHERE (x.company IS NULL OR x.company=e.company)",
+      "replacement": "WHERE (true OR x.company=e.company)",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^(class places consume|company rule:|an outage records,|admission closes|two dispatchers serialize|a named place moves)"

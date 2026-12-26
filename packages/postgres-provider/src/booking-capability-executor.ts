@@ -465,17 +465,32 @@ async function refuseSecondPossession(
   }
 }
 
+/** KIND-COUNT-1: the pick of the slot this booking by kind belongs to. */
+const pickOf = ({ definition: { booking }, view }: Execution) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload)
+    .flatMap((op) =>
+      op.lifecycle === 'active' &&
+      'booking' in op &&
+      op.booking?.operation === 'chooseUnit' &&
+      op.booking.slotId === booking?.slotId
+        ? [op.booking]
+        : [],
+    )
+    .at(0);
 /**
- * KIND-COUNT-1: a record keeps one booking by name in a role, so a record that
- * is no line can hand over one picked thing only. More than one asked for there
+ * KIND-COUNT-1: nothing new where the company has ended it. And a record keeps
+ * one booking by name in a role, so a record that is no line can hand over one picked thing only. More than one asked for there
  * could never be served, and would be kept from everybody else.
  */
-function refuseMoreThanLines(
-  request: Execution,
-  storage: StorageTargetPayloadV1,
-) {
+function refuseAsking(request: Execution, storage: StorageTargetPayloadV1) {
   const { booking } = request.definition;
   const { input } = request;
+  if (
+    booking?.kind === 'class' &&
+    booking.operation === 'hold' &&
+    pickOf(request)?.ended
+  )
+    return refused('booking.kindEnded');
   if (
     booking?.kind !== 'class' ||
     !['hold', 'changeCount'].includes(booking.operation) ||
@@ -869,7 +884,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
-    refuseMoreThanLines(
+    refuseAsking(
       request,
       this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
         .payload as StorageTargetPayloadV1,
@@ -1023,34 +1038,31 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const { booking } = request.definition;
     const [company] = request.authorization.legalEntityReadScopeIds;
     if (booking?.kind !== 'class' || !company) return undefined;
-    const told = parsePinnedOperationCatalog(
-      request.view.projections.operation.payload,
-    ).some(
-      (op) =>
-        op.lifecycle === 'active' &&
-        'booking' in op &&
-        op.booking?.bindingVersion === 'booking.class/v1' &&
-        op.booking.slotId === booking.slotId &&
-        op.booking.short === 'warn',
-    );
-    if (!told) return undefined;
+    if (pickOf(request)?.short !== 'warn') return undefined;
     // Only told: a read that fails takes nothing back from a press that is made.
     return withTrustedRequestRead(
       this.service.pool,
       request.context,
-      async (client) =>
-        (
-          await client.query<{ missing: number | null }>(
-            `SELECT (SELECT sum((one->>'missing')::int)::int FROM jsonb_array_elements(answer->'short') one) AS missing
-               FROM platform.booking_kind_short($1,$2,$3,$4,NULL) answer`,
-            [
-              request.view.release.releaseId,
-              request.view.pointer.fence,
-              company,
-              command.recordId,
-            ],
-          )
-        ).rows[0]?.missing ?? 0,
+      async (client) => {
+        const { rows } = await client.query<{
+          answer: {
+            short: { missing: number }[];
+            hidden: number;
+            unsure: number;
+            closed: number;
+          } | null;
+        }>(`SELECT platform.booking_kind_short($1,$2,$3,$4,NULL) AS answer`, [
+          request.view.release.releaseId,
+          request.view.pointer.fence,
+          company,
+          command.recordId,
+        ]);
+        const answer = rows[0]?.answer;
+        // Nothing is said that is not known, or not for this person to know.
+        if (!answer || answer.hidden || answer.unsure || answer.closed)
+          return undefined;
+        return answer.short.reduce((sum, one) => sum + one.missing, 0);
+      },
     ).catch(() => undefined);
   }
 
