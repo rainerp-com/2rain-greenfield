@@ -16,7 +16,7 @@ import {
 import { PUT_BACK_ACCOUNTS_CAUTION } from './existing-record-cautions.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
-import { hasStockCostInputs } from './line-stock.js';
+import { takesAtCost } from './line-stock.js';
 import { relationLabels } from './relation-labels.js';
 import {
   DeclareLineStockSchema,
@@ -172,7 +172,7 @@ export function lineStockTargets(
 ): LineStockTarget[] {
   // One answer for the whole source, however many types ask.
   let valued: boolean | undefined;
-  const canValue = () => (valued ??= hasStockCostInputs(source));
+  const canValue = () => (valued ??= takesAtCost(source));
   const namespace = namespaceOf(source as Row);
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),

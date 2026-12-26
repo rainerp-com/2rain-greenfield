@@ -186,6 +186,7 @@ export const unitTransferRequest = (
   press: UnitStockPress & {
     /** The stock receipt's own key, where one request posts twice. */
     readonly idempotencyKey?: string;
+    readonly trial?: string;
     readonly booking: CustodyBookingCommand;
     readonly authorization: UnitTransferRequest['authorization'];
   },
@@ -200,6 +201,7 @@ export const unitTransferRequest = (
   image,
   releaseId: press.view.release.releaseId,
   subject,
+  ...(press.trial ? { trial: press.trial } : {}),
 });
 
 /** A stock refusal in the booking's own codes, which have sentences for people;

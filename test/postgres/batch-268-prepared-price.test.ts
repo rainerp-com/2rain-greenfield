@@ -1,4 +1,4 @@
-// postgres-suite: postgres-133 (estimate 432 s)
+// postgres-suite: postgres-192 (estimate 432 s)
 /**
  * BATCH-268 on PostgreSQL: the daily run of REPEAT-BILL-1 over hires whose
  * prices go by the booked one's kind and are agreed anew on a record

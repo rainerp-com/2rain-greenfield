@@ -103,6 +103,9 @@ export const DocumentPostingBinding = z.union([
           dimensionId: roleKey,
           scope: z.enum(['header', 'line']),
           relationId: id,
+          /** SHOP-RESULT-1A: the header's own link, for an income or cost
+           * line whose link is empty. Only beside a link of the line. */
+          otherwise: id.optional(),
         }),
       )
       .min(1)

@@ -30,7 +30,10 @@ import {
   TAX_CODE_PATTERN,
   TAX_KIND_LIMIT,
 } from '../../canonical-model/src/document-tax.js';
-import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import {
+  StepFieldValue,
+  StepLine,
+} from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -44,11 +47,15 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
+import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
+import { FollowerPatch } from './change-kinds/declare-follower.js';
+import { ResultMarkPatch } from './change-kinds/declare-result-mark.js';
 import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
 import { BudgetPatch } from './change-kinds/declare-budget.js';
 import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
 import { FirstPagePatch } from './change-kinds/declare-first-page.js';
 import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
+import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
@@ -328,6 +335,11 @@ const extendLifecycle = z
           from: label,
           to: label,
           cancels: z.literal(true).optional(),
+          /** LOST-UNIT-1B: fields of the record the person fills in for it. */
+          asks: z.array(canonicalId).min(1).max(8).optional(),
+          /** LOST-UNIT-1B: the right it asks, one the record type has already;
+           * absent, it gets one of its own, as every action does. */
+          right: canonicalId.optional(),
         }),
       )
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
@@ -510,6 +522,14 @@ const addLinkedStep = z
      * makes: that step's operation; `link` is then that step's link.
      */
     madeBy: canonicalId.optional(),
+    /** LOST-UNIT-1B: what a step of its kinds acts on, says or fills in. */
+    booked: canonicalId.optional(),
+    onDay: canonicalId.optional(),
+    addLine: StepLine.optional(),
+    undoes: canonicalId.optional(),
+    whenNothing: z.literal('goOn').optional(),
+    /** LOST-UNIT-2: `link` leads to the record this line belongs to. */
+    above: z.literal(true).optional(),
     remove: z.literal(true).optional(),
     /** GREEN-TAG-1: the step (`operation`) opens this record instead of
      * doing a step on a linked one; `remove` with `operation` takes it off. */
@@ -532,6 +552,13 @@ const addLinkedStep = z
           // STEPS-1: a step without a link is one on the record itself.
           (patch.link === undefined || patch.opens === undefined) &&
           (patch.whenRefused === undefined || patch.opens === undefined) &&
+          (patch.opens === undefined ||
+            (patch.booked ??
+              patch.onDay ??
+              patch.addLine ??
+              patch.undoes ??
+              patch.above ??
+              patch.whenNothing) === undefined) &&
           // STEPS-2: a record that a step opens sets no field and posts nothing.
           (patch.setField === undefined || patch.opens === undefined) &&
           (patch.madeBy === undefined || patch.opens === undefined) &&
@@ -929,8 +956,12 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BudgetPatch,
   OrderedCostPatch,
   FirstPagePatch,
+  HeldMoneyPatch,
   StepDeadlinePatch,
   CompanyLookPatch,
+  DueTermsPatch,
+  FollowerPatch,
+  ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

@@ -11,6 +11,7 @@ import {
   type ValidationPredicate,
   type ValidationScalar,
 } from './formula-validation.js';
+import { bindLineTotals } from './line-totals.js';
 import {
   CONTEXT_OPERANDS,
   RENDERED_SIZING,
@@ -34,6 +35,8 @@ export interface PresentationSource {
   readonly operations?: readonly Row[];
   readonly stateMachines?: readonly Row[];
   readonly calculatedDisplayFields?: readonly Row[];
+  readonly rollups?: readonly Row[];
+  readonly derivedTotals?: readonly Row[];
 }
 const target = (ref: unknown) =>
   (ref as { targetId?: string } | undefined)?.targetId;
@@ -58,6 +61,9 @@ export class PresentationProblem extends Error {
 
 interface ListColumnLike {
   readonly field: string;
+  readonly label?: string;
+  /** TOTALS-SHOWN-1: a total, read once for each row that is shown. */
+  readonly total?: unknown;
   readonly columnId: string;
 }
 interface ListLike {
@@ -130,8 +136,8 @@ export interface PresentationOperand {
 }
 
 /**
- * Every value a list row already reads: the fields its query selects and the
- * calculated displays shown on it. A tone rule reads nothing else (rule 2:
+ * Every value a list row already reads: the fields its query selects, the
+ * calculated displays shown on it, and the totals that are columns of it. A tone rule reads nothing else (rule 2:
  * no new read, so no new company or field boundary to cross).
  */
 export function presentationOperands(
@@ -228,6 +234,32 @@ export function presentationOperands(
       label: String(calculated.label),
       type: { kind: 'decimal', ...result },
     });
+  }
+  // SMALL-GAPS-275: "hours run ahead of the plan" is a rule on a total.
+  const totals = (list?.columns ?? []).filter((column) => column.total);
+  if (totals.length) {
+    const bound = bindLineTotals(
+      def as unknown as Parameters<typeof bindLineTotals>[0],
+    );
+    for (const { field, label: name } of totals) {
+      const type =
+        bound.status === 'bound'
+          ? bound.binding.totalTypes.get(field)
+          : undefined;
+      // Money whose currency each record stores has no one currency to compare.
+      if (type && type.scale <= 18 && !(type as { binding?: unknown }).binding)
+        out.push({
+          fieldId: field,
+          label: String(name ?? field),
+          type: {
+            kind: 'decimal',
+            precision: Math.min(38, type.precision),
+            scale: type.scale,
+            currency: type.currency,
+            unit: type.unit,
+          },
+        });
+    }
   }
   return out;
 }

@@ -123,6 +123,11 @@ export const BindRatePlanSchema = z.strictObject({
       gaps: z.literal('fromList').optional(),
     })
     .optional(),
+  /** RHYTHM-CUSTOMER-1: how often it is billed is asked of the billed record,
+   * the one it belongs to and the customer before the plan's own schedule; the
+   * fields it is said in are made where missing. `ahead`: each of them may also
+   * ask to be billed ahead. Absent: the plan's own schedule for everybody. */
+  rhythm: z.strictObject({ ahead: z.literal(true).optional() }).optional(),
   /** Component timing, only while the plan version is unbound. */
   timing: z
     .record(
@@ -157,6 +162,19 @@ export const BindRatePlanSchema = z.strictObject({
    * charges works; worked out from the record's booking limit, never typed. */
   stages: z
     .strictObject({ stateField: id, states: z.array(id).min(1).max(50) })
+    .optional(),
+  /** SEVERAL-UNITS-1: the billed type is a line, drafted together with the
+   * record it belongs to: that record, the line's link to it, and the stages
+   * of the record in which Generate charges works (`stages` are the line's).
+   * Worked out from the design, never typed. */
+  within: z
+    .strictObject({
+      record: id,
+      relation: id,
+      stages: z
+        .strictObject({ stateField: id, states: z.array(id).min(1).max(50) })
+        .optional(),
+    })
     .optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedBindingIdsSchema.optional(),
@@ -279,6 +297,7 @@ export const otherCurrency = (label: string, currency: string) =>
  */
 export function deriveBindingIds(
   patch: Pick<BindRatePlan, 'billedType' | 'drafts'> & {
+    readonly within?: BindRatePlan['within'];
     readonly source?: BindRatePlan['source'];
     readonly binding?: string | undefined;
   },
@@ -287,8 +306,12 @@ export function deriveBindingIds(
   const { namespace } = parts(patch.billedType);
   const ns = (kind: string, suffix: string, of: string = stem) =>
     `${namespace}:${kind}.custom_${of}_${suffix}`;
-  const typeStem =
-    patch.binding === undefined ? stem : bindingStem(patch.billedType);
+  // A line is drafted by the Generate of its record.
+  const typeStem = patch.within
+    ? bindingStem(patch.within.record)
+    : patch.binding === undefined
+      ? stem
+      : bindingStem(patch.billedType);
   return RecordedBindingIdsSchema.parse({
     stem,
     quoteQueryId: ns('query', 'billing_quote'),

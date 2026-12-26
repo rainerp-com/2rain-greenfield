@@ -5,7 +5,7 @@ import { pairSays, RATCHET, setSays, share } from './part-pairs-sets.js';
 
 /**
  * The names and the checks of one share. The test file declares them itself:
- * the record of what ran goes by the file that declares a test, and six files
+ * the record of what ran goes by the file that declares a test, and ten files
  * that share a helper could not be told apart.
  */
 export function pairsOfShare(

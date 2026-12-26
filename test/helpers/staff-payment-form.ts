@@ -180,12 +180,44 @@ export async function checkStaffPostingReview(
     assert.deepEqual(request.getAll('operationId'), [operation]);
     assert.ok(request.get('_csrf') && request.get('idempotencyKey'));
     assert.ok(!request.has('confirmationGrant'));
-    const offered = await visit(action, request);
+    let offered = await visit(action, request);
     assert.equal(
       offered.status,
       200,
       type + ' ' + command + ' preview refused',
     );
+    if (review === 'void') {
+      // MONEY-ASKS-1: a void asks why before it is reviewed.
+      await page.setContent(offered.html);
+      const question = page.locator('main[data-void-question] form');
+      assert.equal(await question.count(), 1);
+      assert.equal(
+        await page.locator('input[name="confirmationGrant"]').count(),
+        0,
+      );
+      await question
+        .locator('input[name="voidReason"]')
+        .fill('Entered by mistake');
+      // Asked only where its lines would become due again.
+      const again = question.locator('input[name="voidAgain"][value="bill"]');
+      if (await again.count()) await again.check();
+      offered = await visit(action, await controls(question));
+      assert.equal(offered.status, 200, type + ' void answer refused');
+    } else {
+      // CREDIT-FREES-1: a credit of all of a billed line asks whether it is
+      // billed again. These cases leave it billed, as before the question.
+      await page.setContent(offered.html);
+      const question = page.locator('main[data-void-question] form');
+      if (await question.count()) {
+        assert.equal(
+          await page.locator('input[name="confirmationGrant"]').count(),
+          0,
+        );
+        await question.locator('input[value="notBilled"]').check();
+        offered = await visit(action, await controls(question));
+        assert.equal(offered.status, 200, type + ' answer refused');
+      }
+    }
     await page.setContent(offered.html);
     const preview = page.locator('main[data-confirmation-step="preview"]');
     assert.equal(await preview.count(), 1);

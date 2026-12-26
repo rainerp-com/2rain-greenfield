@@ -1,4 +1,5 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { approvalRequired, unavailable } from './document-stock.js';
 import {
@@ -11,10 +12,17 @@ import {
   differenceRefusal,
   previewDifference,
   stockOpeningAt,
+  placeNames,
   productNames,
   stockHolders,
   type DifferenceDocument,
 } from './stock-difference.js';
+import {
+  previewTransfer,
+  transferApproval,
+  transferRefusal,
+  type BookedTransfer,
+} from './stock-transfer-books.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -201,7 +209,10 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     // the same way; in the books that review is what the adjustment books.
     const books =
       draft.kind === 'adjustment'
-        ? await this.#previewed(request, this.#adjusted(draft))
+        ? await this.#previewed(
+            request,
+            this.#adjusted(draft, request.recordId),
+          )
         : null;
     const figures = books?.kind === 'preview' ? books : null;
     return {
@@ -517,7 +528,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             actor,
             command.command,
             request.view.pointer,
-            legacyStockApproval(this.context, request),
+            await transferApproval(
+              this.context,
+              request,
+              this.#transferred(draft),
+            ),
           )
         : this.#posting.postAdjustment(
             request.context,
@@ -526,9 +541,19 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             request.view.pointer,
             await this.#approval(request, difference!),
           );
+    // MOVE-IN-BOOKS-1: a transfer in the books says why its day is closed.
     const posted = await (difference
       ? post().catch(this.#refusedDifference(request, difference))
-      : post());
+      : post().catch(async (error: unknown) => {
+          throw !request.definition.stockBinding &&
+            (await companyKeepsStockInBooks(
+              this.context,
+              request,
+              draft.legalEntityId,
+            ).catch(() => false))
+            ? transferRefusal(error)
+            : error;
+        }));
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {
@@ -588,6 +613,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       company: count.legalEntityId,
       effect: count.kind === 'initial' ? 'count' : 'correction',
       entityId: this.#count!.count.entityId,
+      recordId: count.recordId,
       effectiveAt: null,
       countedAt: count.countedAt,
       reversal: count.kind === 'reversal',
@@ -604,8 +630,26 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     };
   }
 
-  #adjusted(draft: HydratedAdjustmentDraft): DifferenceDocument {
+  #transferred(draft: HydratedAdjustmentDraft): BookedTransfer {
     return {
+      company: draft.legalEntityId,
+      entityId: this.#binding.transaction.entityId,
+      effectiveAt: requiredInstant(
+        draft.values[
+          fieldId(draft.values, 'inventory_transaction_effective_at')
+        ],
+        'effectiveAt',
+      ),
+      lines: transferLines(draft),
+    };
+  }
+
+  #adjusted(
+    draft: HydratedAdjustmentDraft,
+    recordId?: string,
+  ): DifferenceDocument {
+    return {
+      ...(recordId !== undefined && { recordId }),
       company: draft.legalEntityId,
       effect: 'adjustment',
       entityId: this.#binding.transaction.entityId,
@@ -676,6 +720,33 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         request.recordId,
         request.company,
       );
+      if (draft.kind === 'transfer') {
+        if (
+          draft.currentRevision !== request.expectedRevision ||
+          !(await companyKeepsStockInBooks(
+            this.context,
+            request,
+            draft.legalEntityId,
+          ))
+        )
+          return null;
+        const { entityId } = this.#binding.transaction;
+        // Lines a person has still to put right are named by Post itself.
+        try {
+          assertDocumentLines(draft);
+        } catch (error) {
+          if (error instanceof InventoryPostingError) return null;
+          throw error;
+        }
+        return previewTransfer(
+          this.context,
+          request,
+          this.#transferred(draft),
+          productNames(this.context, request.view, entityId),
+          placeNames(this.context, request.view, entityId),
+          translateInventoryPostingError,
+        );
+      }
       if (draft.kind !== 'adjustment') return null;
       // Asked before the lines are judged: outside the books the refusal of
       // Post itself names the mistake, as it always did.
@@ -698,7 +769,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         };
       }
       revision = draft.currentRevision;
-      document = this.#adjusted(draft);
+      document = this.#adjusted(draft, request.recordId);
     } else return null;
     if (
       document.company !== request.company ||
@@ -1527,11 +1598,11 @@ function requiredText(value: unknown, name: string): string {
   return value;
 }
 
-function canonicalDecimal(value: unknown, name: string): string {
+export function canonicalDecimal(value: unknown, name: string): string {
   const text = requiredText(value, name);
   const match = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/u.exec(text);
   if (!match) throw inputError(`${name} must be a decimal`);
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[3] ?? '', '0');
   const magnitude = fraction ? `${match[2]}.${fraction}` : match[2]!;
   return match[1] === '-' && magnitude !== '0' ? `-${magnitude}` : magnitude;
 }

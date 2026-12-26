@@ -1,4 +1,4 @@
-// postgres-suite: postgres-349 (estimate 198 s)
+// postgres-suite: postgres-533 (estimate 226 s)
 /**
  * STEPS-2 (a): an action sets a field first, then does the rest of its list.
  * The person reads the value before the yes; the press writes exactly that,
@@ -47,10 +47,12 @@ test('an action sets a field, then does the rest of its list', async (t) => {
         [s.tenant],
       )
     ).rows[0]!;
+  // Twelve hours behind it is yesterday until 12:00 UTC, fourteen ahead it is
+  // tomorrow from 10:00: switching at 11 leaves this file an hour on both sides.
   await admin.query(
     `ALTER TABLE platform.business_calendar_versions DISABLE TRIGGER USER;
      UPDATE platform.business_calendar_versions SET time_zone=
-       CASE WHEN extract(hour FROM now() AT TIME ZONE 'UTC')<12 THEN 'Etc/GMT+12' ELSE 'Pacific/Kiritimati' END;
+       CASE WHEN extract(hour FROM now() AT TIME ZONE 'UTC')<11 THEN 'Etc/GMT+12' ELSE 'Pacific/Kiritimati' END;
      ALTER TABLE platform.business_calendar_versions ENABLE TRIGGER USER;`,
   );
 

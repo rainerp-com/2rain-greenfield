@@ -1,4 +1,4 @@
-// postgres-suite: postgres-528 (estimate 230 s)
+// postgres-suite: postgres-565 (estimate 230 s)
 /**
  * SHOP-STOCK-1 on PostgreSQL: the pick list over an owner's orders whose lines take
  * stock. By place, of a day or of ticked records, with what is short; read
@@ -273,6 +273,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
                   act: 'date',
                   lot: 'Y',
                   expires: yesterday,
+                  reason: 'Read wrong on the box',
                 }),
               },
             );

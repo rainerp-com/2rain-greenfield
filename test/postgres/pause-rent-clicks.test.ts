@@ -1,4 +1,4 @@
-// postgres-suite: postgres-203 (estimate 374 s)
+// postgres-suite: postgres-283 (estimate 374 s)
 /**
  * PAUSE-RENT-1 clicked in a real browser: a person turns both parts on in
  * Customize, approves and activates each, then marks the booked one as down,

@@ -1,0 +1,13 @@
+{
+  "packet": "CUSTOMER-TERMS-1",
+  "rationale": {
+    "unobserved": "When an invoice or a bill is due (openItems[].dueTerms). No first-party package declares an open item, so the coverage packages do not observe it. dueTermsProblem is its one check, called by the open-item binder for Customize apply and the compiler; test/unit/declare-due-terms-customize.test.ts takes its options through apply, normalization, the binding, the refusals and the words, and test/postgres/customer-terms.test.ts, customer-terms-supplier, customer-terms-steps and customer-terms-sections what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItems[].dueTerms.$presence",
+    "authoredLanguage:$.openItems[].dueTerms.company.kind",
+    "authoredLanguage:$.openItems[].dueTerms.orders.$presence",
+    "authoredLanguage:$.openItems[].dueTerms.orders[].above.$presence",
+    "authoredLanguage:$.openItems[].dueTerms.orders[].relationId.$presence"
+  ]
+}

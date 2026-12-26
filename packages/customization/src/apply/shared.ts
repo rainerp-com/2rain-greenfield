@@ -1,3 +1,7 @@
+import {
+  DOCUMENT_POSTING_BINDING_VERSION,
+  LEDGER_DIMENSION_BINDING_VERSION,
+} from '../../../canonical-model/src/document-posting-schema.js';
 import { slug } from '../../../canonical-model/src/record-field.js';
 export { slug };
 import { isCustomizableRecordType } from '@north-star/canonical-model';
@@ -48,11 +52,15 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_WORK_LOG_INVALID'
   | 'CUSTOMIZE_GUARD_MOVE_INVALID'
   | 'CUSTOMIZE_COMPANY_LOOK_INVALID'
+  | 'CUSTOMIZE_DUE_TERMS_INVALID'
+  | 'CUSTOMIZE_FOLLOWER_INVALID'
+  | 'CUSTOMIZE_RESULT_MARK_INVALID'
   | 'CUSTOMIZE_JOURNAL_TAX_INVALID'
   | 'CUSTOMIZE_BUDGET_INVALID'
   | 'CUSTOMIZE_ORDERED_COST_INVALID'
   | 'CUSTOMIZE_FIRST_PAGE_INVALID'
   | 'CUSTOMIZE_STEP_DEADLINE_INVALID'
+  | 'CUSTOMIZE_HELD_MONEY_INVALID'
   | 'CUSTOMIZE_CHANGE_HISTORY_INVALID'
   | 'CUSTOMIZE_BUYING_ORDERS_INVALID'
   | 'CUSTOMIZE_OPEN_BILLS_INVALID'
@@ -156,6 +164,17 @@ export function refusal(
   message: string,
 ): Omit<CustomizationRefusal, 'patchIndex'> {
   return Object.freeze({ code, message, status: 'refused' as const });
+}
+
+/** A journal whose lines name no record that collects costs yet. */
+export function namesNoRecord(binding: Readonly<Json>): boolean {
+  return (
+    binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION ||
+    (binding.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION &&
+      !(binding.dimensions as readonly Json[]).some(
+        (one) => one.dimensionId === 'costObject',
+      ))
+  );
 }
 
 export function namespaceOf(authored: Json): string {

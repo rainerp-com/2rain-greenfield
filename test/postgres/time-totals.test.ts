@@ -1,4 +1,4 @@
-// postgres-suite: postgres-445 (estimate 190 s)
+// postgres-suite: postgres-552 (estimate 246 s)
 /**
  * TIME-TOTALS-1 on PostgreSQL (docs/design-notes/TIME-TOTALS-1-DESIGN.md;
  * FAB-GAPS-3 §5 F4 with the design read's amendments). A Repair order's

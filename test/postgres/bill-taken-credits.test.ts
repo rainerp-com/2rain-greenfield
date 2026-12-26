@@ -1,4 +1,4 @@
-// postgres-suite: postgres-374 (estimate 210 s)
+// postgres-suite: postgres-489 (estimate 210 s)
 /**
  * BILL-TAKEN-1, round 3, on PostgreSQL: what an issued credit note took back
  * of a bill line, as a quantity, no longer counts as billed. After 7 billed, 2
@@ -9,6 +9,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
+import { customerCreditPage, MANAGER } from '../helpers/credit-limit-world.js';
 import { BILL, NS } from '../helpers/taken-billing-fixture.js';
 import {
   CREDIT,
@@ -583,6 +585,77 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           await credit(sold.bill, sold.billLine, '10', '2'),
         );
         assert.equal((await press(sold.id)).drafted, 1);
+      },
+    );
+    await t.test(
+      'PRICES-HOME-1: without a credit rule the customer’s page says that its own invoices are not counted',
+      async () => {
+        const customer = (name: string, limit: Record<string, string>) =>
+          company.master(
+            'party',
+            {
+              number: name,
+              name,
+              contact_summary: 'Terms',
+              default_currency: `${NS}option.party_default_currency_cad`,
+              ...limit,
+            },
+            false,
+          );
+        const buyer = await customer('Harbour', { credit_limit: '100' });
+        const sold = await order(
+          'Owed',
+          [{ quantity: '1', price: '90', total: '90', perSlip: '1' }],
+          buyer,
+        );
+        await ship(sold.id);
+        const { documentId } = await press(sold.id);
+        await issue(documentId!, '90');
+        // 90.00 is owed: neither 0.00 open nor 100.00 left may stand there.
+        assert.deepEqual(
+          await customerCreditPage(company.runtime, MANAGER, buyer),
+          {
+            limit: '100.00',
+            open: null,
+            agreed: null,
+            available: null,
+            status: 'Not worked out: your own invoices are not counted here',
+          },
+        );
+        // The page of a built-in order for the same customer says the same.
+        const { recordId } = await company.world.create('sales_order', {
+          customer_party_id: buyer,
+          order_date: new Date().toISOString(),
+          currency: 'CAD',
+        });
+        assert.deepEqual(
+          await customerCreditPage(company.runtime, MANAGER, recordId, {
+            query: 'commercial_order_get',
+            company: COMPANY,
+          }),
+          {
+            limit: '100.00',
+            open: null,
+            agreed: null,
+            available: null,
+            status: 'Not worked out: your own invoices are not counted here',
+          },
+        );
+        // Who has no limit has none, whatever is counted.
+        assert.deepEqual(
+          await customerCreditPage(
+            company.runtime,
+            MANAGER,
+            await customer('Mill', {}),
+          ),
+          {
+            limit: null,
+            open: null,
+            agreed: null,
+            available: null,
+            status: 'No limit',
+          },
+        );
       },
     );
   });

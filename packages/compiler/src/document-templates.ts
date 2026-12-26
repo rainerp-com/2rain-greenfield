@@ -1,4 +1,23 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
+import {
+  fieldCurrency,
+  LINKED_PAPER_MAX_SOURCES,
+  LINKED_PAPER_MAX_VALUES,
+  paperCurrencyRefusal,
+  paperPathKey,
+  paperPathsOf,
+  printsLinkedRecords,
+  stagesOf,
+  storedValueCount,
+  workedCurrency,
+  workedFiguresOf,
+  workedRefusal,
+  type LinkedTableBlock,
+  type PaperCurrency,
+  type WorkedFigures,
+} from '../../canonical-model/src/linked-paper.js';
+import { addressComponents } from '../../canonical-model/src/address.js';
+import { DATE_TIME_COMPONENTS } from '../../canonical-model/src/date-time-field.js';
 import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
@@ -134,6 +153,8 @@ export function compileDocumentTemplates(
         revisionId,
         'Money bindings use the currency declared by the field type.',
       );
+    const linked = linkedPaperRefusal(definition, revision, header);
+    if (linked) return refusal(revisionId, linked);
     for (const block of revision.layout) {
       if (
         block.kind === 'field' &&
@@ -174,6 +195,214 @@ export function compileDocumentTemplates(
     }
   }
   return { templates: { revisions, pointers } };
+}
+
+type Query = NonNullable<ReturnType<typeof sourceQuery>>;
+
+/** Why the linked tables and worked-out figures cannot be printed, or null. */
+function linkedPaperRefusal(
+  definition: Definition,
+  revision: DocumentTemplateRevision,
+  header: Query,
+): string | null {
+  if (!printsLinkedRecords(revision)) return null;
+  const paper = revision.format.currency;
+  const named = (label: string, problem: string | null) =>
+    problem && `“${label}”: ${problem}`;
+  /** Each amount is in the paper's currency, or says its own beside it. */
+  const amount = (
+    currency: PaperCurrency | null | undefined,
+    queries: readonly Query[],
+  ): string | null =>
+    paperCurrencyRefusal(currency, paper) ??
+    (currency?.kind === 'stored' &&
+    !(
+      queries[currency.up] &&
+      selectedField(definition, queries[currency.up]!, currency.fieldId)
+    )
+      ? 'the currency of its amounts cannot be read with them.'
+      : null);
+  const columnsProblem = (
+    columns: readonly { readonly fieldId: string }[],
+    links: readonly string[],
+    queries: readonly Query[],
+  ) => {
+    for (const { fieldId } of columns) {
+      const problem = amount(
+        fieldCurrency(definition, fieldId, links),
+        queries,
+      );
+      if (problem) return problem;
+    }
+    return null;
+  };
+  let tables = 0;
+  const totals = new Set<string>();
+  let figures: WorkedFigures | string | undefined;
+  for (const block of revision.layout) {
+    if (block.kind === 'field') {
+      const problem = columnsProblem([block], [], [header]);
+      if (problem) return named(block.label, problem);
+    } else if (block.kind === 'worked') {
+      figures ??= workedFiguresOf(definition, header);
+      if (typeof figures === 'string') return figures;
+      const problem =
+        workedRefusal(definition, header, figures, block.fieldId, paper) ??
+        amount(workedCurrency(definition, block.fieldId), [header]);
+      if (problem) return named(block.label, problem);
+      for (const one of paperPathsOf(figures, block.fieldId)) {
+        if (!sourceQuery(definition, one.queryId, 'list'))
+          return named(
+            block.label,
+            'the records it adds up have no plain list to compare the paper with.',
+          );
+        totals.add(paperPathKey(one));
+      }
+    } else if (block.kind === 'table') {
+      tables++;
+      const lines = sourceQuery(definition, block.queryId, 'list');
+      const problem =
+        lines &&
+        columnsProblem(
+          block.columns,
+          [block.parentRelationId],
+          [lines, header],
+        );
+      if (problem) return named(block.label, problem);
+    } else if (block.kind === 'linkedTable') {
+      tables += block.lines ? 2 : 1;
+      const rows = linkedTableQueries(definition, header, block);
+      const problem =
+        typeof rows === 'string'
+          ? rows
+          : (valuesRefusal(definition, rows.linked, block) ??
+            (block.lines && rows.lines
+              ? valuesRefusal(definition, rows.lines, block.lines)
+              : null) ??
+            columnsProblem(
+              block.columns,
+              [block.relationId],
+              [rows.linked, header],
+            ) ??
+            (block.lines && rows.lines
+              ? columnsProblem(
+                  block.lines.columns,
+                  [block.lines.relationId, block.relationId],
+                  [rows.lines, rows.linked, header],
+                )
+              : null) ??
+            sumRefusal(definition, rows.linked, block));
+      if (problem) return named(block.label, problem);
+    }
+  }
+  // The header is a source too.
+  return 1 + tables + totals.size > LINKED_PAPER_MAX_SOURCES
+    ? `A paper is made from at most ${String(LINKED_PAPER_MAX_SOURCES)} lists of records.`
+    : null;
+}
+
+const NOT_ONE_LINK =
+  'choose a list of records with a link to this record, and columns that list shows.';
+
+/** The lists of a linked table and of what stands under it, or why not. */
+function linkedTableQueries(
+  definition: Definition,
+  header: Query,
+  block: LinkedTableBlock,
+): string | { readonly linked: Query; readonly lines: Query | null } {
+  const rows = (
+    {
+      queryId,
+      relationId,
+      columns,
+      order,
+      leaveOut,
+    }: NonNullable<typeof block.lines>,
+    target: string,
+    owned: boolean,
+  ): string | Query => {
+    const query = sourceQuery(definition, queryId, 'list');
+    const relation = definition.relations.find(
+      (one) => one.relationId === relationId,
+    );
+    if (
+      !query ||
+      !relation ||
+      relation.lifecycle !== 'active' ||
+      relation.sourceEntity.targetId !== query.sourceEntity.targetId ||
+      relation.targetEntity.targetId !== target ||
+      !(
+        relation.ownership === 'reference' ||
+        (owned && relation.ownership === 'parentScopedChild')
+      ) ||
+      Boolean(query.legalEntityScope) !== Boolean(header.legalEntityScope) ||
+      columns.some(
+        ({ fieldId }) => !selectedField(definition, query, fieldId),
+      ) ||
+      new Set(columns.map(({ fieldId }) => fieldId)).size !== columns.length
+    )
+      return NOT_ONE_LINK;
+    if (order && !selectedField(definition, query, order.fieldId))
+      return 'choose the order from a column of the list.';
+    // What a stage means is said by the company alone: a name it chose here.
+    const stages = stagesOf(definition, query.sourceEntity.targetId);
+    if (
+      stages &&
+      !query.selections.some(({ field }) => field.targetId === stages.fieldId)
+    )
+      return 'its list does not say the stage of a record.';
+    if (
+      leaveOut &&
+      (new Set(leaveOut).size !== leaveOut.length ||
+        !leaveOut.every((stateId) =>
+          stages?.states.some((state) => state.stateId === stateId),
+        ))
+    )
+      return 'choose the stages to leave out from the stages of those records.';
+    if (stages && leaveOut?.length === stages.states.length)
+      return 'every stage is left out, so nothing would be printed.';
+    return query;
+  };
+  const linked = rows(block, header.sourceEntity.targetId, false);
+  if (typeof linked === 'string') return linked;
+  if (!block.lines) return { linked, lines: null };
+  const lines = rows(block.lines, linked.sourceEntity.targetId, true);
+  return typeof lines === 'string' ? lines : { linked, lines };
+}
+
+/** Every printed value of a record is kept, to see later whether it changed. */
+function valuesRefusal(
+  definition: Definition,
+  query: Query,
+  { columns }: Pick<LinkedTableBlock, 'columns'>,
+): string | null {
+  const stages = stagesOf(definition, query.sourceEntity.targetId);
+  const count = storedValueCount(definition, [
+    ...columns.map(({ fieldId }) => fieldId),
+    ...(stages ? [stages.fieldId] : []),
+  ]);
+  return count > LINKED_PAPER_MAX_VALUES
+    ? `its columns hold ${String(count)} stored values of each record and a paper compares at most ${String(LINKED_PAPER_MAX_VALUES)}. An address holds ${String(addressComponents.length)} and a date with a time ${String(1 + DATE_TIME_COMPONENTS.length)}: take one of those columns off.`
+    : null;
+}
+
+function sumRefusal(
+  definition: Definition,
+  query: Query,
+  { columns, sum }: LinkedTableBlock,
+): string | null {
+  const field = sum && selectedField(definition, query, sum.fieldId);
+  return !sum ||
+    (columns.some(({ fieldId }) => fieldId === sum.fieldId) &&
+      field &&
+      [
+        'integerFieldType',
+        'exactDecimalFieldType',
+        'moneyFieldType',
+        'quantityFieldType',
+      ].includes(field.fieldType.kind))
+    ? null
+    : 'the sum adds up one of its own columns that holds numbers.';
 }
 
 function sourceQuery(definition: Definition, id: string, type: 'get' | 'list') {

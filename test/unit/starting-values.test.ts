@@ -51,11 +51,16 @@ import {
   changeKindFormInput,
   startingValueKind,
 } from '../../packages/customization/src/change-kinds/index.js';
-import { startingValueChangeSentences } from '../../packages/customization/src/starting-value-offers.js';
+import {
+  startingValueChangeSentences,
+  startingValueOffers,
+} from '../../packages/customization/src/starting-value-offers.js';
 import {
   AMOUNT,
   BANDS,
   changeSet,
+  entity,
+  field,
   HOURLY,
   hourlyRule,
   JOBS,
@@ -256,6 +261,36 @@ test('the rule asks for reader 211, and is taken off again', () => {
   );
 });
 
+test('a yes/no starts from the yes/no of a linked record', () => {
+  const urgent = { label: 'Urgent', type: 'yesNo' };
+  const fields = changeSet(
+    [entity('party'), entity(JOBS)].map((on) => ({
+      kind: 'addField',
+      entity: on,
+      field: urgent,
+    })),
+  );
+  const starts = {
+    kind: 'declareStartingValue',
+    entity: entity(JOBS),
+    fieldId: field(`${JOBS}_urgent`),
+    from: `${relation(`${JOBS}_customer`)} ${field('custom_party_urgent')}`,
+  };
+  const offer = startingValueOffers(authored(fields)).find(
+    ({ fieldId }) => fieldId === starts.fieldId,
+  );
+  assert.ok(offer?.sources.some(({ value }) => value === starts.from));
+  const ruled = authored(fields, starts);
+  const kind = (id: string) =>
+    (
+      (ruled.fields as Json[]).find(({ fieldId }) => fieldId === id)
+        ?.fieldType as Json | undefined
+    )?.kind;
+  assert.equal(kind(starts.fieldId), 'booleanFieldType');
+  assert.equal(kind(`${starts.fieldId}_looked_up`), 'booleanFieldType');
+  assert.equal(kind(`${starts.fieldId}_comes_from`), 'textFieldType');
+});
+
 test('the evidence is on the page, and on no form and in no list', () => {
   const ruled = authored(hourlyRule, sellingRule);
   const surfaces = ruled.surfaces as Json[];
@@ -361,7 +396,8 @@ test('the form and the assistant draft the same member', () => {
   assert.ok(offer);
   assert.deepEqual(
     offer.sources.map(({ value }) => value),
-    [hourlyRule.from],
+    // MARKUP-1: beside the linked record, another amount of the job itself.
+    [hourlyRule.from, `this ${LABOUR.value.fieldId}`],
   );
   assert.deepEqual(
     changeKindFormInput(startingValueKind, offer, {

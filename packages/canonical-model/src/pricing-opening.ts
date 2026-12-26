@@ -37,7 +37,11 @@ export function pricingOpening(
     );
   };
   let opened: number;
-  if (window === 'month') {
+  if (window === 'calendarMonth') {
+    // The first month opens with the service, every other at midnight.
+    const day = new Date(to);
+    opened = Math.max(from, Date.UTC(day.getUTCFullYear(), day.getUTCMonth()));
+  } else if (window === 'month') {
     let count = 0;
     while (month(count + 1) <= to) count += 1;
     opened = month(count);

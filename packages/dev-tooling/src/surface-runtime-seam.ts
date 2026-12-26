@@ -658,6 +658,9 @@ function scanForBypass(
     // Builder form, rendered only through the component registry (by
     // BOOKED-STAGES-1); no surface authority.
     'apps/web/src/staff-contract-fields.ts',
+    // MOVE-IN-BOOKS-1: the "Change Kept at" panel of a record's page, imported
+    // only by surface-runtime.ts; no surface authority of its own.
+    'apps/web/src/place-change.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface
@@ -676,6 +679,8 @@ function scanForBypass(
     // SCREENS-UPGRADE-1's “Looks and rules” form, imported only by
     // customize-screen.ts; same exception.
     'apps/web/src/customize-page-look.ts',
+    // START-UNDO-1's form, imported only by customize-screen.ts; the same.
+    'apps/web/src/customize-press-undo-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',

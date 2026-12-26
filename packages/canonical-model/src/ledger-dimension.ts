@@ -1,8 +1,116 @@
+import routes from './stock-accounting-routes.json' with { type: 'json' };
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /** ME-3a: a release declaring ledger dimension kinds or a v3 journal binding. */
 export const LEDGER_DIMENSION_OPERATION_READER = 111;
 export const LEDGER_DIMENSION_QUERY_READER = 20;
+
+/**
+ * SHOP-RESULT-2: a kind that goods give: what is sold, used, back, counted or
+ * scrapped. A runtime below this rung would not know the links that say so.
+ */
+export const GOODS_MARK_OPERATION_READER = 241;
+
+type Rows = readonly Readonly<Record<string, unknown>>[];
+const rowsOf = (definition: unknown, key: string): Rows => {
+  const rows = (definition as Record<string, unknown> | null)?.[key];
+  return Array.isArray(rows) ? (rows as Rows) : [];
+};
+const targetOf = (reference: unknown) =>
+  String((reference as { targetId?: unknown } | undefined)?.targetId);
+
+export function declaresGoodsMarks(definition: unknown): boolean {
+  return rowsOf(definition, 'ledgerDimensions').some(
+    (kind) => kind.goodsLinks !== undefined,
+  );
+}
+
+/** Where goods can name a kind, in the order the books ask. */
+export type GoodsMarkSource = 'line' | 'paper' | 'record' | 'place';
+
+/**
+ * Every record type that a movement of goods at cost names: the lines of a
+ * document that takes stock, the document, the record the goods are for, and
+ * the place they lie at. Read from the stock actions of the design alone.
+ */
+export function goodsMarkSources(
+  definition: unknown,
+): ReadonlyMap<string, GoodsMarkSource> {
+  const found = new Map<string, GoodsMarkSource>();
+  const add = (entityId: string | undefined, as: GoodsMarkSource) => {
+    if (entityId !== undefined && !found.has(entityId)) found.set(entityId, as);
+  };
+  const relations = rowsOf(definition, 'relations');
+  const relation = (id: unknown) => relations.find((r) => r.relationId === id);
+  const live = rowsOf(definition, 'operations').filter(
+    (o) => o.lifecycle !== 'retired',
+  );
+  type Block = Record<string, Record<string, unknown> | undefined> & {
+    effect?: unknown;
+    costing?: unknown;
+  };
+  const takes = live.flatMap(({ documentPosting }) => {
+    const block = documentPosting as Block | undefined;
+    return block?.effect === 'issue' && block.costing === 'movingAverage'
+      ? [block]
+      : [];
+  });
+  // The built-in documents that book goods as a cost, each by its own route.
+  const books = live.flatMap(({ operationId }) => {
+    const [ns, local] = String(operationId).split(':operation.');
+    const route = [routes.shipment, routes.count, routes.adjustment].find(
+      ({ operation }) => operation === local,
+    );
+    return route ? [`${ns!}:entity.${route.family}`] : [];
+  });
+  for (const block of takes) {
+    const lines = relation(block.lines?.relation);
+    if (lines) add(targetOf(lines.sourceEntity), 'line');
+  }
+  for (const block of takes) add(String(block.header?.entity), 'paper');
+  for (const family of books) add(family, 'paper');
+  for (const block of takes) {
+    const record = relation(block.roles?.costObject);
+    if (record) add(targetOf(record.targetEntity), 'record');
+  }
+  if (takes.length > 0 || books.length > 0)
+    for (const { entityId } of rowsOf(definition, 'entities'))
+      if (String(entityId).endsWith(':entity.location'))
+        add(String(entityId), 'place');
+  return found;
+}
+
+/** Why the links by which goods give a kind cannot be taken, if they cannot. */
+export function goodsLinksProblem(
+  revision: VersionedNormalizedApplicationPackage,
+  classify: (entityId: string) => 'entityOwned' | 'tenantShared' | null,
+): string | undefined {
+  if (!declaresGoodsMarks(revision) || revision.languageVersion !== 'v6')
+    return undefined;
+  const sources = goodsMarkSources(revision);
+  for (const { entityId, goodsLinks = [] } of revision.ledgerDimensions ?? []) {
+    const from = new Set<string>();
+    for (const [index, id] of goodsLinks.entries()) {
+      const link = revision.relations.find((r) => r.relationId === id);
+      const source = link?.sourceEntity.targetId ?? '';
+      if (
+        (index > 0 && !(goodsLinks[index - 1]! < id)) ||
+        link?.lifecycle !== 'active' ||
+        link.cardinality !== 'manyToOne' ||
+        link.ownership !== 'reference' ||
+        link.targetEntity.targetId !== entityId ||
+        !sources.has(source) ||
+        from.has(source) ||
+        // A record every company shares can only name one they all share.
+        (classify(source) !== 'entityOwned' &&
+          classify(entityId) !== 'tenantShared')
+      )
+        return id;
+      from.add(source);
+    }
+  }
+  return undefined;
+}
 
 /** The cost-object kind plus the declared kinds: at most four per release. */
 export const LEDGER_DIMENSION_KIND_LIMIT = 4;
@@ -82,12 +190,30 @@ export function ledgerDimensionCatalog(
     };
   }
   return {
-    kinds: revision.ledgerDimensions.map(({ dimensionId, entityId }) => ({
-      dimensionId,
-      entityId,
-      shared: shared(entityId) === true,
-      read: read(entityId),
-    })),
+    kinds: revision.ledgerDimensions.map(
+      ({ dimensionId, entityId, label, goodsLinks }) => ({
+        dimensionId,
+        entityId,
+        ...(label !== undefined && { label }),
+        ...(goodsLinks !== undefined && {
+          goods: goodsLinks.map((relationId) => {
+            const source = revision.relations.find(
+              (r) => r.relationId === relationId,
+            )?.sourceEntity.targetId;
+            return {
+              relationId,
+              entityId: source,
+              ...(source !== undefined &&
+                goodsMarkSources(revision).get(source) === 'place' && {
+                  place: true,
+                }),
+            };
+          }),
+        }),
+        shared: shared(entityId) === true,
+        read: read(entityId),
+      }),
+    ),
     sources: revision.operations.flatMap((op) => {
       const b = op.documentPosting;
       if (!b || !('dimensions' in b) || op.lifecycle !== 'active') return [];

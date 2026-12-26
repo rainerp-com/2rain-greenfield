@@ -1,0 +1,9 @@
+{
+  "packet": "OPENED-FILLS-1",
+  "rationale": {
+    "unobserved": "The timeClock binding gained openWork: the type whose open records take the time instead of the record, by its link and stages. opened-fills (unit) compiles, refuses and takes it off to the same bytes; clock-open-work and proof3-long-run (PostgreSQL) run it for lines and for linked records: the clock of the record refused while one is open, free once none is. The shipped application declares none."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].timeClock.openWork.$presence"
+  ]
+}

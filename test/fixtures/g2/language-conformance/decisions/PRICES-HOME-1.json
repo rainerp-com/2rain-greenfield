@@ -1,0 +1,12 @@
+{
+  "packet": "PRICES-HOME-1",
+  "rationale": {
+    "unobserved": "PRICES-HOME-1 adds catalogPricing, how the catalog prices a line in an application whose own documents price none. No first-party package declares it while the built-in sales order is there, so the coverage packages do not observe it. catalogPricingProblem is its one check, called by Customize apply and the compiler; test/unit/prices-home.test.ts observes the block present, absent, incomplete and refused, and test/postgres/prices-home.test.ts the prices found by it on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.catalogPricing.$presence",
+    "authoredLanguage:$.catalogPricing.customer.detailFieldIds.$presence",
+    "authoredLanguage:$.catalogPricing.item.detailFieldIds.$presence",
+    "authoredLanguage:$.catalogPricing.schemaVersion"
+  ]
+}

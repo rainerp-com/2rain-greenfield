@@ -1,4 +1,4 @@
-// postgres-suite: postgres-343 (estimate 285 s)
+// postgres-suite: postgres-461 (estimate 285 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -1424,12 +1424,12 @@ test(
           (outcome as { cleanupError?: unknown }).cleanupError,
           undefined,
         );
-        assert.match(
-          String((outcome as Error).message),
-          new RegExp(
-            `of ${PARTY_IDS.entityIds.party.replace(/[.]/gu, '\\.')} through ${partyGet.replace(/[.]/gu, '\\.')} \\(unsupported`,
-            'u',
+        const message = String((outcome as Error).message);
+        assert.ok(
+          message.includes(
+            `of ${PARTY_IDS.entityIds.party} through ${partyGet} (unsupported`,
           ),
+          message,
         );
       },
       q1WitnessPartyDefinition(),

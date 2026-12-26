@@ -54,6 +54,7 @@ import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request
 import {
   renderBudgetPaste,
   renderGiveNumbers,
+  renderLineMove,
   renderRecordMerge,
   returnShown,
   withLandingNotice,
@@ -67,6 +68,7 @@ import { LOT_EXPIRY_PARAMETER, PICK_LIST_PARAMETER } from './daily-stock.js';
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
+import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
@@ -1576,6 +1578,42 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderRecordMerge(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // PARTS-BY-SECTION-1: choose, read what moves and say yes (the POST).
+    if (
+      gateways?.lineCostMoves &&
+      url.searchParams.has(LINE_MOVE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) ||
+          !submission.lineMoveToken ||
+          !submission.lineMoveDigest ||
+          !submission.lineMoveKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderLineMove(view, url, gateways, submission),
       );
       writeHtml(
         response,

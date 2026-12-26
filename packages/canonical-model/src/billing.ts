@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { SERVICE_USE_PROTOCOL } from './service-evidence.js';
 import { canonicalize } from './canonicalize.js';
+import {
+  rhythmFieldsSchema,
+  rhythmRefusals,
+  type RhythmSay,
+} from './billing-rhythm.js';
 
 export const BILLING_CALCULATION_VERSION = 'northstar.billing-calculation/v2';
 export const BILLING_SURFACE_READER = 30;
@@ -107,6 +112,21 @@ export const BILLING_UNUSED_TIME_SURFACE_READER = 200;
  * `drafts` and would refuse the release unnamed. Provisional: renumbered at
  * merge. */
 export const BILLING_PREPARED_SURFACE_READER = 204;
+/** SEVERAL-UNITS-1: a plan that bills a line and is drafted with the line's
+ * record, by that record's one Generate (`bindings.drafts.within`). An older
+ * reader strict-parses `drafts` and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_WITHIN_SURFACE_READER = 227;
+/** RHYTHM-CUSTOMER-1: how often a plan is billed follows the record, then the
+ * customer (`bindings.rhythm`), and a month may end with another day than its
+ * last (`schedule.closingDay`). An older reader would bill by the plan's own
+ * schedule alone. Provisional: renumbered at merge. */
+export const BILLING_RHYTHM_SURFACE_READER = 240;
+/** PRICE-DAYS-1: a plan charges a share of a price by started days
+ * (`partialBy`), or a price per month by the days of the calendar month
+ * (`pricingWindow: 'calendarMonth'`). An older reader would refuse either
+ * unnamed. Provisional: renumbered at merge. */
+export const BILLING_STARTED_DAYS_SURFACE_READER = 241;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -131,6 +151,7 @@ const pricingWindow = z.enum([
   'fourWeek',
   'month',
   'serviceTerm',
+  'calendarMonth',
 ]);
 const proration = z.enum(['activeCoverage', 'none']);
 const periodSlots = z.partialRecord(period, id);
@@ -160,12 +181,11 @@ const common = { id, taxClassification: id };
 // refunded. prorateAndRefund (CREDIT-AHEAD-1, time only): once the service has
 // ended, an opened cycle is no floor any more, and the part of it that is
 // billed and not used is given back by a credit note a person issues.
-const timing = z
-  .strictObject({
-    when: z.enum(['advance', 'arrears']),
-    earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
-  })
-  .optional();
+const timed = z.strictObject({
+  when: z.enum(['advance', 'arrears']),
+  earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
+});
+const timing = timed.optional();
 const cadence = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('anniversary'),
@@ -187,7 +207,12 @@ const [anniversary, fixedDays, calendarMonth] = cadence.options;
 const schedule = z.discriminatedUnion('kind', [
   anniversary.extend({ orWhen }),
   fixedDays.extend({ orWhen }),
-  calendarMonth.extend({ orWhen }),
+  calendarMonth.extend({
+    orWhen,
+    // RHYTHM-CUSTOMER-1: the last day billed in each month; in a shorter month
+    // its last one. Absent: the last day of every month.
+    closingDay: z.int().min(1).max(30).optional(),
+  }),
   z.strictObject({ kind: z.literal('onServiceEnd') }),
 ]);
 const component = z.discriminatedUnion('kind', [
@@ -230,6 +255,9 @@ const component = z.discriminatedUnion('kind', [
     // rata? Absent rates are whole under bestPrice and ladder, and pro rata
     // under prorate.
     partial: z.partialRecord(period, z.enum(['whole', 'prorate'])).optional(),
+    // PRICE-DAYS-1: what a share of a price is counted in. Absent: the time
+    // used, to the millisecond, as every rule approved before was billed.
+    partialBy: z.literal('startedDays').optional(),
     timing,
     discount,
   }),
@@ -337,7 +365,8 @@ export const BillingPlanSchema = z
     serviceUnit: id,
     schedule,
     // `serviceTerm` (RATE-START-1): one continuous window for the whole time,
-    // from the first charged moment.
+    // from the first charged moment. `calendarMonth` (PRICE-DAYS-1): each month
+    // of the calendar, for a price per month alone.
     pricingWindow: pricingWindow.optional(),
     bindings: z
       .strictObject({
@@ -461,6 +490,22 @@ export const BillingPlanSchema = z
             // REPEAT-BILL-1: the daily run may prepare these drafts when they
             // are due. Not part of the plan's identity: it changes no amount.
             prepared: z.literal('whenDue').optional(),
+            // SEVERAL-UNITS-1: the plan bills a line, and is drafted with the
+            // record that line belongs to, by the record's own Generate:
+            // `relationId` is the line's link to that record. `stages`: the
+            // stages of the line in which it is billed; those of the record
+            // are the condition of the Generate. Part of the plan's identity.
+            within: z
+              .strictObject({
+                relationId: id,
+                stages: z
+                  .strictObject({
+                    fieldId: id,
+                    states: z.array(id).min(1).max(50),
+                  })
+                  .optional(),
+              })
+              .optional(),
           })
           .optional(),
         // PRICE-KIND-1: what the prices of this plan may differ by, by stable
@@ -468,6 +513,23 @@ export const BillingPlanSchema = z
         // a link of the record. `group`: a link of that item, or of the record
         // itself. Absent: one set of prices for everything, as before.
         pricedBy: PricedBySchema.optional(),
+        // RHYTHM-CUSTOMER-1: whose own answer to "how often is it billed" comes
+        // before the schedule of this plan: the billed record, then the one it
+        // belongs to, then the customer.
+        rhythm: z
+          .strictObject({
+            records: z.array(rhythmFieldsSchema(id)).min(1).max(2),
+            customer: rhythmFieldsSchema(id),
+            /** Only on a plan an answer was put on, never declared: what the
+             * plan says itself, so its identity stays what it was. */
+            company: z
+              .strictObject({
+                schedule,
+                timing: z.record(id, timed),
+              })
+              .optional(),
+          })
+          .optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -552,6 +614,8 @@ export const BillingPlanSchema = z
           (c.combination || c.partial)
         )
           issue('partialTime is replaced by partial under a combination');
+        for (const reason of startedDaysRefusals(c, plan.pricingWindow))
+          issue(reason);
       } else if (c.kind === 'fixed') check(c.amount);
       else if (c.kind === 'percentage') {
         check(c.rate, 'percentage');
@@ -593,6 +657,8 @@ export const BillingPlanSchema = z
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
     if (hasBillingPriceReached(plan))
       for (const reason of priceReachedRefusals(plan)) issue(reason);
+    if (plan.bindings?.rhythm)
+      for (const reason of rhythmRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
     // unit, and every meter beside readings has its stream declared.
     const readings = plan.bindings?.meterReadings;
@@ -725,8 +791,9 @@ export const BillingPlanSchema = z
       duration: { period: BillingPeriod; count: number },
       window: z.infer<typeof pricingWindow>,
     ) {
-      // A continuous window has no length to exceed.
-      if (window === 'serviceTerm') return;
+      // A continuous window has no length to exceed; a calendar month takes no
+      // minimum duration at all (`startedDaysRefusals`).
+      if (window === 'serviceTerm' || window === 'calendarMonth') return;
       const longestWindowDays = { day: 1, week: 7, fourWeek: 28, month: 31 }[
         window
       ];
@@ -739,6 +806,106 @@ export const BillingPlanSchema = z
       if (!fits) issue('A minimum duration can never fit its pricing window');
     }
   });
+type TimeTerms = Extract<z.infer<typeof component>, { kind: 'time' }>;
+/** The offered prices a time component charges a share of, longest last. */
+export function sharedPeriods(
+  c: Pick<TimeTerms, 'rates' | 'combination' | 'partial' | 'partialTime'>,
+): readonly BillingPeriod[] {
+  const offered = billingPeriods.filter((p) => c.rates[p] !== undefined);
+  return offered.filter((p, k) => {
+    const declared = c.partial?.[p];
+    if (declared) return declared === 'prorate';
+    return (
+      c.combination?.rule === 'prorate' ||
+      (k === 0 && c.partialTime === 'prorateShortestTail')
+    );
+  });
+}
+const longerThanADay = (p: BillingPeriod) => p !== 'hour' && p !== 'day';
+/**
+ * PRICE-DAYS-1: why a time price may not count its share in started days, or
+ * may not go by the calendar month. Asked of the declared values only, so a
+ * rule approved before them is never asked.
+ */
+function startedDaysRefusals(
+  c: TimeTerms,
+  window: string | undefined,
+): string[] {
+  const out: string[] = [];
+  const shared = sharedPeriods(c);
+  if (c.partialBy) {
+    if (!shared.some(longerThanADay))
+      out.push(
+        'Only a share of a price for a week, 4 weeks or a month is counted in started days: this rule charges no such share',
+      );
+    if (c.partial?.hour === 'prorate' || c.partial?.day === 'prorate')
+      out.push(
+        'A share of a price is counted in started days, so an hour or a day that has started is charged whole: a price for an hour or a day has no share',
+      );
+    if (window !== 'serviceTerm' && window !== 'calendarMonth')
+      out.push(
+        'A share of a price counts started days from the hand-over, so the whole time is priced as one stretch (serviceTerm), or a price per month alone by the calendar month (calendarMonth): in weeks or months of their own a day at each edge would count twice',
+      );
+  }
+  if (window === 'calendarMonth') {
+    if (Object.keys(c.rates).join() !== 'month')
+      out.push(
+        'The calendar month is for a price per month alone: beside a shorter price a month runs from the day it begins, as a part of the cheapest combination',
+      );
+    else if (!c.partialBy || !shared.includes('month'))
+      out.push(
+        'A price per month by the calendar charges a month that is not whole by its started days',
+      );
+    if (c.minimumDuration)
+      out.push(
+        'A least time does not go with a price by the calendar month, whose first month can be shorter than it: give a least amount instead',
+      );
+  }
+  return out;
+}
+/**
+ * PRICE-DAYS-1: what the owner decided on 25 December 2026, asked only of a
+ * plan that a change now being saved brings in. A plan recorded before is read,
+ * compiled and billed as it always was, and is never asked.
+ */
+export function newPlanShareProblem(plan: {
+  readonly pricingWindow?: string | undefined;
+  readonly components: readonly z.infer<typeof component>[];
+}): string | null {
+  for (const c of plan.components) {
+    if (c.kind !== 'time') continue;
+    const monthly = Object.keys(c.rates).join() === 'month';
+    if (monthly && plan.pricingWindow !== 'calendarMonth')
+      return 'A price per month alone goes by the days of the calendar month. State pricingWindow calendarMonth, and on the time price partial {month: prorate} and partialBy startedDays.';
+    const shared = sharedPeriods(c);
+    if (shared.some(longerThanADay) && !c.partialBy)
+      return 'A share of a price counts started days, never the time to the minute. State partialBy startedDays beside it, with pricingWindow serviceTerm.';
+    // A share of an hour is no share of a longer price: it stays as it was.
+    if (!c.partialBy && shared.includes('day'))
+      return 'A day that has started is charged whole. Leave out what charges a share of it: partial, partialTime or the prorate combination.';
+  }
+  return null;
+}
+/** The same of a whole design: the first plan `next` holds and `live` does not
+ * that is not in the owner's way, by its name and version. */
+export function newShareProblem(live: object, next: object): string | null {
+  const nameOf = (plan: unknown) =>
+    isRecord(plan) ? JSON.stringify([plan.id, plan.version]) : '';
+  const plansOf = (design: unknown): readonly unknown[] =>
+    isRecord(design) && Array.isArray(design.billingPlans)
+      ? design.billingPlans
+      : [];
+  const known = new Set(plansOf(live).map(nameOf));
+  for (const plan of plansOf(next)) {
+    if (known.has(nameOf(plan))) continue;
+    const reason = newPlanShareProblem(
+      plan as Parameters<typeof newPlanShareProblem>[0],
+    );
+    if (reason)
+      return `Rate plan ${String((plan as { id: unknown }).id)}: ${reason}`;
+  }
+  return null;
+}
 /**
  * BILL-AT-CAP-1: why a plan may not bill a period before it has ended. The
  * setting rests on one fact: with every price fixed on the day the time
@@ -886,6 +1053,89 @@ export const BillingListAssignmentSchema = z
     'Invalid list assignment interval',
   );
 
+/**
+ * RHYTHM-CUSTOMER-1: the plan as it is billed for one record, whose own answer,
+ * or its customer's, is `answer`. Only when time is billed changes: the
+ * schedule, and whether its time is billed ahead. What the plan says itself is
+ * kept beside it, so prices, charges and pins of the plan stay its own.
+ */
+export function withRhythm<P extends AuthoredBillingPlan>(
+  plan: P,
+  answer: RhythmSay,
+): P {
+  const rhythm = plan.bindings?.rhythm;
+  if (!rhythm) return plan;
+  // Where nobody is asked whether ahead, the plan's own terms stay; asked and
+  // left empty is not ahead. What is done at the end is never ahead.
+  const ahead =
+    answer.kind !== 'done' &&
+    (rhythm.customer.aheadFieldId === undefined ? undefined : answer.ahead);
+  const own = plan.schedule;
+  const schedule: BillingSchedule =
+    answer.kind === 'done'
+      ? { kind: 'onServiceEnd' }
+      : answer.kind === 'month'
+        ? {
+            kind: 'calendarMonth',
+            boundaryMinutes: 0,
+            ...(answer.day <= 30 && { closingDay: answer.day }),
+          }
+        : // The plan's own number of days is the plan's own rule, whole: also
+          // "or as soon as its price is reached".
+          own.kind === 'fixedDays' && own.days === answer.days && !ahead
+          ? own
+          : { kind: 'fixedDays', days: answer.days };
+  const timing: Record<string, z.infer<typeof timed>> = {};
+  const components = plan.components.map((c) => {
+    if (c.kind !== 'time') return c;
+    if (c.timing) timing[c.id] = c.timing;
+    if (ahead === undefined || (!ahead && !c.timing)) return c;
+    return {
+      ...c,
+      timing: !ahead
+        ? { when: 'arrears' as const }
+        : c.timing?.when === 'advance'
+          ? c.timing
+          : {
+              when: 'advance' as const,
+              earlyEnd: 'prorateAndRefund' as const,
+            },
+    };
+  });
+  return {
+    ...plan,
+    schedule,
+    components,
+    bindings: {
+      ...plan.bindings,
+      rhythm: { ...rhythm, company: { schedule: plan.schedule, timing } },
+    },
+  };
+}
+
+/** Why a plan could not be billed under every answer it lets a record or a
+ * customer give, in the plan's own words; null: it can. Asked when it is
+ * designed, so no answer typed later is refused by the calculation. */
+export function rhythmProblem(plan: AuthoredBillingPlan): string | null {
+  const rhythm = plan.bindings?.rhythm;
+  if (!rhythm) return null;
+  if (rhythm.company) return 'What the plan says itself is never declared';
+  const ahead = rhythm.customer.aheadFieldId !== undefined;
+  if (rhythm.records.some((one) => (one.aheadFieldId !== undefined) !== ahead))
+    return 'Everybody asked how often it is billed can say the same things';
+  for (const answer of [
+    { kind: 'days', days: 28, ahead: false },
+    { kind: 'month', day: 15, ahead: false },
+    { kind: 'done', ahead: false },
+    ...(ahead ? [{ kind: 'days', days: 28, ahead: true } as const] : []),
+  ] as const) {
+    const read = BillingPlanSchema.safeParse(withRhythm(plan, answer));
+    if (!read.success)
+      return read.error.issues[0]?.message ?? 'A plan that cannot be billed';
+  }
+  return null;
+}
+
 type ArrearsSource = NonNullable<
   NonNullable<AuthoredBillingPlan['bindings']>['arrearsSource']
 >;
@@ -937,6 +1187,7 @@ export function hasBillingRules(plan: unknown): boolean {
         record(c) &&
         (c.combination !== undefined ||
           c.partial !== undefined ||
+          c.partialBy !== undefined ||
           record(c.cap) ||
           c.perQuantity !== undefined),
     )
@@ -1056,6 +1307,43 @@ export function hasBillingPrepared(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan bills a line and is drafted with its record (the within
+ * reader). It reads the stored JSON shape. */
+export function hasBillingWithin(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.within !== undefined
+  );
+}
+
+/** Whether how often a plan is billed may be said elsewhere, or its months end
+ * with a day of their own (the rhythm reader). It reads the stored JSON shape. */
+export function hasBillingRhythm(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    ((isRecord(plan.bindings) && plan.bindings.rhythm !== undefined) ||
+      (isRecord(plan.schedule) && plan.schedule.closingDay !== undefined))
+  );
+}
+
+/** Whether a customer or a record may ask to be billed ahead under a plan. It
+ * reads the stored JSON shape. */
+const rhythmAhead = (plan: unknown): boolean =>
+  isRecord(plan) &&
+  isRecord(plan.bindings) &&
+  isRecord(plan.bindings.rhythm) &&
+  isRecord(plan.bindings.rhythm.customer) &&
+  plan.bindings.rhythm.customer.aheadFieldId !== undefined;
+
+/** Whether time under a plan can be billed ahead for one record or another, so
+ * that what is not used has to be given back: its own terms say so, or whoever
+ * says how often it is billed may. `hasBillingUnusedTimeCredit` says it of the
+ * terms that apply to one record. */
+export const mayGiveTimeBack = (plan: unknown): boolean =>
+  hasBillingUnusedTimeCredit(plan) || rhythmAhead(plan);
+
 /** The Generate charges operations of a release whose drafts may be prepared:
  * one price rule that says so is enough, because one press drafts them all. */
 export function preparedGenerates(surface: unknown): readonly string[] {
@@ -1078,6 +1366,17 @@ export function preparedGenerates(surface: unknown): readonly string[] {
  * reader). It reads the stored JSON shape. */
 export function hasBillingServiceTerm(plan: unknown): boolean {
   return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
+}
+
+/** Whether a plan counts a share of a price in started days, or a month by
+ * the calendar (the started-days reader). It reads the stored JSON shape. */
+export function hasBillingStartedDays(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    (plan.pricingWindow === 'calendarMonth' ||
+      (Array.isArray(plan.components) &&
+        plan.components.some((c) => isRecord(c) && c.partialBy !== undefined)))
+  );
 }
 
 /** Whether a plan says what a hand-over before the agreed start charges from
@@ -1193,14 +1492,17 @@ export function billingReleaseTerms(
         ? BILLING_SERVICE_TERM_SURFACE_READER
         : 0,
       list.some(hasBillingPricedBy) ? BILLING_PRICED_BY_SURFACE_READER : 0,
+      list.some(hasBillingStartedDays)
+        ? BILLING_STARTED_DAYS_SURFACE_READER
+        : 0,
       list.some(hasBillingEarlyHandOver)
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
       list.some(hasBillingPrepared) ? BILLING_PREPARED_SURFACE_READER : 0,
+      list.some(hasBillingWithin) ? BILLING_WITHIN_SURFACE_READER : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
-      list.some(hasBillingUnusedTimeCredit)
-        ? BILLING_UNUSED_TIME_SURFACE_READER
-        : 0,
+      list.some(hasBillingRhythm) ? BILLING_RHYTHM_SURFACE_READER : 0,
+      list.some(mayGiveTimeBack) ? BILLING_UNUSED_TIME_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -1300,6 +1602,9 @@ export function billingReleaseMismatch(
         BILLING_REACHED_PERCENTAGE_SURFACE_READER,
         BILLING_UNUSED_TIME_SURFACE_READER,
         BILLING_PREPARED_SURFACE_READER,
+        BILLING_WITHIN_SURFACE_READER,
+        BILLING_RHYTHM_SURFACE_READER,
+        BILLING_STARTED_DAYS_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

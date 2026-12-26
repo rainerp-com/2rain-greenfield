@@ -15,6 +15,7 @@ import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
 import { integrationHubModuleDefinition } from '../integrations/definition.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
+import { catalogPricing } from '../catalog/price-source.js';
 import { priceListWorkspace } from '../catalog/workspace.js';
 import { inventoryModuleDefinition } from '../inventory/definition.js';
 import { locationModuleDefinition } from '../location/definition.js';
@@ -307,6 +308,27 @@ const LIST_DATA_SOURCES: Readonly<Record<string, string>> = Object.freeze({
   inventory_transaction_list: 'inventory_document_list',
 });
 
+/**
+ * PRICES-HOME-1: how lines are priced. The built-in sales order line says it
+ * where it is there; without it the catalog says it for the owner's own lines.
+ */
+export function linePricing(
+  namespace: string,
+  entities: readonly unknown[],
+): Record<string, unknown> {
+  const company = {
+    entityId: `${namespace}:entity.legal_entity`,
+    restrictFallbackFieldId: `${namespace}:field.legal_entity_lists_only`,
+  };
+  return entities.some(
+    (entity) =>
+      isRecord(entity) &&
+      entity.entityId === `${namespace}:entity.sales_order_line`,
+  )
+    ? { resolvedValues: salesResolvedValues(namespace, company) }
+    : { catalogPricing: catalogPricing(namespace, company) };
+}
+
 /** The mounted module names, in composition order, for callers that assert on the set. */
 export const COMPOSED_MODULE_NAMES = Object.freeze(
   MODULE_REGISTRY.map((entry) => entry.moduleName),
@@ -413,10 +435,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
 
   const application = withDeclaredLists({
     assertions: merged(definitions, 'assertions'),
-    resolvedValues: salesResolvedValues(APPLICATION_NAMESPACE, {
-      entityId: `${APPLICATION_NAMESPACE}:entity.legal_entity`,
-      restrictFallbackFieldId: `${APPLICATION_NAMESPACE}:field.legal_entity_lists_only`,
-    }),
+    ...linePricing(APPLICATION_NAMESPACE, merged(definitions, 'entities')),
     capabilityRequirements: [
       sharedCapability,
       ...moduleCapabilities,

@@ -197,6 +197,7 @@ export async function workshop(
       readonly count: string;
       readonly cost: string;
       readonly forLine?: string;
+      readonly forJob?: string;
     }[],
   ) => {
     const id = await w.create(
@@ -221,6 +222,7 @@ export async function workshop(
             parent: id,
             product: one.item,
             ...(one.forLine && { for_jobs: one.forLine }),
+            ...(one.forJob && { for_the_job: one.forJob }),
           },
         ),
       );
@@ -413,7 +415,7 @@ export async function workshop(
       [`${N}parameter.${type}_get_legal_entity_scope`]: COMPANY,
     });
   /** Another shop's bill, the job named on its one line; issued. */
-  const outside = async (jobId: string, amount: string) => {
+  const outside = async (jobId: string, amount: string, orderedAs?: string) => {
     const id = await w.create(
       OUTSIDE,
       { name: 'Outside', currency: 'CAD', document_date: day() },
@@ -422,7 +424,11 @@ export async function workshop(
     await w.create(
       `${OUTSIDE}_lines`,
       { line_number: '1', item: 'Work', amount },
-      { parent: id, job: jobId },
+      {
+        parent: id,
+        job: jobId,
+        ...(orderedAs && { ordered_as: orderedAs }),
+      },
     );
     await w.post(`${OUTSIDE}_action_issue`, id);
     return id;
@@ -592,10 +598,10 @@ export async function workshop(
         },
       });
     },
-    voided: (type: string, id: string) =>
+    voided: (type: string, id: string, answer = {}) =>
       said(
         (async () =>
-          w.press(`${type}_action_void`, await w.onRecord(type, id, {})))(),
+          w.press(`${type}_action_void`, await w.onRecord(type, id, answer)))(),
       ),
     CREDIT,
     BILL,

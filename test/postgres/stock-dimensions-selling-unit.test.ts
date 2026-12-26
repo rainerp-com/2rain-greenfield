@@ -1,4 +1,4 @@
-// postgres-suite: postgres-213 (estimate 363 s)
+// postgres-suite: postgres-300 (estimate 363 s)
 /**
  * STOCK-DIMENSIONS-1 on PostgreSQL, through the Customize service a person
  * uses: a record type built in Customize whose lines take stock in a unit
@@ -34,6 +34,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { answersBeforeAndNow } from '../helpers/stock-speed-answers.js';
 
 const NS = 'northstar.app:';
 const LINES = 'work_order_lines';
@@ -46,6 +47,8 @@ test(
   'STOCK-DIMENSIONS-1: lines entered in cases take each from stock through a confirmed slip',
   { timeout: 1_200_000 },
   async () => {
+    // STOCK-SPEED-1: the stock functions as they stood say the same of cases.
+    const twins = answersBeforeAndNow(false);
     await withEphemeralPostgres(
       'stock-dimensions',
       async ({ connection, pool }) => {
@@ -95,6 +98,7 @@ test(
             'local-demo-manager',
           );
           await w.ship(sellingUnitMember());
+          twins.begin();
           // The world's storage plan predates these types; names are derived.
           const table = (entityId: string) =>
             `north_star_module."${physicalNameFor('table', entityId)}"`;
@@ -231,11 +235,12 @@ test(
             stockBefore - 8,
             'two cases did not leave stock as eight each',
           );
+          twins.same({ check: 1, finish: 1 });
         } finally {
           await w.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,
-    );
+    ).finally(() => twins.stop());
   },
 );

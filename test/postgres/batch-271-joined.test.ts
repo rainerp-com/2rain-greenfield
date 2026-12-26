@@ -1,4 +1,4 @@
-// postgres-suite: postgres-510 (estimate 380 s)
+// postgres-suite: postgres-272 (estimate 380 s)
 /**
  * BATCH-271, joined tests on PostgreSQL. A journal entry is planned by one
  * function for every press (`ledger_entry_planned`): a payment to a supplier in

@@ -52,6 +52,8 @@ const planned = resource.extend({
   neededFieldId: id,
   /** A single link to the type itself: the work it waits for. */
   afterRelationId: id.optional(),
+  /** PLAN-DATES-1: another such link: the work it starts together with. */
+  withRelationId: id.optional(),
   earliestFieldId: id.optional(),
   fixedFieldId: id.optional(),
   dueFieldId: id.optional(),

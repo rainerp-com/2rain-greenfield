@@ -1,4 +1,4 @@
-// postgres-suite: postgres-512 (estimate 350 s)
+// postgres-suite: postgres-327 (estimate 350 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 1, 11, 13, 15, 16, 29 to 33 and 37 to 39: work
  * agreed in sections, each billed up to a percent with its share of a deposit,
@@ -17,6 +17,7 @@ import {
   HELD,
   LIMITED_STEPS,
   PAYMENT,
+  SECTION,
   WORKED_OUT,
   paper,
   workHours,
@@ -24,6 +25,7 @@ import {
 import { entity } from '../helpers/proof-names.js';
 import { office } from '../helpers/proof2-make-deal.js';
 import * as days from '../helpers/proof2-make-deal-days.js';
+import { readyWhen } from '../helpers/ready-lines-fixture.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import {
   composeSteps,
@@ -31,8 +33,11 @@ import {
   type Step,
 } from '../helpers/three-in-one-setup.js';
 
+/** 29: the owner says that a section that is Done is ready to bill. */
+const READY_STEPS = [...LIMITED_STEPS, readyWhen(SECTION, 'Done')];
+
 test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
-  withMakeWorld('proof2-make-contract', LIMITED_STEPS, async (w) => {
+  withMakeWorld('proof2-make-contract', READY_STEPS, async (w) => {
     await w.books();
     const o = office(w, await w.party('Customer A'));
     await t.test('1 a deposit used in step with each section, and back', () =>
@@ -70,7 +75,7 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       },
     );
     await t.test(
-      'TODAY WRONG 32: a deposit of 10,000.01 on a job of 10,000.00 and a second deposit are held, expected refused',
+      '32 a deposit of 10,000.01 on a job of 10,000.00 and a second one are held where the owner sets no limit; with it 10,000.01 is refused, in money-asks-deposit',
       async () => {
         assert.deepEqual(await days.depositSize(o), {
           tooMuch: 'done',
@@ -138,9 +143,19 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       ready = await days.doneThenBilled(o);
     });
     await t.test(
-      '29 CANNOT BE SET UP: a list "Ready to bill" of sections; it exists only where a price rule drafts the charges',
+      '29 the section is on the list "Ready to bill" with 8,000.00, and off it when the work is open again',
       () => {
-        assert.deepEqual(ready, { offered: false, asked: 404 });
+        assert.deepEqual(
+          [ready!.ready, ready!.again].map(({ offered, asked, page }) => ({
+            offered,
+            asked,
+            listed: /Done North .*?(CAD [\d,.]+)/u.exec(page)?.[1],
+          })),
+          [
+            { offered: true, asked: 200, listed: 'CAD 8,000.00' },
+            { offered: true, asked: 200, listed: undefined },
+          ],
+        );
       },
     );
   }),

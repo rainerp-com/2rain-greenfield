@@ -420,8 +420,8 @@
       "name": "gt-opened-about-the-signed-unit",
       "file": "packages/postgres-provider/src/opened-records.ts",
       "claim": "After an exchange a record opens its check about the unit it has now: about the one it signed for, the check would release a unit that is out and stop none.",
-      "original": "      return stands[pair.from] ?? cell;\n",
-      "replacement": "      return cell;\n",
+      "original": "      cells.push(stands[pair.from] ?? cell);\n",
+      "replacement": "      cells.push(cell);\n",
       "test": {
         "files": ["test/postgres/returned-unit-exchange.test.ts"],
         "namePattern": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has \\(no stock\\)"
@@ -438,8 +438,8 @@
       "name": "gt-exchange-before-the-hand-over",
       "file": "packages/postgres-provider/src/opened-records.ts",
       "claim": "An exchange before the hand-over brings nothing back, so it opens no check: asked for one all the same, the exchange itself would be refused for the check of a unit that was never out.",
-      "original": "      live?.state === 'inUse' &&\n      live.bookingId === request.bookingId &&\n",
-      "replacement": "      live?.bookingId === request.bookingId &&\n",
+      "original": "    live?.state === 'inUse' &&\n    live.bookingId === request.bookingId &&\n",
+      "replacement": "    live?.bookingId === request.bookingId &&\n",
       "test": {
         "files": ["test/postgres/returned-unit-exchange.test.ts"],
         "namePattern": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has \\(no stock\\)"

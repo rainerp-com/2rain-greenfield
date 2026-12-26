@@ -15,7 +15,11 @@ import {
   type BillingPlan,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
-import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
+import {
+  owedOf,
+  type ChargeBalance,
+} from '../../canonical-model/src/charge-balance.js';
+import type { LetGoLine } from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -30,6 +34,7 @@ import {
   type CreditReads,
   type LineCredits,
 } from './billing-credited.js';
+import type { LetGoLines } from './let-go.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
@@ -88,7 +93,7 @@ export async function correctedUse(
         'booking' in op &&
         op.booking?.slotId === source.subjectId &&
         op.booking.operation === 'correctActuals' &&
-        op.booking.records === undefined,
+        op.booking.records !== 'pauses',
     )
   )
     return null;
@@ -116,14 +121,28 @@ export async function correctedUse(
   const ofRole = <T extends { readonly slotId: string }>(
     rows: readonly T[] | undefined,
   ) => rows?.find((row) => row.slotId === source.subjectId);
-  const [told, last] = [ofRole(answer.corrected), ofRole(answer.corrections)];
+  const told = ofRole(answer.corrected);
+  // LOST-UNIT-1B: a use that ended because the unit is lost is one put right:
+  // what is billed for the days after it is said, with its invoice.
+  const lost = ofRole(answer.lost);
+  const last =
+    ofRole(answer.corrections) ??
+    (lost && {
+      agreed: lost.agreed,
+      returned: lost.until,
+      // One use, whichever unit it went on with: only a price that differs by
+      // the unit cannot be told from an invoice line.
+      exchanged:
+        lost.exchanged &&
+        plan.bindings?.pricedBy?.item?.source.kind === 'booked',
+    });
   const iso = (instant: string) => new Date(instant).toISOString();
   return {
     undone: answer.undone?.includes(source.subjectId) ?? false,
     earlier: told?.earlier ?? [],
     since: told?.since,
     again: told?.again,
-    corrected: told?.changed ? told.booking : undefined,
+    corrected: told?.changed ? told.booking : lost?.bookingId,
     booked: last && {
       start: iso(last.agreed.start),
       end: iso(last.agreed.end),
@@ -195,7 +214,14 @@ export const handMark = (bookingId: string, planId: string) =>
 export type Standing = Pick<
   ChargeBalance,
   'issued' | 'byHand' | 'credits' | 'invoices' | 'loose' | 'drafted' | 'taxed'
->;
+> & {
+  /** LOST-UNIT-2: each line with its invoice, less its credits. */
+  readonly lines?: readonly {
+    readonly lineId: string;
+    readonly number: string;
+    readonly cents: string;
+  }[];
+};
 /** Every line and every credit once, whenever each was made. */
 export function addedUp(
   lines: readonly {
@@ -333,6 +359,16 @@ export async function standingOf(
   );
   return {
     ...addedUp(standing, credited, own),
+    lines: standing.map(({ line, number, cents }) => ({
+      lineId: line,
+      number,
+      cents: String(
+        credited.reduce(
+          (left, one) => (one.lineId === line ? left - one.cents : left),
+          BigInt(cents),
+        ),
+      ),
+    })),
     // An issued total above its own lines is the tax it was issued with.
     ...(standing.some((row) => row.taxed) && { taxed: true as const }),
     drafted: drafts
@@ -348,11 +384,66 @@ export async function standingOf(
   };
 }
 
+/**
+ * LOST-UNIT-2: what is billed too much, by invoice and days. Each part of the
+ * rule by itself: what its lines ask above its cost lies on its latest days.
+ * Null where the lines do not add up to the sum, because a line made by hand or
+ * one that was let go counts too: the sum is then said without them.
+ */
+export function overOn(
+  tooMuch: bigint,
+  lines: readonly {
+    readonly lineId: string;
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+    readonly number: string;
+    readonly cents: string;
+  }[],
+  costs: Readonly<Record<string, string>>,
+  days: (period: { periodStart: string; periodEnd: string }) => string,
+): NonNullable<ChargeBalance['over']> | null {
+  const found: { number: string; days: string; cents: string; at: string }[] =
+    [];
+  for (const part of new Set(lines.map(({ componentId }) => componentId))) {
+    const own = lines
+      .filter(({ componentId }) => componentId === part)
+      .sort((a, b) => Date.parse(b.periodEnd) - Date.parse(a.periodEnd));
+    let above =
+      own.reduce((sum, { cents }) => sum + BigInt(cents), 0n) -
+      BigInt(costs[part] ?? '0');
+    for (const line of own) {
+      const cents = BigInt(line.cents);
+      if (above <= 0n) break;
+      if (cents <= 0n) continue;
+      const here = cents < above ? cents : above;
+      above -= here;
+      found.push({
+        number: line.number,
+        days: days(line),
+        cents: String(here),
+        at: line.periodEnd,
+      });
+    }
+  }
+  if (
+    !found.length ||
+    found.reduce((sum, { cents }) => sum + BigInt(cents), 0n) !== tooMuch
+  )
+    return null;
+  return found
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .map(({ number, days: on, cents }) => ({ number, days: on, cents }));
+}
+
 interface NetLine {
+  readonly lineId?: string;
   readonly componentId: string;
   /** Without what the charges bill again (`own`). */
   readonly cents: string;
   readonly other: bigint;
+  /** MONEY-ASKS-1: kept as billed on a voided invoice. */
+  readonly letGo?: LetGoLine | undefined;
 }
 /** The issued lines as the charges count them. */
 export const notBilledAgain = (
@@ -360,13 +451,25 @@ export const notBilledAgain = (
     readonly lineId: string;
     readonly componentId: string;
     readonly cents: string;
+    readonly periodStart?: string;
+    readonly periodEnd?: string;
   }[],
   credits: LineCredits,
-): readonly NetLine[] =>
-  lines.map(({ lineId, componentId, cents }) => {
+  letGo: LetGoLines,
+) =>
+  lines.map(({ lineId, componentId, cents, periodStart, periodEnd }) => {
     const { own, other } = credits.get(lineId) ?? { own: 0n, other: 0n };
-    return { componentId, cents: String(BigInt(cents) - own), other };
+    return {
+      lineId,
+      componentId,
+      cents: String(BigInt(cents) - own),
+      other,
+      letGo: letGo.get(lineId),
+      ...(periodStart && periodEnd ? { periodStart, periodEnd } : {}),
+    };
   });
+const WAIVED_UNTOLD_WHY =
+  'some of it was billed on an invoice that was voided and is not to be billed, and what those days cost now cannot be told.';
 
 /** What one rule is owed for the booking that stands, from what stands of it
  * and what its use costs. */
@@ -378,14 +481,22 @@ export async function chargeBalance(
   },
   standing: Standing,
   /** What of the issued lines counts as billed (`notBilledAgain`). */
-  lines: readonly NetLine[],
+  lines: readonly (NetLine & {
+    readonly periodStart?: string;
+    readonly periodEnd?: string;
+  })[],
   price: () => Promise<{
     readonly cents: string;
     readonly parts: Readonly<Record<string, string>>;
+    /** What the lines that were let go count as billed under that price. */
+    readonly waived?: ReadonlyMap<string, bigint | null>;
   }>,
+  /** LOST-UNIT-2: how the days of a line are said, to name them. */
+  days?: Parameters<typeof overOn>[3],
 ): Promise<ChargeBalance> {
   const { exchanged, givesBack, ...rest } = told;
-  const known = { ...rest, ...standing };
+  const { lines: net = [], ...stands } = standing;
+  const known = { ...rest, ...stands };
   const unknown = (why: string) => ({
     ...known,
     cost: '0',
@@ -397,13 +508,28 @@ export async function chargeBalance(
       'the booked one was exchanged for another, and an invoice line does not say for which it was.',
     );
   try {
-    const { cents, parts } = await price();
+    const { cents, parts, waived } = await price();
     const issued = new Map<string, bigint>();
-    for (const line of lines)
+    // MONEY-ASKS-1: a line that was let go is settled for what its own days
+    // cost now, and nothing above that is anybody's to give back.
+    const free: LetGoLine[] = [];
+    let letGo = 0n;
+    let untold = false;
+    for (const line of lines) {
+      let billed = BigInt(line.cents);
+      if (line.letGo) {
+        const counts = waived?.get(line.lineId ?? '');
+        // Not told: as nothing, so that only what is surely too much is said.
+        untold ||= counts === null;
+        if (counts !== undefined) billed = counts ?? 0n;
+        letGo += billed;
+        free.push(line.letGo);
+      }
       issued.set(
         line.componentId,
-        (issued.get(line.componentId) ?? 0n) + BigInt(line.cents),
+        (issued.get(line.componentId) ?? 0n) + billed,
       );
+    }
     // A charge bills what a part of its rule costs above its own lines.
     let next = 0n;
     // Its own draft gives back what is above, less what other credits gave.
@@ -413,12 +539,31 @@ export async function chargeBalance(
       if (more > 0n) next += more;
       else above -= more;
     }
-    return {
+    const balance = {
       ...known,
       cost: cents,
       next: String(next),
+      ...(free.length && { letGo: { cents: String(letGo), lines: free } }),
       ...(givesBack && { drafts: String(above > 0n ? above : 0n) }),
     };
+    if (untold && owedOf(balance).owed >= 0n) return unknown(WAIVED_UNTOLD_WHY);
+    const byLine = new Map(net.map((line) => [line.lineId, line]));
+    const { byHand } = owedOf(balance);
+    const over =
+      days && byHand < 0n
+        ? overOn(
+            -byHand,
+            lines.flatMap(({ lineId, componentId, periodStart, periodEnd }) => {
+              const line = byLine.get(lineId ?? '');
+              return line && periodStart && periodEnd
+                ? [{ ...line, componentId, periodStart, periodEnd }]
+                : [];
+            }),
+            parts,
+            days,
+          )
+        : null;
+    return over ? { ...balance, over } : balance;
   } catch (error) {
     return unknown(
       error instanceof BillingReviewRefusal

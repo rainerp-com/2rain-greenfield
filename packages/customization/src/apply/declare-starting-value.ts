@@ -4,7 +4,7 @@ import { startingValues } from '../../../canonical-model/src/starting-value-sche
 import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
-import { startingKindOf } from '../starting-value-offers.js';
+import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
 import {
   type Json,
   type Outcome,
@@ -85,7 +85,10 @@ export function applyStartingValue(
     return {
       relationId,
       fieldId,
-      name: `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
+      name:
+        relationId === THIS_RECORD
+          ? labelOf('fields', fieldId)
+          : `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
     };
   };
   const from = pair(patch.from);
@@ -94,8 +97,20 @@ export function applyStartingValue(
     return fail(
       'The lowest value is another field of the same linked record it starts from.',
     );
+  if (patch.percent !== undefined) {
+    if (patch.markUp !== undefined)
+      return fail('Choose a percentage or a mark-up table, not both.');
+    if (Number(patch.percent) === 0 || Number(patch.percent) <= -100)
+      return fail(
+        'Give a percentage that is not 0 and takes off less than everything, such as 25 or -10.',
+      );
+  }
   const otherwise =
     patch.otherwise === undefined ? null : pair(patch.otherwise);
+  if (otherwise?.relationId === THIS_RECORD)
+    return fail(
+      'Where there is none, choose a field of a linked record or a set amount.',
+    );
   const [table = '', upTo = '', percent = ''] = patch.markUp?.split(' ') ?? [];
 
   // The evidence, once: a rule taken off and set again finds it where it was.
@@ -122,7 +137,7 @@ export function applyStartingValue(
     schemaVersion: version,
     entityId: patch.entity,
     fieldId: patch.fieldId,
-    relationId: from.relationId,
+    ...(from.relationId === THIS_RECORD ? {} : { relationId: from.relationId }),
     sourceFieldId: from.fieldId,
     ...(otherwise
       ? {
@@ -144,6 +159,7 @@ export function applyStartingValue(
           },
         }
       : {}),
+    ...(patch.percent === undefined ? {} : { percent: patch.percent }),
     ...(atLeast ? { atLeastFieldId: atLeast.fieldId } : {}),
     basisFieldId: basis,
     referenceValueFieldId: kept,
@@ -173,8 +189,29 @@ export function applyStartingValue(
     );
   return after.status === 'refused' &&
     (after.subjectId === patch.fieldId || before.status === 'bound')
-    ? fail(after.message)
+    ? fail(
+        `${after.message}${fixFirst(authored, patch.fieldId, after.message)}`,
+      )
     : null;
+}
+
+/** Names the currency that must be fixed first, and how. */
+function fixFirst(authored: Json, fieldId: string, message: string): string {
+  if (!message.includes('declared create-only and required')) return '';
+  const named = list(authored, 'entities')
+    .flatMap(
+      (entity) =>
+        ((entity.reportSource as Json | undefined)?.amounts ?? []) as Json[],
+    )
+    .find((amount) => amount.fieldId === fieldId)?.currency as Json | undefined;
+  const currency = list(authored, 'fields').find(
+    (row) => row.fieldId === named?.fieldId,
+  );
+  if (!currency) return '';
+  const owner = list(authored, 'entities').find(
+    (row) => row.entityId === targetOf(currency.entity),
+  );
+  return ` Fix “${String(currency.label)}” of ${String(owner?.label)} at creation first (a required field, “fixed at creation”): otherwise an amount looked up in one currency could become one in another.`;
 }
 
 /** What the compiler's own binder says of the package as it stands. */

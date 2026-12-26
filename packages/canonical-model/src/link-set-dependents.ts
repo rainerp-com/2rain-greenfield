@@ -44,6 +44,17 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the setRelationEffect of this link (S1); any other effect naming a relation is refused at compile',
   },
+  // PARTS-BY-SECTION-1: whose cost the parts of a line are. Where a line stood
+  // from which day is kept, so a change counts from its own day on (0334).
+  'operations[].lineStock.host.costFor.relation': {
+    class: 'emit',
+    reason:
+      'read from the stored line, and its earlier places are kept (line-cost-for.ts)',
+  },
+  'surfaces[].composition.children[].columns[].field': {
+    class: 'emit',
+    reason: 'a column of a table that shows the link; read on every page',
+  },
   // X14 customer links: a grant re-resolves the record's contact on every use
   // (0116 contact_live_grant), and decide re-checks the record revision
   // (0127 contact_decide). A person confirms; the open-link count is shown.
@@ -118,6 +129,21 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'a credit note names the deferred invoice whose unrecognized revenue its next recognition run reduces (DEFERRED-REVENUE-1, open-item.ts)',
   },
+  'openItemPostings[].counterRole.dimensionLinks[].lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued line is booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
+  'openItemPostings[].counterRole.dimensionLinks[].headerRelationId': {
+    class: 'never',
+    reason:
+      'the lines of an issued paper are booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
+  'ledgerDimensions[].goodsLinks[]': {
+    class: 'emit',
+    reason:
+      'read once when goods are taken and kept with the taking; a later change counts for the next one (SHOP-RESULT-2, 0330 stock_marks_fixed)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:
@@ -154,6 +180,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'openItemApplications[].targetRelationId': {
     class: 'never',
     reason: 'a posted settlement (open-item-schema.ts)',
+  },
+  // MOVE-IN-BOOKS-1: the place a unit leaves from. The writer asks the bookings
+  // and the stock before it changes (unit_place_rests), whoever sets it.
+  'operations[].documentPosting.roles.location': {
+    class: 'confirm',
+    reason:
+      'a hand-over takes the stock of the unit from it; the writer refuses while a booking or its stock rests on the old place (stock-place-change.ts)',
   },
   'operations[].documentPosting.lines.relation': {
     class: 'never',
@@ -261,7 +294,35 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'the rate row is matched at each press (docgen-time.ts)',
   },
+  'operations[].timeClock.openWork.relationId': {
+    class: 'emit',
+    reason: 'open work is looked for at each Clock in (time-clock.ts)',
+  },
   // GREEN-TAG-1: a step that also opens a record.
+  'operations[].booking.asks.sameRelationId': {
+    class: 'emit',
+    reason: 'read when the exchange is confirmed; not recomputed',
+  },
+  'operations[].booking.asks.record.ownerRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.backRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.outRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.header[].from': {
+    class: 'emit',
+    reason: 'copied once when the exchange is confirmed; not recomputed',
+  },
+  'operations[].booking.asks.record.header[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
+  },
   'operations[].opens.links[].relationId': {
     class: 'never',
     reason:
@@ -334,6 +395,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'what is ordered for a record is read live',
   },
+  // RECORD-FOLLOWS-1: a press that sets the link is read before and after, as
+  // any other press on the first record is.
+  'recordFollowers[].above.relationId': {
+    class: 'emit',
+    reason:
+      'read inside the press that sets it; what follows is told and done with it (record-follows-press.ts)',
+  },
   'dueRules[].aboutRelationId': {
     class: 'emit',
     reason: 'the record it is about, and its meter, are read live',
@@ -368,6 +436,18 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'progress reads a line-table link; line tables are refused at emission (A9)',
+  },
+  'catalogPricing.customer.eligibility.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'catalogPricing.rows.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'catalogPricing.tables.assignment.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
   },
   'resolvedValues[].parentRelationId': {
     class: 'emit',
@@ -410,6 +490,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'what work waits for is read live each time a work plan is worked out; nothing is stored',
+  },
+  'surfaces[].calendarResourceRows.body.sources[].withRelationId': {
+    class: 'emit',
+    reason:
+      'what work starts together with is read live each time a work plan is worked out; nothing is stored',
   },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',

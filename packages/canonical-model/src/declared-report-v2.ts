@@ -79,8 +79,19 @@ function targetList(def: ReportCatalogSource, entityId: string) {
     'contextual'
       ? 1
       : 0;
+  // An offer's type is its list's query's: only the lists of this one are asked.
+  const typeOf = new Map(
+    [...def.queries].reverse().map((q) => [q.queryId, ref(q.sourceEntity)]),
+  );
   const offers = def.surfaces
-    .filter((s) => live(s) && s.archetype === 'list' && !s.report && !s.measure)
+    .filter(
+      (s) =>
+        live(s) &&
+        s.archetype === 'list' &&
+        !s.report &&
+        !s.measure &&
+        typeOf.get(ref(s.dataSource)) === entityId,
+    )
     .sort(
       (a, b) =>
         rank(a) - rank(b) ||

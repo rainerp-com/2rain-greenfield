@@ -1,4 +1,4 @@
-// postgres-suite: postgres-524 (estimate 260 s)
+// postgres-suite: postgres-518 (estimate 260 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL: where units of an item are kept for booking,
  * what comes in is given to nobody by itself. A unit is recorded and booked
@@ -35,6 +35,8 @@ test(
   async () => {
     const stocked = costedUnitStock();
     const orders = withOrders(stocked.app);
+    // A visit stands in its first step here: its lines wait there only because
+    // the owner says so.
     const ordering = changed(
       changed(orders, orderingChange(orders, 'custom_visit')),
       waitsChange('Planned', 'custom_visit'),

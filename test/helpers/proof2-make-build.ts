@@ -12,9 +12,11 @@ import {
   draftLineBilling,
   draftLineHours,
   draftLinkedDocument,
+  draftOpenedRecord,
   draftRecordAdditions,
   draftStockedBooking,
   lineBillingKey,
+  openedRecordTargets,
   shareBillingTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
@@ -23,6 +25,7 @@ import { openDocument } from '../../packages/customization/src/linked-document-d
 import { entity, field, relation, type Json } from './proof-names.js';
 import {
   link,
+  normalized,
   recordType,
   set,
   STEPS,
@@ -287,5 +290,45 @@ export const BUILD_STEPS: readonly Step[] = [
         }),
         'Visits',
       ),
+  },
+  {
+    name: 'What a unit says of the work order it came from',
+    draft: () =>
+      set([
+        link(entity(JOB), 'Rents out at', entity('location'), false),
+        link(entity(CART), 'Finish', entity(FINISHED), false),
+        link(entity(CART), 'Work order', entity(JOB), false),
+        {
+          kind: 'addField',
+          entity: entity(CART),
+          field: { label: 'Made on', type: 'date' },
+        },
+      ]),
+  },
+  {
+    name: 'A finished unit becomes a record of its own',
+    draft: (authored) => {
+      const targets = openedRecordTargets(normalized(authored));
+      const target = drafted(
+        targets.find((t) => t.piece && t.opens.id === entity(CART)),
+        'A record of a finished unit',
+      );
+      const line = `${FINISHED}_lines`;
+      return draftOpenedRecord(targets, target.operation, {
+        record: entity(CART),
+        link: relation(`${CART}_finish`),
+        copies: [
+          [field(`${CART}_name`), field(`${line}_lot_or_serial_number`)],
+          [relation(`${CART}_stock_item`), relation(`${line}_item`)],
+          [
+            relation(`${CART}_available_at`),
+            relation(`${line}_stock_location`),
+          ],
+          [relation(`${CART}_out_at`), relation(`${JOB}_rents_out_at`)],
+          [relation(`${CART}_work_order`), relation(`${FINISHED}_made_on`)],
+          [field(`${CART}_made_on`), field(`${FINISHED}_finished_at`)],
+        ].map(([to, from]) => ({ to: to!, from: from! })),
+      });
+    },
   },
 ];

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-289 (estimate 311 s)
+// postgres-suite: postgres-162 (estimate 464 s)
 /**
  * HOLD-WRITERS-1 on PostgreSQL (review of batch 246, findings H1, M1 to M3,
  * L1, L2): every way a record moves meets its stock hold as the by-hand
@@ -143,6 +143,7 @@ const before = [
     entity: ent('repair_order'),
     states: [],
     transitions: [{ label: 'Quick parts', from: 'Open', to: 'Parts used' }],
+    editableIn: ['Parts used'],
   },
   {
     kind: 'declareLifecycle',
@@ -567,6 +568,84 @@ test(
                 ),
                 /LINE_STOCK_SLIP_WAITING: Parts slip .+ is waiting\. Take or discard it before changing the lines\./u,
               );
+              // TAKEN-LINE-1: the 1 part is taken. Neither the line's own move
+              // nor a number of the order it is calculated from lowers it.
+              const slip = (await w.slips(waiting.recordId)).at(-1)!;
+              w.succeeded(await w.post(await w.review(slip.id)));
+              const out =
+                /LINE_STOCK_PARTS_OUT: Line 1 · .+: 1 .*taken from stock and not put back, so this line cannot be lowered to 0\./u;
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_lines_action_drop', {
+                    recordId: waiting.lineId,
+                    expectedRevision: waitingLine.revision,
+                    arguments: { [PER_UNIT]: '0' },
+                  }),
+                ),
+                out,
+                'a line move lowered a line whose part is out',
+              );
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_update', {
+                    recordId: waiting.recordId,
+                    expectedRevision: (await read(waiting.recordId)).revision,
+                    patch: { [UNITS]: '0' },
+                  }),
+                ),
+                out,
+                'an order number lowered a line whose part is out',
+              );
+            },
+          );
+
+          await step(
+            'TAKEN-LINE-1: a line added later that is only partly held says so on the page',
+            async () => {
+              const clamp = await w.stockItem('CLAMP-1', '5');
+              const open = await job('JOB-P', '1', '1');
+              w.succeeded(await press(open.recordId, 'quick_parts'));
+              const inPart = () =>
+                w.app.runtime.entry.run(MANAGER, (view) =>
+                  w.app.runtime.orderedFor.heldInPart(view, COMPANY, {
+                    entityId: ent('repair_order'),
+                    recordId: open.recordId,
+                  }),
+                );
+              assert.deepEqual(await inPart(), []);
+              const added = randomUUID();
+              w.succeeded(
+                await w.world.invoke('custom_repair_order_lines_create', {
+                  recordId: added,
+                  legalEntityId: COMPANY,
+                  values: {
+                    [fld('repair_order_lines_line_number')]: '2',
+                    [fld('repair_order_lines_description')]: 'Clamp',
+                    [PER_UNIT]: '8',
+                  },
+                  relations: {
+                    [rel('repair_order_lines_parent')]: open.recordId,
+                    [rel('repair_order_lines_item')]: clamp,
+                  },
+                }),
+              );
+              assert.deepEqual((await live(open.recordId)).toSorted(), [
+                '1',
+                '5',
+              ]);
+              assert.deepEqual(
+                (await inPart()).map((l) => [
+                  l.lineNumber,
+                  l.item,
+                  l.needs,
+                  l.held,
+                  l.open,
+                ]),
+                [[2, 'CLAMP-1', '8', '5', '3']],
+                'a line that is only partly held does not say so',
+              );
+              w.succeeded(await press(open.recordId, 'reopen'));
+              assert.deepEqual(await inPart(), []);
             },
           );
 

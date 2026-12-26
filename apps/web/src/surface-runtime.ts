@@ -4,6 +4,7 @@ import {
   STANDARD_LOOK,
   companyLookOf,
 } from '../../../packages/canonical-model/src/company-look.js';
+import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -125,6 +126,11 @@ import {
   keptWords,
   renderWhenInput,
 } from './surface-composition.js';
+import {
+  FOLLOWS_AGAIN,
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+} from '../../../packages/runtime/src/record-follows.js';
 import { LATE_RECORD_NOTE } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
   linkableBooking,
@@ -183,6 +189,12 @@ import {
 } from './bill-stage-words.js';
 import { unpostedMoveSentence } from '../../../packages/canonical-model/src/posting-entrances.js';
 import { moveUnbilledWarning } from './move-unbilled-warning.js';
+import {
+  STILL_TO_COME,
+  STILL_TO_COME_SEEN,
+  stillToComeQuestion,
+  takeOffOrders,
+} from './still-to-come.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -252,6 +264,21 @@ import {
   type SendingState,
 } from './document-send.js';
 import {
+  VOID_AGAIN_FIELD,
+  VOID_REASON_FIELD,
+  voidAnswerWords,
+  type ItemVoidsGateway,
+  type VoidDue,
+} from './void-asks.js';
+import {
+  BILL_AGAIN_LABEL,
+  BillAgainArguments,
+  isLetGo,
+  VOID_REFUSALS,
+  VoidArguments,
+} from '../../../packages/canonical-model/src/open-item-void.js';
+import { voidOf } from '../../../packages/runtime/src/bill-again-operations.js';
+import {
   addressSource,
   emailNotices,
   readEmailForm,
@@ -287,11 +314,14 @@ import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
   cleanOldNumber,
+  countsAsCredit,
+  isHeldMoney,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
+  ofDirection,
   type OpenItemTypeBinding,
   type OpenItemOperationBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
@@ -319,6 +349,7 @@ import {
   stateLabelFromId,
   opensSentence,
 } from './linked-step-review.js';
+import { unsignedSentence } from './exchange-asks.js';
 import { ruleSentences, type RaisedWords } from './company-rule-words.js';
 import { runsStep } from '../../../packages/canonical-model/src/linked-step.js';
 import type { RaisedBefore } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -349,6 +380,7 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
+import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
   addNumbering,
@@ -386,6 +418,7 @@ import {
   displayFieldValue,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
+  renderArrivingLots,
   renderDailyStockPage,
   renderStockNumberTrace,
   renderCompositionChildren,
@@ -463,6 +496,12 @@ import {
   withheldSupplyQuery,
   type DeclaredListState,
 } from './list-declaration.js';
+import {
+  placeChangeOf,
+  placePanel,
+  placeRefusal,
+  readPlaceForm,
+} from './place-change.js';
 import { NAME_NOT_SHOWN, withheldListNames } from './withheld-names.js';
 import {
   PICK,
@@ -470,6 +509,8 @@ import {
   pressRefusal,
   isDue,
   readReadyPage,
+  readyName,
+  type ReadyPart,
   READY_TO_BILL,
   leftOver,
   REST,
@@ -618,6 +659,7 @@ import {
 import {
   dependentEntity,
   dependentsSentence,
+  COSTS_NOT_SEEN,
   plainRefusalSentence,
 } from './plain-refusals.js';
 import type {
@@ -629,10 +671,17 @@ import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
 import { setFieldNames, stepActionLine } from './step-actions.js';
 import {
+  meanwhileWords,
+  recordMovedOn,
+  rolesWords,
+  type PressToldGateway,
+} from './press-told.js';
+import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   CashAccountChoiceNeeded,
+  CreditAgainChoiceNeeded,
   SpreadEndChoiceNeeded,
   type CashAccountChoice,
   type SpreadCost,
@@ -686,6 +735,7 @@ import {
   budgetPasteBody,
   type BudgetPasteState,
   giveNumbersBody,
+  lineMoveBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -713,6 +763,13 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
   formFieldLabels,
+  renderStillToCome,
+  creditFreedPanel,
+  heldAbovePanel,
+  letGoPanel,
+  voidDueHtml,
+  voidQuestionHtml,
+  voidSaidPanel,
   type ListTotals,
   ROW_FIELDS,
   ROW_LIST,
@@ -740,6 +797,15 @@ import {
   brandStylesheetHref,
   registerStaticAsset,
 } from './surface-assets.js';
+import {
+  askedArguments,
+  askedFields,
+  askedName,
+  MOVE_ASKED,
+  wasAsked,
+  type AskedField,
+  type AskedSubmission,
+} from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
   offsetLabel,
@@ -758,7 +824,9 @@ import { loadRowButtons, type RowButton } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
+  ARRIVAL_DAY,
   dailyStockPage,
+  typedLotDays,
   leadsTo,
   LOT_EXPIRY_TITLE,
   lotExpiryHref,
@@ -1244,6 +1312,15 @@ export interface ChargeSoFarGateway {
       readonly comesTo?: { readonly planId: string; readonly price?: object };
     },
   ): Promise<ChargesSoFar>;
+  /** SEVERAL-UNITS-1: what a line that is removed takes off a draft invoice. */
+  readonly removalWords?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    line: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string;
+    },
+  ) => Promise<string | null>;
   /** BILL-AT-CAP-1: the Generate that bills these records, and one record's
    * press of it from a list of several. */
   generateFor(
@@ -1518,6 +1595,7 @@ export interface SurfaceRuntimeGateways {
         payableAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
+        costSourceMissing?: true;
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
@@ -1586,6 +1664,8 @@ export interface SurfaceRuntimeGateways {
   readonly preparedBills?: PreparedBillsGateway;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends?: DocumentSendGateway;
+  /** MONEY-ASKS-1: what a void said, and what it makes due again. */
+  readonly itemVoids?: ItemVoidsGateway;
   /** SEND-MAIL-1: the emails of a document, and what hands them over. */
   readonly documentEmails?: DocumentEmailGateway;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
@@ -1601,8 +1681,12 @@ export interface SurfaceRuntimeGateways {
   readonly heldRoles?: HeldRolesPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** LOST-UNIT-2: who was faster, and which roles may. */
+  readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
+  readonly lineCostMoves?: LineMovePageGateway;
   /** NUMBER-OWN-1: numbers for records from before their type had them. */
   readonly recordNumbers?: GiveNumbersPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -3134,7 +3218,14 @@ async function renderSurfaceRuntimeWithDataInContext(
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
-        gateways.chargesSoFar?.quoteFor(view, binding.query.sourceEntityId)
+        // A line is billed with its record, on that record's list.
+        (billsAlone(
+          view,
+          gateways.chargesSoFar,
+          binding.query.sourceEntityId,
+        ) ||
+          readyButtonsOf(view, gateways, binding.query.sourceEntityId).length >
+            0)
       )
         data = {
           ...data,
@@ -3334,7 +3425,10 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [supply, purposes, given] = await Promise.all([
+          const [heldInPart, supply, purposes, given] = await Promise.all([
+            gateways.orderedFor
+              .heldInPart(view, compositionScope, page)
+              .catch(() => []),
             gateways.orderedFor
               .forRecord(view, compositionScope, page)
               .catch(() => null),
@@ -3347,6 +3441,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ]);
           data = {
             ...data,
+            ...(heldInPart.length && { heldInPart }),
             ...(supply && {
               supply: await supplyForPerson(
                 view,
@@ -3575,7 +3670,16 @@ async function renderSurfaceRuntimeWithDataInContext(
                 : '',
             documentSent:
               legalEntitySelection.length === 1
-                ? (await documentSentPanel(
+                ? (await itemVoidPanels(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.selected,
+                    selection.surfaces,
+                  )) +
+                  (await documentSentPanel(
                     view,
                     gateways,
                     data.records[0],
@@ -3583,6 +3687,14 @@ async function renderSurfaceRuntimeWithDataInContext(
                     binding,
                     selection.selected,
                     url,
+                  )) +
+                  (await placeChangePanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection,
                   )) +
                   (await documentEmailPanel(
                     view,
@@ -4377,6 +4489,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(result.plans && { plans: result.plans }),
                   ...(result.stockCostAvailable === true && {
                     stockCostAvailable: true as const,
+                    ...(result.costSourceMissing === true && {
+                      costSourceMissing: true as const,
+                    }),
                   }),
                   ...(result.recordCostAvailable === true && {
                     recordCostAvailable: true as const,
@@ -5794,6 +5909,212 @@ async function documentSentPanel(
   });
 }
 
+/** MOVE-IN-BOOKS-1: what a place is called, and the places there are, as this
+ * person's own reads show them. */
+async function placesOf(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  relationId: string,
+  company: string,
+): Promise<RecordPickerEnumeration | null> {
+  // A stock place is always a location (INVENTORY_STOCK_TRANSFER_ENGINE).
+  const list = pickerListSurfaceFor(
+    view,
+    selection.surfaces,
+    `${relationId.split(':')[0]!}:entity.location`,
+  );
+  const names =
+    list &&
+    (await recordPickerOptions(view, list, gateways.queryGateway, [company]));
+  return names && !names.hasMore ? names : null;
+}
+
+async function placeChangePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  selection: SelectedSurface,
+): Promise<string> {
+  const change = placeChangeOf(view, record.entityId);
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  if (
+    !change ||
+    !scope ||
+    record.archived ||
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [change.operationId],
+      company,
+    )) !== 'eligible'
+  )
+    return '';
+  const now = record.relationLabels?.[change.relationId];
+  const names = await placesOf(
+    view,
+    gateways,
+    selection,
+    change.relationId,
+    company,
+  );
+  return placePanel({
+    label: linkName(selection.surfaces, change.relationId),
+    now: now?.recordId
+      ? {
+          id: now.recordId,
+          name:
+            names?.options.find((one) => one.recordId === now.recordId)
+              ?.label ?? NAME_NOT_SHOWN,
+        }
+      : null,
+    places: names?.options ?? null,
+    path: sentPath(
+      selection.selected.surfaceId,
+      record.recordId,
+      scope,
+      company,
+    ),
+    revision: record.revision,
+  });
+}
+
+/** Reviewed with both places named, then confirmed. */
+async function submitPlaceChange(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  selection: SelectedSurface,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const surface = selection.selected;
+  const change = placeChangeOf(view, detail.query.sourceEntityId);
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const form = readPlaceForm(submission);
+  if (
+    !change ||
+    !scope ||
+    !company ||
+    !recordId ||
+    others.length ||
+    !form ||
+    surface.surfaceRole !== 'record'
+  )
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const label = `Change ${linkName(selection.surfaces, change.relationId)}`;
+  const path = sentPath(surface.surfaceId, recordId, scope, company);
+  const input = {
+    recordId,
+    expectedRevision: form.expectedRevision,
+    target: form.target,
+  };
+  try {
+    if (form.confirm) {
+      const operation = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((op) => op.operationId === change.operationId)!;
+      const grant = submission.confirmationGrant ?? '';
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+      gateways.operationMediation.assertConfirmationGrant(
+        view,
+        operation,
+        input,
+        grant,
+      );
+      const result = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: change.operationId,
+          input,
+          confirmationGrant: grant,
+          idempotencyKey: randomUUID(),
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      return result.outcome === 'succeeded'
+        ? { statusCode: 303, location: path, html: '' }
+        : operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    }
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: detail.query.queryId,
+      arguments: {
+        recordId,
+        [scope]: company,
+        relationTargets: [change.relationId],
+      },
+    });
+    const record = read.records.find((one) => one.recordId === recordId);
+    const names = await placesOf(
+      view,
+      gateways,
+      selection,
+      change.relationId,
+      company,
+    );
+    const nameOf = (id: string | null | undefined) =>
+      names?.options.find((one) => one.recordId === id)?.label;
+    const goes = nameOf(form.target);
+    if (!record || !goes)
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const now = record.relationLabels?.[change.relationId]?.recordId;
+    // LINK-SET-LATER S2: what customers hold and would stop working.
+    const stops = await gateways.documents?.linkSetDisclosure?.(
+      view,
+      { surfaceId: surface.surfaceId, recordId, companyId: company },
+      change.operationId,
+    );
+    return renderConfirmationTransition(
+      surface,
+      { label: label.toLowerCase(), capabilityId: null },
+      {
+        placeAction: 'confirm',
+        expectedRevision: String(form.expectedRevision),
+        newPlace: form.target,
+      },
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          change.operationId,
+          input,
+        ),
+      ),
+      path,
+      {
+        input,
+        summary: `From ${now ? (nameOf(now) ?? NAME_NOT_SHOWN) : 'no place'} to ${goes}. No stock moves: its stock has to be there already.`,
+        columns: [],
+        rows: [],
+      },
+      false,
+      stops?.sentence ?? undefined,
+    );
+  } catch (error) {
+    const said = placeRefusal(error) ?? plainRefusalSentence(error);
+    if (said)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(`${label}: not done`, said, path),
+      };
+    const { code } = operationMessageRef(error);
+    if (code === 'OPERATION_PERMISSION_DENIED')
+      return operationDiagnostic(code, 403);
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    return operationDiagnostic(
+      code === 'OPERATION_CONFIRMATION_STALE' ? code : 'OPERATION_UNAVAILABLE',
+      422,
+    );
+  }
+}
+
 const sentPath = (
   surface: string,
   record: string,
@@ -6000,6 +6321,201 @@ async function submitDocumentSend(
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
     if (submission.sendAction !== 'confirm') return invalid();
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+  }
+}
+
+/**
+ * MONEY-ASKS-1: what its void said on a voided document's page, and on the
+ * page of a record the work that a void left as not to be billed.
+ */
+async function itemVoidPanels(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): Promise<string> {
+  const read = gateways.itemVoids;
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  if (!read || !scope) return '';
+  const own = voidOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    record.entityId,
+  );
+  let html = '';
+  if (own && record.values[own.item.stateFieldId] === own.item.states.void) {
+    const said = await read
+      .said(view, record.entityId, [company], [record.recordId])
+      .catch(() => null);
+    html += said
+      ? voidSaidPanel({
+          said: said.get(record.recordId),
+          mayBillAgain:
+            !!own.again &&
+            (await gateways.operationGateway.previewTaskEligibility(
+              view,
+              [own.again.operationId],
+              company,
+            )) === 'eligible',
+          path: sentPath(surface.surfaceId, record.recordId, scope, company),
+          revision: record.revision,
+        })
+      : '<section class="panel" aria-label="Void"><h2>Void</h2><p>Why this was voided cannot be shown now. Try again.</p></section>';
+  }
+  if (own && isHeldMoney(own.item))
+    html += await read
+      .heldAbove(view, company, record)
+      .then(heldAbovePanel)
+      .catch(() => heldAbovePanel(undefined));
+  if (own?.item.credits)
+    html += await read
+      .freed(view, company, record.recordId)
+      .then(creditFreedPanel)
+      .catch(() => '');
+  const letGo = await read.letGo(view, company, record).catch(() => undefined);
+  return (
+    html +
+    letGoPanel(
+      letGo,
+      (one) => recordPageHref(view, surfaces, one, company) ?? null,
+    )
+  );
+}
+
+/** MONEY-ASKS-1: "Bill it again", reviewed and then confirmed, through the
+ * same gateway, permission and single-use confirmation as the Void itself. */
+async function submitBillAgain(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  surface: CompiledSurfaceDefinition,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const entityId = detail.query.sourceEntityId;
+  const operation = voidOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    entityId,
+  )?.again;
+  const expectedRevision = Number(submission.expectedRevision);
+  if (
+    !operation ||
+    !gateways.itemVoids ||
+    !scope ||
+    !company ||
+    !recordId ||
+    others.length ||
+    surface.surfaceRole !== 'record' ||
+    !Number.isSafeInteger(expectedRevision) ||
+    expectedRevision < 1
+  )
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const path = sentPath(surface.surfaceId, recordId, scope, company);
+  const refusedPage = (message: string): SurfaceRuntimeResponse => ({
+    statusCode: 422,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not changed · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>Not changed</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a></main></body></html>`,
+  });
+  const answer = BillAgainArguments.safeParse({
+    reason: submission[VOID_REASON_FIELD] ?? '',
+  });
+  if (!answer.success)
+    return refusedPage(
+      'Say in one line why it is billed after all, in plain text without hidden characters. Nothing was changed.',
+    );
+  const input = { recordId, expectedRevision, arguments: { ...answer.data } };
+  try {
+    if (
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    if (submission.voidAction === 'confirm') {
+      const grant = submission.confirmationGrant ?? '';
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+      const releaseKey = gateways.operationMediation.assertConfirmationGrant(
+        view,
+        operation,
+        input,
+        grant,
+      );
+      if (!releaseKey)
+        return operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
+      const result = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: operation.operationId,
+          input,
+          confirmationGrant: grant,
+          idempotencyKey: releaseKey,
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      return result.outcome === 'succeeded'
+        ? { statusCode: 303, location: path, html: '' }
+        : operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    }
+    const said = (
+      await gateways.itemVoids.said(view, entityId, [company], [recordId])
+    ).get(recordId);
+    if (!isLetGo(said))
+      return refusedPage(VOID_REFUSALS['openItem.billAgainNone']!);
+    const due = await gateways.itemVoids.due(view, entityId, company, recordId);
+    const grant = await gateways.operationMediation.renderConfirmationGrant(
+      view,
+      gateways.operationMediation.issueOrdinaryGrant(
+        view,
+        operation.operationId,
+        input,
+      ),
+    );
+    return renderConfirmationTransition(
+      surface,
+      {
+        label: BILL_AGAIN_LABEL.toLowerCase(),
+        capabilityId: operation.effect.capability.targetId,
+      },
+      {
+        voidAction: 'confirm',
+        expectedRevision: String(expectedRevision),
+        [VOID_REASON_FIELD]: answer.data.reason,
+      },
+      grant,
+      path,
+      {
+        input,
+        summary: `The document stays voided. Its lines become due, and the next press of the billing button bills them. Reason: ${answer.data.reason}.`,
+        columns: [],
+        rows: [],
+      },
+      false,
+      undefined,
+      voidDueHtml(due),
+    );
+  } catch (error) {
+    const refusal = personFacingRefusal(error);
+    if (refusal) return refusedPage(refusal.sentence);
+    const { code } = operationMessageRef(error);
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    if (
+      code === 'OPERATION_PERMISSION_DENIED' ||
+      code === 'OPERATION_CONFIRMATION_STALE'
+    )
+      return operationDiagnostic(
+        code,
+        code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
+      );
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
 }
@@ -6747,6 +7263,7 @@ export async function readListTotals({
   readonly text: (record: SemanticRecordDto, field: string) => string;
 }): Promise<ListTotals> {
   const rows = new Map<string, Record<string, string | { missing: string }>>();
+  const figures = new Map<string, SemanticRecordDto['values']>();
   for (const listed of records) {
     let record: SemanticRecordDto | undefined;
     let why = 'This total cannot be shown now.';
@@ -6774,6 +7291,17 @@ export async function readListTotals({
       listed.recordId,
       Object.fromEntries(fields.map((field) => [field, cell(field)])),
     );
+    // A figure that is kept from this person or not whole judges nothing.
+    figures.set(
+      listed.recordId,
+      Object.fromEntries(
+        fields.flatMap((field) =>
+          typeof cell(field) === 'string'
+            ? [[field, record!.values[field]!] as const]
+            : [],
+        ),
+      ),
+    );
   }
   const hidden = fields.filter(
     (field) =>
@@ -6783,7 +7311,7 @@ export async function readListTotals({
         return typeof cell === 'object' && cell.missing === NAME_NOT_SHOWN;
       }),
   );
-  return { hidden: new Set(hidden), rows };
+  return { hidden: new Set(hidden), rows, figures };
 }
 
 const readyPath = (
@@ -6803,6 +7331,74 @@ const readyTable = (heads: readonly string[], rows: readonly string[]) =>
 /** A cell with its column's name, which a phone shows beside the value. */
 const readyCell = (label: string, html: string) =>
   `<td data-label="${label}">${html}</td>`;
+
+/** SMALL-GAPS-275: said in place of a part whose amounts are not this person's. */
+export const NO_PRICES =
+  'This list shows prices and invoices, and you may not see both. Ask an owner of the business.';
+/** What is done and still to bill, by each button that bills it. */
+export function renderReadyLines(
+  label: string,
+  parts: readonly ReadyPart[],
+  title: string | undefined,
+  links: {
+    readonly record: (recordId: string) => string;
+    /** One part from a place on, or from its first record. */
+    readonly at: (part: number, after: string | null) => string;
+    readonly list: string;
+    readonly day: (zone: string, instant: string) => string;
+  },
+): string {
+  const heads = [
+    'Record',
+    'Customer',
+    'Still to bill, before tax',
+    'Done since',
+  ];
+  const part = ({ label: button, read }: ReadyPart, index: number) => {
+    if (read.status === 'withheld')
+      return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
+    const rows = read.rows.map(({ record, customer, since, amount }) => {
+      return `<tr>${[
+        readyCell(
+          heads[0]!,
+          `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
+        ),
+        readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
+        readyCell(
+          heads[2]!,
+          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
+        ),
+        readyCell(
+          heads[3]!,
+          escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
+        ),
+      ].join('')}</tr>`;
+    });
+    const looked = rows.length
+      ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
+      : `${
+          read.next || read.unread
+            ? 'Nothing this page looked at is known to be left to bill.'
+            : read.later
+              ? 'Nothing further on is left to bill.'
+              : 'Nothing that is done is left to bill.'
+        }${read.later ? ' There may be some on earlier pages.' : ''}`;
+    const more = [
+      ...(read.later
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, null))}">Look from the first one again</a>`,
+          ]
+        : []),
+      ...(read.next
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, read.next))}">Look at the next ones</a>`,
+          ]
+        : []),
+    ].join(' ');
+    return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${looked}${read.unread ? ` ${String(read.unread)} more ${read.unread === 1 ? 'is' : 'are'} done, but what is left to bill cannot be told to you here.` : ''}</p>${rows.length ? readyTable(heads, rows) : ''}${more ? `<p>${more}</p>` : ''}</section>`;
+  };
+  return `<header class="surface-heading"><div><h1>Ready to bill: ${escapeHtml(label)}</h1></div></header>${parts.map(part).join('')}<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`;
+}
 
 export function renderReadyPage(
   label: string,
@@ -6974,6 +7570,15 @@ export function renderReadyPage(
   );
 }
 
+const billsAlone = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: ChargeSoFarGateway | undefined,
+  entityId: string,
+): boolean => {
+  const quote = gateway?.quoteFor(view, entityId);
+  return !!quote && gateway!.generateFor(view, quote) !== null;
+};
+
 /** BILL-AT-CAP-1: who may bill here, and what the page reads by. */
 async function readyRoute(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -7068,6 +7673,92 @@ async function linksToSend(
   };
 }
 
+/** SMALL-GAPS-275: the buttons whose owner said what is ready to bill. */
+const readyButtonsOf = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  entityId: string,
+) =>
+  gateways.unbilledLines?.ready
+    ? billButtonsOf(view, entityId).filter((b) => b.readyStateIds?.length)
+    : [];
+
+/** What is done and not billed in full, for a type a button bills. */
+async function readyLines(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { selected, surfaces, navigation }: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+): Promise<SurfaceRuntimeResponse> {
+  const entityId = binding.query.sourceEntityId;
+  const buttons = readyButtonsOf(view, gateways, entityId);
+  const companies = legalEntitySelectionForSurface(binding, url);
+  if (
+    !buttons.length ||
+    companies.length !== 1 ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = { view, legalEntitySelection: [companies[0]!] };
+  // Each button's part stands at its own place in its own records.
+  const places = buttons.map((_, part) =>
+    url.searchParams.get(`after${String(part)}`),
+  );
+  const parts: ReadyPart[] = [];
+  for (const [part, button] of buttons.entries())
+    parts.push({
+      operationId: button.operationId,
+      label: button.label,
+      read: await gateways.unbilledLines!.ready!(
+        view,
+        companies[0]!,
+        button,
+        places[part] ?? null,
+      ),
+    });
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  const list = surfaceHref(selected, undefined, false, context);
+  return {
+    statusCode: parts.every(({ read }) => read.status === 'withheld')
+      ? 403
+      : 200,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      renderReadyLines(
+        selected.label,
+        parts,
+        selected.list?.columns.find((column) => column.role === 'title')?.field,
+        {
+          record: (recordId) =>
+            detail ? surfaceHref(detail, recordId, false, context) : list,
+          at: (part, after) =>
+            `${readyPath(view, selected, companies, 1)}${places
+              .map((place, n) => {
+                const from = n === part ? after : place;
+                return from
+                  ? `&after${String(n)}=${encodeURIComponent(from)}`
+                  : '';
+              })
+              .join('')}`,
+          list,
+          day: (zone, instant) => reading(zone, true)(instant),
+        },
+      ),
+      workspaceContext,
+    ),
+  };
+}
+
 async function readyToBill(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -7080,7 +7771,14 @@ async function readyToBill(
   const { selected, surfaces, navigation } = selection;
   const route = await readyRoute(view, gateways, selection, binding, url);
   if (!route)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    return readyLines(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+    );
   const shell = (body: string, statusCode = 200) => ({
     statusCode,
     html: shellDocument(
@@ -10748,6 +11446,30 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
+  if (Object.hasOwn(submission, 'placeAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return submitPlaceChange(
+      view,
+      gateways,
+      binding,
+      selection,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'voidAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return submitBillAgain(
+      view,
+      gateways,
+      binding,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
   if (Object.hasOwn(submission, 'checkPress')) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
@@ -11126,10 +11848,29 @@ async function submitSurfaceRuntimeIntentInContext(
               arguments: { previewDigest: submission.previewDigest },
             },
           },
-          gateways.operationMediation.issueInvocation(view, 'UI'),
+          gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            undefined,
+            undefined,
+            followsReadOf(submission),
+          ),
         );
         if (result.outcome !== 'succeeded')
           return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+        // RECORD-FOLLOWS-1: what was left alone is said once, on this page.
+        const said = pressNotes(result.capabilityResult);
+        if (said.notes.length)
+          return {
+            statusCode: 200,
+            html: shellDocument(
+              view,
+              selection.surfaces,
+              selection.navigation,
+              selection.selected,
+              `<section class="panel" role="status"><h1>Lines added</h1>${pressNotesHtml(said)}<a class="primary-action" href="${escapeHtml(url.pathname + url.search)}">Open the record</a></section>`,
+            ),
+          };
         return {
           statusCode: 303,
           location: url.pathname + url.search,
@@ -11141,13 +11882,32 @@ async function submitSurfaceRuntimeIntentInContext(
         fill.id,
         recordId,
       );
+      const ordinary = gateways.operationMediation.issueConfirmationGrant(
+        view,
+        fill.id,
+        preview.input,
+      );
+      // RECORD-FOLLOWS-1: the lines may need records that follow them. A
+      // refusal of theirs is said below; any other is the confirmation's own.
+      const follows = await gateways.operationGateway
+        .previewFollows(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: fill.id,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: ordinary,
+            input: preview.input,
+          },
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof RecordFollowsRefusal) throw error;
+          return null;
+        });
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        gateways.operationMediation.issueConfirmationGrant(
-          view,
-          fill.id,
-          preview.input,
-        ),
+        ordinary,
       );
       const editor = selection.surfaces.find(
         (s) => s.documentEditor?.parentRelationId === fill.targetLines,
@@ -11159,10 +11919,11 @@ async function submitSurfaceRuntimeIntentInContext(
       const label = (id: string) =>
         fields.find((f) => f.fieldId === id)?.label ??
         id.split('.').at(-1)!.replaceAll('_', ' ');
+      const filled = [...fill.map, ...(fill.amounts ?? [])];
       const table = reviewPairs(
-        fill.map.map((p) => label(p.to)),
+        filled.map((p) => ('label' in p ? p.label : label(p.to))),
         preview.rows.map((row) =>
-          fill.map.map((p) =>
+          filled.map((p) =>
             String(row.values[p.to] ?? row.relations[p.to] ?? ''),
           ),
         ),
@@ -11192,12 +11953,24 @@ async function submitSurfaceRuntimeIntentInContext(
           selection.selected,
           '<section class="panel"><h1>Review lines to add</h1>' +
             table +
+            pressNotesHtml({
+              notes: preview.notes ?? [],
+              nothingDrafted: false,
+            }) +
             '<form method="post">' +
             hidden +
+            (follows ? followsFields(follows.sentences, follows.digest) : '') +
             '<button>Confirm fill</button></form></section>',
         ),
       };
     } catch (error) {
+      if (error instanceof RecordFollowsReview)
+        return renderFollowsQuestion(
+          'the lines to add',
+          submission,
+          requestUrl,
+          error,
+        );
       const messages: Record<string, string> = {
         'lineFill.stalePreview': 'The records changed. Review the lines again.',
         'lineFill.targetNotEmpty':
@@ -11214,7 +11987,11 @@ async function submitSurfaceRuntimeIntentInContext(
           'A quantity needed for this fill is missing.',
       };
       const message =
-        error instanceof LineFillRefusal ? messages[error.code] : undefined;
+        error instanceof LineFillRefusal
+          ? messages[error.code]
+          : error instanceof RecordFollowsRefusal
+            ? plainRefusalSentence(error)
+            : undefined;
       return {
         statusCode: 422,
         html: shellDocument(
@@ -11494,7 +12271,23 @@ async function submitSurfaceRuntimeIntentInContext(
     const opens = opensSentence(view, [operationId], (entityId) =>
       resourceLabel(view, entityId),
     );
+    // SEVERAL-UNITS-1: what a removed line takes with it.
+    const removed =
+      submission.recordId &&
+      company &&
+      parsePinnedOperationCatalog(view.projections.operation.payload).some(
+        (o) =>
+          o.operationId === operationId &&
+          o.effect.kind === 'archiveRecordEffect',
+      )
+        ? await gateways.chargesSoFar?.removalWords?.(view, {
+            entityId: binding.query.sourceEntityId,
+            recordId: submission.recordId,
+            company,
+          })
+        : null;
     const words = [
+      ...(removed ? [removed] : []),
       ...(unposted ? [unposted] : []),
       ...(opens ? [opens] : []),
       ...(looked.length
@@ -11506,6 +12299,19 @@ async function submitSurfaceRuntimeIntentInContext(
     ];
     return words.length ? words.join(' ') : undefined;
   };
+  // TAKEN-LINE-1: what is still on order for a record this press ends.
+  const ending = (operationId: string) => ({
+    operationId,
+    recordId: submission.recordId,
+    company: legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0],
+  });
+  const stillToComeFields = async (operationId: string) =>
+    renderStillToCome(
+      await stillToComeQuestion(view, gateways, ending(operationId)),
+    );
   // SUPPLIER-RETURN-1: what a step's own review has to say before it is
   // confirmed from the record's page.
   const operationNotice = async (operationId: string) => {
@@ -11536,7 +12342,12 @@ async function submitSurfaceRuntimeIntentInContext(
         legalEntityScopeArguments(binding, url),
         gateways,
       );
-      const task = await boardTask(context, submission, heldWarning);
+      const task = await boardTask(
+        context,
+        submission,
+        heldWarning,
+        stillToComeFields,
+      );
       if ('html' in task)
         return {
           statusCode: task.statusCode,
@@ -11631,7 +12442,128 @@ async function submitSurfaceRuntimeIntentInContext(
       told,
     );
   };
-  const showIssue = async (changed = false, rechoose?: string) => {
+  /**
+   * LOST-UNIT-2: somebody did this, or something else, between the page the
+   * person had and their press. Null: nothing is known of it.
+   */
+  const changedMeanwhile = async (
+    revision: unknown,
+    /** Only where it was this very action. */
+    same = false,
+    reference?: string,
+  ): Promise<SurfaceRuntimeResponse | null> => {
+    // An issue's yes sends back only what was reviewed, with its revision.
+    const read = Number(
+      revision ??
+        submission.expectedRevision ??
+        (input as SurfaceOperationInput | undefined)?.expectedRevision,
+    );
+    if (!submission.recordId || !Number.isSafeInteger(read) || read < 1)
+      return null;
+    const since = await gateways.pressTold
+      ?.changedSince(
+        view,
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+        {
+          entityId: binding.query.sourceEntityId,
+          recordId: submission.recordId,
+        },
+        operation.operationId,
+        read,
+      )
+      .catch(() => null);
+    return since && (since.same || !same)
+      ? {
+          statusCode: 409,
+          html: plainRefusalPage(
+            `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
+            meanwhileWords(since),
+            backHere(requestUrl),
+            reference,
+          ),
+        }
+      : null;
+  };
+  /** A review that could not be drawn: why. That access is denied is said for a
+   * missing right alone. */
+  const reviewRefused = async (
+    error: unknown,
+  ): Promise<SurfaceRuntimeResponse> => {
+    const ref = operationMessageRef(error);
+    if (ref.code === 'OPERATION_PERMISSION_DENIED')
+      return operationDiagnostic(ref.code, 403);
+    const plain = plainRefusalSentence(error);
+    if (plain)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(
+          `${operation.label}: not done`,
+          plain,
+          backHere(requestUrl),
+        ),
+      };
+    // The books ask for a right of their own, and their one word for a missing
+    // right does not tell whether the thing is there (BATCH-276).
+    const withoutRight =
+      error instanceof Error &&
+      /^(?:ledger\.unavailable|[A-Za-z]+\.(?:denied|permissionDenied))$/u.test(
+        error.message,
+      );
+    return (
+      (await changedMeanwhile(undefined)) ??
+      (withoutRight
+        ? operationDiagnostic('OPERATION_PERMISSION_DENIED', 403)
+        : renderApplicationDiagnostic(422, ref))
+    );
+  };
+  // LOT-EXPIRY-1: the lots this document brings in, where the company gives
+  // them a day; each is asked for its day beside the yes.
+  const lotsArriving = async () => {
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    return gateways.dailyStock &&
+      company &&
+      submission.recordId &&
+      operation.capabilityId
+      ? {
+          company,
+          lots: await gateways.dailyStock.arriving(view as never, company, {
+            operationIds: [operation.operationId],
+            recordId: submission.recordId,
+            typed: [],
+          }),
+        }
+      : { company: '', lots: [] };
+  };
+  const arrivalFields = async () =>
+    renderArrivingLots((await lotsArriving()).lots, submission);
+  /** Keeps the days that were typed, before anything is posted; why not, when
+   * one could not be kept. */
+  const keepLotDays = async (): Promise<string | null> => {
+    if (
+      !Object.entries(submission).some(
+        ([name, value]) => name.startsWith(ARRIVAL_DAY) && value.trim(),
+      )
+    )
+      return null;
+    const { company, lots } = await lotsArriving();
+    const typed = typedLotDays(lots, submission);
+    return 'problem' in typed
+      ? typed.problem
+      : typed.days.length
+        ? gateways.dailyStock!.setDates(view as never, company, typed.days)
+        : null;
+  };
+  const showIssue = async (
+    changed = false,
+    rechoose?: string,
+    note?: string,
+  ) => {
     // PREPAID-SPREAD-1: a company's own page names no company beside it; the
     // months of a company are reviewed on its record, so the record is it.
     const ofCompany = parsePinnedOperationCatalog(
@@ -11721,7 +12653,21 @@ async function submitSurfaceRuntimeIntentInContext(
           submission[CASH_ACCOUNT_FIELD] || undefined,
           true,
           submission[SPREAD_END_FIELD] || undefined,
+          creditAgainOf(submission) ?? 'ask',
         );
+      // CREDIT-FREES-1: the lines that become due, as the void shows them.
+      const dueLines = (
+        review.input.arguments as { readonly dueLines?: readonly string[] }
+      ).dueLines;
+      const freed = dueLines?.length
+        ? await dueOfCredit(
+            view,
+            gateways,
+            operation.operationId,
+            company ?? '',
+            dueLines,
+          )
+        : null;
       const credit = await creditUse(
         view,
         gateways,
@@ -11754,6 +12700,10 @@ async function submitSurfaceRuntimeIntentInContext(
           ...(submission[SPREAD_END_FIELD]
             ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
             : {}),
+          // And the answer about what a credit takes back whole.
+          ...(creditAgainOf(submission)
+            ? { [VOID_AGAIN_FIELD]: creditAgainOf(submission)! }
+            : {}),
         },
         grant,
         requestUrl,
@@ -11762,13 +12712,39 @@ async function submitSurfaceRuntimeIntentInContext(
           : review,
         changed,
         [
+          note,
           await heldWarning(operation.operationId),
           await stoppedOfDraft(company),
         ]
           .filter(Boolean)
           .join(' ') || undefined,
+        freed ? voidDueHtml(freed) : '',
+        await arrivalFields(),
       );
     } catch (error) {
+      // CREDIT-FREES-1: the question a void asks too, before any yes.
+      if (error instanceof CreditAgainChoiceNeeded)
+        return renderVoidQuestion(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          voidQuestionHtml({
+            due: await dueOfCredit(
+              view,
+              gateways,
+              operation.operationId,
+              company ?? '',
+              error.lineIds,
+              error.invoiceId,
+            ),
+            reason: '',
+            again: null,
+            problem: null,
+            credit: { earlier: error.earlier },
+          }),
+          'Nothing is issued yet.',
+        );
       // MONEY-TO-BANK-1: several cash accounts could take this. The person
       // picks one; the review then names it before anything is posted.
       if (error instanceof CashAccountChoiceNeeded)
@@ -11872,15 +12848,17 @@ async function submitSurfaceRuntimeIntentInContext(
         error instanceof Error &&
         error.message === 'openItem.unavailable'
       )
-        return {
-          statusCode: 422,
-          html: plainRefusalPage(
-            `${operation.label}: not done`,
-            'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
-            backHere(requestUrl),
-          ),
-        };
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+        return (
+          (await changedMeanwhile(undefined)) ?? {
+            statusCode: 422,
+            html: plainRefusalPage(
+              `${operation.label}: not done`,
+              'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
+              backHere(requestUrl),
+            ),
+          }
+        );
+      return reviewRefused(error);
     }
   };
   // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
@@ -11895,6 +12873,25 @@ async function submitSurfaceRuntimeIntentInContext(
     (!issue || linked) && !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
+  // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
+  // for an approval is asked for with its values by the approval's own page.
+  const asks =
+    operation.transition && !approvalMove
+      ? askedFields(view, operation.inputFields, stepFieldLabels(view))
+      : null;
+  const questions = () =>
+    asks
+      ? moveQuestions(asks, operation, submission, backHere(requestUrl))
+      : '';
+  if (
+    asks &&
+    typeof submission.confirmationGrant !== 'string' &&
+    !wasAsked(asks, submission)
+  )
+    return {
+      statusCode: 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${questions()}</main></body></html>`,
+    };
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -12035,6 +13032,25 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
   }
+  /** RECORD-FOLLOWS-1: what the confirmation will do to records that follow,
+   * read with everything else; the words of a refusal; or null. */
+  const followsBefore = async (
+    asked: SurfaceOperationInput,
+    grant: string | null,
+  ) => {
+    try {
+      return await gateways.operationGateway.previewFollows(
+        view,
+        semanticOperationRequestFor(operation, asked, grant, randomUUID()),
+        gateways.operationMediation.issueInvocation(view, 'UI'),
+      );
+    } catch (error) {
+      // Any other refusal is the confirmation's own, and is said there.
+      return error instanceof RecordFollowsRefusal
+        ? plainRefusalSentence(error)
+        : null;
+    }
+  };
   const showMoveReview = async (
     note?: string,
     moveArguments?: Readonly<
@@ -12067,6 +13083,11 @@ async function submitSurfaceRuntimeIntentInContext(
       company ?? '',
       targetLabel,
       new Set(ownSteps.flatMap(({ rule, stepId }) => (rule ? [stepId] : []))),
+      new Set(
+        ownSteps.flatMap(({ madeBy, setField, stepId }) =>
+          madeBy || setField ? [] : [stepId],
+        ),
+      ),
     );
     const reviewAt = (at: StatedMoment | undefined) =>
       gateways.operationGateway.prepareMoveReview(
@@ -12194,7 +13215,25 @@ async function submitSurfaceRuntimeIntentInContext(
               ),
             ),
           );
+          // EXCHANGE-ASKS-1: a hand-over by another record says it too.
+          const unsigned =
+            line.outcome === 'handOver' && line.targetRecordId
+              ? await unsignedSentence(
+                  view,
+                  gateways.documents,
+                  gateways.receiptRootKids ?? [],
+                  {
+                    entityId: line.targetEntityId,
+                    recordId: line.targetRecordId,
+                    companyId: company ?? null,
+                  },
+                ).catch(
+                  () =>
+                    'whether it is signed could not be read just now. Look at its page first.',
+                )
+              : null;
           return {
+            ...(unsigned ? { unsigned } : {}),
             ...(leaves.length ? { leaves } : {}),
             ...(line.opening
               ? { opens: resourceLabel(view, line.opening.entityId) }
@@ -12355,6 +13394,8 @@ async function submitSurfaceRuntimeIntentInContext(
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This step';
       const kindOf = (line: (typeof actionLines)[number]) =>
+        // LOST-UNIT-1B: what one button does differs by its step.
+        ownSteps.find(({ stepId }) => stepId === line.stepId)?.acts ??
         actionKind(
           {
             ...line,
@@ -12369,6 +13410,53 @@ async function submitSurfaceRuntimeIntentInContext(
             }
           ).documentGenerations,
         );
+      // LOST-UNIT-1B: a note names a record by its ID; the page says its name to
+      // who may open it, and only that there is one to anybody else.
+      const withNames = async (
+        line: (typeof actionLines)[number],
+      ): Promise<(typeof actionLines)[number]> => {
+        const names = async (text: string): Promise<string> => {
+          let said = text;
+          for (const [token, entityId, recordId] of text.matchAll(
+            /\u2039(\S+) ([0-9a-f-]{36})\u203a/gu,
+          )) {
+            const name = await recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              entityId!,
+              recordId!,
+              company ?? '',
+            );
+            said = said.replace(
+              token,
+              name
+                ? `${targetLabel(entityId!)} ${name}`
+                : `a ${targetLabel(entityId!).toLowerCase()} that is not shown to you`,
+            );
+          }
+          return said;
+        };
+        const refusal = line.refusal;
+        if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
+          refusal.message = await names(refusal.message);
+        return line.notes
+          ? { ...line, notes: await Promise.all(line.notes.map(names)) }
+          : line;
+      };
+      /** LOST-UNIT-2: the roles that may do the whole of this press. */
+      const whoMay = (needs: readonly string[] = []) =>
+        company
+          ? gateways.pressTold
+              ?.rolesFor(view, company, [
+                operation.operationId,
+                ...ownSteps.flatMap(({ acts, operationId }) =>
+                  acts === 'takeBack' ? [] : [operationId],
+                ),
+                ...needs,
+              ])
+              .catch(() => undefined)
+          : undefined;
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
@@ -12390,7 +13478,34 @@ async function submitSurfaceRuntimeIntentInContext(
                   line.targetRecordId,
                   company ?? '',
                 );
-          return stepActionLine(line, {
+          // LOST-UNIT-2: which button of an undo was refused, and who may do
+          // the whole of it, by role.
+          const refusedId =
+            line.refusal instanceof Error &&
+            line.refusal.name === 'SemanticOperationPolicyDeniedError'
+              ? String(
+                  (line.refusal as Error & { operationId?: unknown })
+                    .operationId,
+                )
+              : null;
+          const refused =
+            line.needs && refusedId
+              ? catalog.find((op) => op.operationId === refusedId)
+              : undefined;
+          const refusedOn =
+            refused?.readBackQueryId &&
+            registeredSemanticQueryFromPinnedView(view, refused.readBackQueryId)
+              ?.sourceEntityId;
+          const forRight =
+            line.outcome === 'permission' ||
+            plainRefusalSentence(line.refusal) === COSTS_NOT_SEEN;
+          const roles = forRight ? await whoMay(line.needs) : undefined;
+          const said = stepActionLine(await withNames(line), {
+            ...(refused
+              ? {
+                  denied: `“${refused.label ?? 'a button'}”${refusedOn ? ` on ${targetLabel(refusedOn).toLowerCase()}` : ''}`,
+                }
+              : {}),
             kind: kind ?? 'makeRecord',
             step: step?.label ?? 'A step',
             target: own
@@ -12403,7 +13518,14 @@ async function submitSurfaceRuntimeIntentInContext(
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
             ...(actionLines.some(
-              ({ madeBy, sets }) => madeBy === line.stepId && !sets,
+              ({ madeBy, sets, targetEntityId }) =>
+                !sets &&
+                (madeBy === line.stepId ||
+                  // The time stands on the invoice the lines' step issues.
+                  (!!madeBy &&
+                    targetEntityId ===
+                      ownSteps.find(({ stepId }) => stepId === line.stepId)
+                        ?.makes)),
             )
               ? { postedAfter: true as const }
               : {}),
@@ -12453,6 +13575,7 @@ async function submitSurfaceRuntimeIntentInContext(
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),
           });
+          return roles ? `${said} ${rolesWords(roles, operation.label)}` : said;
         }),
       );
       const summary = linkedStepSummary(
@@ -12502,6 +13625,13 @@ async function submitSurfaceRuntimeIntentInContext(
           raised,
         ),
         summary.text,
+        [...prepared.review.lines, ...(prepared.review.moveLines ?? [])].some(
+          ({ outcome }) => outcome === 'permission',
+        )
+          ? await whoMay()?.then(
+              (roles) => roles && rolesWords(roles, operation.label),
+            )
+          : '',
         opens && summary.confirmable ? opens : '',
       ]
         .filter(Boolean)
@@ -12538,15 +13668,23 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       }
       if (!prepared.grant || !summary.confirmable)
-        return {
-          statusCode: 422,
-          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}</main>`,
-        };
+        return (
+          (await changedMeanwhile(undefined, true)) ?? {
+            statusCode: 422,
+            html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}${questions()}</main>`,
+          }
+        );
       // A time that cannot be used is put right before there is a yes.
       if (when?.problem)
         return {
           statusCode: 422,
           html: `<main data-linked-step="time"><h1>${escapeHtml(operation.label)}</h1>${whenForm}</main>`,
+        };
+      const follows = await followsBefore(prepared.input ?? {}, prepared.grant);
+      if (typeof follows === 'string')
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(`${operation.label}: not done`, follows),
         };
       return renderConfirmationTransition(
         selection.selected,
@@ -12573,10 +13711,12 @@ async function submitSurfaceRuntimeIntentInContext(
         standing +
           drafts.html() +
           stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
-        asked ? statedTimeFields(asked) : '',
+        (asked ? statedTimeFields(asked) : '') +
+          (await stillToComeFields(operation.operationId)) +
+          (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );
-    } catch {
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    } catch (error) {
+      return reviewRefused(error);
     }
   };
   let input: SurfaceOperationInput;
@@ -12596,7 +13736,8 @@ async function submitSurfaceRuntimeIntentInContext(
       let moveArguments:
         | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
         | undefined;
-      if (operation.inputFields?.length) {
+      if (asks) moveArguments = askedArguments(asks, submission);
+      else if (operation.inputFields?.length) {
         try {
           const [company] = legalEntitySelectionForSurface(
             binding,
@@ -12674,6 +13815,11 @@ async function submitSurfaceRuntimeIntentInContext(
       throw error;
     }
   }
+  // LOST-UNIT-1B: what an action without steps asked goes with it.
+  if (asks && !linked) {
+    const given = askedArguments(asks, submission);
+    if (Object.keys(given).length) input = { ...input, arguments: given };
+  }
   // UX-FORM-QUIET: a required text field left blank on create is refused
   // beside the field before anything is invoked; the provider refuses the same
   // input by name for every other caller (validateMutationInput).
@@ -12711,6 +13857,64 @@ async function submitSurfaceRuntimeIntentInContext(
         );
     }
   }
+  // MONEY-ASKS-1: Void asks why, and shows what becomes due again, line by
+  // line, before there is a yes. The yes is to exactly that answer.
+  let voidReview: { readonly summary: string; readonly due: string } | null =
+    null;
+  if (
+    intent === 'command' &&
+    operation.capabilityId === OPEN_ITEM_VOID_CAPABILITY &&
+    typeof submission.confirmationGrant !== 'string'
+  ) {
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    if (
+      !company ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    // Unread is never "nothing": the choice is asked all the same.
+    const due = gateways.itemVoids
+      ? await gateways.itemVoids
+          .due(
+            view,
+            binding.query.sourceEntityId,
+            company,
+            submission.recordId ?? '',
+          )
+          .catch(() => ({ status: 'notShown' as const }))
+      : { status: 'none' as const };
+    const answer = voidArguments(submission);
+    if (!answer || (due.status !== 'none' && !answer.again))
+      return renderVoidQuestion(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+        voidQuestionHtml({
+          due,
+          reason: submission[VOID_REASON_FIELD] ?? '',
+          again:
+            submission[VOID_AGAIN_FIELD] === 'bill' ||
+            submission[VOID_AGAIN_FIELD] === 'notBilled'
+              ? submission[VOID_AGAIN_FIELD]
+              : null,
+          problem: Object.hasOwn(submission, VOID_REASON_FIELD)
+            ? VOID_REFUSALS['openItem.voidInput']!
+            : null,
+        }),
+      );
+    voidReview = {
+      summary: voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+      due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
+    };
+  }
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -12747,13 +13951,20 @@ async function submitSurfaceRuntimeIntentInContext(
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
+      const ordinary = gateways.operationMediation.issueOrdinaryGrant(
+        view,
+        operation.operationId,
+        input,
+      );
+      const follows = await followsBefore(input, ordinary);
+      if (typeof follows === 'string')
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(`${operation.label}: not done`, follows),
+        };
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        gateways.operationMediation.issueOrdinaryGrant(
-          view,
-          operation.operationId,
-          input,
-        ),
+        ordinary,
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -12761,13 +13972,20 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         grant,
         requestUrl,
-        undefined,
+        voidReview
+          ? { input, summary: voidReview.summary, columns: [], rows: [] }
+          : undefined,
         false,
         operation.transition
           ? warned
           : operation.intent === 'archive'
             ? await heldWarning(operation.operationId)
             : await operationNotice(operation.operationId),
+        voidReview?.due ?? '',
+        (operation.transition
+          ? await stillToComeFields(operation.operationId)
+          : await arrivalFields()) +
+          (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -12783,7 +14001,41 @@ async function submitSurfaceRuntimeIntentInContext(
     }
   }
 
+  if (typeof submission.confirmationGrant === 'string') {
+    const problem = await keepLotDays().catch(
+      () => 'The days could not be saved, so nothing was done. Try again.',
+    );
+    if (problem !== null)
+      return issue && !linked
+        ? showIssue(false, undefined, problem)
+        : {
+            statusCode: 422,
+            html: plainRefusalPage(
+              `${operation.label}: not done`,
+              problem,
+              backHere(requestUrl),
+            ),
+          };
+  }
+
   let result;
+  const invokeReviewed = () =>
+    gateways.operationGateway.invoke(
+      view,
+      semanticOperationRequestFor(
+        operation,
+        input,
+        submission.confirmationGrant ?? null,
+        submission.idempotencyKey ?? '',
+      ),
+      gateways.operationMediation.issueInvocation(
+        view,
+        'UI',
+        undefined,
+        undefined,
+        followsReadOf(submission),
+      ),
+    );
   try {
     const used =
       issue && submission.creditApplyGrant
@@ -12807,17 +14059,30 @@ async function submitSurfaceRuntimeIntentInContext(
             gateways.operationMediation.issueInvocation(view, 'UI'),
           )
         )[0]!
-      : await gateways.operationGateway.invoke(
-          view,
-          semanticOperationRequestFor(
-            operation,
-            input,
-            submission.confirmationGrant ?? null,
-            submission.idempotencyKey ?? '',
-          ),
-          gateways.operationMediation.issueInvocation(view, 'UI'),
-        );
+      : await invokeReviewed().catch((error: unknown) => {
+          // LOST-UNIT-2: the other half of a double click was faster. The same
+          // request again reads the answer of the first; any other press is
+          // refused as before.
+          if (
+            submission.idempotencyKey &&
+            (recordMovedOn(error) ||
+              ['stale', 'tryAgain'].includes(
+                linkedStepRefusalReason(error) ?? '',
+              ))
+          )
+            return invokeReviewed();
+          throw error;
+        });
   } catch (error) {
+    // RECORD-FOLLOWS-1: nothing is saved until the person read all of it. A
+    // board has no form to come back to: its card says where to do it.
+    if (error instanceof RecordFollowsReview && !boardOperation)
+      return renderFollowsQuestion(
+        operation.label,
+        submission,
+        requestUrl,
+        error,
+      );
     // No approval can be used: none was given yet, or it is out of date.
     if (
       approvalMove &&
@@ -13055,6 +14320,18 @@ async function submitSurfaceRuntimeIntentInContext(
           ),
         };
     }
+    // LOST-UNIT-2: who did it already, or what they did meanwhile.
+    const meanwhile = [
+      'OPERATION_RECORD_CHANGED',
+      'OPERATION_REFUSED',
+    ].includes(ref.code)
+      ? await changedMeanwhile(
+          input.expectedRevision,
+          false,
+          ref.code === 'OPERATION_RECORD_CHANGED' ? ref.subject : undefined,
+        )
+      : null;
+    if (meanwhile) return meanwhile;
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
@@ -13063,6 +14340,12 @@ async function submitSurfaceRuntimeIntentInContext(
   if (result.outcome !== 'succeeded') {
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   }
+  const takenOff = await takeOffOrders(
+    view,
+    gateways,
+    ending(operation.operationId),
+    submission,
+  );
   if (!result.readBack) {
     const ref = { code: 'OPERATION_COMMITTED_READBACK_WITHHELD' } as const;
     const evidence = result.trust
@@ -13082,17 +14365,18 @@ async function submitSurfaceRuntimeIntentInContext(
         selection.surfaces,
         selection.navigation,
         selection.selected,
-        `<section class="panel operation-feedback" role="status" data-operation-committed="true" ${messageAttributes(ref)}>${messageBody(ref, operation.label, 'h1')}<dl data-operation-trust>${evidence}</dl></section>`,
+        `<section class="panel operation-feedback" role="status" data-operation-committed="true" ${messageAttributes(ref)}>${messageBody(ref, operation.label, 'h1')}${pressNotesHtml({ notes: [...pressNotes(result.capabilityResult).notes, ...takenOff], nothingDrafted: false })}<dl data-operation-trust>${evidence}</dl></section>`,
       ),
     });
   }
 
+  const pressed = pressNotes(result.capabilityResult);
   const feedback = {
     intent,
     label: operation.label,
     record: result.readBack,
     trustLinked: result.trust !== null,
-    press: pressNotes(result.capabilityResult),
+    press: { ...pressed, notes: [...pressed.notes, ...takenOff] },
   };
   const request = new URL(requestUrl, 'http://surface-runtime.local');
   const pageRecordId = request.searchParams.get('record');
@@ -14612,13 +15896,18 @@ function operationInput(
     submission.expectedRevision ?? '',
     10,
   );
-  // The open-item void contract takes an explicit empty argument object.
-  // Construct the same command for preview and confirmation.
+  // The open-item void contract takes an explicit argument object, with the
+  // words the person gave (MONEY-ASKS-1). Construct the same command for
+  // preview and confirmation.
   if (
     intent === 'command' &&
     operation.capabilityId === OPEN_ITEM_VOID_CAPABILITY
   )
-    return { expectedRevision, recordId, arguments: {} };
+    return {
+      expectedRevision,
+      recordId,
+      arguments: voidArguments(submission) ?? {},
+    };
   return intent === 'update'
     ? { expectedRevision, patch: values, recordId }
     : {
@@ -14635,6 +15924,54 @@ function operationInput(
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
           : {}),
       };
+}
+
+/** CREDIT-FREES-1: the posted answer at a credit; null: not answered yet. */
+const creditAgainOf = (submission: SurfaceRuntimeSubmission) => {
+  const said = submission[VOID_AGAIN_FIELD];
+  return said === 'bill' || said === 'notBilled' ? said : null;
+};
+
+/** CREDIT-FREES-1: these lines of the invoice a credit names, with their words
+ * and amounts, under the person's own right to read them. */
+async function dueOfCredit(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  operationId: string,
+  company: string,
+  lineIds: readonly string[],
+  invoiceId?: string,
+): Promise<VoidDue> {
+  const unread = { status: 'notShown' as const };
+  const own = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const binding = own && 'openItem' in own ? own.openItem : undefined;
+  const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
+  if (!credits || !gateways.itemVoids) return unread;
+  const due = await gateways.itemVoids
+    .due(view, credits.invoice.entityId, company, invoiceId ?? null, lineIds)
+    .catch(() => unread);
+  // Never "nothing": the question is asked all the same.
+  return due.status === 'none' ? unread : due;
+}
+
+/** MONEY-ASKS-1: the posted answer of a void, or null: not answered yet. */
+function voidArguments(
+  submission: SurfaceRuntimeSubmission,
+): { readonly reason: string; readonly again?: 'bill' | 'notBilled' } | null {
+  const answer = VoidArguments.safeParse({
+    reason: submission[VOID_REASON_FIELD] ?? '',
+    ...(submission[VOID_AGAIN_FIELD]
+      ? { again: submission[VOID_AGAIN_FIELD] }
+      : {}),
+  });
+  return answer.success && 'reason' in answer.data
+    ? {
+        reason: answer.data.reason,
+        ...(answer.data.again && { again: answer.data.again }),
+      }
+    : null;
 }
 
 function createSystemInput(
@@ -15061,6 +16398,7 @@ function operationDiagnostic(
     OperationDiagnosticCode,
     | 'OPERATION_COST_RECORD_UNAVAILABLE'
     | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+    | 'OPERATION_RECORD_CHANGED'
     | 'OPERATION_REFUSED'
     | 'OPERATION_SLIP_WAITING'
     | 'OPERATION_STOCK_NOT_PREPARED'
@@ -16389,7 +17727,14 @@ async function submitPayment(
           number +
           ' to ' +
           selected.label +
-          '?',
+          '?' +
+          // CREDIT-LINE-ACCOUNT-1: using a credit posts nothing, so the
+          // accounts of the lines stay as they are.
+          (route.item.target.posting?.counterRole.lineRoleFieldId &&
+          countsAsCredit(source) &&
+          !source.credits
+            ? ' The lines of this document chose their accounts. This credit lowered one account when it was issued, and using it here moves nothing between them.'
+            : ''),
         columns: ['Payment available', 'Document balance', 'Amount to apply'],
         rows: [
           [available, selected.balance, amount].map(
@@ -17525,6 +18870,7 @@ async function creditUse(
   const binding = own && 'openItem' in own ? own.openItem : undefined;
   const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
   if (!credits || !isOpenItemIssue(binding)) return undefined;
+  const say = (words: string) => ofDirection(binding.item.direction, words);
   // A refund is never suggested as if none of the customer's had gone back.
   const afterwards = otherCredit
     ? 'use the credit from its page afterwards. Before you refund it, check the other credit named above.'
@@ -17533,11 +18879,13 @@ async function creditUse(
     ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
     : ': refund it or use it on another invoice.';
   const apart = {
-    words: `This does not lower an invoice by itself: ${afterwards}`,
+    words: say(`This does not lower an invoice by itself: ${afterwards}`),
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {
-    words: `What the invoice owes could not be read here, so it is not lowered by this credit: ${afterwards}`,
+    words: say(
+      `What the invoice owes could not be read here, so it is not lowered by this credit: ${afterwards}`,
+    ),
   };
   const recordId = String(input.recordId);
   const args = input.arguments as { readonly total?: unknown };
@@ -17585,7 +18933,9 @@ async function creditUse(
     if (!documents || typeof balance !== 'string') return unread;
     if (openItemUnits(balance, scale) === 0n)
       return {
-        words: `The invoice owes nothing now, so the whole credit stays the customer’s${keeps}`,
+        words: say(
+          `The invoice owes nothing now, so the whole credit stays the customer’s${keeps}`,
+        ),
       };
     const owed = openBalanceRows(
       target,
@@ -17612,7 +18962,7 @@ async function creditUse(
     return {
       words:
         `It lowers what ${owed.label} owes by ${currency} ${amount}, from ${currency} ${owed.balance}.` +
-        (rest > 0n ? ` The rest stays the customer’s credit${keeps}` : ''),
+        (rest > 0n ? say(` The rest stays the customer’s credit${keeps}`) : ''),
       fields: {
         ...fields,
         creditApplyGrant:
@@ -18221,6 +19571,44 @@ export function renderSpreadEndChoice(
   });
 }
 
+/** RECORD-FOLLOWS-1: what the person read of it goes along with the yes. */
+const FOLLOWS_READ = 'followsRead';
+const followsReadOf = (
+  submission: Readonly<Record<string, string | undefined>>,
+): string | undefined =>
+  /^[0-9a-f]{64}$/u.test(submission[FOLLOWS_READ] ?? '')
+    ? submission[FOLLOWS_READ]
+    : undefined;
+const followsFields = (sentences: readonly string[], digest: string): string =>
+  `<section data-follows><p>This also changes records that follow:</p><ul>${sentences.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section><input type="hidden" name="${FOLLOWS_READ}" value="${escapeHtml(digest)}">`;
+/** A save that does more than itself: read it, then say yes to all of it. */
+function renderFollowsQuestion(
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  asked: RecordFollowsReview,
+): SurfaceRuntimeResponse {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const action = escapeHtml(pathname + search);
+  const kept = Object.entries(submission)
+    .filter(([key]) => key !== FOLLOWS_READ)
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const body = asked.sentences.length
+    ? followsFields(asked.sentences, asked.digest)
+    : '<p>It changes no other record now.</p>';
+  return {
+    statusCode: 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="follows"><h1>Confirm ${escapeHtml(label)}</h1>${asked.changed ? `<p role="alert">${escapeHtml(FOLLOWS_AGAIN)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
+  };
+}
+
 function renderConfirmationTransition(
   surface: CompiledSurfaceDefinition,
   operation: Pick<
@@ -18243,7 +19631,14 @@ function renderConfirmationTransition(
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        !['confirmationGrant', 'confirmed', ASK_APPROVAL_FIELD].includes(key),
+        ![
+          'confirmationGrant',
+          'confirmed',
+          ASK_APPROVAL_FIELD,
+          STILL_TO_COME,
+          STILL_TO_COME_SEEN,
+          FOLLOWS_READ,
+        ].includes(key) && !key.startsWith(ARRIVAL_DAY),
     )
     .map(
       ([key, value]) =>
@@ -18255,6 +19650,39 @@ function renderConfirmationTransition(
     : '';
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    statusCode: 200,
+  });
+}
+
+/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
+function renderVoidQuestion(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  nothing = 'Nothing is voided yet.',
+): SurfaceRuntimeResponse {
+  const at = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = escapeHtml(`${at.pathname}${at.search}`);
+  const preserved = Object.entries(submission)
+    .filter(
+      ([key]) =>
+        ![
+          'confirmationGrant',
+          'confirmed',
+          VOID_REASON_FIELD,
+          VOID_AGAIN_FIELD,
+        ].includes(key),
+    )
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const label = escapeHtml(operation.label);
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -18426,8 +19854,10 @@ function plainRefusalPage(
   title: string,
   sentence: string,
   back?: string,
+  /** LOST-UNIT-2: the refusal's own code, for whoever looks into it. */
+  reference?: string,
 ): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${reference ? `<p class="reference">Reference: <code>${escapeHtml(reference)}</code></p>` : ''}${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
 }
 
 export function renderApplicationDiagnostic(
@@ -19515,6 +20945,64 @@ async function mergeChoices(
     });
 }
 
+/** PARTS-BY-SECTION-1: `?moveLine=<line>&type=<type>`, and its confirmation. */
+export async function renderLineMove(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'lineCostMoves' | 'queryGateway' | 'taxSettings'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readLineMoveAsk(url);
+  const moves = gateways.lineCostMoves;
+  if (!ask || !moves || (submission && !ask.to))
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const answer = submission
+    ? await moves.confirm(view as never, {
+        ...ask,
+        token: submission.lineMoveToken ?? '',
+        digest: submission.lineMoveDigest ?? '',
+        requestKey: submission.lineMoveKey ?? '',
+      })
+    : await moves.preview(view as never, ask);
+  const { title, html } = lineMoveBody(
+    ask,
+    answer,
+    mergeRecordLink(
+      view,
+      selection.surfaces,
+      answer.kind === 'refused' ? null : answer.company,
+    ),
+    randomUUID(),
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel record-merge">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode:
+      answer.kind !== 'refused'
+        ? 200
+        : answer.reason === 'notFound' || answer.reason === 'unavailable'
+          ? 404
+          : answer.reason === 'notAllowed'
+            ? 403
+            : 409,
+  });
+}
+
 /** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */
 export async function renderRecordMerge(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -19966,7 +21454,10 @@ async function openAccountsCompanies(
 export async function recordApprovalWarnings(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
-  gateway: Pick<SemanticOperationGateway, 'previewMoveWarnings'>,
+  gateway: Pick<
+    SemanticOperationGateway,
+    'previewMoveWarnings' | 'previewMoveStop'
+  >,
 ): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
   for (const request of requests) {
@@ -19976,12 +21467,26 @@ export async function recordApprovalWarnings(
       request.status !== 'PENDING'
     )
       continue;
-    const said = await gateway
-      .previewMoveWarnings(
-        view,
-        request.operationId,
-        request.recordId,
-        request.companyId,
+    const asked = [
+      view,
+      request.operationId,
+      request.recordId,
+      request.companyId,
+    ] as const;
+    // SELL-HOME-1: what a yes could not bring about is said in its place.
+    const said = await (
+      request.companyId
+        ? gateway.previewMoveStop(
+            view,
+            request.operationId,
+            request.recordId,
+            request.companyId,
+            'nobodyHas',
+          )
+        : Promise.resolve(null)
+    )
+      .then(async (stop) =>
+        stop ? [stop] : gateway.previewMoveWarnings(...asked),
       )
       .catch(() => [
         'What the business wants looked at before this could not be read just now.',
@@ -21868,6 +23373,46 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
+function askedControl(field: AskedField, value: string): string {
+  const name = ` name="${escapeHtml(askedName(field))}"`;
+  const choices =
+    field.kind === 'booleanFieldType'
+      ? [
+          { id: 'true', label: 'Yes' },
+          { id: 'false', label: 'No' },
+        ]
+      : field.options;
+  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
+    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
+}
+
+/** The form alone: under a refusal, or on a page of its own. */
+export function moveQuestions(
+  fields: readonly AskedField[],
+  operation: { readonly operationId: string; readonly label: string },
+  submission: AskedSubmission,
+  action: string,
+): string {
+  const hidden = {
+    operationId: operation.operationId,
+    recordId: submission.recordId ?? '',
+    expectedRevision: submission.expectedRevision ?? '',
+    idempotencyKey: submission.idempotencyKey ?? '',
+    [MOVE_ASKED]: 'yes',
+  };
+  return `<form method="post" action="${escapeHtml(action)}" data-move-asks>${Object.entries(
+    hidden,
+  )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`,
+    )
+    .join(
+      '',
+    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${askedControl(field, submission[askedName(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
+}
+
 /** The note a late hand-over or return needs, beside its time. */
 const WHEN_NOTE = 'bookingWhenNote';
 /** DELIVER-UNIT-1: the time a refused confirmation carried, to read it again. */
@@ -22139,6 +23684,15 @@ async function stepUndoSection(
       action:
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This action',
+      takenBackBy: catalog.find(
+        ({ effect, lifecycle }) =>
+          lifecycle === 'active' &&
+          effect.kind === 'transitionStateEffect' &&
+          effect.linkedSteps?.some(
+            (step) =>
+              step.acts === 'takeBack' && step.operationId === operationId,
+          ),
+      )?.label,
       posted: records,
     });
   }

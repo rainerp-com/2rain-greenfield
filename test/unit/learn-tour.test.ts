@@ -216,7 +216,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SALES-TAX-T8: Show, on the tax report. SALES-TAX-T5: Find, above the proofs.
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
-    '<button type="submit">': 43,
+    // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
+    '<button type="submit">': 44,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -234,7 +235,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action">': 2,
     // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
     // step of a declared Task.
-    '<button type="submit" class="primary-action">': 2,
+    // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
+    '<button type="submit" class="primary-action">': 3,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,
@@ -251,9 +253,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
     // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
-    // that asks what found stock cost.
-    '<button class="secondary-action" name="taskStage" value="edit">': 7,
-    '<button name="taskStage" value="confirm">': 2,
+    // that asks what found stock cost. EXCHANGE-ASKS-1 adds one.
+    '<button class="secondary-action" name="taskStage" value="edit">': 9,
+    '<button name="taskStage" value="confirm">': 3,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
     // and its confirmation (BATCH-249B pins them; neither is anchored).
@@ -279,7 +281,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
-    '<button type="submit">': 8,
+    '<button type="submit">': 10,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     '<button type="submit" class="primary-action">': 1,
@@ -328,7 +330,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MONEY-TO-BANK-1: + Review, after picking the cash account.
     // REPEAT-BILL-1: + Issue, on the review of the ticked invoices.
     // PREPAID-SPREAD-1: + Review the rest, after picking a cost to end early.
-    '<button class="primary-action" type="submit">': 7,
+    // MONEY-ASKS-1: + Bill it again, on that review.
+    // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
+    // LOST-UNIT-1B adds one: the review of an action that asks for fields,
+    // which is no step of a declared Task.
+    '<button class="primary-action" type="submit">': 10,
     // REPEAT-BILL-1: the presses of "Ready to check"; no step of a declared
     // Task, so no tour names them.
     '<button type="submit" class="secondary-action" name="checkPress" value="': 1,

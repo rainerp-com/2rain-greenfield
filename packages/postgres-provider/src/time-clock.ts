@@ -15,7 +15,7 @@
  *   longer see.
  */
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   TIME_CAPABILITY,
@@ -59,7 +59,10 @@ import type {
 } from './capability-operation-executor-factory.js';
 import { overStagesOf } from '../../canonical-model/src/clock-stages.js';
 import { firstStageOf } from './first-stage.js';
-import type { ClockStageRule } from '../../canonical-model/src/time-clock.js';
+import type {
+  ClockOpenWork,
+  ClockStageRule,
+} from '../../canonical-model/src/time-clock.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   withIdempotentRecordWrite,
@@ -143,6 +146,35 @@ function labourRateDecision(
   result: LabourRateResult,
 ): Record<string, ImmutableJsonValue> {
   return { lineId: result.lineId, effectiveFrom: result.effectiveFrom };
+}
+
+/** The pressing person's own open entry on this record and block, if any. */
+export async function openEntryHere(
+  client: PoolClient,
+  releaseId: string,
+  blockId: string,
+  recordId: string,
+): Promise<{
+  readonly entryId: string;
+  readonly revision: number;
+  readonly startedAt: string;
+} | null> {
+  const mine = await client.query<{
+    mine: {
+      readonly entries: readonly {
+        readonly entryId: string;
+        readonly revision: number;
+        readonly recordId: string;
+        readonly blockId: string;
+        readonly startedAt: string;
+      }[];
+    } | null;
+  }>('SELECT platform.time_my_open_entries($1) AS mine', [releaseId]);
+  return (
+    mine.rows[0]?.mine?.entries.find(
+      (entry) => entry.recordId === recordId && entry.blockId === blockId,
+    ) ?? null
+  );
 }
 
 class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
@@ -245,6 +277,53 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     );
   }
 
+  /**
+   * OPENED-FILLS-1: whether work that belongs to the record is open, where the
+   * owner says that time then goes on it. Read in the clock's own transaction;
+   * one opened in that same moment is not waited for.
+   */
+  async #workOpen(
+    client: PoolClient,
+    rule: ClockOpenWork,
+    recordId: string,
+  ): Promise<boolean> {
+    const { entities, relations } = this.service.projection(
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    const line = entities.find((one) => one.entityId === rule.entityId);
+    const link = relations.find(
+      (one) =>
+        one.sourceEntityId === rule.entityId &&
+        one.relationId === rule.relationId,
+    );
+    const stage =
+      line?.columns.find((one) => one.canonicalFieldId === rule.stateFieldId)
+        ?.physicalName ??
+      line?.derivedStateFields.find((one) => one.fieldId === rule.stateFieldId)
+        ?.physicalName;
+    const names = [
+      line?.physicalTableName,
+      link?.relationColumn.physicalName,
+      stage,
+    ].map((name) =>
+      name !== undefined && /^[a-z_][a-z0-9_]{0,62}$/u.test(name)
+        ? `"${name}"`
+        : refused(),
+    );
+    const [table, parent, state] = names as [string, string, string];
+    const { rowCount } = await withModuleRuntimeRole(client, () =>
+      client.query(
+        `SELECT 1 FROM north_star_module.${table}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${parent} = $1::uuid AND archived_at IS NULL
+            AND ${state}::text = ANY($2::text[]) LIMIT 1`,
+        [recordId, rule.stateIds],
+      ),
+    );
+    return rowCount === 1;
+  }
+
   async execute(request: Execution): Promise<SemanticOperationResultEnvelope> {
     const prepared = this.prepared.get(request.authorization);
     this.prepared.delete(request.authorization);
@@ -271,6 +350,24 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       this.service.pool,
       request.context,
       async (client) => {
+        if (
+          binding.operation === 'clockIn' &&
+          binding.openWork &&
+          (await this.#workOpen(
+            client,
+            binding.openWork,
+            command.recordId as string,
+          )) &&
+          // Their clock runs here already: the writer answers, and a press
+          // sent twice gets its first answer.
+          !(await openEntryHere(
+            client,
+            request.view.release.releaseId,
+            binding.blockId,
+            command.recordId as string,
+          ))
+        )
+          return refused('timeClock.workOpen');
         if (over !== null)
           await client.query(
             "SELECT set_config('north_star.clock_over',$1,true)",
@@ -668,7 +765,7 @@ function recordWords(
  * LINE-HOST-1: the field a type's records are found and called by, as its one
  * active lookup declares it (the record page reads the same).
  */
-function nameFieldOf(
+export function nameFieldOf(
   view: RequestRuntimeView,
   entityId: string,
 ): string | null {

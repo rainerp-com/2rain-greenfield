@@ -1073,8 +1073,17 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
+    // MONEY-ASKS-1: which action issued a hold; see below.
+    'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    // SMALL-GAPS-275: the highest number of a series that was written over.
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
+    // by their operation, key and time only.
+    'packages/postgres-provider/src/press-steps.ts',
+    // LOST-UNIT-2: who pressed first, and when, no value.
+    'packages/postgres-provider/src/press-told.ts',
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
@@ -1088,6 +1097,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
+    // SMALL-GAPS-275: when a record came into the stages that mean done.
+    'packages/postgres-provider/src/unbilled-lines-read.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
     'packages/postgres-provider/src/waiting-stock.ts',
@@ -1125,6 +1136,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     late,
     /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
+  );
+  // MONEY-ASKS-1: it finds the action that issued a hold and takes the
+  // sentence that action wrote, no value of the document; the figures in it
+  // only for one who may read every list they come from.
+  const held = source('held-worth');
+  assert.doesNotMatch(held, /\bchanges\b|\b(?:oldState|newState)\b/u);
+  assert.deepEqual(
+    held.match(/SELECT [^\n]*trust_business_change_documents[^\n]*/gu),
+    [
+      "SELECT i.metadata->$3->>'value' AS said FROM platform.trust_business_change_documents d",
+    ],
+    'what a hold says reads more of a change document than its action',
+  );
+  assert.match(
+    held,
+    /about\.length && about\.every\(\(one\) => told\.has\(one\)\)\n\s+\? rows\[0\]\.said/u,
+    'what a hold says is told before asking for the right',
   );
   // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
   const waiting = source('waiting-stock');
@@ -1172,6 +1200,18 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.doesNotMatch(source('stock-number-trace'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.
   assert.doesNotMatch(source('step-postings'), /\bchanges\b/u);
+  // LOST-UNIT-1B: which press, its key, person and moment, no value.
+  assert.doesNotMatch(source('press-steps'), /\bchanges\b/u);
+  // LOST-UNIT-2: which press was faster, its person and moment, no value, and
+  // only after this person's own read of the record answered.
+  const told = source('press-told');
+  assert.doesNotMatch(told, /\bchanges\b/u);
+  assert.ok(
+    told.indexOf('return null;\n      const context') <
+      told.indexOf('FROM platform.trust_business_change_documents') &&
+      told.includes('=== record.recordId))'),
+    'who pressed first is told before asking for the right to the record',
+  );
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
   // document of its own: its keys and the instant, no value.
   assert.doesNotMatch(source('return-credit-plan'), /\bchanges\b/u);
@@ -1286,6 +1326,44 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   assert.match(billed, / AND c->>'fieldId'=\$5\n/u);
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
+  // SMALL-GAPS-275: “Ready to bill” compares the stage field, chosen by a
+  // parameter, with the stages the owner named, and answers with the record's
+  // ID and an instant.
+  const ready = source('unbilled-lines-read');
+  assert.deepEqual(
+    [
+      ready.match(/\bd\.changes\b[^\n]*/gu),
+      ready.match(/c->>'fieldId'[^\n]*/gu),
+    ],
+    [['d.changes) c'], ["c->>'fieldId'=$5"]],
+    'Ready to bill reads a change document’s values elsewhere',
+  );
+  assert.match(
+    ready,
+    /`SELECT r\.id, to_char\(coalesce\(came\.at, made\.at\) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.US"Z"'\) AS since\n\s+FROM unnest/u,
+    'Ready to bill returns something of a change document but an instant',
+  );
+  // SMALL-GAPS-275: the next number of a series looks at one field, the number
+  // itself, chosen by a parameter, in documents that made a move, and answers
+  // with the highest one of each company. Its caller gives the next one.
+  const series = source('module-runtime-interpreter');
+  assert.equal(series.match(/trust_business_change_documents/gu)?.length, 1);
+  assert.deepEqual(
+    [
+      series.match(/\bd\.changes\b[^\n]*/gu),
+      series.match(/\b[cm]->>'fieldId'[^\n]*/gu),
+    ],
+    [
+      ['d.changes) c', 'd.changes) m'],
+      ["c->>'fieldId' = $5", "m->>'fieldId' = $6)"],
+    ],
+    'the next number reads a change document’s values elsewhere',
+  );
+  assert.match(
+    series,
+    /`SELECT r\.company, max\(n\.digits::numeric\)::text AS highest\n\s+FROM unnest/u,
+    'the next number returns something of a change document but the highest',
+  );
   // STEPS-1: a repeated request says again which step stayed undone: the one
   // member its own action stored under that step's ID, chosen by a parameter.
   const undone = source('step-notes');

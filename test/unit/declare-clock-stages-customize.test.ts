@@ -27,6 +27,7 @@ import {
   lineTypes,
   TASK,
   TASK_ID,
+  TOOL_ID,
   withClocks,
 } from '../helpers/line-host-fixture.js';
 
@@ -105,6 +106,8 @@ test('a stage in which the record is over is not offered and is refused', () => 
     names.sort((a, b) => a.join().localeCompare(b.join())),
     [
       ['Job', 'Job', 'Open,Paused'],
+      // OPENED-FILLS-1: time on the job can go on its open tasks.
+      ['Job', 'Tasks', 'To do,Doing,Done'],
       ['Tasks', 'Job', 'Open,Paused'],
       // A line's stages carry no mark, so its last one is not told as over.
       ['Tasks', 'Tasks', 'To do,Doing,Done'],
@@ -130,7 +133,7 @@ test('a stage in which the record is over is not offered and is refused', () => 
 
 test('what cannot be said is refused in words', () => {
   assert.match(
-    refused(clockStages(JOB_ID, TASK_ID, [stageOf(TASK, 'to_do')])),
+    refused(clockStages(JOB_ID, TOOL_ID, [stageOf(TASK, 'to_do')])),
     /Choose the stages of Job, or of the record it is a line of/u,
   );
   assert.match(

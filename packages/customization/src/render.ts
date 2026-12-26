@@ -6,6 +6,13 @@ import {
   pageParts,
   type PageParts,
 } from '../../canonical-model/src/surface-page-look.js';
+import { resultMarkSentences } from './result-mark-words.js';
+import {
+  printsLinkedRecords,
+  stagesOf,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
+import { partlySeenFigures } from './linked-paper-words.js';
 import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
@@ -27,7 +34,7 @@ import {
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
-import { chargeStagesSentence } from './charge-stages.js';
+import { chargeStagesSentence, lineStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -38,6 +45,7 @@ import {
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -70,7 +78,7 @@ import {
   takenAmountWords,
   takenLineTotals,
 } from './priced-bill-copies.js';
-import { emptyStockLinks } from './booking-slot-stock.js';
+import { emptyStockLinks, placeChange } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
 import {
   goesOnSentence,
@@ -79,12 +87,19 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
+import { lifecycleActionSentence } from './lifecycle-action.js';
+import {
+  slotLossesSentence,
+  slotLossesStopped,
+  slotLossesTargets,
+} from './booking-slot-losses.js';
 import {
   slotCorrectionsSentence,
   slotCorrectionsTargets,
 } from './booking-slot-corrections.js';
 import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
+  slotExchangeAsksSentence,
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
@@ -177,25 +192,31 @@ import {
   billingCautions,
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
+import { costSourceSentences } from './cost-source-words.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
+import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
+import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
+import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
+import { readySentence } from './ready-to-bill-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -232,9 +253,11 @@ import type {
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { pricedBySentences } from './priced-by-words.js';
+import { rhythmSentences } from './rhythm-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
+  closingDayWords,
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
@@ -268,6 +291,8 @@ export interface DiffDefinition extends LayoutDefinition {
           readonly partiallySettled: string;
           readonly settled: string;
         };
+        readonly direction?: string | undefined;
+        readonly credits?: { readonly invoiceRelationId: string } | undefined;
         readonly returned?:
           | {
               readonly returnRelationId: string;
@@ -328,6 +353,7 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly timeClockRules?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
   readonly costObjects?: readonly Json[] | undefined;
+  readonly ledgerDimensions?: readonly Json[] | undefined;
   readonly openItemPostings?:
     | readonly {
         id: string;
@@ -502,6 +528,14 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
     ).map((one) => ({ ...one, type: entityId })),
   );
 }
+
+const paperStages = (definition: DiffDefinition, entityId: string) =>
+  stagesOf(
+    {
+      stateMachines: definition.stateMachines ?? [],
+    } as unknown as PaperDefinition,
+    entityId,
+  );
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -762,7 +796,7 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
-        const added = combinationWords(c);
+        const added = combinationWords(c, plan.pricingWindow);
         terms =
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
@@ -770,7 +804,7 @@ export function renderReleaseDiff(input: {
           [...calendarMonthWords(plan, c), ...monthCountWords(plan, c)]
             .map((sentence) => `${sentence} `)
             .join('') +
-          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow === 'calendarMonth' ? 'calendar month' : plan.pricingWindow}`} window. ${added.tail}` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
             (plan.pricingWindow === 'month' ||
@@ -779,7 +813,7 @@ export function renderReleaseDiff(input: {
             : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
-            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
+            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}${plan.pricingWindow === 'calendarMonth' && c.minimumScope === 'perPricingWindow' ? ', for each calendar month, also one that is only touched' : ''}.`
             : '') +
           (c.minimumDuration
             ? ` Minimum duration ${c.minimumDuration.count} ${c.minimumDuration.period} ${c.minimumScope}.`
@@ -859,11 +893,15 @@ export function renderReleaseDiff(input: {
   // STOCK-BOOKS-CARRY-2: stock actions whose accounts must be confirmed again.
   for (const sentence of stockActionStopSentences(from, to))
     lines.push(sentence);
+  // COST-HOME-1: who can no longer press, or see a cost, by a new arrival at cost.
+  for (const sentence of costSourceSentences(from, to)) lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
   for (const sentence of slotCorrectionsSentences(from, to))
     lines.push(sentence);
+  for (const sentence of slotLossesSentences(from, to)) lines.push(sentence);
+  for (const sentence of askingActionSentences(from, to)) lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
@@ -885,12 +923,20 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // CUSTOMER-TERMS-1: when an invoice or bill is due.
+  lines.push(
+    ...dueTermsSentences(from as unknown as Json, to as unknown as Json),
+  );
   // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
   for (const sentence of orderedCostSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // RECORD-FOLLOWS-1: which record follows which, and what a press then does.
+  lines.push(
+    ...followerChangeSentences(from as unknown as Json, to as unknown as Json),
+  );
   // MADE-PLAN-1: what open orders still need, planned beside them.
   for (const sentence of madePlanSentences(
     from as unknown as Json,
@@ -960,6 +1006,12 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // MONEY-ASKS-1: which held money is a part of the price.
+  for (const sentence of heldMoneySentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // BOM-1: a fill of a record's lines from a linked record (declareLineFill).
   for (const sentence of lineFillChangeSentences(from, to))
     lines.push(sentence);
@@ -971,11 +1023,29 @@ export function renderReleaseDiff(input: {
   const fieldLabel = (definition: DiffDefinition, fieldId: string) =>
     String(
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
+        // PAPERS-LINKED-1: a paper and its link may show a figure.
+        [
+          definition.rollups,
+          definition.derivedTotals,
+          definition.calculatedDisplayFields as readonly Json[] | undefined,
+        ]
+          .flatMap((all) => all ?? [])
+          .find((figure) => figure.fieldId === fieldId)?.label ??
         fieldId,
     );
   // BATCH-254: two printed fields with one name are told apart by the record
   // type they are on, so "exactly these fields" says which.
   // Two on one record type are told apart by the end of the field's own ID.
+  // PAPERS-LINKED-1: the stage a paper prints beside a linked record is a field
+  // nobody named, so a link says of which records it is.
+  const stageLabel = (definition: DiffDefinition, fieldId: string) => {
+    const machine = definition.stateMachines?.find(
+      (one) => (one.stateField as Json | undefined)?.fieldId === fieldId,
+    );
+    return machine
+      ? `Stage of ${entityLabel(definition, String((machine.entity as Json).targetId))}`
+      : undefined;
+  };
   const printedLabels = (
     definition: DiffDefinition,
     ids: readonly string[],
@@ -987,7 +1057,7 @@ export function renderReleaseDiff(input: {
           : name,
       );
     const typed = apart(
-      ids.map((id) => fieldLabel(definition, id)),
+      ids.map((id) => stageLabel(definition, id) ?? fieldLabel(definition, id)),
       (id) => {
         const owner = definition.fields.find((field) => field.fieldId === id)
           ?.entity as Json | undefined;
@@ -1120,6 +1190,7 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
       );
+  lines.push(...resultMarkSentences(from, to));
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
@@ -1152,6 +1223,31 @@ export function renderReleaseDiff(input: {
     if (goods) {
       lines.push(
         `${entityLabel(to, rule.openItemEntityId)} credits goods that went back after the supplier billed them. Each credit names one return through "${relationLabel(to, goods.returnRelationId)}", each line one of its lines and a "${fieldLabel(to, goods.quantityFieldId)}", never more than went back. Issuing it debits payables with the amount credited and clears what the goods were booked at; what is between them goes to Price difference. No other document can use that account.`,
+      );
+      continue;
+    }
+    // CREDIT-LINE-ACCOUNT-1: said where its lines may go to several accounts,
+    // or take back a supplier's bill; any other text stays as it was approved.
+    const taken = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    );
+    const billed =
+      taken?.credits &&
+      (
+        to.relations?.find(
+          (r) => r.relationId === taken.credits!.invoiceRelationId,
+        )?.targetEntity as { readonly targetId: string } | undefined
+      )?.targetId;
+    if (
+      billed &&
+      (taken.direction === 'payable' ||
+        to.openItemPostings?.some(
+          (one) =>
+            one.openItemEntityId === billed && one.counterRole.lineRoleFieldId,
+        ))
+    ) {
+      lines.push(
+        `Each line of ${entityLabel(to, rule.openItemEntityId)} lowers the account that the ${entityLabel(to, billed)} line it takes back was billed to, as the books hold it, never more than was billed.`,
       );
       continue;
     }
@@ -1409,7 +1505,14 @@ export function renderReleaseDiff(input: {
       lines.push(
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
+        ...changedReadySentences(to, before, generation),
       );
+      // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
+      const now = buttonMarkWords(to, generation);
+      if (now && now !== buttonMarkWords(from, before))
+        lines.push(
+          `“${generation.label}”: ${now} Records it made before keep what they have. Where a record follows by this button, only what the button made follows from now on, not one typed by hand.`,
+        );
       continue;
     }
     lines.push(documentGenerationSentence(to, generation));
@@ -1579,6 +1682,10 @@ export function renderReleaseDiff(input: {
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
     );
+    if (printsLinkedRecords(revision))
+      lines.push(
+        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
+      );
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
@@ -1591,11 +1698,67 @@ export function renderReleaseDiff(input: {
         lines.push(
           `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
         );
+      } else if (block.kind === 'worked') {
+        lines.push(
+          `Shows “${block.label}”, the figure “${fieldLabel(to, block.fieldId)}” (${block.fieldId}) that ${entityLabel(to, revision.entityId)} works out when it is read.`,
+        );
+      } else if (block.kind === 'linkedTable') {
+        const typeOf = (queryId: string) =>
+          entityLabel(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? queryId,
+            ),
+          );
+        const stagesOfList = (queryId: string) =>
+          paperStages(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? '',
+            ),
+          );
+        const shown = ({
+          queryId,
+          columns,
+          order,
+          leaveOut,
+        }: Pick<
+          typeof block,
+          'queryId' | 'columns' | 'order' | 'leaveOut'
+        >) => {
+          const stages = stagesOfList(queryId);
+          const names = (leaveOut ?? []).map(
+            (id) =>
+              `“${stages?.states.find(({ stateId }) => stateId === id)?.label ?? id}”`,
+          );
+          return `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
+            names.length
+              ? `, without those in stage ${names.join(' or ')}`
+              : stages
+                ? `, in every stage${stages.cancels ? ', cancelled ones too' : ''}, each with its stage beside it`
+                : ''
+          }`;
+        };
+        lines.push(
+          `Shows table “${block.label}”: every record of ${typeOf(block.queryId)} that links here through ${block.relationId}, with ${shown(block)}.${block.sum ? ` Its last row adds up “${fieldLabel(to, block.sum.fieldId)}” as “${block.sum.label}”.` : ''}`,
+          ...(block.lines
+            ? [
+                `Under each of them it shows ${typeOf(block.lines.queryId)} through ${block.lines.relationId}, with ${shown(block.lines)}.`,
+              ]
+            : []),
+        );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);
       }
     }
   }
+  lines.push(...partlySeenFigures(from, to));
   for (const [templateId, revision] of beforeTemplates) {
     if (!afterTemplates.has(templateId))
       lines.push(
@@ -3224,6 +3387,15 @@ function billingBindingSentence(
       ),
     );
   }
+  if (b.rhythm)
+    parts.push(
+      ...rhythmSentences(
+        b.rhythm,
+        label(to.entities, 'entityId', billed),
+        possession !== undefined,
+        plan.schedule,
+      ),
+    );
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
     String(
@@ -3240,10 +3412,12 @@ function billingBindingSentence(
   const generate =
     drafts && action(drafts.generateOperationId, 'Generate charges');
   // One Generate per record type: a binding beside one that drafts joins it.
-  const together = beside.filter(
+  // SEVERAL-UNITS-1: so do the rules of a record and those of its lines.
+  const together = (to.billingPlans ?? []).filter(
     (p) =>
       drafts &&
-      p.bindings!.drafts?.generateOperationId === drafts.generateOperationId,
+      p.id !== plan.id &&
+      p.bindings?.drafts?.generateOperationId === drafts.generateOperationId,
   );
   // The binding that made Generate is the one its action reads back.
   const generates = (to.operations as readonly Json[] | undefined)?.find(
@@ -3252,7 +3426,11 @@ function billingBindingSentence(
   const joins =
     together.length > 0 &&
     generates !== undefined &&
-    target(generates.readBack) !== b.quoteQueryId;
+    (drafts?.within
+      ? (from.operations as readonly Json[] | undefined)?.some(
+          (op) => op.operationId === drafts.generateOperationId,
+        ) === true
+      : target(generates.readBack) !== b.quoteQueryId);
   if (generate && !joins) actions.push(generate);
   const listed = (names: readonly string[]) =>
     names.length < 2
@@ -3345,16 +3523,36 @@ function billingBindingSentence(
       `The drafts of “${billedLabel}” are prepared on the day they are due already, and from then on with these charges too.`,
     );
   // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  // SEVERAL-UNITS-1: a line is drafted by the Generate of its record.
+  const within = drafts?.within;
+  const record = within
+    ? target(
+        to.relations?.find((r) => r.relationId === within.relationId)
+          ?.targetEntity,
+      )
+    : billed;
+  const recordLabel = label(to.entities, 'entityId', record);
+  if (within)
+    parts.push(
+      `“${generate!}” is on the “${recordLabel}”: one press drafts the “${recordLabel}” and all its “${billedLabel}” onto one “${label(to.entities, 'entityId', drafts!.documentEntityId)}”, and each line of it says which of the “${billedLabel}” it is for. One that was not handed over yet, or whose hand-over was taken back, is left out and named. An approval that depends on the amount sees the sum of all of them.`,
+    );
   const stages =
     generate &&
     chargeStagesSentence(
       to,
-      billed,
-      billedLabel,
+      record,
+      recordLabel,
       generate,
       generates?.precondition,
     );
   if (stages) parts.push(stages);
+  const lineStages = lineStagesSentence(
+    to,
+    billed,
+    billedLabel,
+    within?.stages?.states,
+  );
+  if (lineStages) parts.push(lineStages);
   if (beside.length) {
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
@@ -3416,6 +3614,8 @@ function billingScheduleText(schedule: BillingSchedule): string {
     case 'fixedDays':
       return `every ${schedule.days} local day(s)`;
     case 'calendarMonth':
+      if (schedule.closingDay !== undefined)
+        return closingDayWords(schedule.closingDay);
       return `at ${String(Math.floor(schedule.boundaryMinutes / 60)).padStart(2, '0')}:${String(schedule.boundaryMinutes % 60).padStart(2, '0')} on the first local day of the month`;
   }
 }
@@ -4393,6 +4593,7 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
             def.relations?.find((r) => r.relationId === id)?.required !== true,
         )
         .map(label),
+      placeChange(def, roles.location!) ? label(roles.location!) : undefined,
     );
     return {
       role,
@@ -4409,6 +4610,29 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
     };
   };
   const out: string[] = [];
+  // MOVE-IN-BOOKS-1: said once for each link, whatever roles read it.
+  const places = (def: DiffDefinition, blocks: typeof after) =>
+    new Map(
+      [...blocks.values()].flatMap((block) => {
+        const { location } = block.roles as Record<string, string>;
+        return placeChange(def, location!) ? [[location!, block] as const] : [];
+      }),
+    );
+  const [fixed, open] = [places(from, before), places(to, after)];
+  for (const [link, block] of open)
+    if (!fixed.has(link)) {
+      const s = said(to, block);
+      out.push(
+        `Whoever may edit a ${s.unit} may change its ${s.link('location')} after it was saved, each time with a yes and a line in its history. It is refused while the ${s.unit} is booked or out, while its stock still stands at the old place, and while none stands free at the new one. It moves no stock by itself.`,
+      );
+    }
+  for (const [link, block] of fixed)
+    if (!open.has(link)) {
+      const s = said(from, block);
+      out.push(
+        `The ${s.link('location')} of a saved ${s.unit} can no longer be changed.`,
+      );
+    }
   for (const [id, block] of after) {
     const old = before.get(id);
     if (old && JSON.stringify(old.roles) === JSON.stringify(block.roles))
@@ -4452,6 +4676,84 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
   ];
 }
 
+/** LOST-UNIT-1B: an added action that asks for fields, or that shares a right
+ * instead of getting its own: who may press it is named authority. An action
+ * with neither reads as it always did. */
+function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
+  const known = new Set(
+    (from.stateMachines ?? []).flatMap((machine) =>
+      (machine.transitions as Json[]).map((t) => String(t.transitionId)),
+    ),
+  );
+  return (to.stateMachines ?? []).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entity = String((machine.entity as Json).targetId);
+    const stateLabel = (ref: unknown) =>
+      String(
+        (machine.states as Json[]).find(
+          (state) => state.stateId === (ref as Json | undefined)?.targetId,
+        )?.label,
+      );
+    return (machine.transitions as Json[]).flatMap((t) => {
+      const id = String(t.transitionId);
+      if (known.has(id) || t.approval) return [];
+      const right = String((t.permission as Json | undefined)?.targetId);
+      const shares = (to.operations ?? []).some(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          (op.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
+          ((op.effect as Json).entity as Json | undefined)?.targetId ===
+            entity &&
+          (op.permission as Json | undefined)?.targetId === right,
+      );
+      if (!t.argumentFields && !shares) return [];
+      return [
+        lifecycleActionSentence(
+          {
+            label: String(
+              to.entities.find((one) => one.entityId === entity)?.label ??
+                entity,
+            ),
+            fields: to.fields.map((field) => ({
+              id: String(field.fieldId),
+              label: String(field.label),
+            })),
+          },
+          {
+            label: String(t.label),
+            from: stateLabel(t.fromState),
+            to: stateLabel(t.toState),
+            asks: ((t.argumentFields ?? []) as Json[]).map((field) =>
+              String(field.targetId),
+            ),
+            ...(shares ? { right } : {}),
+          },
+        ),
+      ];
+    });
+  });
+}
+
+/** LOST-UNIT-1B: what a role books can now be reported lost, or no longer; the
+ * approver reads the form's own sentence. */
+function slotLossesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotLossesTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotLossesSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId) ? [] : [slotLossesStopped(t)],
+    ),
+  ];
+}
+
 /** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
  * no longer; the approver reads the form's own sentence. */
 function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
@@ -4466,6 +4768,13 @@ function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
     ...[...after]
       .filter(([slotId]) => !before.has(slotId))
       .map(([, t]) => slotExchangeSentence(t)),
+    // EXCHANGE-ASKS-1: one that is there asks something else from now on.
+    ...[...after].flatMap(([slotId, t]) => {
+      const was = before.get(slotId);
+      return was && JSON.stringify(was.asked) !== JSON.stringify(t.asked)
+        ? [slotExchangeAsksSentence(t)]
+        : [];
+    }),
     ...[...before]
       .filter(([slotId]) => !after.has(slotId))
       .map(
@@ -4899,6 +5208,31 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** SMALL-GAPS-275: what the page "Ready to bill" of a live button shows now. */
+function changedReadySentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = after.readyStateIds ?? [];
+  if (JSON.stringify(before.readyStateIds ?? []) === JSON.stringify(now))
+    return [];
+  const labels = new Map(
+    (to.stateMachines ?? [])
+      .flatMap((machine) => (machine.states as Json[] | undefined) ?? [])
+      .map((state) => [state.stateId, String(state.label)] as const),
+  );
+  return [
+    readySentence(
+      String(
+        to.entities.find((e) => e.entityId === after.sourceEntityId)?.label,
+      ),
+      after.label,
+      now.map((id) => `“${labels.get(id) ?? id}”`),
+    ),
+  ];
+}
+
 /** INVOICE-WORDS-1: what a new draft of this button is called. */
 function draftNameWords(
   def: DiffDefinition,
@@ -4966,6 +5300,20 @@ function changedWordsSentences(
   });
 }
 
+/** RECORD-FOLLOWS-2: the choice a button writes into what it makes. */
+function buttonMarkWords(
+  def: DiffDefinition,
+  { target }: DocumentGenerationDeclaration,
+): string {
+  const mark = target.kind === 'create' ? target.mark : undefined;
+  if (!mark) return '';
+  const field = def.fields.find((f) => f.fieldId === mark.fieldId);
+  const option = (
+    ((field?.fieldType as Json | undefined)?.options ?? []) as Json[]
+  ).find((o) => o.optionId === mark.optionId);
+  return `Each one it makes gets “${String(option?.label ?? mark.optionId)}” in “${String(field?.label ?? mark.fieldId)}”.`;
+}
+
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,
@@ -5011,6 +5359,9 @@ function documentGenerationSentence(
       `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
+  // START-UNDO-1: what it takes back, by which actions and whose right.
+  if (target.kind === 'takeBack')
+    return takeBackSentence(to, { ...generation, target });
   // CREDIT-AHEAD-1: the same, for time billed ahead.
   if (givesTimeBack(target))
     return (
@@ -5383,6 +5734,9 @@ function documentGenerationSentence(
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
+    (target.mark
+      ? ` ${buttonMarkWords(to, generation)} Another button may make the same type from the same record with another choice; each makes its own, once.`
+      : '') +
     // Fix round 1 (n7): the button has its own permission; holding the new
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
@@ -5416,6 +5770,8 @@ function lineFillChangeSentences(
     );
     const scale = fill.scale as Json;
     const map = fill.map as readonly Json[];
+    const amounts = (fill.amounts ?? []) as readonly Json[];
+    const costs = costsOf(to);
     out.push(
       ...lineFillSentences({
         recordLabel: label(to.entities, 'entityId', target),
@@ -5431,6 +5787,10 @@ function lineFillChangeSentences(
             : null,
         multiplied: map.filter((p) => p.scaled).map((p) => named(String(p.to))),
         copied: map.filter((p) => !p.scaled).map((p) => named(String(p.to))),
+        amounts: amounts.map((p) => named(String(p.to))),
+        costs: amounts
+          .filter((p) => costs.has(String(p.from)))
+          .map((p) => named(String(p.to))),
         stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
           label(machine?.states as Json[] | undefined, 'stateId', s),
         ),

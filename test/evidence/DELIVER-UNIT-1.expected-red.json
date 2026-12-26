@@ -132,8 +132,8 @@
       "name": "du-stock-locked-late",
       "claim": "The stock of every unit of a list is locked first, as the booking's own button does. Without it the job holds the booking's record and waits for the stock while the button holds the stock and waits for the record.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        own?.company\n          ? stepStockIdentities(",
-      "replacement": "        own?.company && !steps.length\n          ? stepStockIdentities(",
+      "original": "          ...(own?.company\n            ? stepStockIdentities(",
+      "replacement": "          ...(own?.company && !steps.length\n            ? stepStockIdentities(",
       "test": {
         "files": ["test/postgres/delivered-unit.test.ts"],
         "namePattern": "^(?:the job against the booking's own Hand over button: whoever is first moves the unit, the other is refused, and nothing deadlocks)$"

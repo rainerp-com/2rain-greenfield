@@ -1,4 +1,4 @@
-// postgres-suite: postgres-513 (estimate 345 s)
+// postgres-suite: postgres-332 (estimate 345 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S3 to S7, S10, S16 to S18, S20, S39 and S40:
  * machines, estimates, tasks and prices, on PostgreSQL, and the scenarios no
@@ -11,7 +11,7 @@ import * as days from '../helpers/proof2-repair-record-days.js';
 import {
   aDayAtMost,
   clockRules,
-  noLineCredit,
+  lineCredit,
   noStep,
   oneOfSeveral,
   twoLinks,
@@ -23,16 +23,19 @@ import {
 } from '../helpers/proof2-repair-world.js';
 
 for (const [name, run] of [
-  ['S2 h: no credit line by line with two accounts', noLineCredit],
   [
     'S22, S24: not by the rules of the time clock itself, but by changes of their own',
     clockRules,
   ],
-  ['S5: two links are not compared', twoLinks],
+  [
+    'S5: a condition compares no two links; a rule on an action does, in links-agree',
+    twoLinks,
+  ],
   ['S19: a link for 21 days', aDayAtMost],
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
+test('S2 h: a credit line by line, also with two accounts', lineCredit);
 test('S3 one of several texts, of those that may be empty', oneOfSeveral);
 
 test('repair records', { timeout: 1_500_000 }, (t) =>

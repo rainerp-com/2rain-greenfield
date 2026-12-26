@@ -57,6 +57,16 @@ export function takenTitles(definition: unknown): readonly TakenTitle[] {
         nameOf(target(linkOf(rule.aboutRelationId)?.targetEntity)),
       ]),
     ),
+    // RECORD-FOLLOWS-1: the first record and its follower, in the press's words.
+    ...rows(definition, 'recordFollowers').flatMap((follower) => {
+      const button = rows(definition, 'documentGenerations').find(
+        (one) => one.operationId === follower.operationId,
+      );
+      return taken('recordFollowers', follower, [
+        nameOf(String(button?.sourceEntityId)),
+        nameOf(String((button?.target as Row | undefined)?.entityId)),
+      ]);
+    }),
     // The customer an email is written to.
     ...rows(definition, 'documentEmails').flatMap((email) =>
       taken('documentEmails', email, [

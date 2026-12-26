@@ -650,7 +650,9 @@ function applyRefusal(
                   ? [patch.target.lines.rate.table]
                   : []),
               ]
-            : patch.target.kind === 'words'
+            : patch.target.kind === 'words' ||
+                patch.target.kind === 'ready' ||
+                patch.target.kind === 'takeBack'
               ? []
               : patch.target.sources.flatMap((src) => [
                   src.entity,

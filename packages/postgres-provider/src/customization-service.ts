@@ -1,3 +1,4 @@
+import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
@@ -66,6 +67,7 @@ import {
 import {
   compileInSandboxWithStepCache,
   createSandboxStepCache,
+  replayInSandbox,
   stepCacheHoldsChain,
   type SandboxStepCache,
   SandboxFailure,
@@ -104,7 +106,8 @@ import {
   serializeRelease,
   renderedDiffDigest,
   storageElements,
-  customizationTargets,
+  type customizationTargets,
+  readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
   CHANGE_KINDS,
@@ -120,6 +123,8 @@ import {
   type ChangeSetPreview,
   type CustomizationPatch,
   type SandboxRunnerOptions,
+  type SandboxReplay,
+  type SandboxRequest,
   type SandboxStep,
   signatureLineageRefusal,
   consentRevisionPlan,
@@ -139,8 +144,10 @@ import {
 import {
   changedNumberings,
   startProblem,
+  countKey,
   withNotCounted,
 } from '../../customization/src/own-numbering.js';
+import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import {
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
@@ -153,6 +160,7 @@ import {
   type ContentAddressedArtifact,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
@@ -1383,6 +1391,8 @@ export interface CustomizationStatus {
     readonly fence: string;
   };
   readonly rollbackAvailable: boolean;
+  /** COST-HOME-1: what nobody is told any more once it is rolled back. */
+  readonly rollbackHides?: string;
   /** RETURN-PART-2: why the latest change cannot be rolled back, in words. */
   readonly rollbackRefused?: string;
   readonly historyUnavailable?: true;
@@ -2326,6 +2336,45 @@ export class PostgresCustomizationService {
     };
   }
 
+  /** COST-HOME-1: the costs nobody is told once the latest change is out. */
+  async #costsHiddenBy(
+    context: TrustedRequestContext,
+    liveReleaseId: MintedUuid,
+    targetReleaseId: MintedUuid,
+  ): Promise<string | null> {
+    // Read from the stored designs, and only where the built-in receipts are not
+    // there to say what goods cost: this page is opened often.
+    const designs = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ id: string; design: Buffer }>(
+            `SELECT release.release_id::text AS id, revision.desired_state AS design
+               FROM platform.tenant_releases AS release
+               JOIN platform.app_package_revisions AS revision
+                 ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+              WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
+                AND position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0`,
+            [
+              context.tenantId,
+              context.environmentId,
+              [liveReleaseId, targetReleaseId],
+            ],
+          )
+        ).rows,
+    );
+    const [live, target] = [liveReleaseId, targetReleaseId].map((id) =>
+      designs.find((one) => one.id === (id as string)),
+    );
+    return live && target
+      ? costSourceRollbackSentence(
+          parseNormalizedApplicationPackageJson(live.design),
+          parseNormalizedApplicationPackageJson(target.design),
+        )
+      : null;
+  }
+
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {
     const context = await this.#context(actor);
     const pointer = await this.#livePointer(context);
@@ -2357,8 +2406,17 @@ export class PostgresCustomizationService {
             reverse.targetReleaseId,
           )
         : null;
+    const hides =
+      reverse && !refused
+        ? await this.#costsHiddenBy(
+            context,
+            pointer.releaseId,
+            reverse.targetReleaseId,
+          )
+        : null;
     const rollback = {
       rollbackAvailable: !!reverse && !refused,
+      ...(hides && { rollbackHides: hides }),
       ...(refused && { rollbackRefused: refused.message }),
     };
     const disclose =
@@ -3043,6 +3101,33 @@ export class PostgresCustomizationService {
     return (await this.#targetsAndDefinition(actor)).targets;
   }
 
+  /**
+   * APP-SIZE-1: the design that is live and what it offers, worked out once.
+   * A stored revision never changes, and which one is live is read from the
+   * pointer at every opening, so a go-live or a rollback is seen at once. One
+   * design is held, whatever other designs are parsed in between.
+   */
+  #offers:
+    | {
+        readonly key: string;
+        readonly definition: Parameters<typeof customizationTargets>[0];
+        readonly targets: CustomizationTargets;
+      }
+    | undefined;
+
+  async #liveOffers(context: TrustedRequestContext, revisionId: MintedUuid) {
+    const key = `${context.tenantId}/${context.environmentId}/${revisionId}`;
+    const held = this.#offers;
+    if (held?.key === key) return held;
+    const definition = parseNormalizedApplicationPackageJson(
+      await this.#desiredState(context, revisionId),
+    ) as unknown as Parameters<typeof customizationTargets>[0];
+    const { targets, whole } = readOffers(definition);
+    const live = Object.freeze({ key, definition, targets });
+    if (whole) this.#offers = live;
+    return live;
+  }
+
   async #targetsAndDefinition(actor?: TrustedRequestContext): Promise<{
     targets: CustomizationTargets;
     definition: Record<string, unknown>;
@@ -3050,11 +3135,11 @@ export class PostgresCustomizationService {
     const context = await this.#context(actor);
     const pointer = await this.#livePointer(context);
     const active = await this.#identity(context, pointer.releaseId);
-    const definition = parseNormalizedApplicationPackageJson(
-      await this.#desiredState(context, active.revisionId),
-    ) as unknown as Parameters<typeof customizationTargets>[0];
+    const { definition, targets } = await this.#liveOffers(
+      context,
+      active.revisionId,
+    );
     const roles = await this.#permissionRoles(context);
-    const targets = customizationTargets(definition);
     const options = targets.popupActions ?? [];
     const permitted =
       options.length && roles.length
@@ -3604,6 +3689,20 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_TARGET_NOT_FOUND',
         message: unableApprover.rule,
+      };
+    // PRICE-DAYS-1: a new rate plan counts a share of a price as the owner
+    // decided; one recorded earlier compiles and bills as it did.
+    const share = newShareProblem(
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+      normalized,
+    );
+    if (share !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
+        message: share,
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
@@ -4738,7 +4837,7 @@ export class PostgresCustomizationService {
           error: workerLogDetail(error),
         });
       }
-    const claimed = await call<{
+    interface Claimed {
       request_id: string;
       patch_id: MintedUuid;
       principal_id: string;
@@ -4747,15 +4846,50 @@ export class PostgresCustomizationService {
       expected_fence: string;
       claim_token: string;
       admitted: boolean;
-    }>('SELECT * FROM platform.staff_claim_review_requests($1,$2,$3)', [
-      STAFF_REVIEW_REQUESTS_PER_PASS,
-    ]);
+    }
+    const seen = new Set<string>();
+    /**
+     * APP-SIZE-1: claimed one at a time. Two claimed together were prepared
+     * one after the other, and the second one's five minutes ran meanwhile.
+     * One this pass has had already and gave back is set aside until the next
+     * one is found, and handed back without spending an attempt.
+     */
+    const claimNext = async (): Promise<Claimed | undefined> => {
+      const aside: Claimed[] = [];
+      for (;;) {
+        const [next] = await call<Claimed>(
+          'SELECT * FROM platform.staff_claim_review_requests($1,$2,$3)',
+          [1],
+        );
+        if (next && seen.has(next.request_id)) {
+          aside.push(next);
+          continue;
+        }
+        for (const one of aside)
+          await call(
+            "SELECT platform.staff_mark_review_request($1,$2,$3,$4,'WAIT')",
+            [one.request_id, one.claim_token],
+          );
+        return next;
+      }
+    };
     const outcomes: StaffReviewRequestOutcome[] = [];
-    for (const request of claimed) {
+    while (seen.size < STAFF_REVIEW_REQUESTS_PER_PASS) {
+      const request = await claimNext();
+      if (!request) break;
+      seen.add(request.request_id);
+      const claim = holdReviewClaim(async () => {
+        const [row] = await call<{ renewed: boolean }>(
+          'SELECT platform.staff_renew_review_claim($1,$2,$3,$4) AS renewed',
+          [request.request_id, request.claim_token],
+        );
+        return row?.renewed === true;
+      });
       const mark = async (
         outcome: StaffReviewRefusalCode | 'RETRY' | 'WAIT',
         detail: string | null = null,
       ) => {
+        await claim.release();
         const [row] = await call<{ marked: string | null }>(
           'SELECT platform.staff_mark_review_request($1,$2,$3,$4,$5,$6) AS marked',
           [request.request_id, request.claim_token, outcome, detail],
@@ -4763,7 +4897,7 @@ export class PostgresCustomizationService {
         return row?.marked ?? null;
       };
       try {
-        const result = await this.#prepareRequest(request, call);
+        const result = await this.#prepareRequest(request, call, claim);
         // A refusal decided before the inserting function is recorded here;
         // one the function decided is already recorded (this is then a no-op).
         if (
@@ -4814,6 +4948,8 @@ export class PostgresCustomizationService {
             request: request.request_id,
             error: workerLogDetail(error),
           });
+      } finally {
+        await claim.release();
       }
     }
     return outcomes;
@@ -4904,6 +5040,7 @@ export class PostgresCustomizationService {
       sql: string,
       values: readonly unknown[],
     ) => Promise<R[]>,
+    claim: HeldReviewClaim,
   ): Promise<StaffReviewRefusalCode | 'PREPARED' | 'EXPIRED' | 'UNCLAIMED'> {
     const full = this.#full();
     const pool = this.connection.runtimePool;
@@ -5135,6 +5272,8 @@ export class PostgresCustomizationService {
         | Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>
         | undefined;
       if (!withoutStorage) {
+        // APP-SIZE-1: withdrawn or taken over meanwhile: nothing is staged.
+        if (!(await claim.held())) return 'UNCLAIMED';
         const generationId = randomUUID();
         // Recorded before staging, so a cut here is retired next pass.
         const [recorded] = await call<{ recorded: boolean }>(
@@ -5168,6 +5307,7 @@ export class PostgresCustomizationService {
         }
         await this.options.afterReviewStorageStaged?.();
       }
+      if (!(await claim.held())) return 'UNCLAIMED';
       // Review R6, closed by STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review
       // B2): until a worker has recorded that it admitted this candidate, the
       // worker admits it itself in this pass, whatever admission or evidence
@@ -5249,6 +5389,8 @@ export class PostgresCustomizationService {
               collect,
             ),
       );
+      // No renewal runs beside the transaction that locks the request.
+      await claim.release();
       const [inserted] = await call<{ outcome: string }>(
         'SELECT platform.staff_insert_review_preparation($1,$2,$3,$4,$5,$6) AS outcome',
         [
@@ -6885,32 +7027,32 @@ export class PostgresCustomizationService {
       base.compiled.releaseRoot,
       false,
     );
-    const compiled = await this.#compile(
+    // APP-SIZE-1: every recorded release is proved, in order, whether its step
+    // was kept or compiled just now; only the last two are handed back.
+    const replayed = await this.#replay(
       patches,
       base,
       parent,
       offset,
-      false,
       chain.slice(offset).map((record) => record.compilerAcknowledgement),
       origins,
-      undefined,
       // ADR-0047 §5: each recorded link reproduces under the profile its own
       // release was compiled at, not today's adopted one.
       await this.#recordedProfiles(
         context,
         chain.slice(offset).map((record) => record.resultingReleaseId),
       ),
-      false,
-      true,
+      (index, releaseRoot) => {
+        assertReproducedRoot(chain[index]!, releaseRoot);
+      },
     );
-    if (compiled.status !== 'compiled') {
+    if (replayed.status !== 'compiled') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        compiled.message,
+        replayed.message,
       );
     }
-    this.#assertReproduced(chain.slice(offset), compiled.steps);
-    const releases = compiled.steps.map((step) =>
+    const releases = replayed.last.map((step) =>
       parseSerializedRelease(step.release),
     );
     const previous = releases.at(-2) ?? parent;
@@ -7240,9 +7382,11 @@ export class PostgresCustomizationService {
         numbering,
         there.highest,
         there.severalCompanies,
+        there.writtenOver,
       );
       if (problem) return { problem, notCounted };
-      if (there.notCounted > 0) notCounted.set(entityId, there.notCounted);
+      if (there.notCounted > 0)
+        notCounted.set(countKey(entityId, numbering.onMoves), there.notCounted);
     }
     return { problem: null, notCounted };
   }
@@ -7341,6 +7485,80 @@ export class PostgresCustomizationService {
     return origins;
   }
 
+  /** APP-SIZE-1: recorded changes, compiled again and proved one by one. */
+  async #replay(
+    chain: readonly CustomizationPatch[],
+    base: ParsedRelease,
+    parent: ParsedRelease,
+    startAt: number,
+    pins: readonly (AcknowledgementInput | null | undefined)[],
+    origins: readonly ReplayOrigin[],
+    stepProfiles: readonly CompilerSemanticProfileVersion[],
+    prove: (index: number, releaseRoot: string | undefined) => void,
+  ): Promise<SandboxReplay> {
+    return replayInSandbox(
+      this.#sandboxRequest(
+        chain,
+        base,
+        parent,
+        startAt,
+        false,
+        pins,
+        origins,
+        undefined,
+        stepProfiles,
+        false,
+        true,
+      ),
+      this.#steps,
+      this.options.sandbox ?? {},
+      prove,
+    );
+  }
+
+  #sandboxRequest(
+    chain: readonly CustomizationPatch[],
+    base: ParsedRelease,
+    parent: ParsedRelease,
+    startAt: number,
+    upgrade: boolean,
+    pins: readonly (AcknowledgementInput | null | undefined)[] | undefined,
+    origins: readonly ReplayOrigin[] | undefined,
+    activeRoleKeys: readonly string[] | undefined,
+    stepProfiles: readonly CompilerSemanticProfileVersion[] | undefined,
+    changeSetPreview: boolean,
+    recorded: boolean,
+  ): SandboxRequest {
+    if (pins?.some((pin) => !pin))
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'The historical compile has no recorded permission acknowledgement.',
+      );
+    return {
+      acknowledgement: this.options.acknowledgement,
+      ...(activeRoleKeys && { activeRoleKeys }),
+      ...(pins
+        ? { stepAcknowledgements: pins as readonly AcknowledgementInput[] }
+        : {}),
+      base:
+        base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+          ? this.options.firstPartyAuthored
+          : (canonicalAuthoredProjection(
+              parseNormalizedApplicationPackageJson(
+                base.normalizedDefinitionBytes,
+              ),
+            ) as unknown as Record<string, unknown>),
+      chain,
+      ...(origins && { origins }),
+      ...(stepProfiles && { stepProfiles }),
+      tip: serializeRelease(parent),
+      startAt,
+      ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
+      ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
+      ...(recorded && { recorded: true }),
+    };
+  }
+
   async #compile(
     chain: readonly CustomizationPatch[],
     base: ParsedRelease = this.#tip,
@@ -7359,36 +7577,20 @@ export class PostgresCustomizationService {
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
   > {
-    const missing = pins?.some((pin) => !pin);
-    if (missing)
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        'The historical compile has no recorded permission acknowledgement.',
-      );
     const response = await compileInSandboxWithStepCache(
-      {
-        acknowledgement: this.options.acknowledgement,
-        ...(activeRoleKeys && { activeRoleKeys }),
-        ...(pins
-          ? { stepAcknowledgements: pins as readonly AcknowledgementInput[] }
-          : {}),
-        base:
-          base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
-            ? this.options.firstPartyAuthored
-            : (canonicalAuthoredProjection(
-                parseNormalizedApplicationPackageJson(
-                  base.normalizedDefinitionBytes,
-                ),
-              ) as unknown as Record<string, unknown>),
+      this.#sandboxRequest(
         chain,
-        ...(origins && { origins }),
-        ...(stepProfiles && { stepProfiles }),
-        tip: serializeRelease(parent),
+        base,
+        parent,
         startAt,
-        ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
-        ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
-        ...(recorded && { recorded: true }),
-      },
+        upgrade,
+        pins,
+        origins,
+        activeRoleKeys,
+        stepProfiles,
+        changeSetPreview,
+        recorded,
+      ),
       this.#steps,
       this.options.sandbox,
     );
@@ -7420,12 +7622,7 @@ export class PostgresCustomizationService {
     steps: readonly SandboxStep[],
   ): void {
     chain.forEach((record, index) => {
-      if (steps[index]?.release.releaseRoot !== record.resultingReleaseRoot) {
-        throw new CustomizationServiceRefusal(
-          'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-          `re-applying the recorded patch ${record.patchId} to its base did not reproduce release ${record.resultingReleaseRoot}`,
-        );
-      }
+      assertReproducedRoot(record, steps[index]?.release.releaseRoot);
     });
   }
 
@@ -7817,6 +8014,18 @@ const PATCH_SELECT = `SELECT patch.assistant_helped, patch.compiler_acknowledgem
    AND release.release_id = patch.resulting_release_id`;
 
 /** The 64 KiB row limit on a recorded patch (migration 0121). */
+/** The proof that a stored change still makes the release it was approved as. */
+function assertReproducedRoot(
+  record: PatchRecord,
+  releaseRoot: string | undefined,
+): void {
+  if (releaseRoot !== record.resultingReleaseRoot)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+      `re-applying the recorded patch ${record.patchId} to its base did not reproduce release ${record.resultingReleaseRoot}`,
+    );
+}
+
 const MAX_RECORDED_PATCH_BYTES = 65_536;
 
 /**

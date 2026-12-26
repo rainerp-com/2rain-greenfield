@@ -1,8 +1,18 @@
-import { COST_OBJECT_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
+import {
+  COST_OBJECT_BINDING_VERSION,
+  LEDGER_DIMENSION_BINDING_VERSION,
+} from '../../../canonical-model/src/document-posting-schema.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../../canonical-model/src/ledger-document-posting.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { isLineEntity, linkTarget } from './editor.js';
-import { type Json, type Outcome, list, nextOrder, refusal } from './shared.js';
+import {
+  type Json,
+  type Outcome,
+  list,
+  namesNoRecord,
+  nextOrder,
+  refusal,
+} from './shared.js';
 
 /** Persist the target, source and relation choices by ID so a replay cannot
  * silently bind the posting to a different type. The compiler verifies the FK
@@ -34,7 +44,7 @@ export function declareJournalCostObject(
     refusal('CUSTOMIZE_POSTING_CONFLICT', message);
   if (
     binding?.engine !== LEDGER_GENERAL_LEDGER_CAPABILITY ||
-    binding.bindingVersion !== 'documentPosting/v1'
+    !namesNoRecord(binding)
   )
     return reject('Choose a manual journal without a cost-object binding.');
   const target = linkTarget(authored, patch.entityId);
@@ -90,8 +100,20 @@ export function declareJournalCostObject(
   const types = (authored.costObjects ??= []) as Json[];
   if (!types.some((t) => t.entityId === patch.entityId))
     types.push({ entityId: patch.entityId });
-  binding.bindingVersion = COST_OBJECT_BINDING_VERSION;
-  binding.costObject = { scope, relationId };
+  // SHOP-RESULT-1A: beside the company's own kinds it is one more of them.
+  if (binding.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION)
+    binding.dimensions = [
+      ...(binding.dimensions as Json[]),
+      { dimensionId: 'costObject', scope, relationId },
+    ].sort((a, b) =>
+      String((a as Json).dimensionId) < String((b as Json).dimensionId)
+        ? -1
+        : 1,
+    );
+  else {
+    binding.bindingVersion = COST_OBJECT_BINDING_VERSION;
+    binding.costObject = { scope, relationId };
+  }
   for (const surface of list(authored, 'surfaces')) {
     const editor = surface.documentEditor as Json | undefined;
     if (!editor || editor.parentRelationId !== parent?.relationId) continue;
@@ -112,7 +134,8 @@ export function declareJournalCostObject(
   return null;
 }
 
-function collectCosts(authored: Json, entityId: string): Outcome | null {
+/** Marks a record type as one that collects costs. */
+export function collectCosts(authored: Json, entityId: string): Outcome | null {
   const reject = (message: string) =>
     refusal('CUSTOMIZE_POSTING_CONFLICT', message);
   if (!linkTarget(authored, entityId)?.companyOwned)

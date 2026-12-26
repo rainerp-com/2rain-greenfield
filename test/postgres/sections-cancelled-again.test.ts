@@ -1,4 +1,4 @@
-// postgres-suite: postgres-490 (estimate 150 s)
+// postgres-suite: postgres-376 (estimate 150 s)
 /**
  * SECTIONS-ONE-BILL-1 on PostgreSQL, through the Customize service: a work
  * order that was cancelled for good makes room for another one. A later design

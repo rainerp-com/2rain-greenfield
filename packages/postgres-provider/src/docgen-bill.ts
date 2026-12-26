@@ -13,6 +13,7 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -35,6 +36,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -54,6 +56,7 @@ import {
   billedShares,
   typedPercent,
   nextShare,
+  shareMoney,
   percentText,
   sameShare,
   shareDescription,
@@ -90,6 +93,8 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { recordsAbove } from './record-above.js';
+import { actionLineOwner, listCharges } from './record-writer-transaction.js';
+import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -186,6 +191,12 @@ function refused(reason: string): never {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
+
+/** CUSTOMER-TERMS-1: days to pay that cannot be told refuse the press. */
+const dueRefused = (error: unknown): never => {
+  if (error instanceof DueTermsRefusal) return refused(error.message);
+  throw error;
+};
 
 /**
  * The refusals of one press as the page can show them (plain-refusals.ts
@@ -1200,6 +1211,13 @@ export async function executeBill(
             )
           ).rows.filter((row) => !ownDrafts.has(row.line_id))
         : [];
+      // MONEY-ASKS-1: billed, so never again, and nothing to give back.
+      const letGo = await letGoLines(
+        client,
+        [...supplied, ...standing].flatMap((row) =>
+          row.issued ? [row.line_id] : [],
+        ),
+      );
       const billedOf = (lineId: string) =>
         billedShares(standing.filter((row) => row.share_line_id === lineId));
       /** The bills that hold those shares, how they are taken back, and what
@@ -1214,7 +1232,13 @@ export async function executeBill(
           const name = there?.name ?? (await billName(row.item_id));
           if (names.includes(name)) continue;
           names.push(name);
-          undo.push(row.issued ? `void ${name}` : `remove it from ${name}`);
+          undo.push(
+            letGo.has(row.line_id)
+              ? `choose “Bill it again” on ${name}`
+              : row.issued
+                ? `void ${name}`
+                : `remove it from ${name}`,
+          );
         }
         return {
           names: names.join(' and '),
@@ -1276,6 +1300,29 @@ export async function executeBill(
       >();
       const notes: PressSentence[] = [];
       const refusals: PressSentence[] = [];
+      // CREDIT-FREES-1: the deposit of a share that was credited and is billed
+      // again is proposed a second time; whether it was used is said.
+      const again = [...shares].flatMap(([lineId, next]) =>
+        next.kind === 'share' && next.deposit?.minor ? [lineId] : [],
+      );
+      if (again.length) {
+        const { rows: freed } = await client.query<{
+          share_line_id: string;
+          item_id: string;
+          deposit: string;
+        }>(
+          `SELECT share_line_id::text, item_id::text, deposit_minor::text AS deposit
+             FROM platform.open_item_freed_deposits($1,$2::uuid[])`,
+          [company, again],
+        );
+        for (const one of freed)
+          notes.push({
+            text: `${shareMoney(BigInt(one.deposit))} of the deposit belonged to ${await billName(one.item_id)}, which was credited and is billed again here. If it was taken off that bill, it is the customer’s credit now: use that credit on this bill, and do not take it from the deposit a second time.`,
+            plain:
+              'A part of the deposit belonged to a bill that was credited and is billed again here. Look whether it was used there before you take it off.',
+            about: [...toldBillLines],
+          });
+      }
       const covered = new Set<string>();
       const candidates = new Map<
         string,
@@ -1288,8 +1335,10 @@ export async function executeBill(
         const unitId = row.quantity_line_id ?? lineId;
         const unit = takenById.get(unitId);
         const out = unit?.out ?? '0';
-        const returned =
+        const cameBackOf =
           row.quantity !== null && compareDecimal(stillClaimed(row), out) > 0;
+        const free = letGo.get(row.line_id);
+        const returned = cameBackOf && !free;
         const now = states.get(row.line_id);
         const other = now ? undefined : elsewhere.get(row.line_id);
         if (!row.issued && other && !other.live) {
@@ -1306,7 +1355,7 @@ export async function executeBill(
           if (line && !taken && (row.share_percent !== null) !== !!share) {
             notes.push(
               ofLine(
-                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: void its bills first.`,
+                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: ${free ? 'choose “Bill it again” on its voided invoice' : 'void its bills'} first.`,
                 'A line of this record is already billed another way.',
               ),
             );
@@ -1316,6 +1365,13 @@ export async function executeBill(
             .filter(Boolean)
             .join(' ');
           const what = `${line ? `${nameOf(line)}: ` : ''}${claim} taken on ${unit?.slipName ?? 'a slip'}`;
+          if (free && cameBackOf)
+            notes.push(
+              ofTaken(
+                `${plainDecimal(subtractDecimal(stillClaimed(row), out))} of ${what} came back. Its bill was voided and ${nothingToCredit([free])}.`,
+                'Goods of this record came back, and nothing is to credit for a voided bill of them.',
+              ),
+            );
           if (returned) {
             const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
             const bill = row.issued ? await billName(row.item_id) : '';
@@ -1387,7 +1443,9 @@ export async function executeBill(
           if (line && String(row.sources[0]?.revision) !== line.revision)
             notes.push(
               ofLine(
-                `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
+                free
+                  ? `${nameOf(line)} is marked as not to be billed again, by the void of its invoice. Choose “Bill it again” on that invoice, or add a line by hand.`
+                  : `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
                 'A line of this record changed after its invoice was issued.',
               ),
             );
@@ -1747,7 +1805,12 @@ export async function executeBill(
             );
             continue;
           }
-          if (amount === null || amount === 0n) {
+          // LOST-UNIT-2: a line the action itself adds is one somebody chose to
+          // bill, also at 0.00: it stands on the invoice beside the charges or
+          // lines it goes with, and posts nothing. Alone it makes no invoice.
+          const atNothing =
+            amount === 0n && actionLineOwner(line.record_id) !== undefined;
+          if (amount === null || (amount === 0n && !atNothing)) {
             skipped += 1;
             unbilled.push({
               unitId: unit?.id ?? line.record_id,
@@ -1876,6 +1939,20 @@ export async function executeBill(
                   'Another amount of a line of this record is not its quantity times its price per unit, or is in another currency; the price per unit is what is billed.',
                 ),
               );
+        }
+      if (
+        drafts.every(({ cents }) => cents === '0') &&
+        !listCharges(sourceId).length
+      )
+        for (const alone of drafts.splice(0)) {
+          skipped += 1;
+          const { line } = pending.find(
+            (one) => one.line.record_id === alone.sourceLine,
+          )!;
+          unbilled.push({
+            unitId: line.record_id,
+            words: `${nameOf(line)} is 0.00 and was not billed`,
+          });
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
@@ -2058,6 +2135,7 @@ export async function executeBill(
       // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
       // record stand on one draft; two jobs of one customer keep two.
       let joined: string | undefined;
+      let apart = false;
       const aboveNow = async () =>
         (
           await withModuleRuntimeRole(client, () =>
@@ -2095,7 +2173,16 @@ export async function executeBill(
           counterpartyId: party!,
           currency: currency!,
           above,
-        });
+          pressed: { entityId: source.entityId, recordId: sourceId },
+          onApart: () => (apart = true),
+        }).catch(dueRefused);
+        if (joined === undefined && apart)
+          notes.push({
+            text: `${recordName} has a draft of its own: what belongs together with it has other days to pay.`,
+            plain:
+              'This record has a draft of its own: what belongs together with it has other days to pay.',
+            about: [],
+          });
       }
       const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.

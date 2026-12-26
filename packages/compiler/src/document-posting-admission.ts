@@ -10,9 +10,13 @@ import {
 } from '../../canonical-model/src/order-action.js';
 import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
-import { ledgerDimensionCatalog } from '../../canonical-model/src/ledger-dimension.js';
+import {
+  goodsLinksProblem,
+  ledgerDimensionCatalog,
+} from '../../canonical-model/src/ledger-dimension.js';
 import {
   documentStockDependencies,
+  ownCostSources,
   receiveMembers,
 } from './document-stock-dependencies.js';
 import {
@@ -48,16 +52,19 @@ const record = (v: unknown): v is Record<string, unknown> =>
 const rows = (value: unknown, key: string): Record<string, unknown>[] =>
   record(value) && Array.isArray(value[key]) ? value[key].filter(record) : [];
 
-/** ME-3a: the released dimension catalog, classified by the pinned family rules. */
-export function ledgerDimensionCatalogOf(
-  revision: VersionedNormalizedApplicationPackage,
-) {
-  return ledgerDimensionCatalog(revision, (entityId) => {
+const familyOf =
+  (revision: VersionedNormalizedApplicationPackage) => (entityId: string) => {
     const entity = revision.entities.find((e) => e.entityId === entityId);
     const family =
       entity && resolveLegalEntityFamily(revision.package.packageId, entity);
     return family?.status === 'classified' ? family.classification : null;
-  });
+  };
+
+/** ME-3a: the released dimension catalog, classified by the pinned family rules. */
+export function ledgerDimensionCatalogOf(
+  revision: VersionedNormalizedApplicationPackage,
+) {
+  return ledgerDimensionCatalog(revision, familyOf(revision));
 }
 
 /** A progress allocation may only follow a stored key scoped to the company on both ends. */
@@ -418,6 +425,9 @@ export function documentPostingReleaseProblem(
       operationId: revision.package.packageId,
       reason: 'costObjectCatalog',
     };
+  // SHOP-RESULT-2: what goods give a kind by.
+  const goods = goodsLinksProblem(revision, familyOf(revision));
+  if (goods !== undefined) return { operationId: goods, reason: 'goodsLinks' };
   const dimensions = ledgerDimensionCatalogOf(revision);
   if (
     canonicalize(dimensions ?? null) !==
@@ -581,7 +591,12 @@ export function documentPostingReleaseProblem(
   // The confirmation uses the compiled get before the posting transaction
   // checks storage. Reject any ambiguous or substituted get at release.
   const gets = rows(queries, 'queries');
+  // COST-HOME-1: nothing brings goods in at a cost, so nobody could be asked
+  // whether they may see what a take costs.
+  const unsourced = ownCostSources(revision)?.length === 0;
   for (const o of expected?.operations ?? []) {
+    if (unsourced && o.block.costing === 'movingAverage')
+      return { operationId: o.operationId, reason: 'dependencies' };
     const receive = o.block.effect === 'receive';
     if (
       o.block.effect === 'transfer' &&

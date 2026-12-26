@@ -34,6 +34,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'Counts, scrap and damage post into the books of a company that keeps its stock there',
   openingStock:
     'The stock a business already had comes into the books at its cost when they start',
+  stockTransfers:
+    'Stock is moved between places by hand in a company that keeps its stock in the books',
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
   lotExpiry: 'A company gives the lots of an item an expiry date',

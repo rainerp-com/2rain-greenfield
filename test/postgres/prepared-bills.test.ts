@@ -1,4 +1,4 @@
-// postgres-suite: postgres-379 (estimate 267 s)
+// postgres-suite: postgres-497 (estimate 267 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL: the daily run prepares the draft invoice of each
  * period on its day, once. An agreement at a fixed 250.00 a month, and time whose

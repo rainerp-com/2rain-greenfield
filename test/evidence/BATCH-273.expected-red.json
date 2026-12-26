@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BATCH-273",
+  "entries": [
+    {
+      "name": "b273-held-while-declined",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "While a declined approval waits, nothing that arrives is held for its record: a hold for one line would keep the approved move from holding for the others.",
+      "original": "  const declined = await declinePending(client, cols, scope, company, hostId);\n  const written",
+      "replacement": "  const declined = false as boolean;\n  const written",
+      "test": {
+        "files": ["test/postgres/batch-273-declined.test.ts"],
+        "namePattern": "^BATCH-273: what comes while a declined approval waits is held by the approved move$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-273-declined.test.ts",
+          "name": "goods ordered for one line arrive while a declined approval waits: the approved start holds every line",
+          "expected": "goods that came while a declined approval waits were held, or went to another record"
+        }
+      ]
+    },
+    {
+      "name": "b273-freed-before-its-own-line",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "What one line of a record gives up serves the record's own other lines first: settled line by line, the job that waits would get a part that the same change makes this job need.",
+      "original": "          true,\n          written,\n        )),",
+      "replacement": "          true,\n        )),",
+      "test": {
+        "files": ["test/postgres/batch-273-waiting.test.ts"],
+        "namePattern": "^BATCH-273: a saved line and the lines that wait$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-273-waiting.test.ts",
+          "name": "one number of a job lowers line 1 and raises line 2 of the same item: the job keeps the 2, whichever line is written first",
+          "expected": "a job lost to another what its own line still needed"
+        }
+      ]
+    },
+    {
+      "name": "b273-bill-again-before-later-share",
+      "file": "packages/postgres-provider/src/open-item-voids.ts",
+      "claim": "“Bill it again” frees a share of an agreed price only when no later share of it stands: were 40 % freed under a standing 60 %, the next bill would start at a part of the price that is billed already.",
+      "original": "        'this is billed again',\n      ),\n",
+      "replacement": "        'this is billed again',\n      ).then(() => null),\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-parts.test.ts"],
+        "namePattern": "^a share and its deposit after \"do not bill it again\"$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-parts.test.ts",
+          "name": "a share and its deposit after \"do not bill it again\"",
+          "expected": "“Bill it again” freed a share while a later share of the same price stands"
+        }
+      ]
+    }
+  ]
+}

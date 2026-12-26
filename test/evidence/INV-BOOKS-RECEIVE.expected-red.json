@@ -27,7 +27,7 @@
     {
       "name": "books-unknown-cost",
       "claim": "An unknown cost refuses by name before any fact is written: the person is told to enter the unit cost (stockAccounting.costHoldRefused), not a later or raw refusal.",
-      "file": "db/migrations/0164_stock_books_ship.sql",
+      "file": "db/migrations/0346_move_in_books.sql",
       "original": "IF valued AND effect='receipt' AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
       "replacement": "IF false AND valued AND effect='receipt' AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "books-reused-confirmation-cost",
       "claim": "Finding 1: a confirmation re-used after a failed post re-reads each valued line's stored unit cost; a corrected cost refuses (stockAccounting.costChanged) instead of booking the attested one.",
-      "file": "db/migrations/0164_stock_books_ship.sql",
+      "file": "db/migrations/0346_move_in_books.sql",
       "original": "OR (stored->>(cost_columns->>'unitCost'))::numeric IS DISTINCT FROM (line->>'unitCost')::numeric",
       "replacement": "OR false",
       "test": {
@@ -302,7 +302,7 @@
     {
       "name": "books-entitlement-amount",
       "claim": "Claim 8 / finding 4: each booked receipt movement opens an entitlement for its own booked amount; their live sum equals the GRNI balance.",
-      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "file": "db/migrations/0330_goods_marks.sql",
       "original": "k.minor_delta::bigint,m.quantity_delta,m.item_id",
       "replacement": "k.minor_delta::bigint+1,m.quantity_delta,m.item_id",
       "test": {
@@ -461,7 +461,7 @@
     {
       "name": "train7-writer-digest-call",
       "claim": "TRAIN-7 hand-merge: the merged writer signs with ledger_entry_digest (INV-BOOKS-RECEIVE), not ME-3a's inline digest; taking ME-3a's side alone would drop it.",
-      "file": "db/migrations/0319_job_mark.sql",
+      "file": "db/migrations/0326_result_marks.sql",
       "original": "  -- IDs and amounts only: labels never enter the digest. One derivation, shared with every claim issuer.\n  digest := north_star_internal.ledger_entry_digest(company, kind, currency, entry_day, lines, provenance);",
       "replacement": "  -- IDs and amounts only: labels never enter the digest.\n  digest := encode(sha256(convert_to(jsonb_build_object('company', company, 'kind', kind, 'currency', currency,\n    'accountingDate', to_char(entry_day, 'YYYY-MM-DD'), 'lines', accepted,\n    'provenance', coalesce(provenance, '{}'))::text, 'UTF8')), 'hex');",
       "test": {

@@ -7,11 +7,16 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import { lineAnswersOf } from '../../canonical-model/src/move-condition.js';
 import {
+  copiesDay,
+  confirmedUnitBooking,
   firstMovesOf,
   hasEngineStep,
+  isPostedPaper,
   LIST_AND_OPENED_RECORD,
   openingStep,
+  openingSources,
   opensOf,
+  type FinishedPiece,
   type OpenedRecordDefinition,
 } from '../../canonical-model/src/opened-record.js';
 import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
@@ -46,6 +51,8 @@ interface Named {
 export interface OpenedRecordFill extends Named {
   readonly required: boolean;
   readonly from: readonly Named[];
+  /** MADE-UNIT-1: where this type's own stock setting names the piece. */
+  readonly suggested?: string;
 }
 export interface OpenedRecordLines {
   /** `<of> <through or -> <their link> <the new lines' link>`: one choice. */
@@ -76,6 +83,10 @@ export interface OpenedRecordTarget {
   readonly moves: readonly Named[];
   /** STEPS-1: the action makes a draft or uses the clock; it opens nothing. */
   readonly engineStep?: true;
+  /** MADE-UNIT-1: one record of each finished piece that has a number. */
+  readonly piece?: true;
+  /** OPENED-FILLS-1: it confirms a booking: `booked` is booked, not back. */
+  readonly confirms?: true;
 }
 /** A step that opens a record today, which the owner may take off. */
 export interface OpenedRecordRemoval {
@@ -97,7 +108,11 @@ const stepLabel = (revision: unknown, operation: Row): string => {
   return String(transition?.label ?? operation.label ?? operation.operationId);
 };
 
-export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
+export function openedRecordTargets(
+  source: unknown,
+  /** EXCHANGE-ASKS-1: other steps than those of the design, as they would be. */
+  steps: readonly Row[] = rows(source, 'operations'),
+): OpenedRecordTarget[] {
   const revision = source as Definition;
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),
@@ -137,6 +152,8 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
     froms: readonly string[],
     to: string,
     skip: ReadonlySet<string>,
+    /** MADE-UNIT-1: a date may take the day of a date-time. */
+    days = false,
   ): OpenedRecordFill[] => {
     const parts = (entityId: string) => [
       ...fields
@@ -179,24 +196,63 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
         from: sources
           .filter(
             (one) =>
-              one.kind === part.kind &&
-              documentGenerationCopyProblem(
-                revision,
-                { from: one.id, to: part.id },
-                holder(one.entityId),
-                holder(to),
-                skip,
-              ) === null,
+              (days &&
+                copiesDay(
+                  source,
+                  { from: one.id, to: part.id },
+                  [one.entityId],
+                  to,
+                )) ||
+              (one.kind === part.kind &&
+                documentGenerationCopyProblem(
+                  revision,
+                  { from: one.id, to: part.id },
+                  holder(one.entityId),
+                  holder(to),
+                  skip,
+                ) === null),
           )
           .map(({ id, label }) => ({ id, label })),
       }))
       .filter((part) => part.required || part.from.length);
   };
-  return rows(source, 'operations')
+  /** What a booked unit of this type names in stock, and the finished line's
+   * own answer to it. */
+  const pieceOf = (entityId: string, piece: FinishedPiece) => {
+    const block = rows(source, 'operations')
+      .filter(active)
+      .map((op) => op.documentPosting as Row | undefined)
+      .find(
+        (one) =>
+          one?.custody !== undefined && (one.header as Row).entity === entityId,
+      );
+    const roles = (block?.roles ?? {}) as Record<string, string | undefined>;
+    return new Map(
+      (
+        [
+          [roles.item, piece.item],
+          [roles.location, piece.place],
+          [roles.trackingNumber, piece.number],
+        ] as const
+      ).flatMap(([to, from]) => (to && from ? [[to, from] as const] : [])),
+    );
+  };
+  // A set confirms its members itself: what each opens would be left out.
+  const inSet = new Set(
+    rows(source, 'operations')
+      .filter(active)
+      .flatMap(
+        (one) =>
+          ((one.booking as Row | undefined)?.memberOperations ??
+            []) as readonly unknown[],
+      ),
+  );
+  return steps
     .flatMap((operation): OpenedRecordTarget[] => {
       if (opensOf(operation)) return [];
       const step = openingStep(source, operation);
-      if (!step || !isTenantId(step.record)) return [];
+      if (!step || !isTenantId(step.record) || inSet.has(operation.operationId))
+        return [];
       return [...entities.keys()].flatMap((entityId): OpenedRecordTarget[] => {
         if (!isTenantId(entityId) || !active(entities.get(entityId))) return [];
         const back = links(entityId, step.record);
@@ -204,6 +260,9 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
           !back.length ||
           entityId === step.record ||
           entityId === step.booked ||
+          (step.piece &&
+            (entityId === step.piece.madeOn ||
+              isPostedPaper(source, entityId))) ||
           relations.some(
             (r) =>
               r.ownership === 'parentScopedChild' &&
@@ -236,7 +295,7 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
               label: `${relationLabel(String(r.relationId))} of the ${named(entity).label}`,
             })),
         ]);
-        const lines = holders.flatMap((holder) =>
+        const lines = (step.piece ? [] : holders).flatMap((holder) =>
           lineTables(holder.entity).flatMap((from) =>
             lineTables(entityId).map((to): OpenedRecordLines => {
               const fromId = targetOf(from.sourceEntity);
@@ -286,10 +345,18 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
             links: back,
             bookedLinks,
             header: fills(
-              step.booked ? [step.record, step.booked] : [step.record],
+              openingSources(step),
               entityId,
               own,
-            ),
+              step.piece !== undefined,
+            ).map((fill) => {
+              const suggested =
+                step.piece && pieceOf(entityId, step.piece).get(fill.id);
+              return fill.from.some((one) => one.id === suggested)
+                ? { ...fill, suggested: suggested! }
+                : fill;
+            }),
+            ...(step.piece ? { piece: true as const } : {}),
             // A table whose needed columns nothing can fill is no offer.
             lines: lines.filter(
               (table) =>
@@ -300,6 +367,9 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
             ),
             ...(hasEngineStep(source, operation)
               ? { engineStep: true as const }
+              : {}),
+            ...(confirmedUnitBooking(source, operation)
+              ? { confirms: true as const }
               : {}),
             moves: firstMovesOf(source, entityId).map((move) => ({
               id: move.operationId,
@@ -509,6 +579,57 @@ const stopsBookings = (source: unknown, entityId: string): boolean =>
 const isExchange = (operation: Row): boolean =>
   (operation.booking as Row | undefined)?.operation === 'swap';
 
+/** OPENED-FILLS-1: what a record opened by a Confirm does not follow. */
+function afterConfirm(
+  source: unknown,
+  operation: Row,
+  opens: OpenedRecordDefinition,
+  label: (entityId: string) => string,
+): string {
+  const booking = operation.booking as Row;
+  const booked = label(String(booking.resourceEntity));
+  const exchange = rows(source, 'operations').find(
+    (op) =>
+      active(op) &&
+      isExchange(op) &&
+      (op.booking as Row).slotId === booking.slotId,
+  );
+  const opened = label(opens.entityId);
+  return `The ${opened} record stays as it is when the booking is cancelled later${exchange ? `, and when ${stepLabel(source, exchange)} puts another ${booked} in its place: before the hand-over that opens no ${opened} record for the other one` : ''}.`;
+}
+
+/** OPENED-FILLS-1: a move knows nothing of what its record books, so a link
+ * to that stays empty; which action would fill it. */
+function staysEmpty(
+  source: unknown,
+  record: string,
+  opens: OpenedRecordDefinition,
+  opened: string,
+): string[] {
+  const filled = new Set([
+    ...opens.links.map((link) => link.relationId),
+    ...(opens.header ?? []).map((pair) => pair.to),
+  ]);
+  const relationLabel = relationLabels(source);
+  return rows(source, 'operations').flatMap((operation) => {
+    const unit = active(operation) && confirmedUnitBooking(source, operation);
+    if (!unit || unit.owner !== record) return [];
+    return rows(source, 'relations')
+      .filter(
+        (r) =>
+          active(r) &&
+          r.ownership === 'reference' &&
+          targetOf(r.sourceEntity) === opens.entityId &&
+          targetOf(r.targetEntity) === unit.booked &&
+          !filled.has(String(r.relationId)),
+      )
+      .map(
+        (r) =>
+          `The ${relationLabel(String(r.relationId))} of the ${opened} record stays empty: this action does not know what is booked. Opened by ${stepLabel(source, operation)} instead, it names what was booked.`,
+      );
+  });
+}
+
 /** The sentence the form, the assistant and the approver read. */
 export function openedRecordSentence(source: unknown, operation: Row): string {
   const opens = opensOf(operation);
@@ -527,9 +648,10 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
     );
   const opened = label(opens.entityId);
   const exchange = isExchange(operation);
+  const confirms = confirmedUnitBooking(source, operation) !== null;
   // An exchange brings one back too, and opens nothing unless it is told to.
   const other =
-    step.booked && !exchange
+    step.booked && !exchange && !confirms
       ? rows(source, 'operations').find(
           (op) =>
             active(op) &&
@@ -571,8 +693,44 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       firstMovesOf(source, opens.entityId).find((m) => m.operationId === move)
         ?.label ?? move,
   );
+  const linesOf = (label: string) => `the lines of ${label}`;
+  const partFrom = (partId: string, to: string) => {
+    const owner = targetOf(
+      (rows(source, 'fields').find((f) => f.fieldId === partId) ??
+        rows(source, 'relations').find((r) => r.relationId === partId))?.[
+        rows(source, 'fields').some((f) => f.fieldId === partId)
+          ? 'entity'
+          : 'sourceEntity'
+      ],
+    );
+    const of =
+      owner === step.piece?.line
+        ? linesOf(label(step.record))
+        : owner === step.piece?.madeOn
+          ? `the ${label(owner)}`
+          : null;
+    const day = copiesDay(
+      source,
+      { from: partId, to },
+      openingSources(step),
+      opens.entityId,
+    );
+    return `${day ? 'the day of ' : ''}${partLabel(partId)}${of ? ` of ${of}` : ''}`;
+  };
+  if (step.piece)
+    return [
+      `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}, the same confirmation also makes one ${opened} record of the finished piece, linked to it. That is for an item followed by unit, where each piece has a serial number; other goods go into stock without one.`,
+      `Copied onto it: ${(opens.header ?? []).map((pair) => `${partFrom(pair.from, pair.to)} into ${partLabel(pair.to)}`).join(', ')}. Whoever may open the ${opened} record reads them there.`,
+      ...(moves.length
+        ? [
+            `It then makes its own move ${stagesInWords(moves)}${moves.length > 1 ? ', the first that is possible' : ''}.`,
+          ]
+        : []),
+      `When those goods are taken out of stock again, the record is archived with them. While it is booked or another record names it, they stay in stock.`,
+      `If the ${opened} record cannot be made whole, nothing goes into stock. The person needs their own permission for every part: to add ${opened} records, and to archive them when the goods are taken out again. Nothing is posted for the record.`,
+    ].join(' ');
   return [
-    `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}${exchange ? `, and the ${label(step.booked!)} booked so far was handed over` : ''}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that came back` : ''}.`,
+    `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}${exchange ? `, and the ${label(step.booked!)} booked so far was handed over` : ''}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that ${confirms ? 'is booked' : 'came back'}` : ''}.`,
     ...(opens.header?.length
       ? [
           `Copied onto it: ${opens.header.map((pair) => partLabel(pair.from)).join(', ')}.`,
@@ -582,7 +740,9 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       (held) =>
         `While that ${held} cannot be booked, the ${opened} record has it from then on instead of the ${label(step.record)}, until it is cancelled, archived or in a stage from which no action leads on. A last stage with an action such as “Reopen” keeps it until the record is archived.`,
     ),
-    ...(step.booked && !opens.moves?.length
+    ...(confirms ? [afterConfirm(source, operation, opens, label)] : []),
+    ...(step.booked ? [] : staysEmpty(source, step.record, opens, opened)),
+    ...(step.booked && !confirms && !opens.moves?.length
       ? [
           `The ${opened} record does not have the ${label(step.booked)} that came back until an action of the ${opened} record takes it: until then, unless another record has it, its own actions can make it bookable while the ${opened} record is open.`,
         ]

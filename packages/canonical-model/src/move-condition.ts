@@ -25,7 +25,9 @@ export {
  * move, and whether the move is then refused or the person only warned:
  * - `linkedIn`: the record this one links to is in one of the named states
  *   (a record that links to none passes: there is nothing to wait for);
- * - `notBooked`: no booking of this record is held, confirmed or in use;
+ * - `notBooked`: no booking of this record is held, confirmed or in use; with
+ *   `nobodyHas` (SELL-HOME-1) nothing else has it either; a person who is
+ *   clocked in on something has it, but nobody has that person;
  * - `linesIn` (GREEN-TAG-1): every line of a line table, or every line marked
  *   by a yes/no field, has one of the named answers in a choice field;
  * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
@@ -39,8 +41,12 @@ export {
  *   lines measures;
  * - `creditLimit` (CREDIT-LIMIT-2): what the customer owes, what is agreed and
  *   not billed, and this record stay within the customer's credit limit;
+ * - `linkedActive`, `linksAgree` (SMALL-GAPS-275): the linked record is still
+ *   there, and two links lead to the same record (`linked-record-facts.ts`);
  * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
- *   as a reason. It belongs to the one action that asks for it.
+ *   as a reason, or a number of it, such as a price. It belongs to the one
+ *   action that asks for it;
+ * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -63,6 +69,12 @@ export const PARTS_SETTLED_OPERATION_READER = 218;
 /** CREDIT-LIMIT-2: a move stops at the customer's credit limit. Provisional:
  * renumbered at merge. */
 export const CREDIT_LIMIT_OPERATION_READER = 221;
+/** SELL-HOME-1: a move stops while anything has the record. Provisional:
+ * renumbered at merge. */
+export const NOBODY_HAS_OPERATION_READER = 251;
+
+/** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
+export const HAS_LINE_OPERATION_READER = 246;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -73,6 +85,16 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 const otherwise = z.enum(['refuse', 'warn']);
+/** SELL-HOME-1: by which slip the stock of a thing that is also stock leaves. */
+export const StockLeaves = z.enum(['sale', 'adjustment']);
+const notBooked = z.strictObject({
+  kind: z.literal('notBooked'),
+  /** SELL-HOME-1: nor has anything else it now, such as a check or a repair. */
+  nobodyHas: z.literal(true).optional(),
+  /** Only beside `nobodyHas`; absent, the company has not said. */
+  stockLeaves: StockLeaves.optional(),
+  otherwise,
+});
 export const MAX_MOVE_CONDITIONS = 4;
 
 export const MoveConditionDefinition = z.discriminatedUnion('kind', [
@@ -84,7 +106,7 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     stateIds: z.array(id).min(1).max(12),
     otherwise,
   }),
-  z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  notBooked,
   z.strictObject({
     kind: z.literal('linesIn'),
     /** The line table's link to this record. */
@@ -108,6 +130,9 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('linkedHereIn'),
     /** The other record type's single stored link to this one. */
     relationId: id,
+    /** PARTS-BY-SECTION-1: the link is one of lines, and the states are those
+     * of the record each stands on. */
+    throughLines: z.literal(true).optional(),
     /** States of that other type. */
     stateIds: z.array(id).min(1).max(12),
     /** A record nothing links to passes; absent, it does not. */
@@ -127,6 +152,39 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     /** A text field of the move's own record. */
     fieldId: id,
     otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('linkedActive'),
+    /** A single stored link of the move's record type. */
+    relationId: id,
+    /** And one of its lines has all of these answers. */
+    line: z
+      .strictObject({
+        relationId: id,
+        answers: z
+          .array(z.strictObject({ fieldId: id, value: id }))
+          .min(1)
+          .max(4),
+      })
+      .optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('linksAgree'),
+    /** The link to the record in between, the link that one has, and this
+     * record's own link to the same record type. */
+    relationId: id,
+    theirRelationId: id,
+    ownRelationId: id,
+    /** And at every save that sets or changes one of its two links. */
+    saves: z.literal(true).optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('hasLine'),
+    /** The line table's link to this record. */
+    relationId: id,
+    otherwise,
   }),
   z.strictObject({
     kind: z.literal('creditLimit'),
@@ -160,6 +218,16 @@ const creditCurrency = z.union([
   z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
   z.strictObject({ fieldId: id }),
 ]);
+/** SMALL-GAPS-275: one link, what it is called, and what names its record: who
+ * may read it through `readQueryId` may be told. */
+const linkedName = z.strictObject({
+  relationId: id,
+  entityId: id,
+  words: z.string().min(1).max(200),
+  nameFieldId: id.optional(),
+  readQueryId: id,
+});
+export type LinkedName = z.infer<typeof linkedName>;
 /** The compiled condition a move's catalog effect carries. */
 export const CompiledMoveCondition = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -172,7 +240,7 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     readQueryId: id,
     otherwise,
   }),
-  z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  notBooked,
   z.strictObject({
     kind: z.literal('linesIn'),
     relationId: id,
@@ -222,6 +290,10 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     kind: z.literal('linkedHereIn'),
     relationId: id,
     sourceEntityId: id,
+    /** PARTS-BY-SECTION-1: the link is one of its lines'. */
+    throughLines: z
+      .strictObject({ lineEntityId: id, parentRelationId: id })
+      .optional(),
     sourceStateFieldId: id,
     stateIds: z.array(id).min(1).max(12),
     whenNone: z.literal('allow').optional(),
@@ -248,6 +320,47 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     fieldId: id,
     fieldLabel: z.string().min(1).max(120),
     otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('linkedActive'),
+    link: linkedName,
+    line: z
+      .strictObject({
+        relationId: id,
+        entityId: id,
+        label: z.string().min(1).max(120),
+        answers: z
+          .array(
+            z.strictObject({
+              fieldId: id,
+              value: id,
+              /** "Role status is Active". */
+              words: z.string().min(1).max(300),
+            }),
+          )
+          .min(1)
+          .max(4),
+      })
+      .optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('linksAgree'),
+    entityId: id,
+    through: linkedName,
+    theirs: linkedName,
+    own: linkedName,
+    saves: z.literal(true).optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('hasLine'),
+    relationId: id,
+    lineEntityId: id,
+    linesLabel: z.string().min(1).max(120),
+    /** The lines' own get: who may read it may be told there is none. */
+    readQueryId: id,
+    otherwise,
   }),
   z.strictObject({
     kind: z.literal('creditLimit'),
@@ -348,6 +461,16 @@ export const declaresPartsSettled = (revision: unknown): boolean =>
       ),
   );
 
+/** SELL-HOME-1: does any move wait until nothing has the record? */
+export const declaresNobodyHas = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'notBooked' && c.nobodyHas),
+      ),
+  );
+
 /** FACTS-1: does any move look at what links here, or at a count? */
 export const declaresRecordFacts = (revision: unknown): boolean =>
   rows(revision, 'stateMachines').some(
@@ -367,6 +490,16 @@ export const declaresGivenText = (revision: unknown): boolean =>
       active(machine) &&
       rows(machine, 'transitions').some((t) =>
         conditionsOf(t).some((c) => c.kind === 'textGiven'),
+      ),
+  );
+
+/** JOB-GAPS-276: does any move ask for a line in a named list? */
+export const declaresHasLine = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'hasLine'),
       ),
   );
 
@@ -393,13 +526,19 @@ export function moveConditionProblem(
           conditions.map((c) =>
             c.kind === 'linkedIn' || c.kind === 'linkedHereIn'
               ? `${c.kind === 'linkedIn' ? '' : 'here:'}${c.relationId}:${c.otherwise}`
-              : c.kind === 'linesIn'
-                ? `${c.relationId}:${c.fieldId}`
-                : c.kind === 'countedInFull'
-                  ? c.measureId
-                  : c.kind === 'textGiven'
-                    ? c.fieldId
-                    : c.kind,
+              : c.kind === 'linkedActive'
+                ? `active:${c.relationId}`
+                : c.kind === 'linksAgree'
+                  ? `agree:${c.relationId}:${c.theirRelationId}:${c.ownRelationId}`
+                  : c.kind === 'linesIn'
+                    ? `${c.relationId}:${c.fieldId}`
+                    : c.kind === 'countedInFull'
+                      ? c.measureId
+                      : c.kind === 'textGiven'
+                        ? c.fieldId
+                        : c.kind === 'hasLine'
+                          ? `any:${c.relationId}`
+                          : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -593,6 +732,25 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
+  /** SELL-HOME-1: everything that has it or booked it, each with its day; what
+   * the person may not read is told as that, once. */
+  notFree: (subject: string, seen: readonly string[], hidden: boolean) =>
+    `${subject} is not free: ${[
+      ...seen,
+      ...(hidden
+        ? ['a record that is not shown to you has it or booked it']
+        : []),
+    ].join('; ')}. Return it, or finish or cancel that first.`,
+  hasIt: (by: string, since: string | null) =>
+    `${by} has it${since ? ` since ${since}` : ''}`,
+  /** The booking engine's own time out of service: said, never refused. */
+  outOfService: (
+    subject: string,
+    times: readonly { readonly start: string; readonly end: string }[],
+  ) =>
+    `${subject} is recorded as out of service: ${times.map((one) => `${one.start} to ${one.end}`).join('; ')}.`,
+  bookedIt: (one: WaitingBooking) =>
+    `${one.by!}, ${BOOKING_WORDS[one.state]}, ${one.start} to ${one.end}`,
   /** GREEN-TAG-1: the record a step opens has what this one had. `others`: who
    * else still has it, in words (`stillHeldBy`). */
   passesOn: (opened: string, held: string, others: string | null) =>
@@ -769,6 +927,36 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** FORM-GAPS-1: the text this action asks for is not written yet. */
   textGiven: (subject: string, field: string) =>
     `“${field}” on ${subject} is empty. Write it there first.`,
+  /** SMALL-GAPS-275: the linked record was archived or merged away. */
+  linkedGone: (words: string, name: string | null) =>
+    `${name ? `${words} ${name}` : `The ${words} of this record`} is no longer active: it was archived or merged into another one.`,
+  /** SMALL-GAPS-275: it has no line with the answers the owner named. */
+  linkedWithout: (
+    words: string,
+    name: string | null,
+    line: string,
+    answers: readonly string[],
+  ) =>
+    `${name ? `${words} ${name}` : `The ${words} of this record`} has no ${line} where ${answers.join(' and ')}.`,
+  /** SMALL-GAPS-275: two links lead to two records, named where this person
+   * may read them; `theirs` is `none` where the one in between names nobody. */
+  linksDiffer: (
+    through: { readonly words: string; readonly name: string | null },
+    theirs: { readonly words: string; readonly name: string | null | 'none' },
+    own: { readonly words: string; readonly name: string | null },
+  ) =>
+    through.name && theirs.name && own.name
+      ? `${through.words} ${through.name} names ${theirs.name === 'none' ? 'nobody' : theirs.name} as ${theirs.words}, and this record names ${own.name} as ${own.words}.`
+      : `The ${theirs.words} of the linked ${through.words} is not the ${own.words} of this record.`,
+  /** The same at a save: nothing was written. */
+  notSaved: (fact: string) =>
+    `${fact} Nothing was saved. Choose the two that belong together.`,
+  /** JOB-GAPS-276: a named list that must not be empty. `may`: the person may
+   * read its lines. */
+  noLine: (subject: string, lines: string, may: boolean) =>
+    may
+      ? `${subject} has no line under “${lines}” yet. Add one first.`
+      : `${subject} waits for something you cannot see.`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,

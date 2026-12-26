@@ -1,4 +1,4 @@
-// postgres-suite: postgres-532 (estimate 600 s)
+// postgres-suite: postgres-74 (estimate 600 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 2, 12, 22 to 28, 36, 38 and 41: a workshop whose
  * work orders take parts, clock time, order what is missing and put what they
@@ -77,9 +77,12 @@ test(
         assert.deepEqual(await days.thirds(w), ['333.34', '333.33', '333.33']);
       });
       await t.test(
-        'TODAY WRONG 41: a finish of two units makes no unit record, expected two',
+        '41 two finished units are two records, once; SN-2 archived stays away',
         async () => {
-          assert.equal(await days.unitRecords(w), 0);
+          assert.deepEqual(await days.unitRecords(w), {
+            both: ['SN-1', 'SN-2'],
+            after: ['SN-1'],
+          });
         },
       );
       await t.test('36 the work order never invoices', () =>
@@ -105,12 +108,10 @@ test(
         },
       );
       await t.test(
-        'TODAY WRONG 23: with 2 of 5 on the shelf nothing is held, expected the 2',
+        '23 with 2 of 5 on the shelf the 2 are held at once, and 3 are still to order',
         () => {
-          assert.match(
-            String(opened),
-            /Only 2 of VALVE\S* is free at this location; line 1 needs 5\. Nothing was held\./u,
-          );
+          assert.match(String(opened), /2 EA here and held for this record/u);
+          assert.match(String(opened), /Sample VALVE: 3 EA still to order\./u);
         },
       );
       await t.test(

@@ -1,4 +1,7 @@
-import { costReads } from '../../compiler/src/document-stock-dependencies.js';
+import {
+  costReads,
+  ownCostSources,
+} from '../../compiler/src/document-stock-dependencies.js';
 import {
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -30,12 +33,23 @@ const id = CanonicalIdSchema;
 /** Use the compiler's operand and scope checks before offering valuation.
  * The posting review still checks the operator's live read grants. */
 export function hasStockCostInputs(authored: unknown): boolean {
-  return oncePerRelease(authored, 'stockCostInputs', () =>
-    costInputsOf(authored),
-  );
+  return costInputs(authored).asked;
 }
 
-function costInputsOf(authored: unknown): boolean {
+/** COST-HOME-1: whether goods can also be TAKEN at cost: something in the
+ * release must bring them in at one first. An arrival is itself that. */
+export function takesAtCost(authored: unknown): boolean {
+  const { asked, sourced } = costInputs(authored);
+  return asked && sourced;
+}
+
+const costInputs = (authored: unknown) =>
+  oncePerRelease(authored, 'stockCostInputs', () => costInputsOf(authored));
+
+function costInputsOf(authored: unknown): {
+  readonly asked: boolean;
+  readonly sourced: boolean;
+} {
   let revision: VersionedNormalizedApplicationPackage;
   try {
     revision = normalizeApplicationPackage(
@@ -44,11 +58,12 @@ function costInputsOf(authored: unknown): boolean {
   } catch (error) {
     // A partial change set can still have unresolved dependencies. Do not
     // offer valuation until a complete cost model can be checked.
-    if (error instanceof CanonicalModelError) return false;
+    if (error instanceof CanonicalModelError)
+      return { asked: false, sourced: false };
     throw error;
   }
   const reads = costReads(revision);
-  return (
+  const asked =
     reads.length > 0 &&
     reads.every(
       (r) =>
@@ -61,8 +76,8 @@ function costInputsOf(authored: unknown): boolean {
             p.action === 'read' &&
             p.resource.targetId === r.entityId,
         ),
-    )
-  );
+    );
+  return { asked, sourced: ownCostSources(revision)?.length !== 0 };
 }
 
 export const RecordedLineStockIdsSchema = z.strictObject({

@@ -368,6 +368,10 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   quantityFieldId: 'frozen',
   receiptLink: 'frozen',
   costObjectLink: 'frozen',
+  // SHOP-RESULT-1A: what gives a line its shop, department or place; the
+  // line's own link is `lineRelationId` below. `otherwise` is a journal's.
+  headerRelationId: 'frozen',
+  otherwise: 'frozen',
   startFieldId: 'frozen',
   endFieldId: 'frozen',
   periodsFieldId: 'frozen',
@@ -431,6 +435,11 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   // Carry-in only: a due date and the old system's gross, never posted.
   dueDateFieldId: 'free',
   legacyGrossFieldId: 'free',
+  // CUSTOMER-TERMS-1: read when it is issued, stored then as its due date.
+  daysFieldId: 'free',
+  endOfNextMonthFieldId: 'free',
+  // What the owner calls the record asked: words, no field.
+  name: 'structural',
   // Not record fields.
   entityId: 'structural',
   entity: 'structural',

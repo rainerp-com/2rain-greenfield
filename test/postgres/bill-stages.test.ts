@@ -1,4 +1,4 @@
-// postgres-suite: postgres-387 (estimate 218 s)
+// postgres-suite: postgres-502 (estimate 264 s)
 /**
  * BILL-LINES-STAGE-1 on PostgreSQL: in which stages a record's lines and its
  * clocked time are billed. Pressed by Ben Okafor, a buyer, not the owner.
@@ -49,6 +49,7 @@ import {
   type Pressed,
 } from '../helpers/time-billing-world.js';
 import { headers, outcome } from '../helpers/time-clock-world.js';
+import { pageText } from '../helpers/visible-text.js';
 
 const ORDER = 'custom_orders';
 const LINES = `${JOB}_customer_bill_generate`;
@@ -242,13 +243,7 @@ const open = async (databaseUrl: string, database: string) => {
       );
     return recordId;
   };
-  const words = (html: string) =>
-    html
-      .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gu, ' ')
-      .replace(/<[^>]+>/gu, ' ')
-      .replace(/&#39;/gu, "'")
-      .replace(/&quot;/gu, '"')
-      .replace(/\s+/gu, ' ');
+  const words = pageText;
   /** One page as sent, and as a person reads it. */
   const sent = async (
     local: string,
@@ -529,10 +524,10 @@ test('the stages the owner chose decide, and the way back is named', async () =>
   const order = await x.order('Order 1', ['20', '0', '30.5']);
   const draft =
     'is Draft; bill it once it is Open or Closed. Press “Open” first.';
-  assert.match(
-    await x.pressed(ORDER, order, ORDER_LINES),
-    new RegExp(`Order 1 ${draft.replace(/\./gu, '\\.')}`, 'u'),
-    'a stage the owner did not choose was billed',
+  const said = await x.pressed(ORDER, order, ORDER_LINES);
+  assert.ok(
+    said.includes(`Order 1 ${draft}`),
+    `a stage the owner did not choose was billed: ${said}`,
   );
   assert.ok((await x.page(ORDER, order)).includes(draft));
   await s.move(ORDER, order, 'open');

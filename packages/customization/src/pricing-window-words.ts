@@ -9,7 +9,21 @@ export const PRICING_WINDOW_WORDS = {
     'Each month from the agreed start is priced on its own; what is left of a week or of 4 weeks does not carry into the next month.',
   fourWeek:
     'Each 4 weeks from the agreed start are priced on their own; a week that crosses into the next 4 weeks is priced as two parts.',
+  /** PRICE-DAYS-1: a price per month alone. */
+  calendarMonth:
+    'A price per month alone goes by the calendar: a whole month costs exactly its price, whichever month it is, and a month that is not whole costs its started days out of the days of that month. A day runs from the time of day of the first charged moment to the same time on the next day, and belongs to the month in which it begins. A new price counts from the next month on.',
 } as const;
+/** PRICE-DAYS-1: what the calendar month comes to, and what happens to a rule
+ * approved before; both for the form, the preview and the approver. */
+export const CALENDAR_PRICE_WORDS = {
+  example:
+    'For example, at 930.00 a month, out from 11 June to 1 August: June is 20 of 30 days, 620.00, and July is whole, 930.00, together 1,550.00.',
+  remade:
+    'A rule approved before, in which a month ran from the day it began, goes on as it is; made again it goes by the calendar for new records, and what it billed before never changes: such a record is billed on only after its invoices are voided, or by hand.',
+} as const;
+/** PRICE-DAYS-1: a share of a longer price, for the approver and the drafter. */
+export const STARTED_DAYS_WORDS =
+  'A share of a price counts started days, never the time to the minute: 8 days and 12 hours are 9 days, which at 350.00 a week cost 450.00, a week and two sevenths. A rule approved before, which counted the time used, goes on as it is; made again it counts started days for new records, and what it billed before never changes: such a record is billed on only after its invoices are voided, or by hand.';
 /** The other choice of the price form, beside the words of its window. */
 export const EACH_PERIOD_WORDS =
   'New prices then count from the next month, or the next 4 weeks, on; the total can be higher than the cheapest combination of the whole time.';
@@ -42,6 +56,9 @@ export const CALENDAR_MONTH_WORDS = {
   /** Where a month partly used is charged for that part. */
   share:
     'Where a price per month is charged, a month that is only partly used costs its share of that price: the time used out of the days of the month.',
+  /** The same in started days (PRICE-DAYS-1). */
+  shareDays:
+    'Where a price per month is charged, a month that is only partly used costs its share of that price: its started days out of the days of the month.',
   /** A price per month inside a shorter pricing window. */
   within: {
     day: 'Each day from the agreed start is priced on its own: a price per month covers at most that one day here, not a calendar month, and the time after it is priced again.',
@@ -58,6 +75,8 @@ interface TimePlan {
   readonly schedule: {
     readonly kind: string;
     readonly boundaryMinutes?: number | undefined;
+    /** Its months end with this day; the words for whole months are not true. */
+    readonly closingDay?: number | undefined;
     readonly orWhen?: string | undefined;
   };
   readonly pricingWindow?: string | undefined;
@@ -69,6 +88,7 @@ interface TimeTerms {
     | undefined;
   readonly partial?: Readonly<Record<string, string | undefined>> | undefined;
   readonly partialTime?: string | undefined;
+  readonly partialBy?: string | undefined;
   readonly cap?: unknown;
   readonly minimumMoney?: unknown;
   readonly minimumDuration?: unknown;
@@ -86,11 +106,19 @@ const chargesShare = (time: TimeTerms, period: string) =>
         period ===
           LONGEST_FIRST.filter((one) => one in (time.rates ?? {})).at(-1));
 
+/** RHYTHM-CUSTOMER-1: a month that ends with a day of its own. */
+export const closingDayWords = (day: number): string =>
+  `every month through day ${String(day)}, or its last day in a shorter month`;
+
 /** What is true of this plan's time when it is billed by calendar month;
  * nothing for a plan billed another way. */
 export function calendarMonthWords(plan: TimePlan, time: TimeTerms): string[] {
   const { schedule, pricingWindow: window = 'month' } = plan;
-  if (schedule.kind !== 'calendarMonth' || schedule.boundaryMinutes !== 0)
+  if (
+    schedule.kind !== 'calendarMonth' ||
+    schedule.boundaryMinutes !== 0 ||
+    schedule.closingDay !== undefined
+  )
     return [];
   const words = CALENDAR_MONTH_WORDS;
   const rule = time.combination?.rule ?? 'bestPrice';
@@ -108,7 +136,10 @@ export function calendarMonthWords(plan: TimePlan, time: TimeTerms): string[] {
         ? words.cutOrReached
         : words.cut,
     ...(monthly && within ? [within] : []),
-    ...(monthly && share ? [words.share] : []),
+    // By the calendar the price's own words say it (`monthCountWords`).
+    ...(monthly && share && window !== 'calendarMonth'
+      ? [time.partialBy ? words.shareDays : words.share]
+      : []),
     // A cap can charge less than the whole month, and a ladder charges what
     // is left after whole months by the shorter prices.
     ...(monthly && !share && !within && !time.cap && rule !== 'ladder'
@@ -128,6 +159,12 @@ export function monthCountWords(
   lengthSaid = false,
 ): string[] {
   const { schedule, pricingWindow: window = 'month' } = plan;
+  if (window === 'calendarMonth')
+    return [
+      PRICING_WINDOW_WORDS.calendarMonth,
+      CALENDAR_PRICE_WORDS.example,
+      CALENDAR_PRICE_WORDS.remade,
+    ];
   if (
     !('month' in (time.rates ?? {})) ||
     (window !== 'month' && window !== 'serviceTerm')
@@ -141,6 +178,7 @@ export function monthCountWords(
     ...(window === 'serviceTerm' ? [MONTH_COUNT_WORDS.stopped] : []),
     ...(schedule.kind === 'calendarMonth' &&
     schedule.boundaryMinutes === 0 &&
+    schedule.closingDay === undefined &&
     !schedule.orWhen &&
     Object.keys(time.rates!).length === 1 &&
     chargesShare(time, 'month') &&
@@ -156,7 +194,10 @@ export function monthCountWords(
 
 /** How the prices of a time charge add up and what a part of a period costs,
  * for the approver. */
-export function combinationWords(time: TimeTerms): {
+export function combinationWords(
+  time: TimeTerms,
+  window?: string,
+): {
   readonly lead: string;
   readonly tail: string;
 } {
@@ -181,10 +222,12 @@ export function combinationWords(time: TimeTerms): {
             .slice(rule === 'ladder' ? -1 : 0)
             .map(
               (period) =>
-                `${period} ${chargesShare(time, period) ? 'charged for the part used' : 'charged whole'}`,
+                `${period} ${chargesShare(time, period) ? (time.partialBy ? 'charged for its started days' : 'charged for the part used') : 'charged whole'}`,
             )
-            .join(', ')}.`
-        : `${kept}Tail policy ${time.partialTime ?? 'wholeStarted'}.`,
+            .join(
+              ', ',
+            )}.${time.partialBy && window !== 'calendarMonth' ? ` ${STARTED_DAYS_WORDS}` : ''}`
+        : `${kept}Tail policy ${time.partialTime ?? 'wholeStarted'}.${time.partialBy ? ` ${STARTED_DAYS_WORDS}` : ''}`,
   };
 }
 /** HIRE-FAULTS-2: how a month of a price per month is counted (ADR-0083, "How
@@ -214,7 +257,9 @@ export const priceReachWords = (
       : `Time that opened before that day keeps the earlier price until its next pricing period opens: ${
           window === 'month'
             ? 'each month'
-            : window === 'fourWeek'
-              ? 'every 4 weeks'
-              : `every ${window}`
+            : window === 'calendarMonth'
+              ? 'the first of each month'
+              : window === 'fourWeek'
+                ? 'every 4 weeks'
+                : `every ${window}`
         }.`;

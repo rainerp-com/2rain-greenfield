@@ -1,4 +1,4 @@
-// postgres-suite: postgres-409 (estimate 224 s)
+// postgres-suite: postgres-566 (estimate 224 s)
 /**
  * SHOP-PLAN-1 on PostgreSQL: a workshop built only from Customize members,
  * its open jobs planned day by day through the real gateway, grants and
@@ -27,9 +27,12 @@ import {
   timeWorld,
   type TimeWorld,
 } from '../helpers/time-clock-world.js';
+import { clockStages } from '../helpers/clock-stages-fixture.js';
+import { patch, withClocks } from '../helpers/line-host-fixture.js';
 import {
   NS,
   WORKSHOP,
+  applied,
   id,
   shopWithPlan,
   withSecondWork,
@@ -46,6 +49,36 @@ const both = withSecondWork(base, first.chain, WORKSHOP, {
   ...WORKSHOP,
   work: 'Service',
 });
+/** OPENED-FILLS-1: a job has steps with a clock of their own, and time on the
+ * job goes on them while one is open. */
+const STEP = 'custom_job_lines';
+const stepped = withClocks(
+  base,
+  [
+    ...both.chain,
+    ...[
+      {
+        kind: 'addLineTable',
+        entity: id('entity', 'job'),
+        label: 'Steps',
+        fields: [{ label: 'Description', type: 'text', required: true }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: id('entity', 'job_lines'),
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Done', role: 'success' }],
+        transitions: [{ label: 'Tick off', from: 'Open', to: 'Done' }],
+      },
+    ].map((one) => patch(one)),
+  ],
+  [id('entity', 'job_lines')],
+);
+stepped.push(
+  clockStages(id('entity', 'job'), id('entity', 'job_lines'), [
+    `${NS}:state.${STEP}_open`,
+  ]),
+);
 const { surfaceId, revisionId, body } = first.revision;
 
 /** Monday at least a week ahead, in no zone's doubt. */
@@ -59,7 +92,7 @@ const day = (n: number) => workDayAfter(MONDAY, n);
 let shared: Promise<TimeWorld> | undefined;
 const world = () =>
   (shared ??= (async () => {
-    const authored = structuredClone(both.authored);
+    const authored = structuredClone(applied(base, stepped));
     authored.package = base.package;
     const w = await timeWorld(
       'work-plan',
@@ -861,5 +894,93 @@ test('the same with 1,400 bookings, three a day on 20 of them: a whole plan in t
       ) >=
         6 * H,
     );
+  }
+});
+
+test('a “not before” day gone by is marked until a clock starts on the work', async () => {
+  const w = await world();
+  const saw = await station(w, 'Slipped saw', '6');
+  const late = await job(w, {
+    name: 'Slipped',
+    on: saw,
+    hours: '6',
+    more: { [field('job', 'not_before')]: '2020-01-06' },
+  });
+  const marks = async () => line(await plan(w), late).marks;
+  assert.deepEqual(await marks(), ['earliestPassed']);
+  const opened = await w.clockIn(w.ana, JOB, late);
+  try {
+    // It still runs, so it has no hours yet; but somebody has begun.
+    assert.deepEqual(await marks(), []);
+  } finally {
+    await w.clockOut(w.ana, JOB, late, String(opened.entryId), 1);
+  }
+});
+
+test('time on the steps of a job counts as begun, running or stopped; its hours stay, and where it may not be seen nothing is said', async () => {
+  const w = await world();
+  const saw = await station(w, 'Stepped saw', '6');
+  let number = 0;
+  const late = async (name: string) => {
+    const recordId = await job(w, {
+      name,
+      on: saw,
+      hours: '6',
+      // Steps are added while it is a quote.
+      quoted: true,
+      more: { [field('job', 'not_before')]: '2020-01-06' },
+    });
+    const step = await make(
+      w,
+      'job_lines',
+      {
+        [`${NS}:field.${STEP}_line_number`]: String((number += 1)),
+        [`${NS}:field.${STEP}_description`]: 'Cut',
+      },
+      { [`${NS}:relation.${STEP}_parent`]: recordId },
+      COMPANY,
+    );
+    return { recordId, step };
+  };
+  const [cut, idle] = [await late('Cut first'), await late('Idle')];
+  const marks = async ({ recordId }: { readonly recordId: string }) =>
+    line(await plan(w), recordId).marks;
+  assert.deepEqual(await marks(cut), ['earliestPassed']);
+  await assert.rejects(
+    w.clockIn(w.ana, JOB, cut.recordId),
+    /timeClock\.workOpen/u,
+  );
+  await w.clock('2031-05-07T08:00:00Z');
+  const opened = await w.clockIn(w.ana, STEP, cut.step);
+  assert.deepEqual(await marks(cut), [], 'a clock runs on its step');
+  await w.clock('2031-05-07T09:00:00Z');
+  await w.clockOut(w.ana, STEP, cut.step, String(opened.entryId), 1);
+  await w.clock(null);
+  const page = await plan(w);
+  assert.deepEqual(line(page, cut.recordId).marks, []);
+  assert.equal(line(page, cut.recordId).remaining, 6 * H);
+  assert.deepEqual(line(page, idle.recordId).marks, ['earliestPassed']);
+  // Taken off, the step still had its hour.
+  assert.equal(
+    (
+      await w.world.invoke(`${STEP}_archive`, {
+        recordId: cut.step,
+        expectedRevision: 1,
+      })
+    ).outcome,
+    'succeeded',
+  );
+  assert.deepEqual(await marks(cut), []);
+  const seen = (on: boolean) =>
+    w.admin.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=${on ? 'NULL' : 'statement_timestamp()'}
+        WHERE permission_id=$1`,
+      [`${NS}:permission.${STEP}_time_entries`],
+    );
+  await seen(false);
+  try {
+    assert.deepEqual(await marks(idle), [], 'says what it cannot know');
+  } finally {
+    await seen(true);
   }
 });

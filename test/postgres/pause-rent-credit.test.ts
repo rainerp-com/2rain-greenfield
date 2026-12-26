@@ -1,4 +1,4 @@
-// postgres-suite: postgres-431 (estimate 238 s)
+// postgres-suite: postgres-456 (estimate 291 s)
 /**
  * PAUSE-RENT-1, design read, changes 1 and 2: time that is not charged is given
  * back once. While the hire goes on the next bill gives it back and nobody is
@@ -118,6 +118,19 @@ test(
             await on.elapsed(21 * DAY + HOUR);
             await on.generate();
             assert.deepEqual(await cents(on), ['21000', '18000']);
+          },
+        );
+
+        await t.test(
+          'down for the whole next week: one press bills the week after it',
+          async () => {
+            const { on } = await billed(await customer('Whole week'));
+            await on.elapsed(14 * DAY + HOUR);
+            await steps.down(on, at(7), at(14));
+            // Week 2 costs nothing more. 14 of 21 days are 420.00, less 210.00.
+            await on.elapsed(21 * DAY + HOUR);
+            await on.generate();
+            assert.deepEqual(await cents(on), ['21000', '21000']);
           },
         );
 

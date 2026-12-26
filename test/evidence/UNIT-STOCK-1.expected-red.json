@@ -5,7 +5,7 @@
     {
       "name": "unit-stock-pairing",
       "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0347_lost_unit.sql",
       "original": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
       "replacement": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN NULL; END IF;",
       "test": {
@@ -167,8 +167,8 @@
     {
       "name": "unit-stock-book-history",
       "claim": "In a company not in stock accounting, a unit's hand-over leaves every costed stock document working. Without the custody branch the first hand-over makes the company's cost history unavailable for good.",
-      "file": "db/migrations/0301_role_choices.sql",
-      "original": "    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n      OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true\n",
+      "file": "db/migrations/0331_stock_speed.sql",
+      "original": "    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n      OR proof.agrees IS DISTINCT FROM true\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/unit-stock-costs.test.ts"],
@@ -185,7 +185,7 @@
     {
       "name": "unit-stock-history-proof",
       "claim": "A transfer with neither a legacy grant nor a custody grant still withholds the company's cost history. The mutant takes any transfer without a custody grant for a neutral one.",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0331_stock_speed.sql",
       "original": "\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "replacement": "\n    WHEN m.effect IN ('transferOut','transferIn') AND legacy.grant_id IS NULL THEN false\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "test": {

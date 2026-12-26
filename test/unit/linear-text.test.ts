@@ -5,6 +5,14 @@ import {
   withoutLeading,
   withoutTrailing,
 } from '../../packages/canonical-model/src/linear-text.js';
+import {
+  exactDecimal,
+  exactUnits,
+} from '../../packages/canonical-model/src/buying-orders.js';
+import { inputValue } from '../../packages/postgres-provider/src/docgen-capability-executor.js';
+import { wordFieldIds } from '../../packages/canonical-model/src/line-words.js';
+import { plainDecimal } from '../../packages/canonical-model/src/taken-billing-words.js';
+import { enteredDecimal } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { compareDecimal } from '../../packages/canonical-model/src/document-generation.js';
 import { canonicalDecimalText } from '../../packages/canonical-model/src/line-totals.js';
 import { logicalUnitId } from '../../packages/canonical-model/src/logical-field.js';
@@ -12,6 +20,10 @@ import {
   GUIDE_TOUR_SCRIPT,
   withGuideTourBanner,
 } from '../../apps/web/src/guide-tour.js';
+import { canonicalDecimal as enteredControlDecimal } from '../../apps/web/src/control-semantics.js';
+import { plainDecimal as lotQuantity } from '../../apps/web/src/stock-numbers.js';
+import { literal as formulaLiteral } from '../../packages/customization/src/formula-text.js';
+import { canonicalDecimal as postedQuantity } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 
 // HARDEN-1: code scanning's slow-on-long-input regular expressions were
 // replaced by linear scans. Each replacement gives the old expression's result
@@ -167,4 +179,161 @@ test('the linear forms stay fast on long input', () => {
       'a linear form took ' + String(performance.now() - started) + ' ms',
     );
   }
+});
+
+// SCAN-CLEAN-1: the same trim now serves exact amounts on the server.
+test('exact amounts keep their value, to the character', () => {
+  for (const text of ['-0', '-0.00', '0.00', '10', '100.50', '7', ''])
+    assert.equal(withoutTrailing(text, '0'), text.replace(/0+$/u, ''), text);
+  const amount = {
+    columns: [
+      {
+        canonicalFieldId: 'amount',
+        fieldContract: { fieldKind: 'moneyFieldType' },
+      },
+    ],
+  } as unknown as Parameters<typeof inputValue>[0];
+  for (const [stored, value] of [
+    ['-0', '-0'],
+    ['-0.00', '0'],
+    ['0.00', '0'],
+    ['10', '10'],
+    ['10.00', '10'],
+    ['100.50', '100.5'],
+    ['7', '7'],
+    ['', ''],
+  ] as const)
+    assert.equal(inputValue(amount, 'amount', stored), value, stored);
+  for (const [given, kept] of [
+    ['-0', '0'],
+    ['0.00', '0'],
+    ['10', '10'],
+    ['100.50', '100.5'],
+    ['-2.000', '-2'],
+  ] as const)
+    assert.equal(exactDecimal(exactUnits(given)), kept, given);
+});
+
+test('a long run of zeros is trimmed at once', () => {
+  const zeros = '0'.repeat(200_000);
+  const started = performance.now();
+  assert.equal(withoutTrailing(`1.${zeros}1`, '0'), `1.${zeros}1`);
+  assert.equal(withoutTrailing(`1.${zeros}`, '0'), '1.');
+  assert.ok(performance.now() - started < 500);
+});
+
+test('BATCH-273: a typed price keeps its value, and a long run of zeros costs nothing', () => {
+  for (const [typed, kept] of [
+    ['12.500', '12.5'],
+    ['5.00', '5'],
+    ['100.0', '100'],
+    ['-0.00', '0'],
+    ['-3.10', '-3.1'],
+    ['0.05', '0.05'],
+  ] as const)
+    assert.equal(enteredDecimal(typed), kept, typed);
+  const started = performance.now();
+  const long = `1.${'0'.repeat(200_000)}1`;
+  assert.equal(enteredDecimal(long), long);
+  assert.ok(performance.now() - started < 500);
+});
+
+test('SCAN-CLEAN-2: a long run of zeros costs a sentence nothing', () => {
+  for (const [stored, shown] of [
+    ['12.500', '12.5'],
+    ['5.00', '5'],
+    ['10.0', '10'],
+    ['100', '100'],
+    ['0.000', '0'],
+    ['-3.10', '-3.1'],
+    ['1.', '1.'],
+  ] as const)
+    assert.equal(plainDecimal(stored), shown, stored);
+  const long = `1.${'0'.repeat(200_000)}1`;
+  const started = performance.now();
+  assert.equal(plainDecimal(long), long);
+  assert.ok(performance.now() - started < 500);
+});
+
+test('SCAN-CLEAN-2: field IDs are found in a long design text at once', () => {
+  const field = 'shop.parts:field.note_a';
+  const found = (text: string) => [
+    ...wordFieldIds(
+      { formulaRule: [{ text }] } as unknown as Parameters<
+        typeof wordFieldIds
+      >[0],
+      [field],
+    ),
+  ];
+  // A field a formula reads is not among the words.
+  const kept = (text: string) => !found(text).includes(field);
+  assert.ok(kept(`sum(${field}) + 1`));
+  assert.ok(kept(`9.${field}`));
+  assert.ok(!kept('shop.parts:field.note_b and words'));
+  const started = performance.now();
+  assert.ok(kept(`${'a'.repeat(100_000)} ${field}`));
+  assert.ok(performance.now() - started < 500);
+});
+
+// SCAN-CLEAN-2, after the review: four older places of the same shape. The
+// request cap bounds their text, and 64 KiB already held the server seconds.
+function keptAndFast(
+  trim: (text: string) => string | null,
+  values: readonly (readonly [string, string | null])[],
+) {
+  for (const [given, kept] of values) assert.equal(trim(given), kept, given);
+  const long = `0.${'0'.repeat(65_000)}1`;
+  const started = performance.now();
+  assert.equal(trim(long), long);
+  const took = performance.now() - started;
+  assert.ok(took < 500, 'it took ' + String(took) + ' ms');
+}
+
+test('SCAN-CLEAN-2: a typed decimal keeps its value, and zeros cost nothing', () => {
+  keptAndFast(enteredControlDecimal, [
+    ['12.500', '12.5'],
+    [' 007.00 ', '7'],
+    ['-0.00', '0'],
+    ['+3.10', '3.1'],
+    ['.50', '0.5'],
+    ['1.', '1'],
+    ['100', '100'],
+    ['1,5', null],
+  ]);
+});
+
+test('SCAN-CLEAN-2: a lot quantity keeps its value, and zeros cost nothing', () => {
+  keptAndFast(lotQuantity, [
+    ['12.500', '12.5'],
+    [' 007.00 ', '7'],
+    ['0.000', '0'],
+    ['100', '100'],
+    ['1.', null],
+  ]);
+});
+
+test('SCAN-CLEAN-2: a formula number keeps its value, and zeros cost nothing', () => {
+  keptAndFast(
+    (text) => formulaLiteral(text, false),
+    [
+      ['12.500', '12.5'],
+      ['007.00', '7'],
+      ['100', '100'],
+    ],
+  );
+  assert.equal(formulaLiteral('0.00', true), '0');
+  assert.equal(formulaLiteral('3.10', true), '-3.1');
+});
+
+test('SCAN-CLEAN-2: a posted quantity keeps its value, and zeros cost nothing', () => {
+  keptAndFast(
+    (text) => postedQuantity(text, 'line.quantity'),
+    [
+      ['12.500', '12.5'],
+      ['5.00', '5'],
+      ['100', '100'],
+      ['-0.00', '0'],
+      ['-3.10', '-3.1'],
+    ],
+  );
 });

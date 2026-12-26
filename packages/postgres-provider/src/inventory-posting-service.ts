@@ -1,5 +1,6 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
+import { stockTransferSentence } from './stock-transfer-books.js';
 import {
   RETURN_VALUE_SENTENCE,
   VOID_VALUE_SENTENCE,
@@ -29,6 +30,7 @@ import {
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
+  costsNotSeen,
   landed,
   readDocumentStock,
   stale,
@@ -85,6 +87,7 @@ import {
   planLineStockHoldRelief,
   planLineStockPutBackHold,
   planLineStockSentBack,
+  type FreedStock,
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
@@ -1114,6 +1117,9 @@ export interface DocumentStockRequest extends PostingAdmission {
  * own connection; the transfer commits with it or not at all.
  */
 export interface UnitTransferRequest extends PostingAdmission {
+  /** EXCHANGE-ASKS-1: a review's rehearsal, which nobody has approved yet: the
+   * movement whose approval the trial writes and takes back itself (0281). */
+  readonly trial?: string;
   readonly image: CustodyImage;
   readonly subject: CustodySubject;
   readonly booking: CustodyBookingCommand;
@@ -2267,6 +2273,12 @@ export class PostgresInventoryPostingService {
       }
       if (isUnitTransfer(posting)) {
         const u = posting.unit;
+        const trial = (movement: string) =>
+          client.query(
+            "SELECT set_config('north_star.tried_unit_stock',$1,true)",
+            [movement],
+          );
+        if (u.trial && !receipt) await trial(u.trial);
         if (!receipt)
           await client.query(
             'SELECT platform.inventory_lock_document_grant($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
@@ -2284,6 +2296,7 @@ export class PostgresInventoryPostingService {
               u.humanId,
             ],
           );
+        if (u.trial && !receipt) await trial('');
         // Ruling K1, amendment A: the booking engine runs BEFORE the kernel
         // takes the policy epoch or any module row, so its own order (diary,
         // then owner and unit rows) is the only order anyone takes them in.
@@ -2914,6 +2927,9 @@ export class PostgresInventoryPostingService {
             )
           ).reliefs
         : namedReliefs;
+      // What a record whose declined approval waits gets of it: not held, and
+      // given to nobody else, for the approved move holds it.
+      const staysFree: FreedStock[] = [];
       const applyReliefs = async () => {
         const kept: LineStockHoldReliefWrite[] = [];
         for (const relief of holdReliefs) {
@@ -2923,7 +2939,11 @@ export class PostgresInventoryPostingService {
             context,
             relief,
           );
-          const written = await applyLineStockHoldRelief(client, relief);
+          const written = await applyLineStockHoldRelief(
+            client,
+            relief,
+            staysFree,
+          );
           kept.push(...written);
           await verifyLineStockHoldRelief(
             client,
@@ -2946,7 +2966,13 @@ export class PostgresInventoryPostingService {
         for (const { relief, written } of freeing
           ? await holdForWaiting(
               freeing.at,
-              leftForWaiting(freeing.stock, kept),
+              [
+                ...leftForWaiting(freeing.stock, kept),
+                ...staysFree.map((stock) => ({
+                  ...stock,
+                  quantity: -stock.quantity,
+                })),
+              ],
               locked,
               arrivalId,
             )
@@ -3832,6 +3858,7 @@ function withTick(
   read: {
     readonly permissionId: string | null;
     readonly resourceId: string | null;
+    readonly costSource?: true;
   },
   effect: string | null,
 ) {
@@ -3840,7 +3867,7 @@ function withTick(
   const unseen =
     (effect === 'issue' || effect === 'return') &&
     resourceId !== null &&
-    isStockCostSource(resourceId);
+    (read.costSource === true || isStockCostSource(resourceId));
   return {
     permissionId,
     resourceId,
@@ -3857,20 +3884,21 @@ function withTick(
   };
 }
 
-async function requireDocumentReads(
+export async function requireDocumentReads(
   client: PoolClient,
   context: TrustedRequestContext,
   company: string,
   reads: readonly {
     readonly permissionId: string | null;
     readonly resourceId: string | null;
+    readonly costSource?: true;
   }[],
   /** The stock effect; null: no tick stands in for a read. */
   effect: string | null,
 ) {
   // ROLE-CHOICES-1: 0301's `stock_read_held` asks the same of the database.
-  const missing = await client.query(
-    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
+  const missing = await client.query<{ resource: string | null }>(
+    `SELECT need."resourceId" AS resource FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
            WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
              JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
@@ -3878,7 +3906,7 @@ async function requireDocumentReads(
                AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
                AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
                AND ((g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")
-                 OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn"))) LIMIT 1`,
+                 OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn")))`,
     [
       context.tenantId,
       context.environmentId,
@@ -3887,7 +3915,15 @@ async function requireDocumentReads(
       JSON.stringify(reads.map((read) => withTick(read, effect))),
     ],
   );
-  if (missing.rowCount) return unavailable();
+  if (!missing.rowCount) return;
+  // LOST-UNIT-2: that costs are the reason, where nothing else is missing.
+  if (
+    missing.rows.every(
+      ({ resource }) => resource !== null && isStockCostSource(resource),
+    )
+  )
+    throw costsNotSeen();
+  return unavailable();
 }
 
 /**
@@ -5302,7 +5338,10 @@ function validateTransferCommand(
 }
 
 export function documentStockCompanionId(
-  binding: DocumentStockBinding,
+  binding: {
+    readonly block: Pick<DocumentStockBinding['block'], 'engine'>;
+    readonly header: { readonly entityId: string };
+  },
   entity: string,
   source: string,
 ) {
@@ -13859,6 +13898,7 @@ export function translateInventoryPostingError(error: unknown): unknown {
         ? stockCostSentence(named)
         : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
           (stockFinishSentence(named) ??
+          stockTransferSentence(named) ??
           stockDifferenceSentence(named) ??
           STOCK_BOOKS_REFUSALS[named])
       : undefined;

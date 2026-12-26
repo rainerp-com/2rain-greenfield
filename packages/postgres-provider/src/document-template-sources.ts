@@ -27,6 +27,14 @@ import { readCivilDate } from '../../runtime/src/civil-date.js';
 import { documentDigest } from './document-content.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import type { DocumentPdfInput } from './document-pdf.js';
+import {
+  linkedPaperReader,
+  type LinkedPaperBlock,
+} from './document-linked-sources.js';
+import {
+  printsLinkedRecords,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 type StorageRelation = StorageTargetPayloadV1['relations'][number];
@@ -50,10 +58,38 @@ export interface DocumentQuerySource {
   readonly entityId: string;
   readonly companyId: string | null;
   readonly parentRelationId: string | null;
+  /**
+   * PAPERS-LINKED-1: the links from these records to the printed one, nearest
+   * to them first; its first is `parentRelationId`. Only on records that link
+   * here or stand under one, and on records a printed figure was added up from.
+   */
+  readonly path?: readonly string[];
+  /**
+   * With a path: for each link the stages whose records are left out, by the
+   * stored stage of the record at that end; null where none is.
+   */
+  readonly leaveOut?: ReadonlyArray<{
+    readonly fieldId: string;
+    readonly stateIds: readonly string[];
+  } | null>;
+  /** With a path: the stored columns that a row's `was` may name. */
+  readonly compare?: readonly string[];
+  /** On the header alone: the printed figures its read works out. */
+  readonly worked?: readonly string[];
   readonly fields: readonly FieldSource[];
   readonly rows: ReadonlyArray<{
     readonly recordId: string;
     readonly revision: number;
+    /**
+     * With a path: what was printed or counted of this record, by stored
+     * column. Only a change of one of these makes the paper untrue.
+     */
+    readonly was?: Readonly<Record<string, string | null>>;
+    /** The stages in which it is counted, or left out, as it was. */
+    readonly stages?: {
+      readonly fieldId: string;
+      readonly stateIds: readonly string[];
+    };
   }>;
 }
 
@@ -70,6 +106,8 @@ export interface GeneratedDocumentSource {
   readonly recordId: string;
   readonly queries: readonly DocumentQuerySource[];
   readonly logo: null;
+  /** PAPERS-LINKED-1: parts the maker may not see and agreed to leave out. */
+  readonly leftOut?: readonly string[];
 }
 
 export interface DocumentSourceContext {
@@ -82,13 +120,15 @@ export function documentSourceQuery(
   context: DocumentSourceContext,
   source: Pick<
     DocumentQuerySource,
-    'queryId' | 'companyId' | 'parentRelationId'
+    'queryId' | 'companyId' | 'parentRelationId' | 'path'
   >,
   governingEntityId: string,
 ): {
   query: RegisteredQueryDefinition;
   entity: StorageEntity;
   relation: StorageRelation | null;
+  /** The record between these records and the printed one, if there is one. */
+  between: { entity: StorageEntity; relation: StorageRelation } | null;
 } {
   const query = registeredQueryFromPinnedView(view, source.queryId);
   const entity = context.storage.entities.find(
@@ -97,6 +137,16 @@ export function documentSourceQuery(
   const relation = source.parentRelationId
     ? context.storage.relations.find(
         ({ relationId }) => relationId === source.parentRelationId,
+      )
+    : null;
+  const outer = source.path?.[1]
+    ? context.storage.relations.find(
+        ({ relationId }) => relationId === source.path?.[1],
+      )
+    : null;
+  const middle = outer
+    ? context.storage.entities.find(
+        ({ entityId }) => entityId === outer.sourceEntityId,
       )
     : null;
   if (
@@ -114,12 +164,30 @@ export function documentSourceQuery(
     (source.parentRelationId
       ? query.queryType !== 'list' ||
         relation?.sourceEntityId !== entity.entityId ||
-        relation.targetEntityId !== governingEntityId ||
-        relation.ownership !== 'parentScopedChild'
-      : query.queryType !== 'get' || query.sourceEntityId !== governingEntityId)
+        relation.targetEntityId !==
+          (outer ? outer.sourceEntityId : governingEntityId) ||
+        // PAPERS-LINKED-1: a path may go through a link as well as a line.
+        (relation.ownership !== 'parentScopedChild' &&
+          !(source.path && relation.ownership === 'reference'))
+      : query.queryType !== 'get' ||
+        query.sourceEntityId !== governingEntityId) ||
+    (source.path !== undefined &&
+      (source.path[0] !== source.parentRelationId ||
+        source.path.length > 2 ||
+        (source.path.length === 2 &&
+          (outer?.targetEntityId !== governingEntityId ||
+            middle?.lifecycle !== 'active' ||
+            Boolean(middle.legalEntity) !== Boolean(source.companyId) ||
+            (outer.ownership !== 'parentScopedChild' &&
+              outer.ownership !== 'reference')))))
   )
     throw unavailableBinding();
-  return { query, entity, relation: relation ?? null };
+  return {
+    query,
+    entity,
+    relation: relation ?? null,
+    between: outer && middle ? { entity: middle, relation: outer } : null,
+  };
 }
 
 export function documentSourceField(
@@ -168,6 +236,10 @@ export async function readDocumentTemplateSources(
   gateway: SemanticQueryGateway,
   preview: boolean,
   signal: AbortSignal,
+  /** Parsed only for a paper of linked records. */
+  definition: () => unknown,
+  /** LOT-EXPIRY-1: the day of the lot each printed line names. */
+  lotDays: LotDaysOfLines = () => Promise.resolve(null),
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -253,13 +325,97 @@ export async function readDocumentTemplateSources(
       })),
     });
     return {
-      rows: result.records,
+      rows: parentRelationId
+        ? await withLotDays(result.records, entity.entityId, fieldIds)
+        : result.records,
       fields: new Map(fields.map((field) => [field.fieldId, field])),
     };
   };
+  const withLotDays: LotDayWriter = async (rows, entityId, fieldIds) => {
+    const found = await lotDays(
+      entityId,
+      fieldIds,
+      rows.map(({ recordId }) => recordId),
+    );
+    signal.throwIfAborted();
+    return found
+      ? rows.map((row) => {
+          const day = found.days.get(row.recordId);
+          const lot = row.values[found.fieldId];
+          return day && typeof lot === 'string'
+            ? {
+                ...row,
+                values: {
+                  ...row.values,
+                  [found.fieldId]: lotDayText(lot, day, template),
+                },
+              }
+            : row;
+        })
+      : rows;
+  };
 
-  const output = await materializeDocumentTemplate(template, preview, read);
-  return { ...output, queries: used };
+  if (!printsLinkedRecords(template)) {
+    const output = await materializeDocumentTemplate(template, preview, read);
+    return { ...output, queries: used, leftOut: [] };
+  }
+  // A line of the record itself may say its own currency.
+  const linked = linkedPaperReader({
+    view,
+    target,
+    template,
+    context,
+    gateway,
+    signal,
+    // The release this view is pinned to, parsed when it was loaded; only v6
+    // has these blocks.
+    definition: definition() as PaperDefinition,
+    used,
+    withLotDays,
+  });
+  const output = await materializeDocumentTemplate(
+    template,
+    preview,
+    async (queryId, parentRelationId, fieldIds) => {
+      const found = await read(queryId, parentRelationId, fieldIds);
+      linked.checkCurrencies(parentRelationId, fieldIds, found.rows);
+      return found;
+    },
+    linked.block,
+  );
+  await linked.recordsBehindFigures();
+  return { ...output, queries: used, leftOut: linked.leftOut };
+}
+
+export type LotDaysOfLines = (
+  entityId: string,
+  fieldIds: readonly string[],
+  lineIds: readonly string[],
+) => Promise<{
+  readonly fieldId: string;
+  readonly days: ReadonlyMap<string, string>;
+} | null>;
+/** The same rows, each lot of a line with its day beside it. */
+export type LotDayWriter = (
+  rows: readonly SemanticRecordDto[],
+  entityId: string,
+  fieldIds: readonly string[],
+) => Promise<readonly SemanticRecordDto[]>;
+
+/** "L-17 (use by Jan 31, 2027)", as this paper writes its days. */
+export function lotDayText(
+  lot: string,
+  day: string,
+  template: DocumentTemplateRevision,
+): string {
+  const said = formatField(
+    { values: { day } },
+    { fieldId: 'day', classification: 'internal', fieldKind: 'dateFieldType' },
+    template,
+  );
+  return template.format.locale === 'fr-CA'
+    ? `${lot} (bon jusqu’au ${said})`
+    : `${lot} (use by ${said})`;
 }
 
 export async function materializeDocumentTemplate<
@@ -275,6 +431,12 @@ export async function materializeDocumentTemplate<
     rows: readonly Row[];
     fields: ReadonlyMap<string, FieldSource>;
   }>,
+  /** PAPERS-LINKED-1: the two blocks that read more than one's own lines. */
+  linked?: (
+    block: LinkedPaperBlock,
+    index: number,
+    record: Row,
+  ) => Promise<readonly DocumentPdfInput['blocks'][number][]>,
 ) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview && template.identityFieldId !== null
@@ -291,8 +453,11 @@ export async function materializeDocumentTemplate<
       ? null
       : issueIdentity(record.values[template.identityFieldId]);
   const blocks: DocumentPdfInput['blocks'][number][] = [];
-  for (const block of template.layout) {
-    if (block.kind === 'field') {
+  for (const [index, block] of template.layout.entries()) {
+    if (block.kind === 'worked' || block.kind === 'linkedTable') {
+      if (!linked) throw unavailableBinding();
+      blocks.push(...(await linked(block, index, record)));
+    } else if (block.kind === 'field') {
       const value = formatField(
         record,
         header.fields.get(block.fieldId)!,
@@ -337,7 +502,7 @@ export async function materializeDocumentTemplate<
   };
 }
 
-function formatField(
+export function formatField(
   record: Pick<SemanticRecordDto, 'values'>,
   field: FieldSource,
   template: DocumentTemplateRevision,

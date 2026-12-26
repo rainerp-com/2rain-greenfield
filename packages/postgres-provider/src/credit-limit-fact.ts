@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  builtInCreditReads,
   CREDIT_AMOUNTS,
   CREDIT_LIMIT_SENTENCES as SAYS,
   type CompiledCreditLimit,
@@ -30,7 +31,13 @@ import {
   RECEIVABLES_CAPABILITY_ID,
   RECEIVABLES_SETTLEMENT_SPEC,
 } from './receivables-capability-executor.js';
-import { hidden, tells, type Asked, type FactAnswer } from './record-facts.js';
+import {
+  factCatalogs,
+  hidden,
+  tells,
+  type Asked,
+  type FactAnswer,
+} from './record-facts.js';
 import {
   settlementBinding,
   settlementElsewhere,
@@ -151,7 +158,7 @@ export async function creditLimitAnswer(
     [
       rule.customerReadQueryId,
       ...rule.works.flatMap((one) => one.readQueryIds),
-      ...(rule.builtIn?.readQueryIds ?? []),
+      ...builtInCreditReads(rule, factCatalogs(given.view).queries),
     ].every(names.mayRead) &&
     rule.charges.every(
       (one) => one.readQueryId !== undefined && names.mayRead(one.readQueryId),

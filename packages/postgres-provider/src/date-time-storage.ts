@@ -89,6 +89,25 @@ export function dateTimeColumnExpression(
   return null;
 }
 
+/**
+ * RECORD-FOLLOWS-2: a date with a time as a button copies it and a follower
+ * follows it: its day where it was typed, or that wall time with its offset
+ * (`momentText`). Null for every other field.
+ */
+export function copiedMoment(
+  entity: Entity,
+  fieldId: string,
+  time: boolean,
+  column: (physicalName: string) => string,
+): string | null {
+  const check = dateTimeCheck(entity, fieldId);
+  if (!check) return null;
+  const civil = column(check.columns.civil);
+  return time
+    ? `(to_char(${civil}, 'YYYY-MM-DD"T"HH24:MI:SS.MS') || '#' || ${column(check.columns.offsetSeconds)}::text)`
+    : `to_char(${civil}, 'YYYY-MM-DD')`;
+}
+
 export function readDateTime(
   check: CaptureCheck,
   row: Readonly<Record<string, unknown>>,

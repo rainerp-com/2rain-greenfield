@@ -15,7 +15,13 @@ test('the page finds the pricing period of a moment as the engine does, over cha
       '2026-10-30T14:15:00.000Z',
       '2027-05-03T15:00:00.000Z',
     ])
-      for (const window of ['day', 'week', 'fourWeek', 'month'] as const) {
+      for (const window of [
+        'day',
+        'week',
+        'fourWeek',
+        'month',
+        'calendarMonth',
+      ] as const) {
         const anchor = Date.parse(start);
         const calendar = new BillingCalendar(anchor, zone);
         for (let days = 0; days < 100; days += 1)

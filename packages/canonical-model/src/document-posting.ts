@@ -538,6 +538,23 @@ export function documentPostingDeclarationProblem(
             (d.scope === 'header' ? header.entityId : lineEntityId)
         )
           return refuse('dimensions');
+        // SHOP-RESULT-1A: the header's link stands in for the line's, so it is
+        // another link to the same list.
+        if (d.otherwise !== undefined) {
+          const own = pkg.relations.find((r) => r.relationId === d.otherwise);
+          if (
+            d.scope !== 'line' ||
+            d.dimensionId === 'costObject' ||
+            own?.lifecycle !== 'active' ||
+            own.cardinality !== 'manyToOne' ||
+            own.ownership !== 'reference' ||
+            own.required ||
+            !context.storedLink(own) ||
+            own.sourceEntity.targetId !== header.entityId ||
+            own.targetEntity.targetId !== link.targetEntity.targetId
+          )
+            return refuse('dimensions');
+        }
       }
     }
     // SALES-TAX-T7A: two optional fields of the journal's own lines, beside
@@ -892,8 +909,17 @@ function stockTransferProblem(
     const booking = bookingOf(o);
     return (
       booking?.operation === 'correctActuals' &&
-      !('records' in booking && booking.records === 'pauses')
+      !(
+        'records' in booking &&
+        (booking.records === 'pauses' || booking.records === 'losses')
+      )
     );
+  };
+  /** LOST-UNIT-1B: nothing comes back, so no transfer goes with it: the issue
+   * that takes the unit out is asked for at commit (0347). */
+  const saysLost = (o: Operation) => {
+    const booking = bookingOf(o);
+    return !!booking && 'records' in booking && booking.records === 'losses';
   };
   if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
     return 'A role whose unit is stock has one Exchange.';
@@ -914,6 +940,7 @@ function stockTransferProblem(
     slot.some(
       (o) =>
         ['start', 'return'].includes(bookingOf(o)!.operation) &&
+        !saysLost(o) &&
         o.operationId !== b.custody.out &&
         o.operationId !== b.custody.back,
     )

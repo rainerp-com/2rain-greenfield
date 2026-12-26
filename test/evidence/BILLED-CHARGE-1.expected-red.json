@@ -70,7 +70,7 @@
       "name": "bc1-write-does-not-wait-for-issue",
       "claim": "Both win: a write locks its record before it asks whether an invoice was issued, so it waits for an Issue under way. Without the lock it reads the invoice as a draft and changes the record of an invoice that is issued a moment later.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        AND ${quoted(entity.recordIdentity.column)} = $1\n      FOR NO KEY UPDATE`,\n    [recordId],\n",
+      "original": "        AND ${quoted(entity.recordIdentity.column)} = $1\n      ${unlocked ? '' : 'FOR NO KEY UPDATE'}`,\n    [recordId],\n",
       "replacement": "        AND ${quoted(entity.recordIdentity.column)} = $1`,\n    [recordId],\n",
       "test": {
         "files": ["test/postgres/billed-charge.test.ts"]

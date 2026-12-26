@@ -1,4 +1,4 @@
-// postgres-suite: postgres-451 (estimate 80 s)
+// postgres-suite: postgres-242 (estimate 80 s)
 /**
  * BOOKS-MONTH-1, part 3 on PostgreSQL: 1,000.00 at the start; customers 300.00
  * in, suppliers 175.00 out, rent 100.00 out, and 400.00 from one own account to
@@ -19,6 +19,7 @@ import {
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { withoutTags } from '../helpers/visible-text.js';
 
 type Line = readonly [account: string, side: 'D' | 'C', cents: number];
 
@@ -74,7 +75,7 @@ test(
           [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
             .map(([, row]) =>
               [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, c]) =>
-                c!.replace(/<[^>]+>/gu, ''),
+                withoutTags(c!),
               ),
             )
             .filter((cells) => cells.length);

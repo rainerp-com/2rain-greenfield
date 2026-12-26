@@ -29,6 +29,9 @@ export type ChargeSoFar =
        * bring a charge: the day of the next bill, null when that waits for an
        * end nobody knows yet. Absent once every rule's service has ended. */
       readonly running?: { readonly nextBill: string | null };
+      /** SEVERAL-UNITS-1: the lines of a record of which something is not
+       * billed yet, by name. */
+      readonly unbilledOn?: readonly string[];
       /** RATE-CARD-1: for each part not billed yet of a rule with several
        * time prices, which of them were used and why. */
       readonly reasons?: readonly string[];

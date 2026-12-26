@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "packet": "RECORD-FOLLOWS-1",
+  "entries": [
+    {
+      "name": "follows-own-right",
+      "claim": "Nobody gets a right: without the person's own right to make the follower the press is refused, or goes on and says what was not made.",
+      "file": "packages/runtime/src/record-follows-press.ts",
+      "original": "        may = may && (await doors.may(view, id, source.company));",
+      "replacement": "        may = may && ((await doors.may(view, id, source.company)) || true);",
+      "test": { "files": ["test/postgres/record-follows-people.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/record-follows-people.test.ts",
+          "name": "P1: without the right the press is refused, or goes on and says so; who may then makes it",
+          "expected": "You may not make a Collection|could not be made"
+        }
+      ]
+    },
+    {
+      "name": "follows-unseen-not-told",
+      "claim": "Of a follower the person may not see they read no name, day, stage or number, and not whether it is planned, started or billed: one sentence for a press.",
+      "file": "packages/runtime/src/record-follows-press.ts",
+      "original": "    seen =\n      seen &&\n",
+      "replacement": "    seen =\n      seen ||\n",
+      "test": { "files": ["test/postgres/record-follows-people.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/record-follows-people.test.ts",
+          "name": "P1: without the right the press is refused, or goes on and says so; who may then makes it",
+          "expected": "You may not change the date of a Collection"
+        }
+      ]
+    }
+  ]
+}

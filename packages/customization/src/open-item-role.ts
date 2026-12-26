@@ -63,6 +63,11 @@ export const DeclareOpenItemSchema = z.strictObject({
       line: id,
       /** BILL-TAKEN-1: how much of the invoice line comes back, optional. */
       quantity: id.optional(),
+      /** CREDIT-LINE-ACCOUNT-1: each line lowers the account its own line was
+       * billed to. Said for a supplier's bill and for an invoice whose lines
+       * choose their account, and for no other: both are money parts of their
+       * own, held back by this word where a signed-in owner may not set them up. */
+      eachAccount: z.literal(true).optional(),
     })
     .optional(),
   /** SUPPLIER-CREDIT-1: a supplier credit for goods sent back: its required
@@ -281,6 +286,20 @@ function transitionOperation(
   });
 }
 
+/** Whether what a credit takes back was billed to accounts of its own lines. */
+function creditsEachAccount(authored: Json, patch: DeclareOpenItem): boolean {
+  if (patch.direction === 'payable') return true;
+  const invoice = targetOf(
+    rows(authored, 'relations').find(
+      (one) => one.relationId === patch.creditsLines?.invoice,
+    )?.targetEntity,
+  );
+  const rule = rows(authored, 'openItemPostings').find(
+    (one) => one.openItemEntityId === invoice,
+  )?.counterRole as Json | undefined;
+  return rule?.lineRoleFieldId !== undefined;
+}
+
 export function applyDeclareOpenItem(
   authored: Json,
   patch: DeclareOpenItem,
@@ -291,6 +310,14 @@ export function applyDeclareOpenItem(
   const local = entityLocal(patch.entity);
   if ((patch.lines === undefined) === (patch.amountField === undefined))
     return 'Name either the line table (lines) or an entered amount (amountField), not both.';
+  if (
+    patch.creditsLines &&
+    creditsEachAccount(authored, patch) !==
+      (patch.creditsLines.eachAccount === true)
+  )
+    return patch.creditsLines.eachAccount
+      ? 'This credit takes back lines that all went to one account. Say that each line lowers its own account only for a supplier’s bill, or for an invoice whose lines choose their account.'
+      : 'This credit takes back lines of a supplier’s bill, or of an invoice whose lines choose their account. Say that each line lowers the account it was billed to (creditsLines.eachAccount).';
   const roleFields = [
     patch.currencyField,
     patch.numberField,

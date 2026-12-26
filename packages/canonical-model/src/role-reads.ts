@@ -64,9 +64,14 @@ const WITHHELD: readonly RegExp[] = [
   /^companyBudget\.(?:account|month|amount)FieldId$/u,
   // SMALL-GAPS-271: what is ordered is withheld whole without it.
   /^orderedCosts\[\]\.amountFieldId$/u,
+  /^orderedCosts\[\]\.quantity\.(?:billed\[\]\.)?(?:unitF|f)ieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  // JOB-GAPS-276: an amount a fill copies is asked for at the press, and
+  // whoever may not see it adds the lines without it. What it is copied into
+  // must be hidden as well (`copiedInto`).
+  /^lineFills\[\]\.amounts\[\]\.(?:from|to)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
 ];
@@ -233,6 +238,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   costObjects: 'the cost of a record',
   companyLook: 'how the application looks',
   connectorBindings: 'an address looked up on a map',
+  catalogPricing: 'the prices of the catalog',
   customerLinks: 'a link sent to a customer',
   documentCategories: 'the files of a record',
   documentEmails: 'a paper sent by email',
@@ -242,6 +248,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   documentTaxes: 'the tax of a document',
   documentTemplateRevisions: 'a printed paper',
   dueRules: 'a rule for what is due again',
+  recordFollowers: 'a record that follows another',
   entities: 'the figures offered to reports',
   firstPages: 'the first page of a role',
   formulaRules: 'a check made when a record is saved',
@@ -394,7 +401,7 @@ export function roleSees(
 }
 
 /** What an item costs, and everything that tells it. */
-const costsOf = (definition: unknown) =>
+export const costsOf = (definition: unknown): ReadonlySet<string> =>
   hiddenWith(
     definition,
     rowsOf(definition, 'entities').flatMap((entity) =>
@@ -541,7 +548,12 @@ function partName(
  * Asked for every change to a design, whichever part came last: a paper added
  * after a field was hidden is refused as the hiding would be.
  */
-export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
+export function roleReadsProblem(
+  definition: unknown,
+  /** BATCH-275: the prices whose cost could be worked out before this change
+   * (`pricesTellingCosts`); `recorded` for a design that is live already. */
+  toldBefore: ReadonlySet<string> | 'recorded' = new Set(),
+): RoleReadProblem | null {
   const declared = roleReadsOf(definition);
   if (declared.length === 0) return null;
   const roles = new Map(
@@ -581,6 +593,7 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
         fieldId,
         offered.get(fieldId),
         role,
+        toldBefore === 'recorded' || toldBefore.has(shownKey(entry, fieldId)),
       );
       if (problem) return { subject: fieldId, rule: problem };
     }
@@ -601,6 +614,94 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
 }
 
 /**
+ * MARKUP-1 (B2): the fields a role sees from which it can work out one that is
+ * hidden from it, through any number of steps; null when one of them is not
+ * seen, or the field is worked out from nothing.
+ */
+function workedOutOfSeen(
+  definition: unknown,
+  fieldId: string,
+  sees: (id: string) => boolean,
+  above: ReadonlySet<string> = new Set(),
+): readonly string[] | null {
+  if (above.has(fieldId)) return null;
+  const below = new Set([...above, fieldId]);
+  const through = (id: string) =>
+    sees(id) ? [id] : workedOutOfSeen(definition, id, sees, below);
+  const all = (ids: readonly string[]) => {
+    const from = ids.map(through);
+    return from.every((one) => one !== null)
+      ? [...new Set(from.flatMap((one) => one!))]
+      : null;
+  };
+  // One that may be taken over as it is tells it by itself; so does one with
+  // a percentage on top, which stands in the rule, and one with a table's,
+  // for who sees the table.
+  for (const rule of startsOf(definition))
+    if (rule.fieldId === fieldId)
+      for (const ids of [
+        ...startingValueCopies(rule).map((id) => [id]),
+        ...(rule.percent === undefined ? [] : [[rule.sourceFieldId]]),
+        ...(rule.bands ? [[rule.sourceFieldId, ...markUpFields(rule)]] : []),
+      ]) {
+        const from = all(ids);
+        if (from) return from;
+      }
+  const known = rowsOf(definition, 'fields').map((row) => String(row.fieldId));
+  for (const section of WORKED_OUT)
+    for (const { fieldId: made, ...rest } of rowsOf(definition, section)) {
+      if (made !== fieldId) continue;
+      const text = JSON.stringify(rest);
+      const found = all(
+        known.filter((id) => id !== fieldId && text.includes(`"${id}"`)),
+      );
+      if (found) return found;
+    }
+  return null;
+}
+
+const shownKey = ({ roleKey }: RoleReadDeclaration, fieldId: string) =>
+  `${roleKey} ${fieldId}`;
+
+/** What a price that a role is shown tells of its hidden cost, by the fields
+ * the role sees (MARKUP-1, B2). */
+function costInSight(
+  definition: unknown,
+  roleKey: string,
+  sourceFieldId: string,
+): readonly string[] | null {
+  const { hidden } = roleSees(definition, roleKey);
+  const costs = costsOf(definition);
+  return workedOutOfSeen(
+    definition,
+    sourceFieldId,
+    (id) => !costs.has(id) && !hidden.has(id),
+  );
+}
+
+/**
+ * BATCH-275: the prices shown without a cost that the role can work out, by
+ * role and field. MARKUP-1 asks this of a change that is being saved; one that
+ * was live before stops nothing, or the company could never save another.
+ */
+export function pricesTellingCosts(definition: unknown): ReadonlySet<string> {
+  const starts = startsOf(definition);
+  return new Set(
+    roleReadsOf(definition).flatMap((entry) =>
+      (entry.shownFieldIds ?? []).flatMap((fieldId) => {
+        const rule = starts.find(
+          (one) => one.entityId === entry.entityId && one.fieldId === fieldId,
+        );
+        return rule &&
+          costInSight(definition, entry.roleKey, rule.sourceFieldId)?.length
+          ? [shownKey(entry, fieldId)]
+          : [];
+      }),
+    ),
+  );
+}
+
+/**
  * Why a role cannot be shown a price without the cost. It holds as long as
  * the price is made so: taken off, it asks nothing, and the price stays seen.
  */
@@ -610,6 +711,7 @@ function showingProblem(
   fieldId: string,
   label: string | undefined,
   role: string,
+  toldBefore: boolean,
 ): string | null {
   if (label === undefined)
     return `Only a field you added to this record type can be shown as a price (${fieldId}).`;
@@ -627,6 +729,12 @@ function showingProblem(
   );
   if (!rule) return null;
   const names = fieldLabels(definition);
+  // MARKUP-1 (B2): a table can be hidden from a role, a percentage of the rule
+  // itself cannot: whoever opens the design reads it, and so the cost.
+  if (rule.percent !== undefined)
+    return refused(
+      `its percentage stands in the rule itself, where it cannot be hidden, and with both the cost could be worked out. Let it start with a mark-up table instead: one record with “up to” left empty and ${rule.percent} as its percentage gives the same price. Or take the price from the role first.`,
+    );
   const { hidden } = roleSees(definition, roleKey);
   const costs = costsOf(definition);
   const copied = startingValueCopies(rule).find(
@@ -639,6 +747,13 @@ function showingProblem(
   if (!costs.has(rule.sourceFieldId) && !hidden.has(rule.sourceFieldId))
     return refused(
       `it starts from “${names.get(rule.sourceFieldId) ?? rule.sourceFieldId}”, which this role sees, and with both the mark-up could be worked out. Hide that from the role too, or take the price from the role first.`,
+    );
+  const from = toldBefore
+    ? null
+    : costInSight(definition, roleKey, rule.sourceFieldId);
+  if (from?.length)
+    return refused(
+      `it starts from “${names.get(rule.sourceFieldId) ?? rule.sourceFieldId}”, which is worked out from ${from.map((id) => `“${names.get(id) ?? id}”`).join(' and ')}, and this role sees ${from.length > 1 ? 'all of them' : 'that'}. With the price the mark-up could be worked out. Hide ${from.length > 1 ? 'one of them' : 'that'} from the role too, or take the price from the role first.`,
     );
   const markUp = markUpFields(rule).find((id) => !hidden.has(id));
   return markUp === undefined
@@ -744,6 +859,18 @@ const ownRefusal = (
 ): string =>
   `“${role}” cannot be kept to its own records of ${type}: ${partName(definition, mention)} would still show, or use, those of others. Take that part off first, or give the role all records.`;
 
+/** JOB-GAPS-276: the first amount a fill copies `fieldId` into, by somebody
+ * who sees it, and that this role would then read. */
+const copiedInto = (
+  definition: unknown,
+  fieldId: string,
+  hidden: ReadonlySet<string>,
+): string | undefined =>
+  rowsOf(definition, 'lineFills')
+    .flatMap((fill) => rowsOf(fill, 'amounts'))
+    .filter(({ from, to }) => from === fieldId && !hidden.has(String(to)))
+    .map(({ to }) => String(to))[0];
+
 function hidingProblem(
   definition: unknown,
   { roleKey, entityId }: RoleReadDeclaration,
@@ -755,7 +882,18 @@ function hidingProblem(
     `“${label}” cannot be hidden from “${role}”: ${why}`;
   const names = fieldLabels(definition);
   const titles = takenTitles(definition);
-  for (const id of roleSees(definition, roleKey, [fieldId]).hidden)
+  for (const id of roleSees(definition, roleKey, [fieldId]).hidden) {
+    const copy = copiedInto(
+      definition,
+      id,
+      roleSees(definition, roleKey).hidden,
+    );
+    if (copy !== undefined) {
+      const type = typesOfFields(definition).get(copy) ?? '';
+      return refused(
+        `lines filled from a list copy it into “${names.get(copy) ?? copy}” of ${labels(definition, 'entities', 'entityId').get(type) ?? type}, which this role would still see. Hide that from the role first, or leave “${label}” visible.`,
+      );
+    }
     for (const mention of [
       ...mentions(definition, new Set([id])),
       // A text such a part chooses by itself: no list of paths has it.
@@ -779,6 +917,7 @@ function hidingProblem(
         `${partName(definition, mention)} would still show ${from}, or tell something of it. Take it out of that part first, or leave “${label}” visible.`,
       );
     }
+  }
   // An automatic step works with rights of its own and may write what it read
   // anywhere, or send it: one that may read the record, or another one with a
   // value worked out from the field, is refused beside it.

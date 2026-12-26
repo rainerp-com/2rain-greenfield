@@ -1,4 +1,4 @@
-// postgres-suite: postgres-202 (estimate 374 s)
+// postgres-suite: postgres-282 (estimate 374 s)
 /**
  * HIRE-CORRECT-1, slice 2, at the edges: an exchanged unit, books that are
  * closed, a door that forgets the stock, another company, and stock that is no
@@ -64,6 +64,8 @@ test('in a period whose books are closed nothing is put right: neither the booki
   const a = await w.u.stockedUnit();
   const { last, correct } = pressing();
   const v = await w.u.confirmedVisit(a.unit);
+  // A second before the hand-over its stock was there already.
+  await wait(1200);
   await v.handOver();
   const now = await last(v.visit);
   const lock = w.u.storage.entities.find((e) =>

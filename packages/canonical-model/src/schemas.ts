@@ -83,8 +83,10 @@ import { changeHistorySchemas } from './change-history.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
+import { recordFollowerSchemas } from './record-follower-schema.js';
 import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
@@ -3412,6 +3414,11 @@ export const FieldNumberingSchema = z.strictObject({
    */
   scope: z.enum(['tenant', 'legalEntity']).optional(),
   /**
+   * SMALL-GAPS-275: the actions that give the number, each time one of them is
+   * made; a create gives none. Any other action leaves the number as it is.
+   */
+  onMoves: z.array(CanonicalIdSchema).min(1).max(8).optional(),
+  /**
    * NUMBER-OWN-1: records without a number may get one by a press on their
    * list, in the order they were made. Absent, they stay without. Only a
    * create-time number that names its scope declares it.
@@ -3715,6 +3722,12 @@ const ledgerDimensions = z
         .regex(/^[a-z][A-Za-z0-9]{0,63}$/u)
         .refine((id) => id !== 'costObject'),
       entityId: CanonicalIdSchema,
+      /** SHOP-RESULT-1A: what the company calls this kind, in its own words. */
+      label: LabelSchema.optional(),
+      /** SHOP-RESULT-2: the links that give it to goods sold, used, counted
+       * or scrapped, sorted: of a stock document's lines, of the document, of
+       * the record the goods are for, and of the place they lie at. */
+      goodsLinks: z.array(CanonicalIdSchema).min(1).max(32).optional(),
     }),
   )
   .min(1)
@@ -3733,6 +3746,7 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
@@ -3743,6 +3757,8 @@ const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+// PRICES-HOME-1: how the catalog prices a line, where no document says it.
+const catalogPricing = catalogPricingSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4271,6 +4287,7 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
@@ -4279,6 +4296,7 @@ const v6NormalizedShape = {
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,
+  ...catalogPricing,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
@@ -4470,6 +4488,7 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
@@ -4478,6 +4497,7 @@ const v6AuthoredShape = {
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,
+  ...catalogPricing,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,

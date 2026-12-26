@@ -1,10 +1,8 @@
-// postgres-suite: postgres-380 (estimate 267 s)
+// postgres-suite: postgres-498 (estimate 267 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S7, S9 to S13: a customer's own price, parts of a
  * period, a monthly price by calendar days, percentages, and a bill as soon as
- * the 28-day price is reached. A test whose name starts with "TODAY WRONG"
- * states what the program does now and what the scenario expects; it turns red
- * when the cure is in.
+ * the 28-day price is reached.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -97,14 +95,12 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
           charged,
         ]);
     });
-    await t.test(
-      'S10 8 days and 12 hours are 425.00: this plan charges a part week by the time used',
-      async () => {
-        assert.deepEqual(await (await cost(PARTS, alder, 8.5)).amounts(), [
-          '425.00',
-        ]);
-      },
-    );
+    // The owner decided it on 25 December 2026: a share goes by started days.
+    await t.test('S10 8 days and 12 hours are 9 days: 450.00', async () => {
+      assert.deepEqual(await (await cost(PARTS, alder, 8.5)).amounts(), [
+        '450.00',
+      ]);
+    });
 
     await t.test('S11 a monthly price by calendar days', async () => {
       const one = await h.hire(
@@ -126,8 +122,9 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
       await h.billed(one, ['620.00', '930.00'], 'pressed again');
     });
 
+    // The owner decided it on 25 December 2026: a month goes by the calendar.
     await t.test(
-      'TODAY WRONG S11, set up as a price per month for the time used: July is 940.00, expected 930.00',
+      'S11, set up as a price per month for the time used: 620.00 and 930.00',
       async () => {
         const one = await h.hire(
           MONTH_TIME,
@@ -141,8 +138,7 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
         await h.billed(one, ['620.00']);
         await one.issue('2027-06-30');
         await one.back('2027-08-01T00:00');
-        // Months are counted from the hand-over: 11 June to 11 July is whole.
-        await h.billed(one, ['620.00', '940.00']);
+        await h.billed(one, ['620.00', '930.00']);
       },
     );
 

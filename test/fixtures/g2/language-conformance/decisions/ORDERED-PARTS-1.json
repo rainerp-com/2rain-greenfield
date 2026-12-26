@@ -1,0 +1,7 @@
+{
+  "packet": "ORDERED-PARTS-1",
+  "rationale": {
+    "unobserved": "ORDERED-PARTS-1: the quantities of what is ordered and billed (`orderedCosts[].quantity`) are written only by declareOrderedCost for record types an owner built; no coverage sample binds one. test/unit/declare-ordered-cost-customize.test.ts declares them, takes them off and refuses each half; test/postgres/ordered-parts.test.ts bills and credits real orders by them."
+  },
+  "obligationKinds": ["authoredLanguage:$.orderedCosts[].quantity.$presence"]
+}

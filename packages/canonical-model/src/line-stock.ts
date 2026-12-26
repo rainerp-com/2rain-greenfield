@@ -238,6 +238,23 @@ export const LineStockBinding = z.strictObject({
     costPlan: z
       .strictObject({ state: id, states: z.array(id).min(1).max(8) })
       .optional(),
+    /**
+     * PARTS-BY-SECTION-1: whose cost the parts of a line are. `relation` is
+     * the link of the line that names it (a section of a job, a machine of a
+     * repair). `part`, a link of that record, says what it belongs to: what
+     * `host`, a link of the line's record, names, or that record itself.
+     * Told beside the books (migration 0334); nothing is posted for it.
+     * `setBy` is the one action that puts a saved line on another such record
+     * (LINK-SET-LATER, A9: lifted for this link only).
+     */
+    costFor: z
+      .strictObject({
+        relation: id,
+        part: id,
+        host: id.optional(),
+        setBy: id.optional(),
+      })
+      .optional(),
   }),
   slip: z.strictObject({
     issueOperation: id,
@@ -416,6 +433,29 @@ export function lineStockArrivals(
     ),
   ].sort();
   return { arrivalStates, releaseMoves };
+}
+
+/**
+ * TAKEN-LINE-1 (d): whether this move ends a record's need for what is still
+ * on order: it lets go, and what arrives where it leads is held for the record
+ * no more. A release that leads back to a step where arrivals are held (Back
+ * to draft) ends nothing. Both are the binding's own facts, by which arrivals
+ * are held at run time, not a reading of the stages.
+ */
+export function endsOrderedFor(catalog: unknown, operationId: string): boolean {
+  const to = (
+    rows(catalog, 'operations').find((o) => o.operationId === operationId)
+      ?.effect as { readonly toStateId?: unknown } | undefined
+  )?.toStateId;
+  return lineStockBindings(catalog).some(({ binding }) => {
+    const on = binding.host.orderedOn;
+    return (
+      on !== undefined &&
+      typeof to === 'string' &&
+      on.releaseMoves.includes(operationId) &&
+      !on.arrivalStates.includes(to)
+    );
+  });
 }
 
 /**
@@ -1034,6 +1074,30 @@ export function hasCostPlan(value: unknown): boolean {
       record(lineStock) &&
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'costPlan'),
+  );
+}
+
+/** PARTS-BY-SECTION-1: an older runtime would keep no place of a line. */
+export const LINE_COST_OPERATION_READER = 245;
+/** The actions that put a saved line on another record its parts are for, by
+ * the link they change. Only the page of the line's record carries them. */
+export function lineCostSetters(value: unknown): ReadonlyMap<string, string> {
+  return new Map(
+    rows(value, 'operations').flatMap(({ lineStock }) => {
+      const host = record(lineStock) && lineStock.host;
+      const costFor = record(host) && host.costFor;
+      return record(costFor) && typeof costFor.setBy === 'string'
+        ? [[costFor.setBy, String(costFor.relation)] as const]
+        : [];
+    }),
+  );
+}
+export function hasLineCostFor(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'costFor'),
   );
 }
 
@@ -1876,6 +1940,45 @@ export function lineStockDeclarationProblem(
         )
       )
         return fail('lineStock.costPlan');
+    }
+    // PARTS-BY-SECTION-1: the line names a record of its own company that
+    // belongs to this record, or to the one this record belongs to.
+    if (b.host.costFor !== undefined) {
+      const { relation: names, part, host: above, setBy } = b.host.costFor;
+      const named = target(relation(names)?.targetEntity);
+      const shared =
+        above === undefined
+          ? b.host.entity
+          : target(relation(above)?.targetEntity);
+      if (
+        named === undefined ||
+        shared === undefined ||
+        named === b.host.entity ||
+        entity(named)?.companyOwnership !== 'entityOwned' ||
+        !link(names, b.host.lineEntity, named) ||
+        !link(part, named, shared) ||
+        (above !== undefined && !link(above, b.host.entity, shared))
+      )
+        return fail('lineStock.costFor');
+      // The action changes this link of these lines and asks for no other
+      // right than the lines' own edit.
+      const of = (kind: string) => (o: Row) => {
+        const effect = o.effect as Row | undefined;
+        return (
+          effect?.kind === kind && target(effect.entity) === b.host.lineEntity
+        );
+      };
+      const setter = operations.find((o) => o.operationId === setBy);
+      const edit = operations.find(of('updateRecordEffect'));
+      if (
+        setBy !== undefined &&
+        (!setter ||
+          !edit ||
+          !of('setRelationEffect')(setter) ||
+          (setter.effect as Row).relationId !== names ||
+          target(setter.permission) !== target(edit.permission))
+      )
+        return fail('lineStock.costFor');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.

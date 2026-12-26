@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "packet": "SEVERAL-UNITS-1",
+  "entries": [
+    {
+      "name": "su-order-row-first",
+      "claim": "Every press of an order takes the row of the order first, so the second press finds the draft of the first (silent harm: the units of one order charged on two drafts).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          if (together)\n            await lockCoverage(\n",
+      "replacement": "          if (!together)\n            await lockCoverage(\n",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "every press takes the row of the order first, so the second finds the draft of the first",
+          "expected": "the step ended and never waited"
+        }
+      ]
+    },
+    {
+      "name": "su-use-held-together",
+      "claim": "What Generate read of each unit is compared under the lock of its booking before anything is drafted (silent harm: a charge made from a use that has changed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            for (const [binding, owners] of uses) {\n",
+      "replacement": "            for (const [binding, owners] of together ? [] : uses) {\n",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "a unit that comes back while its order is billed: nothing is drafted from what was read before",
+          "expected": "/changed/iu"
+        }
+      ]
+    },
+    {
+      "name": "su-two-cursors",
+      "claim": "A unit read at two moments in one press is not billed (silent harm: one of the two is not true any more).",
+      "file": "packages/postgres-provider/src/service-use-fence.ts",
+      "original": "    if (known && known.cursor !== cursor) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/several-units-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "one call for each provider, the price locks last",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "su-billed-unit-never-left-out",
+      "claim": "A unit whose issued charge stands is not left out as “not handed over” (silent harm: an invoice for a hand-over that never was stays, and nobody is told).",
+      "file": "packages/postgres-provider/src/billing-members.ts",
+      "original": "    !stillIssued\n",
+      "replacement": "    !undefined\n",
+      "test": {
+        "files": ["test/unit/several-units-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "what may be left out is a short, closed list",
+          "expected": "billed, so it stops"
+        }
+      ]
+    },
+    {
+      "name": "su-stage-of-a-line",
+      "claim": "A line in a stage that is not billed is left out (silent harm: a unit nobody agreed to is charged).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (!within) return precondition;\n",
+      "replacement": "  if (within) return undefined;\n  if (!within) return precondition;\n",
+      "test": {
+        "files": ["test/postgres/several-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units.test.ts",
+          "name": "B, exchanged on the way, after 5 days: 450.00",
+          "expected": "Left out: Unit 3"
+        },
+        {
+          "file": "test/postgres/several-units.test.ts",
+          "name": "both stand on one draft of 720.00",
+          "expected": "27000 !== 72000"
+        }
+      ]
+    },
+    {
+      "name": "su-taken-back-comes-off",
+      "claim": "What a draft asks for a hand-over that was taken back comes off it at the next press (silent harm: a hand-over that never was is invoiced).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              leftWithout.push({ recordId: m.recordId, lines: standing });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "a hand-over taken back: its line comes off, the others stay",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "su-removed-line-comes-off",
+      "claim": "A line that is removed takes its charge off the draft (silent harm: the customer pays for a line that is not on the order).",
+      "file": "packages/postgres-provider/src/billed-line-removal.ts",
+      "original": "  if (!lines.length) return;\n",
+      "replacement": "  if (lines) return;\n",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "a removed line takes its charge with it",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "one on an issued invoice stays",
+          "expected": "This line cannot be archived"
+        },
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "the customer stays once a unit is billed",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "su-issued-line-stays",
+      "claim": "A line on an issued invoice is not removed (silent harm: an invoice for a line that is gone).",
+      "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
+      "original": "    isBilledLine(payloads.surface, storage, write.entityId);\n",
+      "replacement": "    !isBilledLine(payloads.surface, storage, write.entityId);\n",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "one on an issued invoice stays",
+          "expected": "This line cannot be archived"
+        }
+      ]
+    },
+    {
+      "name": "su-customer-stays",
+      "claim": "An order keeps its customer once a unit of it is on an issued invoice (silent harm: one hire invoiced to two customers).",
+      "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
+      "original": "    (customer === undefined ||\n",
+      "replacement": "    (customer !== undefined ||\n",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "the customer stays once a unit is billed",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "su-lines-billed-one-way",
+      "claim": "Lines with a time price are not billed by “Bill lines” too (silent harm: every unit charged twice).",
+      "file": "packages/canonical-model/src/billing-family.ts",
+      "original": "        target.lines.kind !== 'time' &&\n        target.lines.relationId === within.relationId\n",
+      "replacement": "        target.lines.kind !== 'time' &&\n        target.lines.relationId === ''\n",
+      "test": {
+        "files": ["test/unit/several-units-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "lines with a time price are not billed by “Bill lines” too",
+          "expected": "bills the same lines; bill them one way"
+        }
+      ]
+    },
+    {
+      "name": "su-person-billed-one-way",
+      "claim": "A line that books a person is not billed beside the hours people clock (silent harm: the same hours charged twice).",
+      "file": "packages/canonical-model/src/billing-family.ts",
+      "original": "            'accountLinkTarget' in e &&\n            e.accountLinkTarget,\n",
+      "replacement": "            'accountLinkTarget' in e &&\n            !e.accountLinkTarget,\n",
+      "test": {
+        "files": ["test/unit/several-units-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "a line that books a person is not billed beside the clocked hours",
+          "expected": "each books a person"
+        }
+      ]
+    },
+    {
+      "name": "su-days-billed-one-way",
+      "claim": "Agreed days of an order are not billed beside the time of its lines (silent harm: the same days charged twice).",
+      "file": "packages/canonical-model/src/billing-family.ts",
+      "original": "        !(onlyWhileOut(plan) && onlyWhileOut(other))\n",
+      "replacement": "        !onlyWhileOut(plan)\n",
+      "test": {
+        "files": ["test/unit/several-units-forms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/several-units-forms.test.ts",
+          "name": "agreed days of the record beside the time of its lines are refused",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "su-sum-is-whole",
+      "claim": "The figure of an order counts what is invoiced for a line that is left out (silent harm: the page shows less than the customer was charged).",
+      "file": "packages/canonical-model/src/billing-together.ts",
+      "original": "      left.reduce((sum, line) => sum + line.issued, 0n),\n",
+      "replacement": "      0n,\n",
+      "test": {
+        "files": ["test/unit/several-units-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "an order’s figure is the sum of its lines, and names what is left out",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "su-closed-in-sign-in",
+      "claim": "A price on a line is not taken from a signed-in owner before its own review, by the worker (silent harm: a money part live that nobody opened).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "          (carries(one, 'within') || carries(one, 'rhythm'))) ||\n",
+      "replacement": "          (carries(one, 'within!') || carries(one, 'rhythm'))) ||\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "su-closed-in-sql",
+      "claim": "Nor by the database (silent harm: the same, through a worker that does not ask).",
+      "file": "db/migrations/0347_lost_unit.sql",
+      "original": " || @.kind == \"addRatePlanVersion\").**.within')",
+      "replacement": " || @.kind == \"addRatePlanVersion\").**.within_')",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "\"bindRatePlan\",\"within\""
+        }
+      ]
+    },
+    {
+      "name": "su-units-need-the-prices",
+      "claim": "Which units were out for an order is told only to whoever may see its prices in that company (silent harm: another company reads who hires what).",
+      "file": "db/migrations/0325_several_units.sql",
+      "original": "  IF NOT north_star_internal.prepared_bills_readable(released, company, generate) THEN RAISE insufficient_privilege; END IF;\n  IF billed",
+      "replacement": "  IF billed",
+      "test": {
+        "files": ["test/postgres/several-units-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/several-units-bills.test.ts",
+          "name": "which units were out is told only to whoever may see the prices, in that company",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
+import { withoutTrailing } from '../../../packages/canonical-model/src/linear-text.js';
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { CompiledSurfaceInputField } from './surface-contract.js';
 import { escapeHtml as h } from './html.js';
@@ -137,7 +138,7 @@ export function canonicalDecimal(
   const match = /^([+-]?)(\d*)(?:\.(\d*))?$/u.exec(value.trim());
   if (!match || (!match[2] && !match[3])) return null;
   const integer = match[2]!.replace(/^0+(?=\d)/u, '') || '0';
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[3] ?? '', '0');
   const negative = match[1] === '-' && (integer !== '0' || fraction !== '');
   if (bounds && (bounds.precision === null || bounds.scale === null))
     return null;

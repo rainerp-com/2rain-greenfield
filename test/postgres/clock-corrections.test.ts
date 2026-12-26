@@ -1,4 +1,4 @@
-// postgres-suite: postgres-461 (estimate 340 s)
+// postgres-suite: postgres-337 (estimate 340 s)
 /**
  * CLOCK-FIX-1 on PostgreSQL: a person named for it corrects, adds and removes
  * recorded time; hours, cost and the bill follow; an issued invoice never
@@ -130,10 +130,10 @@ async function twoInvoices(s: Shop, name: string, day: string) {
 }
 const amounts = async (s: Shop, invoice: string) =>
   (await s.lines(invoice)).map(([, amount]) => amount);
-const voided = async (s: Shop, invoice: string) =>
-  s.invoke(`${BILL}_action_void`, {
+const voided = async (s: Shop, invoice: string, type = BILL) =>
+  s.invoke(`${type}_action_void`, {
     recordId: invoice,
-    expectedRevision: await s.revisionOf(BILL, invoice),
+    expectedRevision: await s.revisionOf(type, invoice),
     arguments: {},
   });
 const DENIED = /not permitted|denied|refused|not allowed|endpointUnavailable/iu;
@@ -566,6 +566,41 @@ test('a voided invoice makes due what it billed, and nothing else', async () => 
   await voided(s, one);
   const said = await outcome(s.press(VISIT, d.visit));
   assert.equal(said, 'succeeded', 'the voided difference cannot be billed');
+  await drop();
+});
+
+test('CREDIT-FREES-1: the first invoice credited whole and billed again is due, the difference beside it stays', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ana, [RIGHT(VISIT)]);
+  const a = await twoInvoices(s, 'First credited', '2025-06-06');
+  const more = (await s.press(VISIT, a.visit)).documentId!;
+  assert.equal((await s.issue(more, '32')).outcome, 'succeeded');
+  const [line] = await s.lineRecords(a.first);
+  const credit = await s.made(
+    CREDIT,
+    { name: 'Wrong', currency: 'CAD', document_date: '2026-12-24' },
+    { customer: s.customer, invoice: a.first },
+  );
+  await s.made(
+    `${CREDIT}_lines`,
+    { line_number: '1', amount: '128' },
+    { parent: credit, invoice_line: line!.recordId },
+  );
+  const out = await s.issue(credit, '128', CREDIT, {
+    again: 'bill',
+    dueLines: [line!.recordId],
+  });
+  assert.equal(out.outcome, 'succeeded', JSON.stringify(out));
+  const again = (await s.press(VISIT, a.visit)).documentId!;
+  assert.deepEqual(await amounts(s, again), ['128.00']);
+  assert.equal((await s.issue(again, '128')).outcome, 'succeeded');
+  assert.match(await noted(s, VISIT, a.visit), /No new time to bill/u);
+  await assert.rejects(voided(s, credit, CREDIT), /creditVoidBilledAgain/u);
+  // The difference alone holds no void: it stood beside the first invoice.
+  await voided(s, again);
+  await voided(s, credit, CREDIT);
+  assert.match(await noted(s, VISIT, a.visit), /No new time to bill/u);
   await drop();
 });
 

@@ -25,11 +25,9 @@ import {
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
-const FORMS_MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
-/** The last text of the list of kinds that are never opened. */
-const NEVER_MIGRATION = 'db/migrations/0317_supplier_tax.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
 const partsClosed = (kind: string) =>
@@ -46,7 +44,7 @@ test('every change kind is openable, waits for its own review or is never opened
     'a new change kind must be put on one of the three lists',
   );
   const list = /kind=ANY\(ARRAY\[([^\]]*)\]\)\) IS NOT FALSE/u.exec(
-    readFileSync(NEVER_MIGRATION, 'utf8'),
+    lastFunctionText('north_star_internal.staff_kind_never_opened'),
   );
   assert.deepEqual(
     [...list![1]!.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
@@ -78,10 +76,7 @@ test('every field of every kind that may ever open has an answer, open or closed
 });
 
 test('a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review', () => {
-  const sql = readFileSync(FORMS_MIGRATION, 'utf8');
-  const body = sql.slice(
-    sql.indexOf('FUNCTION north_star_internal.staff_form_set_member('),
-  );
+  const body = lastFunctionText('north_star_internal.staff_form_set_member');
   const list = /=ANY\(ARRAY\[([^\]]*)\]\)/u.exec(body)![1]!;
   assert.deepEqual(
     [...list.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
@@ -140,7 +135,28 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     waits(rule({}, { drafts: { prepared: 'whenDue' } }), ...all),
     true,
   );
+  // SEVERAL-UNITS-1: a line billed with its record, whatever else is open.
+  assert.equal(waits(rule({ within: { record: 'r' } }), ...all), true);
+  assert.equal(waits(rule({}, { drafts: { within: {} } }), ...all), true);
+  // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says.
+  assert.equal(waits(rule({ rhythm: {} }), ...all), true);
+  assert.equal(waits(rule({}, { bindings: { rhythm: {} } }), ...all), true);
+  assert.equal(waits(rule({}, { schedule: { closingDay: 5 } }), ...all), true);
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
+  // START-UNDO-1: one yes that calls off all that a press made.
+  for (const kind of ['correctedTime', 'takeBack'])
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [{ kind: 'declareDocumentGeneration', target: { kind } }],
+        },
+        ...all,
+      ),
+      true,
+      `a button of the kind ${kind} is taken`,
+    );
+  // SMALL-GAPS-275: what is still to bill of many records, on one list.
   assert.equal(
     waits(
       {
@@ -148,16 +164,44 @@ test('prices that differ wait for a name of their own in a price rule set, and w
         patches: [
           {
             kind: 'declareDocumentGeneration',
-            target: { kind: 'correctedTime' },
+            target: { kind: 'ready', button: 'b', states: ['s'] },
           },
         ],
       },
       ...all,
     ),
     true,
-    'a credit for corrected time is taken',
+    'the list of what is ready to bill is taken',
   );
-  for (const choice of ['corrections', 'dates'])
+  // BATCH-276: a credit that lowers the account each of its lines was billed
+  // to; line by line on one account it goes on as before.
+  for (const [eachAccount, held] of [
+    [{ eachAccount: true }, true],
+    [{}, false],
+  ] as const)
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'declareOpenItem',
+              creditsLines: { invoice: 'i', line: 'l', ...eachAccount },
+            },
+          ],
+        },
+        ...all,
+      ),
+      held,
+      'a credit on the accounts of its lines',
+    );
+  for (const choice of [
+    'corrections',
+    'dates',
+    'asks',
+    'placeChanges',
+    'losses',
+  ])
     assert.equal(
       waits(
         {
@@ -229,20 +273,9 @@ test('the walk reads a second object that looks like the first and differs furth
 });
 
 test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
-  // The function as the last migration that states it leaves it.
-  const sql = globSync('db/migrations/*.sql')
-    .sort()
-    .map((file) => readFileSync(file, 'utf8'))
-    .findLast((text) =>
-      text.includes('FUNCTION north_star_internal.staff_member_closed_part('),
-    )!;
+  const sql = lastFunctionText('north_star_internal.staff_member_closed_part');
   const listed = [
-    ...sql
-      .slice(
-        sql.indexOf('FUNCTION north_star_internal.staff_member_closed_part('),
-      )
-      .split(') closed(kind,part)')[0]!
-      .matchAll(/\('(\w+)','([^']+)'\)/gu),
+    ...sql.split(') closed(kind,part)')[0]!.matchAll(/\('(\w+)','([^']+)'\)/gu),
   ].map(([, kind, path]) => `${kind!} ${path!}`);
   const expected = CUSTOMIZATION_PATCH_KINDS.flatMap((kind) =>
     partsClosed(kind).map((part) => {

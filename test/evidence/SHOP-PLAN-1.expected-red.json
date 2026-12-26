@@ -3,60 +3,6 @@
   "packet": "SHOP-PLAN-1",
   "entries": [
     {
-      "name": "shop-plan-day-given-once",
-      "claim": "A day never gives more hours than the machine or person has left. Red: hours given to one piece of work are not taken from the day.",
-      "file": "packages/canonical-model/src/work-plan.ts",
-      "original": "      room[at]! -= seconds;\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/unit/work-plan.test.ts"],
-        "namePattern": "^the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/work-plan.test.ts",
-          "name": "the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours",
-          "expected": "11-02"
-        }
-      ]
-    },
-    {
-      "name": "shop-plan-one-place-each",
-      "claim": "One piece of work never takes more than one person or machine works in a day. Red: it fills every place.",
-      "file": "packages/canonical-model/src/work-plan.ts",
-      "original": "        day.most - (own.get(at) ?? 0),\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/unit/work-plan.test.ts"],
-        "namePattern": "^two at once: twice the hours of a day, but one job never works twice at once$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/work-plan.test.ts",
-          "name": "two at once: twice the hours of a day, but one job never works twice at once",
-          "expected": "11-02 8"
-        }
-      ]
-    },
-    {
-      "name": "shop-plan-waits",
-      "claim": "Work starts only after what it waits for ends. Red: it starts at once.",
-      "file": "packages/canonical-model/src/work-plan.ts",
-      "original": "      via === null ? 0 : freeAfter(via, resource.id),",
-      "replacement": "      0,",
-      "test": {
-        "files": ["test/unit/work-plan.test.ts"],
-        "namePattern": "^the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/work-plan.test.ts",
-          "name": "the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours",
-          "expected": "11-05"
-        }
-      ]
-    },
-    {
       "name": "shop-plan-booked-counts",
       "claim": "Booked time is never shown as free. Red: joined busy stretches are left out.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",

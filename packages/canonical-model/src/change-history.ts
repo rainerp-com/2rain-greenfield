@@ -265,7 +265,23 @@ export interface RecordChange {
         readonly headerValues?: Readonly<Record<string, unknown>>;
       }
     | { readonly kind: 'created' | 'archived' | 'restored' }
-    | { readonly kind: 'action'; readonly label: string };
+    | { readonly kind: 'action'; readonly label: string }
+    | {
+        /** LOST-UNIT-2: one press of a list: what it was told, as it stood
+         * then, and what it made or moved beside the record. */
+        readonly kind: 'press';
+        readonly label: string;
+        readonly told: readonly {
+          readonly fieldId: string;
+          readonly label: string;
+          readonly value: ChangedValue;
+        }[];
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly made: readonly {
+          readonly entityId: string;
+          readonly name: string;
+        }[];
+      };
 }
 export type ChangeAuthor =
   | {

@@ -47,8 +47,28 @@ export type TimeComponent = Extract<
   { kind: 'time' }
 >;
 
+/** RHYTHM-CUSTOMER-1: the plan as it is declared, whatever answer of a record or
+ * a customer was put on it (`withRhythm`). */
+export function declaredPlan<P extends AuthoredBillingPlan>(plan: P): P {
+  const { company, ...rhythm } = plan.bindings?.rhythm ?? {};
+  if (!plan.bindings || !company) return plan;
+  return {
+    ...plan,
+    schedule: company.schedule,
+    components: plan.components.map((c) => {
+      if (c.kind !== 'time') return c;
+      const own = { ...c };
+      delete own.timing;
+      const timing = company.timing[c.id];
+      return timing ? { ...own, timing } : own;
+    }),
+    bindings: { ...plan.bindings, rhythm },
+  };
+}
+
 /** Pricing and term pins share a table across changes to supplied classifications. */
-export function billingPricingPlan(plan: BillingPlan): BillingPlan {
+export function billingPricingPlan(billed: BillingPlan): BillingPlan {
+  const plan = declaredPlan(billed);
   const { lines, prepared } = plan.bindings?.drafts ?? {};
   if (!plan.bindings?.drafts || (!lines && !prepared)) return plan;
   const drafts = { ...plan.bindings.drafts };

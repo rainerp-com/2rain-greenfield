@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "APP-SIZE-1",
+  "entries": [
+    {
+      "name": "shared-release-is-one-whole-load",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "claim": "Requests share the text of one whole load of a release, never one part of it by its digest: what is kept under one part is worked out from the others, so a go-live that only adds “price minus cost” would go on showing the cost to a person who may not see it.",
+      "original": "    payload: shared\n      ? projection.payload\n",
+      "replacement": "    payload: shared\n      ? (((globalThis as Record<string, unknown>)[\n          expectedFamily + projection.semanticDigest\n        ] ??= projection.payload) as typeof projection.payload)\n",
+      "test": {
+        "files": ["test/unit/app-size-once.test.ts"],
+        "namePattern": "a go-live that only adds"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-size-once.test.ts",
+          "name": "a go-live that only adds “price minus cost” withholds it at once",
+          "expected": "a figure worked out from the cost is shown after the go-live"
+        }
+      ]
+    },
+    {
+      "name": "every-kept-release-is-proved",
+      "file": "packages/customization/src/sandbox-step-cache.ts",
+      "claim": "A Save builds on the recorded releases only after each of them is proved against its record, also one kept from before: were a kept one taken as it is, a release nobody approved, with other rights in it, could stand under the next change.",
+      "original": "    prove(index, hit.releaseRoot);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-size-replay.test.ts"],
+        "namePattern": "a release that is not the recorded one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-size-replay.test.ts",
+          "name": "a release that is not the recorded one is refused, compiled now or kept from before, and nothing is built on it",
+          "expected": "a kept release was not proved"
+        }
+      ]
+    },
+    {
+      "name": "renewal-by-its-own-token",
+      "file": "db/migrations/0337_review_claim_renewal.sql",
+      "claim": "Only the worker that holds a claim renews it: were the token not asked, one that lost its claim would go on, and two would prepare the same review.",
+      "original": "(r.tenant_id,r.environment_id,r.request_id,r.claim_token)=(t,e,requested,token)",
+      "replacement": "(r.tenant_id,r.environment_id,r.request_id)=(t,e,requested)",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "signed-in authors request reviews"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a worker that lost its claim renewed another one’s"
+        }
+      ]
+    },
+    {
+      "name": "renewal-is-the-workers-alone",
+      "file": "db/migrations/0337_review_claim_renewal.sql",
+      "claim": "The login that serves the pages cannot renew a claim: with that right it could keep a request from being prepared.",
+      "original": "REVOKE ALL ON FUNCTION platform.staff_renew_review_claim(uuid,uuid,uuid,uuid) FROM PUBLIC;\n",
+      "replacement": "-- nothing is taken from the other logins\n",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "signed-in authors request reviews"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a pilot login holds a review authority it must not"
+        }
+      ]
+    }
+  ]
+}

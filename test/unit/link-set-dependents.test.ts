@@ -292,6 +292,9 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'openItems[].counterpartyRelationId',
     'openItemPostings[].receiptComparison.orderAccountRelationId',
     'openItemPostings[].counterRole.recognition.creditsRelationId',
+    // SHOP-RESULT-1A: what an issued line or paper is booked for.
+    'openItemPostings[].counterRole.dimensionLinks[].lineRelationId',
+    'openItemPostings[].counterRole.dimensionLinks[].headerRelationId',
     'openItems[].lines.relationId',
     'openItems[].credits.invoiceRelationId',
     'openItems[].credits.lineRelationId',

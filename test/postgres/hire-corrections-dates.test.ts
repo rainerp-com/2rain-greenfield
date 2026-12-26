@@ -1,4 +1,4 @@
-// postgres-suite: postgres-371 (estimate 209 s)
+// postgres-suite: postgres-488 (estimate 209 s)
 /**
  * HIRE-CORRECT-1, review round 3: "Change dates" under a rule that bills the
  * agreed time ahead. Worked out by hand at 100.00 a day and a waiver of 12 %:
@@ -93,12 +93,20 @@ test(
         await nothing();
 
         const shorter = await changeDates(on, '2026-05-06T10:00');
-        const tooMuch =
-          'That is CAD 112.00 too much: give a credit for CAD 112.00 on HI-';
-        says(shorter.shown, tooMuch);
+        says(
+          shorter.shown,
+          'That is CAD 112.00 too much: give a credit for CAD 112.00 on HI-',
+        );
         await shorter.press();
-        says((await on.prepare()).shown, tooMuch);
-        says(words(await on.get()), tooMuch);
+        // Generate and the record name the invoice and the days of each part too.
+        for (const page of [(await on.prepare()).shown, words(await on.get())])
+          says(
+            page,
+            'That is CAD 112.00 too much: HI-',
+            ', 4 to 7 May 2026, 100.00 too much',
+            ', 4 to 7 May 2026, 12.00 too much',
+            ' For it, give a credit for CAD 112.00 on HI-',
+          );
         for (const [of, amount] of [
           ['30000', '100'],
           ['3600', '12'],

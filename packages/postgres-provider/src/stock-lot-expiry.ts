@@ -104,8 +104,19 @@ export function expiredLotRefusal(
   error: unknown,
 ): InventoryPostingError | null {
   const { code, message, detail } = (error ?? {}) as Record<string, unknown>;
-  if (code !== 'P0001' || message !== 'stockLot.expired') return null;
+  if (
+    code !== 'P0001' ||
+    (message !== 'stockLot.expired' && message !== 'stockLot.refused')
+  )
+    return null;
   const details = JSON.parse(String(detail)) as Record<string, string>;
+  // LOT-EXPIRY-1: the company chose that no yes opens it.
+  if (message === 'stockLot.refused')
+    return new InventoryPostingError(
+      'INVENTORY_LOT_EXPIRED',
+      `Lot ${details.lot!} expired on ${details.expiresOn!}, and this company does not let an expired lot go out, so nothing was taken. Take another lot. If the day itself is wrong, correct it on the page of the item, under "Expiry dates of its lots".`,
+      details,
+    );
   return new InventoryPostingError(
     'INVENTORY_LOT_EXPIRED',
     `Lot ${details.lot!} expired on ${details.expiresOn!}, so nothing was taken. Take another lot. Or, to take ${details.quantity!} of it all the same, open the item, then "Expiry dates of its lots", and give your yes and the reason under "Take an expired lot". Then confirm this again.`,

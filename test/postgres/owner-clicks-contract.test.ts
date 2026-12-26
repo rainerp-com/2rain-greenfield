@@ -1,4 +1,4 @@
-// postgres-suite: postgres-184 (estimate 386 s)
+// postgres-suite: postgres-264 (estimate 386 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -39,8 +39,10 @@ test(
       {
         designs: [VISIT_SIGNED_DESIGN],
         signing: true,
-        // Contract unsigned; the late edit.
-        refused: { owner: 1, tab: 1 },
+        // Contract unsigned.
+        refused: { owner: 1 },
+        // The late edit.
+        overtaken: { tab: 1 },
       },
       async ({ f, o, page, mark, tab }) => {
         assert.ok(f.signing);
@@ -59,7 +61,7 @@ test(
         await other.press('Save');
         assert.match(
           await other.text(),
-          /Operation refused/u,
+          /^Update: not done You did “Approve” on this record .* Your own press did nothing\. /u,
           'the approved amounts were edited',
         );
         await withheld('Approved', [...BOOKING, 'Close', 'Edit']);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 356,
+  "expectedTableCount": 362,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -1555,6 +1555,12 @@
     },
     {
       "schema": "platform",
+      "table": "stock_lot_rules",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_expired_yes",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1586,6 +1592,18 @@
     {
       "schema": "platform",
       "table": "stock_cost_shares",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_cost_taken",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "line_cost_places",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1864,6 +1882,24 @@
     {
       "schema": "platform",
       "table": "open_item_carry_ins",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "open_item_voids",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "open_item_void_undos",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "open_item_freed_lines",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

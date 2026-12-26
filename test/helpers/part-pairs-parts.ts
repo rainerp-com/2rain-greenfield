@@ -1546,6 +1546,19 @@ part(
   'declareJournalTax',
   { kind: 'declareJournalTax', entity: entity('bookkeeping_draft') },
 );
+// SHOP-RESULT-1A: any list of the company can hold what income is kept apart by.
+part(
+  'books.resultMark',
+  'Income and costs are kept apart by a list',
+  'declareResultMark',
+  {
+    kind: 'declareResultMark',
+    entity: entity(JOB),
+    name: 'Team',
+    sources: [relation(`${BILL}_lines_job`), entity('bookkeeping_draft')],
+  },
+  { needs: ['posting'] },
+);
 const orderPosts = {
   kind: 'addPostingRule',
   schemaVersion: v,
@@ -1588,6 +1601,13 @@ part(
     entity: entity(BILL),
     dueDateField: 'new',
   },
+  { needs: ['posting'] },
+);
+part(
+  'owed.days',
+  'Bills are due after the days agreed',
+  'declareDueTerms',
+  { kind: 'declareDueTerms', entity: entity(BILL), companyDays: '30' },
   { needs: ['posting'] },
 );
 const settles = (label: string, more: Row) => (authored: Row) => {
@@ -1643,6 +1663,17 @@ part(
     return drafted.change;
   },
   { needs: ['payment'] },
+);
+part(
+  'owed.heldPrice',
+  'Money held for an order is a part of its price',
+  'declareHeldMoney',
+  {
+    kind: 'declareHeldMoney',
+    entity: entity('custom_deposits_held'),
+    partOfPrice: true,
+  },
+  { needs: ['owed.held'] },
 );
 
 // ---- Costs ----------------------------------------------------------------------
@@ -2102,6 +2133,20 @@ part(
   'declareDue',
   due({ label: 'Use check', meter: 'Hours', useAmount: '250' }),
   { needs: ['reading'] },
+);
+
+// ---- A record that follows ------------------------------------------------
+part(
+  'step.follows',
+  'An agreed order has one job that follows it',
+  'declareFollower',
+  {
+    kind: 'declareFollower',
+    entity: entity(ORDER),
+    madeBy: `northstar.app:operation.${ORDER}_${JOB.replace('custom_', '')}_generate`,
+    stages: [state(`${ORDER}_agreed`)],
+  },
+  { needs: ['raise.once', 'stages'] },
 );
 
 // ---- Numbers ------------------------------------------------------------------------------

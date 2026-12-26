@@ -175,6 +175,10 @@ import {
   SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
 import {
+  LINKED_PAPER_SURFACE_READER,
+  printsLinkedRecords,
+} from '../../canonical-model/src/linked-paper.js';
+import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
 } from '../../canonical-model/src/schemas.js';
@@ -201,6 +205,7 @@ import {
   type MintedUuid,
   type ReleaseActivationInvalidationEvent,
 } from '@north-star/platform-runtime';
+import { admitImmutableProjections } from '../../runtime/src/request-runtime-view.js';
 import {
   assertTrustedRequestContext,
   type TrustedRequestContext,
@@ -753,6 +758,7 @@ async function loadAuthoritativeSnapshot(
     context.environmentId,
   ]);
   const definition = definitionFromSnapshotRows(context, result.rows);
+  admitImmutableProjections(definition.projections);
   const former = await formerStartsOf(client, context, definition);
   return former.length
     ? Object.freeze({ ...definition, formerStarts: former })
@@ -1177,6 +1183,10 @@ function definitionFromSnapshotRows(
       (parsed.data.customerLinks?.some(staysOpenForDays) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           CUSTOMER_LINK_DAYS_SURFACE_READER) ||
+      // PAPERS-LINKED-1: so do linked tables and worked-out figures.
+      (parsed.data.templates?.revisions.some(printsLinkedRecords) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          LINKED_PAPER_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',

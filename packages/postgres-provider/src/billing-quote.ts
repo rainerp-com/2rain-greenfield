@@ -1,3 +1,4 @@
+import { bookingLosses } from './booking-losses.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool } from 'pg';
 import {
@@ -69,7 +70,11 @@ import {
   canonicalize,
   canonicalizeAndHash,
 } from '../../canonical-model/src/canonicalize.js';
-import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
+import {
+  billingPricingPlan,
+  declaredPlan,
+} from '../../canonical-model/src/billing-normalization.js';
+import { settledPlan } from '../../canonical-model/src/settled-plan.js';
 import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
@@ -91,6 +96,9 @@ import {
   withTrustedRequestRead,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
+import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
+import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
+import { letGoLines, type LetGoLines } from './let-go.js';
 
 /** B7: the agreed band's commercial quantity is the record's own quantity
  * field (seats, desks, units) when the plan binds one, else 1. A missing or
@@ -136,11 +144,25 @@ export function billingRoleBindingsIn(payload: unknown) {
 export function billingPlansIn(payload: unknown) {
   if (!payload || typeof payload !== 'object' || !('billingPlans' in payload))
     return [];
-  return BillingPlansSchema.parse(payload.billingPlans);
+  if (!Object.isFrozen(payload))
+    return BillingPlansSchema.parse(payload.billingPlans);
+  // CHARGE-FAST-1: a request view's payload is frozen through and through, so
+  // its plans are read once, not once for each record of a page.
+  const known = plansOfPayload.get(payload);
+  if (known) return known;
+  const plans = BillingPlansSchema.parse(payload.billingPlans);
+  plans.forEach(settledPlan);
+  plansOfPayload.set(payload, plans);
+  return plans;
 }
+const plansOfPayload = new WeakMap<
+  object,
+  ReturnType<typeof BillingPlansSchema.parse>
+>();
 /** A plan's compiled digest (s3b: a charge set records it). */
 export function billingPlanDigest(plan: BillingPlansItem) {
-  const compiled = compileRatePlan(plan).plan;
+  // RHYTHM-CUSTOMER-1: whatever answer was put on it, it is one plan.
+  const compiled = declaredPlan(compileRatePlan(plan).plan);
   if (!compiled.bindings?.drafts?.prepared)
     return canonicalizeAndHash(compiled).contentHash;
   // REPEAT-BILL-1: the same plan, whoever presses Generate charges.
@@ -241,12 +263,16 @@ type ReadModelResult = ReadModelRequest['result'];
 export type BillingServiceReview =
   | {
       readonly kind: 'review';
+      /** RHYTHM-CUSTOMER-1: as this record is billed under it. */
       readonly plan: BillingPlansItem;
+      /** Who said how often, when it is not the company. */
+      readonly rhythm?: RhythmSaid;
       readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
       readonly notCharged: ReviewSide['notCharged'];
+      readonly minimumDropped: ReviewSide['minimumDropped'];
       readonly owed: OwedThrough | undefined;
       readonly soFar: ReviewSide['soFar'];
       readonly owedUnpaused: OwedThrough | undefined;
@@ -358,6 +384,9 @@ export async function billingPlannedPrice(
   readonly parts: Readonly<Record<string, string>>;
   /** Its lines that stand on issued invoices. */
   readonly issued: readonly PlannedLine[];
+  /** MONEY-ASKS-1: what each line that was let go counts as billed; null
+   * where what its days cost now cannot be told. */
+  readonly waived: ReadonlyMap<string, bigint | null>;
 }> {
   const answer: PlannedAnswer = { issued: [] };
   await reviewService(pool, request, undefined, undefined, {
@@ -371,6 +400,7 @@ export async function billingPlannedPrice(
     currency: answer.currency,
     parts: answer.parts ?? {},
     issued: answer.issued,
+    waived: answer.waived ?? new Map(),
   };
 }
 type PlannedLine = BillingCoverage['lines'][number] & {
@@ -381,6 +411,7 @@ interface PlannedAnswer {
   parts?: Readonly<Record<string, string>>;
   currency?: string;
   issued: readonly PlannedLine[];
+  waived?: ReadonlyMap<string, bigint | null> | undefined;
 }
 
 async function reviewService(
@@ -393,6 +424,8 @@ async function reviewService(
   planned?: PlannedDates & {
     readonly answer: PlannedAnswer;
   },
+  /** MONEY-ASKS-1: only what the lines that were let go count as billed. */
+  waived?: WaivedAsk,
 ): Promise<BillingServiceReview> {
   {
     if (result.outcome !== 'exact' || !result.records.length)
@@ -486,6 +519,14 @@ async function reviewService(
       if (!value) throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
       return value;
     };
+    const lossesOf = (of: typeof base, scoped: string) =>
+      rowRead(`losses:${of.recordId}:${scoped}`, () =>
+        bookingLosses(view, gateway, {
+          entityId: of.entityId,
+          recordId: of.recordId,
+          company: scoped,
+        }),
+      );
     /** The record's own date, or the one that is asked about instead. */
     const dated = (name: 'start' | 'end') => {
       const source = roles[name];
@@ -494,7 +535,29 @@ async function reviewService(
     const customerId = role('customer').value,
       currency = role('currency').value,
       anchor = dated('start'),
-      end = dated('end');
+      byDates = !b.arrearsSource || b.arrearsSource.kind === 'agreedInterval',
+      // LOST-UNIT-1B: a rule by the record's own dates stops where the last of
+      // what it booked was lost.
+      lostAt = byDates ? endOfLosses(await lossesOf(base, company)) : undefined,
+      agreedEnd = dated('end'),
+      // What was over by agreement before the loss is owed as agreed.
+      cutShort =
+        lostAt !== undefined &&
+        !(
+          typeof agreedEnd === 'string' &&
+          Date.parse(agreedEnd) <= Date.parse(lostAt)
+        ),
+      end = cutShort ? lostAt : agreedEnd;
+    if (
+      lostAt !== undefined &&
+      typeof anchor === 'string' &&
+      Date.parse(lostAt) <= Date.parse(anchor)
+    )
+      throw new BillingReviewRefusal(
+        'billing.startNotAgreed',
+        'The booked one was lost before the agreed start',
+        'What it has booked was lost before the start of this record, and this price counts from that start, so there is no time to bill by it. Move the start to when it really went out, then try again.',
+      );
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -542,11 +605,20 @@ async function reviewService(
         'Billing source identity, currency or interval disagrees',
       );
     if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
-    const { plan } = compileRatePlan(p);
+    const declared = compileRatePlan(p).plan;
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
     // (the plan and grant check is the page's, each row's own part is its
     // customer's); a single quote and Generate read alone, as before.
-    const pricing = canonicalize(billingPricingPlan(plan));
+    const pricing = canonicalize(billingPricingPlan(declared));
+    // RHYTHM-CUSTOMER-1: from here on the plan is the one this record is billed
+    // by: its own answer, or its customer's, on how often and whether ahead.
+    const { plan, said: rhythm } = await planByRhythm(
+      pool,
+      view,
+      declared,
+      pricing,
+      { company, recordId: base.recordId, customerId },
+    );
     const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
     // PRICE-KIND-1: such a plan's prices are the record's own, too.
     const asked: PricedRead = {
@@ -655,6 +727,7 @@ async function reviewService(
         anchor,
         periodStart: prior?.periodStart ?? anchor,
         serviceEnd: end,
+        ...(cutShort && { noMinimum: true as const }),
         asOf: snapshot.as_of.toISOString(),
         basis: 'agreed',
         bands: [
@@ -699,6 +772,28 @@ async function reviewService(
         ...stored,
         lines: stored.lines.filter((l) => !ofEarlierBooking(l, planned.since)),
       };
+      const issued = billed.lines.filter(
+        (line) => line.issued && !line.released,
+      );
+      const letGo: LetGoLines = issued.length
+        ? await withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              letGoLines(
+                client,
+                issued.map((line) => line.lineId),
+              ),
+          )
+        : new Map();
+      const ask: WaivedAsk | undefined = letGo.size
+        ? {
+            lines: issued.map((line) => ({
+              ...line,
+              waived: letGo.has(line.lineId),
+            })),
+          }
+        : undefined;
       const { cents, parts } = await plannedPrice(
         { view, gateway },
         plan,
@@ -735,10 +830,10 @@ async function reviewService(
           : planned,
         pricesOfBilled(billed, customerId),
         startOfIssued(billed.lines),
+        ask,
       );
-      planned.answer.issued = billed.lines.filter(
-        (line) => line.issued && !line.released,
-      );
+      planned.answer.issued = issued;
+      planned.answer.waived = ask?.counted;
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;
       planned.answer.parts = parts;
@@ -771,6 +866,7 @@ async function reviewService(
         ...(billedFrom && { billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
         ...(comesTo.getStore() && { soFar: 'asked' as const }),
+        ...(waived && { waived }),
       });
       let side = sideOf(prior?.billedFrom);
       const reviewed = () =>
@@ -825,12 +921,14 @@ async function reviewService(
       });
       return {
         kind: 'review' as const,
-        plan: p,
+        plan: b.rhythm ? plan : p,
+        ...(rhythm && { rhythm }),
         review,
         evidence,
         use: side.use,
         period: side.period,
         notCharged: side.notCharged,
+        minimumDropped: side.minimumDropped,
         owed: side.owed,
         soFar: side.soFar,
         owedUnpaused: side.owedUnpaused,
@@ -1016,12 +1114,16 @@ export interface ReviewSide {
   /** PAUSE-RENT-1: the time of that use that is not charged, for the words
    * only; absent when there is none. */
   notCharged?: PausesOfUse;
+  /** LOST-UNIT-1B: it was lost before a minimum of the rule was reached. */
+  minimumDropped?: true | undefined;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
   /** `askingWhatItComesTo`: asked for, then the answer. */
   soFar?: 'asked' | TimeSoFar | null | undefined;
   /** PAUSE-RENT-1: the same with its pauses counted as use. */
   owedUnpaused?: OwedThrough | undefined;
+  /** MONEY-ASKS-1: asked for instead of a review, then the answer. */
+  waived?: WaivedAsk | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -1225,6 +1327,43 @@ function startOfIssued(
     : undefined;
 }
 
+/** LOST-UNIT-1B: when a record of which something is lost had the last of what
+ * it booked; undefined without a loss, or while something of it goes on. */
+function endOfLosses(
+  losses: Awaited<ReturnType<typeof bookingLosses>>,
+): string | undefined {
+  if (losses.some(({ othersUntil }) => othersUntil === 'infinity')) return;
+  const ends = losses.flatMap(({ until, othersUntil }) =>
+    [until, ...(othersUntil ? [othersUntil] : [])].map((at) => Date.parse(at)),
+  );
+  return ends.length ? new Date(Math.max(...ends)).toISOString() : undefined;
+}
+
+/** LOST-UNIT-1B: a use that ended because the booked one was lost ends its
+ * charges with it, whatever the rule bills of an early return. */
+async function endedByLoss(
+  { view, gateway }: Parameters<typeof readServiceUse>[0],
+  row: SemanticRecordDto,
+  company: string,
+  source: BillingEvidenceQuery,
+  evidence: BillingQuoteEvidence,
+): Promise<BillingEvidenceQuery> {
+  const losses = await rowRead(`losses:${row.recordId}:${company}`, () =>
+    bookingLosses(view, gateway, {
+      entityId: row.entityId,
+      recordId: row.recordId,
+      company,
+    }),
+  );
+  if (!losses.some(({ slotId }) => slotId === source.subjectId)) return source;
+  // No minimum binds either (the owner's rule: rent up to that day).
+  evidence.noMinimum = true;
+  return {
+    ...source,
+    earlyReturn: { ...source.earlyReturn, bill: 'actualEnd' },
+  };
+}
+
 /** The use one rule bills by, under the caller's own read of it. */
 async function readServiceUse(
   {
@@ -1297,6 +1436,7 @@ async function plannedPrice(
   { booked, use: planned }: Pick<PlannedDates, 'booked' | 'use'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
+  waived: WaivedAsk | undefined,
 ): Promise<{
   readonly cents: string;
   readonly parts: Readonly<Record<string, string>>;
@@ -1324,6 +1464,13 @@ async function plannedPrice(
       { companyId: evidence.companyId, asOf: first.asOf },
       row,
       source,
+    );
+    source = await endedByLoss(
+      reads,
+      row,
+      evidence.companyId,
+      source,
+      evidence,
     );
     const [begun] = engagementsWithUse(snapshot, source.subjectId);
     const ends = (leg: {
@@ -1421,6 +1568,7 @@ async function plannedPrice(
   } = { until };
   reviewArrearsCharges(plan, evidence, use, {
     whole,
+    ...(waived && { waived }),
     ...(billed?.billedFrom && { billedFrom: billed.billedFrom }),
   });
   if (whole.cents === undefined) throw new Error('Unbound billing quote');
@@ -1452,24 +1600,27 @@ async function readServiceUseArrearsCycle(
     row,
     source,
   );
-  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
-  const review = reviewArrearsCharges(
-    plan,
+  source = await endedByLoss(
+    { view, gateway },
+    row,
+    evidence.companyId,
+    source,
     evidence,
-    {
-      snapshot,
-      subjectId: source.subjectId,
-      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
-      ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
-      ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
-      owner: {
-        entityId: owner.entityId,
-        recordId: owner.recordId,
-        companyId: evidence.companyId,
-      },
-    },
-    side,
   );
+  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
+  const use = {
+    snapshot,
+    subjectId: source.subjectId,
+    ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+    ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
+    ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
+    owner: {
+      entityId: owner.entityId,
+      recordId: owner.recordId,
+      companyId: evidence.companyId,
+    },
+  };
+  const review = reviewArrearsCharges(plan, evidence, use, side);
   // Read after the review accepted the use, so it holds one engagement.
   const engaged = snapshot.engagements.filter(
     (e) => e.subjectId === source.subjectId && e.legs.length,

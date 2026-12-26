@@ -1,4 +1,4 @@
-// postgres-suite: postgres-194 (estimate 381 s)
+// postgres-suite: postgres-154 (estimate 475 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -175,6 +175,73 @@ test('signed-in authors request reviews on the runtime login and only the staff 
       // Ruling 7: the sole author learns that nobody else can review yet.
       assert.equal(waiting?.reviewerAvailable, false);
       assert.deepEqual(await preparations(first.patchId), []);
+      // APP-SIZE-1: a claim is renewed by its own token alone, by the worker's
+      // login alone, and never past the 15 minutes of its request.
+      const claimed = async () =>
+        (
+          await pool.query<{ claim_token: string }>(
+            'SELECT claim_token FROM platform.staff_claim_review_requests($1,$2,1)',
+            [tenantId, environmentId],
+          )
+        ).rows[0]!.claim_token;
+      const renewed = async (token: string) =>
+        (
+          await pool.query<{ renewed: boolean }>(
+            'SELECT platform.staff_renew_review_claim($1,$2,$3,$4) AS renewed',
+            [tenantId, environmentId, asked.requestId, token],
+          )
+        ).rows[0]!.renewed;
+      const minutesAgo = (column: 'claimed_at' | 'requested_at', n: number) =>
+        pool.query(
+          `UPDATE platform.staff_customize_review_requests
+              SET ${column}=clock_timestamp()-make_interval(mins=>$2) WHERE request_id=$1`,
+          [asked.requestId, n],
+        );
+      const lapsed = await claimed();
+      await minutesAgo('claimed_at', 4);
+      assert.equal(await renewed(lapsed), true);
+      // Renewed just now, so nobody else is given it; six minutes on, somebody is.
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT FROM platform.staff_claim_review_requests($1,$2,1)',
+            [tenantId, environmentId],
+          )
+        ).rowCount,
+        0,
+        'a renewed claim was given to another worker',
+      );
+      await minutesAgo('claimed_at', 6);
+      const taken = await claimed();
+      await minutesAgo('claimed_at', 3);
+      const hold = () =>
+        pool.query(
+          'SELECT * FROM platform.staff_customize_review_requests WHERE request_id=$1',
+          [asked.requestId],
+        );
+      const before = (await hold()).rows;
+      assert.equal(
+        await renewed(lapsed),
+        false,
+        'a worker that lost its claim renewed another one’s',
+      );
+      assert.deepEqual((await hold()).rows, before);
+      assert.equal(await renewed(taken), true);
+      const { rows: age } = await pool.query<{ requested_at: Date }>(
+        'SELECT requested_at FROM platform.staff_customize_review_requests WHERE request_id=$1',
+        [asked.requestId],
+      );
+      await minutesAgo('requested_at', 16);
+      assert.equal(
+        await renewed(taken),
+        false,
+        'a renewal kept a request beyond its 15 minutes',
+      );
+      await pool.query(
+        `UPDATE platform.staff_customize_review_requests
+            SET requested_at=$2,status='REQUESTED',claim_token=NULL,attempts=0 WHERE request_id=$1`,
+        [asked.requestId, age[0]!.requested_at],
+      );
       const prepared = await pass();
       assert.deepEqual(
         prepared.map((outcome) => outcome.status),
@@ -304,6 +371,8 @@ test('signed-in authors request reviews on the runtime login and only the staff 
            has_function_privilege('north_star_runtime','platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS runtime_inserts,
            has_function_privilege('north_star_runtime','platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text,text)','EXECUTE') AS runtime_marks,
            has_function_privilege('north_star_runtime','platform.staff_claim_review_requests(uuid,uuid,integer)','EXECUTE') AS runtime_claims,
+           has_function_privilege('north_star_runtime','platform.staff_renew_review_claim(uuid,uuid,uuid,uuid)','EXECUTE') AS runtime_renews,
+           has_function_privilege('north_star_activation_verifier','platform.staff_renew_review_claim(uuid,uuid,uuid,uuid)','EXECUTE') AS verifier_renews,
            has_function_privilege('north_star_activation_verifier','platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS verifier_inserts,
            has_function_privilege('north_star_runtime','platform.staff_request_customize_review(uuid,uuid,bytea,uuid,uuid,uuid,bigint)','EXECUTE') AS runtime_requests,
            has_function_privilege('north_star_identity','platform.staff_request_customize_review(uuid,uuid,bytea,uuid,uuid,uuid,bigint)','EXECUTE') AS identity_requests,
@@ -318,6 +387,8 @@ test('signed-in authors request reviews on the runtime login and only the staff 
           runtime_inserts: false,
           runtime_marks: false,
           runtime_claims: false,
+          runtime_renews: false,
+          verifier_renews: true,
           verifier_inserts: true,
           runtime_requests: true,
           identity_requests: false,

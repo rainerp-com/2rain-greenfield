@@ -571,11 +571,15 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
+| declareDueTerms | yes (schema) | yes | - |
+| declareFollower | yes (schema) | yes | - |
+| declareResultMark | yes (schema) | yes | - |
 | declareJournalTax | yes (schema) | yes | - |
 | declareBudget | yes (schema) | yes | - |
 | declareOrderedCost | yes (schema) | yes | - |
 | declareFirstPage | yes (schema) | yes | - |
 | declareStepDeadline | yes (schema) | yes | - |
+| declareHeldMoney | yes (schema) | yes | - |
 | declareChangeHistory | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareMonthlyBooks | yes (schema) | yes | - |

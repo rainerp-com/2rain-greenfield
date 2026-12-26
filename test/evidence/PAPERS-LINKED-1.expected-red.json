@@ -1,0 +1,355 @@
+{
+  "version": 1,
+  "packet": "PAPERS-LINKED-1",
+  "entries": [
+    {
+      "name": "papers-linked-left-out-unasked",
+      "claim": "A paper that leaves out what its maker may not see is made only after the person was told what is missing and pressed again for exactly that.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "if (!preview && leftOutDigest !== null && agreedWithout !== leftOutDigest)",
+      "replacement": "if (!preview && leftOutDigest === '' && agreedWithout !== leftOutDigest)",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "lines the maker may not see are left out by name, the sections stay",
+          "expected": "201"
+        },
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "what the maker may not see is named, asked about and never printed as 0",
+          "expected": "201"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-currencies-added",
+      "claim": "An amount in another currency than the paper is never printed or added up as if it were the same money.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "    if (said !== paper)\n",
+      "replacement": "    if (said === '')\n",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "amounts in two currencies are never added up",
+          "expected": "an amount in dollars of another country"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-figure-without-sources",
+      "claim": "A printed figure keeps the records it was added up from, so that a change of one of them, or a right to them taken away, is seen.",
+      "file": "packages/postgres-provider/src/document-template-sources.ts",
+      "original": "  await linked.recordsBehindFigures();\n",
+      "replacement": "  used[0] = { ...used[0]!, worked: template.layout.flatMap((one) => (one.kind === 'worked' ? [one.fieldId] : [])) };\n",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "what the maker may not see is named, asked about and never printed as 0",
+          "expected": "the sections behind a figure"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-old-paper-closed",
+      "claim": "A linked record changed or archived later does not close a paper already made.",
+      "file": "db/migrations/0324_papers_linked.sql",
+      "original": "RETURN NOT verify_revision OR platform.document_path_unchanged(",
+      "replacement": "RETURN platform.document_path_unchanged(",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "a section changed, taken off or added later leaves the made paper as it was",
+          "expected": "404"
+        },
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "what the maker may not see is named, asked about and never printed as 0",
+          "expected": "404"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-stale-signed",
+      "claim": "A customer signs or approves only a paper whose linked records and lines are still as printed.",
+      "file": "db/migrations/0324_papers_linked.sql",
+      "original": "RETURN NOT verify_revision OR platform.document_path_unchanged(",
+      "replacement": "RETURN true OR platform.document_path_unchanged(",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "the section says the record changed"
+        },
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "a printed or counted change before the signature refuses it, and only such a one",
+          "expected": "price"
+        },
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the estimate link answers the same paper",
+          "expected": "a yes to a total that is no longer so"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-move-on-old-paper",
+      "claim": "A move that waits for the signature does not go through once a linked record differs from the signed paper.",
+      "file": "db/migrations/0324_papers_linked.sql",
+      "original": "IF NOT platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) THEN RETURN false; END IF;",
+      "replacement": "IF platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) IS NULL THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "moved on a paper that no longer tells the job"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-figure-undisclosed",
+      "claim": "A worked-out figure reaches a customer only when its own disclosure is permitted, as a printed field does.",
+      "file": "db/migrations/0324_papers_linked.sql",
+      "original": "        OR NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))",
+      "replacement": "        OR figure IS NULL))",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "a figure nobody may disclose reaches the customer"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-closed-for-staff",
+      "claim": "A signed-in owner cannot open papers of linked records before their own review.",
+      "file": "db/migrations/0347_lost_unit.sql",
+      "original": "      ('addDocumentTemplateRevision','$.**.kind ? (@ == \"linkedTable\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addDocumentTemplateRevision"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-opened-unasked",
+      "claim": "A kept paper with a figure or records that a person may not see does not open for them.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "    if (!shown) return;\n",
+      "replacement": "    if (shown !== undefined) return;\n",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "a kept paper opens only for who may see all that is on it",
+          "expected": "a paper that tells a figure"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-hidden-cost-opened",
+      "claim": "A kept paper with a printed field that is withheld from a person, as what an item costs, does not open for them.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "if ([...fieldIds, ...worked].some((fieldId) => hidden.has(fieldId)))",
+      "replacement": "if ([...fieldIds, ...worked].every((fieldId) => hidden.has(fieldId)))",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "a kept paper opens only for who may see all that is on it",
+          "expected": "a paper that tells a figure"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-part-offered",
+      "claim": "A paper with parts left out is not offered to send.",
+      "file": "db/migrations/0324_papers_linked.sql",
+      "original": "      AND NOT v.generated_source ? 'leftOut'\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
+      "replacement": "      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "a paper with parts left out is neither offered, nor sent, nor signed",
+          "expected": "a paper without its price is offered to send"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-cancelled-printed",
+      "claim": "Records in a stage that the owner leaves out are not printed or added up; a paper that holds one all the same is refused by the database.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "    out === null || !out.stateIds.includes(String(row.values[out.fieldId]));",
+      "replacement": "    out === null || out.stateIds.length > 0;",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "a cancelled delivery is left out where the owner says so, and says its stage where not",
+          "expected": "404 !== 201"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-stage-unsaid",
+      "claim": "Where no stage is left out, the stage of each record stands beside it.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "    out === null ? stages : null;",
+      "replacement": "    out === undefined ? stages : null;",
+      "test": {
+        "files": ["test/postgres/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "a cancelled delivery is left out where the owner says so, and says its stage where not",
+          "expected": "Stage"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-remark-stops-signing",
+      "claim": "A change of something that is neither printed nor counted does not stop a signature.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "      [...new Set(ids.flatMap((id) => columnsOf(entity, id)))].sort();",
+      "replacement": "      ids.length ? entity.columns.map(({ canonicalFieldId }) => String(canonicalFieldId)).sort() : [];",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "a printed or counted change before the signature refuses it, and only such a one",
+          "expected": "the contact signed"
+        },
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the estimate link answers the same paper",
+          "expected": "a yes to a loaded delivery"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-draft-currency",
+      "claim": "A paper in another currency than the amounts it would print is refused when it is drafted.",
+      "file": "packages/canonical-model/src/linked-paper.ts",
+      "original": "amount?.kind === 'fixed' && paper !== null && amount.code !== paper",
+      "replacement": "amount?.kind === 'fixed' && paper === 'XXX' && amount.code !== paper",
+      "test": {
+        "files": ["test/unit/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-paper.test.ts",
+          "name": "an amount in another currency than the paper is refused in words, wherever it stands",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-stage-undisclosed",
+      "claim": "The stage printed beside a linked record reaches a customer only when showing it was permitted, as a printed column does.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "    ...seen.columns.map(({ fieldId }) => fieldId),\n    ...(shown ? [shown.fieldId] : []),\n  ];\n  const comparedOf",
+      "replacement": "    ...seen.columns.map(({ fieldId }) => fieldId),\n    ...(shown ? [] : []),\n  ];\n  const comparedOf",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the stage beside a record reaches the customer only when that was agreed",
+          "expected": "a stage nobody may disclose reaches the customer"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-link-hides-stage",
+      "claim": "A customer link whose paper prints the stage of linked records and does not say so is refused.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (printed.length !== selected.length)",
+      "replacement": "    if (printed.length < selected.length)",
+      "test": {
+        "files": ["test/unit/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-paper.test.ts",
+          "name": "a customer link names the stage that a paper prints beside a record",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-bundle-unasked",
+      "claim": "The signed copy of a paper with a figure or records that a person may not see does not open for them.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "return signed ? this.paperShows(c, record, signed.o.versionId) : null;",
+      "replacement": "return signed && signed.o.versionId === '' ? this.paperShows(c, record, signed.o.versionId) : null;",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "the signed copy tells a figure"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-uncounted-stops-signing",
+      "claim": "A new record in a stage that the total never counts does not stop a signature.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "one.path.map((_, hop) => (hop === 0 ? out : null))",
+      "replacement": "one.path.map(() => null)",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the estimate link answers the same paper",
+          "expected": "a yes to a loaded delivery"
+        }
+      ]
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import {
 } from '../../../packages/canonical-model/src/role-reads.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
@@ -28,6 +29,7 @@ import {
 } from './time-correction.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
+import { lineMoveHref, lineMoveLabel } from './line-cost-move.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -147,6 +149,11 @@ import {
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
+  FOLLOWS_AGAIN,
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+} from '../../../packages/runtime/src/record-follows.js';
+import {
   closeStoppedWords,
   reversalStopsClose,
   type JournalReversalsGateway,
@@ -216,9 +223,17 @@ import {
 } from './booking-task.js';
 import {
   ownerExchangeNotes,
+  ownerLossNotes,
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
+import {
+  exchangeAsksWords,
+  exchangeReasonNotes,
+  unsignedSentence,
+  type ExchangeReasonNote,
+} from './exchange-asks.js';
+import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import {
   END_PAUSE,
   END_PAUSE_CHOICES,
@@ -269,13 +284,17 @@ import {
   type TracedRecord,
 } from './stock-number-page.js';
 import {
+  arrivalDayName,
+  type ArrivingLotView,
   bookedWords,
+  type DailyStockGateway,
   LOT_EXPIRY_PARAMETER,
   lotExpiryHref,
   PICK_LIST_PARAMETER,
   type LotExpiryShown,
   type PickListShown,
   type PickRecordView,
+  typedLotDays,
 } from './daily-stock.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
@@ -302,6 +321,7 @@ import {
   hours,
   clockOverSentence,
   clockStageSentence,
+  clockWorkAsk,
   timeClockSentence,
   wallDay,
   wallTime,
@@ -459,9 +479,17 @@ export interface CompositionData {
   stockBooked?: readonly string[];
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
+  /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
+  clockAsk?: {
+    readonly sentence: string;
+    readonly work: readonly LineLink[];
+    readonly more: boolean;
+  };
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
+  /** EXCHANGE-ASKS-1: why each was exchanged. */
+  exchangeReasons?: readonly ExchangeReasonNote[];
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
   /** RETURN-CREDIT-1: what can be credited of what came back, on the record
@@ -1164,6 +1192,88 @@ async function clockStageStop(
   return null;
 }
 
+/** The most open work named beside the clock. */
+const CLOCK_WORK_NAMED = 20;
+/**
+ * OPENED-FILLS-1: the work that belongs to this record and is open, where the
+ * owner says that time then goes on it. Only what this person may read is
+ * named; where that is none, or it cannot be read now, the button stays and
+ * the clock's writer answers.
+ */
+async function clockOpenWork(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<
+  | ({ readonly operationId: string } & NonNullable<
+      CompositionData['clockAsk']
+    >)
+  | null
+> {
+  const clockIn = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (one) =>
+      one.lifecycle === 'active' &&
+      'timeClock' in one &&
+      one.timeClock?.operation === 'clockIn' &&
+      one.timeClock.entityId === record.entityId,
+  );
+  const clock =
+    clockIn && 'timeClock' in clockIn ? clockIn.timeClock : undefined;
+  const rule = clock?.operation === 'clockIn' ? clock.openWork : undefined;
+  if (!rule) return null;
+  const page = lineRecordPage(view, rule.entityId);
+  if (!page) return null;
+  const queryId = `${rule.entityId.replace(':entity.', ':query.')}_list`;
+  const isLine = isRecordLine(view, rule.entityId);
+  try {
+    const found = [];
+    let more = false;
+    for (const value of rule.stateIds) {
+      const result = requireSharedListResult(
+        await query(view, gateways, queryId, scope, {
+          includeArchived: false,
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: CLOCK_WORK_NAMED,
+            search: '',
+            sort: [],
+            relationLabels: [],
+            [isLine ? 'parentScope' : 'referenceScope']: {
+              recordId: record.recordId,
+              relationId: rule.relationId,
+            },
+            fieldFilters: [{ fieldId: rule.stateFieldId, value }],
+          },
+        }),
+      );
+      found.push(...result.records);
+      more ||= result.listCoverage.hasMore;
+    }
+    return found.length
+      ? {
+          operationId: clockIn!.operationId,
+          sentence: clockWorkAsk(
+            entityWords(record.entityId),
+            resourceLabel(view, rule.entityId),
+          ),
+          work: found.slice(0, CLOCK_WORK_NAMED).map((one) => ({
+            href: linePageHref(view, page, one.recordId, scope),
+            name: lineName(view, page, one),
+            move: null,
+          })),
+          more: more || found.length > CLOCK_WORK_NAMED,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * TAKE-OFFER-1: withheld only when the record's stored state is known and is
  * not a declared take step. No steps declared, or a state this page cannot
@@ -1300,6 +1410,20 @@ async function stockStepRefusal(
   return back && lineStockStepRefusal(view, back, 'put back');
 }
 
+/** START-UNDO-1: whether this takes back what a press made: its review says so
+ * beside the reason a person typed, which changes nothing of it. */
+const takesBack = (view: RequestRuntimeView, operationId: string): boolean =>
+  !!(
+    view.projections.surface.payload as {
+      documentGenerations?: readonly {
+        operationId: string;
+        target: { kind: string };
+      }[];
+    }
+  ).documentGenerations?.some(
+    (g) => g.operationId === operationId && g.target.kind === 'takeBack',
+  );
+
 /** The buttons that draft a credit for what came back, by their operation. */
 const returnCreditOperations = (
   view: RequestRuntimeView,
@@ -1433,6 +1557,15 @@ export async function loadSurfaceComposition(
     if (waiting.length) data.clockStop = clockStop.sentence;
     for (const action of waiting) offeredActionIds.delete(action.actionId);
   }
+  const ask = clockStop
+    ? null
+    : await clockOpenWork(view, record, scope, gateways);
+  const asking = composition.actions.filter(
+    (action) =>
+      offeredActionIds.has(action.actionId) &&
+      action.steps[0]?.operation.targetId === ask?.operationId,
+  );
+  for (const action of asking) offeredActionIds.delete(action.actionId);
   if (usesTimeClockValues(composition))
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
@@ -1440,6 +1573,17 @@ export async function loadSurfaceComposition(
           .then((mine) => clocksOfThisSort(view, record.entityId, mine))
           .catch(() => 'failed' as const)
       : 'failed';
+  // Not to a person whose clock runs here: they clock out.
+  if (
+    ask &&
+    asking.length &&
+    !(
+      data.timeClock &&
+      data.timeClock !== 'failed' &&
+      data.timeClock.entries.some((entry) => entry.recordId === record.recordId)
+    )
+  )
+    data.clockAsk = ask;
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries)
     data.timeEntries = {
@@ -1606,6 +1750,11 @@ export async function loadSurfaceComposition(
           isText,
         ).catch(() => [])
       : []),
+    ...(exchanged
+      ? await ownerLossNotes(view, exchanged, scope, invokeRead, isText).catch(
+          () => [],
+        )
+      : []),
     await unitExchangeNote(
       view,
       record.entityId,
@@ -1623,6 +1772,15 @@ export async function loadSurfaceComposition(
     ).catch(() => null),
   ].filter((note) => note !== null);
   if (exchangeNotes.length) data.exchanges = exchangeNotes;
+  if (exchanged?.exchangeReasons?.length)
+    data.exchangeReasons = await exchangeReasonNotes(
+      view,
+      exchanged.exchangeReasons,
+      exchanged.zone,
+      scope,
+      invokeRead,
+      isText,
+    ).catch(() => []);
   try {
     data.fields = await present(
       view,
@@ -3156,6 +3314,8 @@ function lineName(
 interface LineLink {
   readonly href: string;
   readonly name: string | null;
+  /** PARTS-BY-SECTION-1: to another record its parts are for. */
+  readonly move: { readonly href: string; readonly label: string } | null;
 }
 
 /**
@@ -3178,9 +3338,18 @@ function lineLinks(
   const get =
     page && registeredSemanticQueryFromPinnedView(view, page.dataSourceQueryId);
   if (!page || get?.permissionId !== list.permissionId) return null;
+  const entityId = list.sourceEntityId;
+  const label = lineMoveLabel(view, entityId);
   return (line) => ({
     href: linePageHref(view, page, line.recordId, company),
     name: lineName(view, page, line),
+    move:
+      label && !line.archived
+        ? {
+            href: lineMoveHref({ entityId, lineId: line.recordId, to: null }),
+            label,
+          }
+        : null,
   });
 }
 
@@ -3346,8 +3515,11 @@ async function loadLineRecord(
 
 /** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
  * may have an action of that name beside its lines. */
-const lineLink = ({ href, name }: LineLink) =>
-  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>`;
+const lineLink = ({ href, name, move }: LineLink) =>
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>` +
+  (move
+    ? ` <a class="line-open" data-line-move href="${h(move.href)}"${name ? ` aria-label="${h(`${move.label}, line ${name}`)}"` : ''}>${h(move.label)}</a>`
+    : '');
 
 function renderPresentedChild(
   child: CompositionData['children'][number],
@@ -3914,6 +4086,12 @@ export function renderCompositionMenu(
   return `${tasks.map((action) => offered(look, action, actionLink(action, data, view))).join('')}${printLink}`;
 }
 
+/** What a press does to the records that follow, before its yes. */
+const followsHtml = (follows: DatesReview['follows']): string =>
+  follows
+    ? `<section data-follows><p>This also changes records that follow:</p><ul>${follows.sentences.map((line) => `<li>${h(line)}</li>`).join('')}</ul></section>`
+    : '';
+
 /** "Tool was exchanged: Unit 1 from … to …, then Unit 2 since …." */
 function exchangeNoteHtml(note: ExchangeNote): string {
   const uses = note.uses.map((use) => {
@@ -3956,7 +4134,20 @@ export function renderCompositionActions(
         ? [`<p role="status" data-clock-stop>${h(data.clockStop)}</p>`]
         : [],
     )
+    .concat(
+      data.clockAsk
+        ? [
+            `<div role="status" data-clock-ask><p>${h(data.clockAsk.sentence)}</p><ul>${data.clockAsk.work.map(({ href, name }) => `<li><a href="${h(href)}">${h(name ?? 'One without a name')}</a></li>`).join('')}</ul>${data.clockAsk.more ? '<p>There are more than these.</p>' : ''}</div>`,
+          ]
+        : [],
+    )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
+    .concat(
+      (data.exchangeReasons ?? []).map(
+        (one) =>
+          `<p class="composition-booking-notice" data-exchange-reason>${h(`${one.role}, ${one.when}: ${one.to} took the place of ${one.from}. Reason: ${one.reason}`)}</p>`,
+      ),
+    )
     .join('');
   if (presentation) {
     const returnTo = new URL(
@@ -4503,6 +4694,8 @@ interface TaskSession {
     readonly stock?: StockReview;
     /** UNIT-EXCHANGE-1: what an exchange does, as it was shown. */
     readonly exchange?: readonly string[];
+    /** EXCHANGE-ASKS-1: what it does to the records that follow, as read. */
+    readonly follows?: DatesReview['follows'];
     /** HIRE-CORRECT-1: what a change of dates does, as it was shown, and
      * whether the record's own dates follow. */
     readonly dates?: DatesReview;
@@ -4531,6 +4724,8 @@ interface TaskSession {
     >;
     /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
     readonly stepShown?: string;
+    /** LOT-EXPIRY-1: the lots that come in, as the review listed them. */
+    readonly arriving?: readonly ArrivingLotView[];
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
   } | null;
@@ -4998,6 +5193,76 @@ function taskRefusalSentence(
   return message.subject === 'refusalCode' && ref.subject
     ? `${message.sentence} (${ref.subject}).`
     : `${message.sentence}.`;
+}
+
+/** RECORD-FOLLOWS-2: what a press on a booking would do to the records that
+ * follow, found by the press itself, undone. Null: nothing. */
+async function bookingPressFollows(
+  view: RequestRuntimeView,
+  gateway: Pick<SemanticOperationGateway, 'previewFollows'>,
+  mediation: Pick<
+    SemanticOperationMediationAuthority,
+    'issueInvocation' | 'issueOrdinaryGrant'
+  >,
+  step: SurfaceComposition['actions'][number]['steps'][number],
+  data: Parameters<typeof resolveValue>[1],
+  inputs: Readonly<Record<string, string>>,
+  /** What the review itself adds to what the person typed. */
+  reviewed: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<
+  | {
+      readonly follows: {
+        readonly sentences: readonly string[];
+        readonly digest: string;
+      };
+    }
+  | { readonly refusal: string }
+  | null
+> {
+  const input: Record<string, ImmutableJsonValue> = {};
+  for (const { path, value } of step.bindings) {
+    const found = resolveValue(value, data, inputs, {}, {});
+    const bound =
+      value.source === 'input' && typeof found === 'string' && found[0] === '{'
+        ? (JSON.parse(found) as ImmutableJsonValue)
+        : found;
+    if (path.length === 1) input[path[0]!] = bound;
+    else
+      input[path[0]!] = {
+        ...(input[path[0]!] as Record<string, ImmutableJsonValue>),
+        [path[1]!]: bound,
+      };
+  }
+  input.arguments = {
+    ...(input.arguments as Record<string, ImmutableJsonValue>),
+    ...reviewed,
+  };
+  const operationId = step.operation.targetId;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  try {
+    const follows = await gateway.previewFollows(
+      view as never,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input,
+        confirmationGrant:
+          operation?.confirmation === 'humanRequired'
+            ? mediation.issueOrdinaryGrant(view as never, operationId, input)
+            : null,
+        idempotencyKey: randomUUID(),
+      },
+      mediation.issueInvocation(view as never, 'UI', data.scope),
+    );
+    return follows && { follows };
+  } catch (error) {
+    // Any other refusal is the confirmation's own, and is said there.
+    if (error instanceof RecordFollowsRefusal)
+      return { refusal: plainRefusalSentence(error)! };
+    return null;
+  }
 }
 
 /**
@@ -6078,6 +6343,29 @@ async function submitTaskStage(
     }
     return byRow;
   };
+  /** LOT-EXPIRY-1: the lots typed because they come in, each with its item. */
+  const typedArrivals = (
+    rowIds: readonly string[],
+    rowsPrepared: Readonly<Record<string, Readonly<Record<string, string>>>>,
+    inputs: Readonly<Record<string, string>>,
+  ) => {
+    const lots: { itemId: string; lot: string }[] = [];
+    if (numbersInput && numbersPlan && !numbersPlan.location)
+      for (const rowId of rowIds) {
+        const row = frozenRow(rowId);
+        const lot = rowsPrepared[rowId]?.[numbersInput.inputId];
+        const itemId = row && numbersValue(numbersPlan.item, row, inputs);
+        if (lot && itemId) lots.push({ itemId, lot });
+      }
+    for (const input of headerInputs) {
+      const plan = input.presentation;
+      const lot = inputs[input.inputId];
+      if (plan?.kind !== 'stockNumbers' || plan.location || !lot) continue;
+      const itemId = resolveValue(plan.item, current.data, inputs, {}, {});
+      if (typeof itemId === 'string' && itemId) lots.push({ itemId, lot });
+    }
+    return lots;
+  };
   const rowField = (inputId: string, rowId: string) => `${inputId}@${rowId}`;
   // A Task that fills its rows from one declared column (what is still
   // open) shows that column as its figure; the rest of the line's figures
@@ -6168,7 +6456,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
@@ -6407,7 +6695,8 @@ async function submitTaskStage(
     const [only, ...others] = current.action.steps;
     return only &&
       !others.length &&
-      asksOnlyFoundCosts(current.action) &&
+      (asksOnlyFoundCosts(current.action) ||
+        takesBack(view, only.operation.targetId)) &&
       current.data.scope
       ? gateways.operationGateway
           .previewTaskStep(view, only.operation.targetId, {
@@ -6939,6 +7228,31 @@ async function submitTaskStage(
                 other,
               )
             : Promise.resolve(null),
+        (operationId, booking, other, names) =>
+          current.data.scope
+            ? exchangeAsksWords(
+                view,
+                gateways.operationGateway,
+                operationId,
+                current.data.record.recordId,
+                booking,
+                current.data.scope,
+                other,
+                {
+                  ...names,
+                  typeLabel: (entityId) => resourceLabel(view, entityId),
+                  nameOf: (entityId, recordId) =>
+                    recordDisplayName(
+                      view,
+                      readCompiledSurfaceManifest(view).surfaces,
+                      gateways,
+                      entityId,
+                      recordId,
+                      current.data.scope!,
+                    ),
+                },
+              )
+            : Promise.resolve(null),
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',
@@ -6952,7 +7266,7 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
-      const dates = await datesReview(
+      const reviewedDates = await datesReview(
         view,
         current.action,
         current.data.bookings,
@@ -6983,6 +7297,24 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      const datesFollow =
+        reviewedDates &&
+        !('refusal' in reviewedDates) &&
+        Object.keys(reviewedDates.record).length
+          ? await bookingPressFollows(
+              view,
+              gateways.operationGateway,
+              gateways.operationMediation,
+              current.action.steps[0]!,
+              current.data,
+              inputs,
+              reviewedDates.arguments,
+            )
+          : null;
+      const dates =
+        datesFollow && reviewedDates && !('refusal' in reviewedDates)
+          ? { ...reviewedDates, ...datesFollow }
+          : reviewedDates;
       if (dates && 'refusal' in dates)
         return taskDocument(
           () =>
@@ -7072,6 +7404,35 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stock.refusal)}</p></div>${back}`,
         );
+      // EXCHANGE-ASKS-1: what follows the record an exchange is written down as.
+      const exchangeStep = current.action.steps[0];
+      const exchangeFollow =
+        exchange && exchangeStep
+          ? await bookingPressFollows(
+              view,
+              gateways.operationGateway,
+              gateways.operationMediation,
+              exchangeStep,
+              current.data,
+              inputs,
+              {
+                ...stock?.arguments[exchangeStep.stepId],
+                ...(statedAt ? { effectiveAt: statedAt } : {}),
+                ...(openPause(pausesOf()) && !current.keepsPause
+                  ? { endPause: true }
+                  : {}),
+              },
+            )
+          : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (exchangeFollow && 'refusal' in exchangeFollow)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(exchangeFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
       // RENTAL-FORMS-1: a Task of one step on this record alone shows what
@@ -7088,6 +7449,23 @@ async function submitTaskStage(
         () =>
           'Whether this is marked for attention could not be read just now. Look at its own page first.',
       );
+      // EXCHANGE-ASKS-1: it goes out although nobody signed: said, not refused.
+      const unsigned =
+        firstStepBooking(view, current.action)?.operation === 'start'
+          ? await unsignedSentence(
+              view,
+              gateways.documents,
+              gateways.receiptRootKids ?? [],
+              {
+                entityId: current.data.record.entityId,
+                recordId: current.data.record.recordId,
+                companyId: current.data.scope,
+              },
+            ).catch(
+              () =>
+                'Whether this record is signed could not be read just now. Look at its page first.',
+            )
+          : null;
       const stepPreview = await previewStep();
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
@@ -7117,6 +7495,8 @@ async function submitTaskStage(
       const moves = pinned.filter(
         (operation) =>
           ruled(operation) ||
+          // SELL-HOME-1: which slip its stock still needs.
+          stockBesideMove(pinned, operation.effect) !== null ||
           letsGoOfOthers(pinned, operation) ||
           (operation.effect.kind === 'transitionStateEffect' &&
             (operation.effect.linkedSteps ?? []).some((linked) =>
@@ -7147,7 +7527,22 @@ async function submitTaskStage(
               ? [resolveValue(bound, current.data, inputs, {}, {})]
               : [];
         for (const id of ids)
-          if (typeof id === 'string' && id)
+          if (typeof id === 'string' && id) {
+            // SELL-HOME-1: a press that would be refused is not offered.
+            const stop = current.data.scope
+              ? await gateways.operationGateway.previewMoveStop(
+                  view as never,
+                  step.operation.targetId,
+                  id,
+                  current.data.scope,
+                  'nobodyHas',
+                )
+              : null;
+            if (stop)
+              return taskDocument(
+                () =>
+                  `<div role="alert" data-task-review-refusal><p>${h(stop)}</p></div>${back}`,
+              );
             looked.push(
               ...(await gateways.operationGateway.previewMoveWarnings(
                 view as never,
@@ -7156,6 +7551,7 @@ async function submitTaskStage(
                 current.data.scope,
               )),
             );
+          }
       }
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
@@ -7195,6 +7591,29 @@ async function submitTaskStage(
               : ''
           }</section>`
         : '';
+      // LOT-EXPIRY-1: which lots come in, to ask for the day of each. When
+      // that cannot be read, nothing is posted without having asked.
+      const arriving: readonly ArrivingLotView[] | null =
+        gateways.dailyStock && current.data.scope
+          ? await gateways.dailyStock
+              .arriving(view as never, current.data.scope, {
+                operationIds: current.action.steps.map(
+                  (step) => step.operation.targetId,
+                ),
+                recordId: current.data.record.recordId,
+                typed: typedArrivals(includedRows, preparedRows, inputs),
+              })
+              .catch(() => null)
+          : [];
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (!arriving)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>Which lots come in could not be read just now. Nothing was changed. Try again.</p></div>${back}`,
+        );
       // EARLY-OUT-1: what time before the agreed start costs, before the yes.
       const earlyNotice = earlyHoursNotice(
         view,
@@ -7219,6 +7638,7 @@ async function submitTaskStage(
             : null,
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
+        ...(exchangeFollow ?? {}),
         ...(dates ? { dates } : {}),
         ...(correction ? { correction } : {}),
         ...(move
@@ -7268,14 +7688,15 @@ async function submitTaskStage(
         ...(reviewed?.kind === 'reviewed' &&
           reviewed.rowInputs && { boundRowInputs: reviewed.rowInputs }),
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
+        ...(arriving.length && { arriving }),
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
       });
       current.prepared = prepared;
-      if (apply && !earlyNotice) applyPrepared = true;
+      if (apply && !earlyNotice && !arriving.length) applyPrepared = true;
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${unsigned ? `<p role="alert" data-task-unsigned>${h(unsigned)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
               stating
                 ? `<ul data-time-correction-notes>${correctionNotes(
                     correctedRecordWords(
@@ -7289,7 +7710,7 @@ async function submitTaskStage(
                     .map((note) => `<li>${h(note)}</li>`)
                     .join('')}</ul>`
                 : ''
-            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7314,6 +7735,37 @@ async function submitTaskStage(
     ((submission.taskStage === 'retry' || submission.taskStage === 'finish') &&
       current.confirmed)
   ) {
+    // LOT-EXPIRY-1: the days are kept before anything is posted, so that a
+    // typed day is never lost. A lot that got another day since stops it.
+    const lots = current.prepared!.arriving;
+    if (lots && !current.confirmed) {
+      const typed = typedLotDays(lots, submission);
+      current.busy = true;
+      const problem = await (
+        'problem' in typed
+          ? Promise.resolve(typed.problem)
+          : typed.days.length
+            ? gateways.dailyStock!.setDates(
+                view as never,
+                current.data.scope!,
+                typed.days,
+              )
+            : Promise.resolve(null)
+      )
+        .catch(
+          () => 'The days could not be saved, so nothing was done. Try again.',
+        )
+        .finally(() => {
+          current.busy = false;
+        });
+      if (problem !== null)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-arriving-lots-refused><p>${h(problem)}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${renderArrivingLots(lots, submission)}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form>${back}`,
+          current.inputs,
+          current.prepared,
+        );
+    }
     current.boundInputs = { ...current.prepared!.inputs };
     if (!current.plan) {
       // Fixed once, at the first confirmation: each per-row step runs once for
@@ -7754,6 +8206,9 @@ async function submitTaskStage(
             view,
             'UI',
             current.data.scope,
+            undefined,
+            (current.prepared?.dates?.follows ?? current.prepared?.follows)
+              ?.digest,
           ),
         );
         if (result.outcome !== 'succeeded')
@@ -8075,7 +8530,22 @@ async function submitTaskStage(
             )
           )?.get(refusedUnit) ?? null)
         : null;
+      // RECORD-FOLLOWS-2: what follows changed since it was read, or cannot be
+      // done: all of it went back, and the dates are reviewed again.
+      const followsRefused =
+        current.next === 0 &&
+        (current.prepared?.dates || current.prepared?.exchange)
+          ? failure instanceof RecordFollowsReview
+            ? { sentence: FOLLOWS_AGAIN, returnsToEntry: true }
+            : failure instanceof RecordFollowsRefusal
+              ? {
+                  sentence: plainRefusalSentence(failure)!,
+                  returnsToEntry: true,
+                }
+              : null
+          : null;
       const refusal =
+        followsRefused ??
         (moveRefused && {
           sentence: moveRefused.message,
           returnsToEntry: true,
@@ -9001,6 +9471,7 @@ function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
     labourCost?: unknown;
     finishedGoods?: unknown;
     costPlan?: unknown;
+    partsFor?: unknown;
   } = {
     ...record,
   };
@@ -9008,6 +9479,7 @@ function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
   // MAKE-STOCK-1: nor what a record's goods cost.
   delete kept.finishedGoods;
   delete kept.costPlan;
+  delete kept.partsFor;
   return kept as unknown as SemanticRecordDto;
 }
 /** What a Task's journal stores of a step's read-back. */
@@ -9023,6 +9495,9 @@ interface NumbersOf {
 }
 
 interface CompositionGateways {
+  /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
+  readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
+  readonly receiptRootKids?: readonly string[];
   /** SIGNIN-CARE-1: the journals a close is refused for. */
   readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
@@ -9031,6 +9506,8 @@ interface CompositionGateways {
   readonly unbilledLines?: UnbilledLinesGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
   readonly stockNumbers?: StockNumbersGateway;
+  /** LOT-EXPIRY-1: which lots a Task brings in, and the day of each. */
+  readonly dailyStock?: Pick<DailyStockGateway, 'arriving' | 'setDates'>;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
@@ -9378,28 +9855,73 @@ function stockCompanyForm(
     : `<form class="panel" method="get">${stockHidden({ [parameter]: '', ...rest })}<label>Company <select name="company">${page.companies.map((c) => `<option value="${h(c.id)}"${c.id === page.company ? ' selected' : ''}>${h(c.name)}</option>`).join('')}</select></label> <button type="submit">Show</button></form>`;
 }
 
+/** LOT-EXPIRY-1: a day for each lot that comes in without one. */
+export function renderArrivingLots(
+  lots: readonly ArrivingLotView[],
+  typed: Readonly<Record<string, string>>,
+): string {
+  return lots.length
+    ? `<fieldset data-arriving-lots><legend>Use by</legend><p>The last day each lot is good. Leave a day empty when none is known; it can be entered later on the page of the item.</p>${lots
+        .map((one) => {
+          const name = arrivalDayName(one);
+          return one.expires === null
+            ? `<label class="stock-number">${h(one.item)} · lot ${h(one.lot)} <input type="date" name="${h(name)}" value="${h(typed[name] ?? '')}" data-arriving-lot="${h(one.lot)}"></label>`
+            : `<p data-arriving-lot="${h(one.lot)}">${h(one.item)} · lot ${h(one.lot)} is good to ${h(one.expires)} already.</p>`;
+        })
+        .join('')}</fieldset>`
+    : '';
+}
+
 function renderLotExpiry(page: LotExpiryShown): string {
-  const { title, company, days, read, problem } = page;
+  const { title, company, read, problem } = page;
   const heading = `<h1>${h(title)}</h1>`;
   if (read === 'withheld')
     return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<p class="panel" data-lot-expiry-withheld>You may not see the stock movements of this company, so its lots are not shown to you.</p>`;
+  const { rule } = read;
+  const days = String(read.days);
   const dayOf = (lot: { expires: string | null; expired: boolean }) =>
     lot.expires
       ? `${h(lot.expires)}${lot.expired ? ' <strong data-lot-expired>Expired</strong>' : ''}`
       : 'No date';
   const { item } = read;
   if (!item) {
-    const rows = read.lots
+    // By place: whoever goes through a shelf reads one list.
+    const places = Map.groupBy(read.lots, (lot) => lot.place);
+    const valued = read.lots.some((lot) => lot.value !== undefined);
+    const sections = [...places]
+      .toSorted(([a], [b]) => a.localeCompare(b))
       .map(
-        (lot) =>
-          `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td><td>${h(lot.place)}</td>${stockFigure(h(lot.quantity))}</tr>`,
+        ([place, lots]) =>
+          `<section class="panel print-section" data-lots-expiring="${h(place)}"><h2>${h(place)}</h2>${stockTable(
+            [
+              'Expires',
+              'Item',
+              'Lot',
+              'On hand',
+              ...(valued ? ['Value at average cost'] : []),
+            ],
+            lots
+              .map(
+                (lot) =>
+                  `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td>${stockFigure(h(lot.quantity))}${valued ? stockFigure(h(lot.value ?? 'Not known')) : ''}</tr>`,
+              )
+              .join(''),
+          )}</section>`,
       )
       .join('');
-    return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER, { days: String(days) })}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${String(days)}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
-      read.lots.length
-        ? `<section class="panel print-section" data-lots-expiring>${stockTable(['Expires', 'Item', 'Lot', 'Place', 'On hand'], rows)}</section>`
-        : `<p class="panel" data-lots-none>Nothing on hand expires within ${String(days)} days, and nothing on hand is expired.</p>`
-    }<p class="panel">Only lots that have a date are listed. A lot gets its date on the page of its item: open the item, then “${h(title)}”.</p>`;
+    const undated = read.undated
+      ? `<p data-lots-undated>${read.undated === 1 ? '1 lot' : `${String(read.undated)} lots`} on hand of these items ${read.undated === 1 ? 'has' : 'have'} no day and ${read.undated === 1 ? 'is' : 'are'} not listed.</p>`
+      : '';
+    const choice = page.owner
+      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><label>This list looks ahead <input name="soonDays" value="${String(rule.days)}" inputmode="numeric" size="4" required> days</label> <button type="submit">Save for this company</button></form>`
+      : '';
+    const file = read.mayDate
+      ? `<details class="panel" data-lot-days-file${page.pasted ? ' open' : ''}><summary>Enter days from a spreadsheet</summary><form method="post">${stockHidden({ act: 'file' })}<label>One row for each lot on hand: item, lot, day <textarea name="rows" rows="6" placeholder="${h('Sealant; L-17; 2027-01-31')}" required>${h(page.pasted)}</textarea></label><p>The item by its name or code, the day as 2027-01-31. A lot that has another day is not changed here. All rows are kept, or none.</p><button type="submit">Save these days</button></form></details>`
+      : '';
+    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${days}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
+      sections ||
+      `<p class="panel" data-lots-none>Nothing on hand expires within ${days} days, and nothing on hand is expired.</p>`
+    }<div class="panel">${read.valueUnread ? '<p data-lots-value-unread>What these lots are worth could not be worked out just now, so it is not shown.</p>' : ''}${undated}<p>Only lots that have a date are listed. A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”.</p></div>${file}${choice}`;
   }
   const switchForm = page.owner
     ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`
@@ -9420,24 +9942,26 @@ function renderLotExpiry(page: LotExpiryShown): string {
                   (lot) =>
                     `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}${
                       read.mayDate
-                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}"> <button type="submit">Save the date</button></form>`
+                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}">${lot.expires ? ` <input name="reason" minlength="3" maxlength="300" autocomplete="off" required placeholder="Why it changes" aria-label="${h(`Why the date of lot ${lot.lot} changes`)}">` : ''} <button type="submit">Save the date</button></form>`
                         : ''
                     }</td></tr>`,
                 )
                 .join(''),
             )
           : '<p>No lot of this item is on hand.</p>'
-      }<p>A lot is good to the end of its day. Leave the day empty to take a date off.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
+      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. Leave the day empty to take a date off. A date that is there changes only with a reason; the old one stays below.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
     : '';
   const expired = lots.filter((lot) => lot.expired);
-  const allow = expired.length
-    ? `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
-        .map(
-          (lot) =>
-            `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
-        )
-        .join('')}</section>`
-    : '';
+  const allow = !expired.length
+    ? ''
+    : rule.refuse
+      ? '<p class="panel" data-lot-refused>This company does not let an expired lot go out.</p>'
+      : `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
+          .map(
+            (lot) =>
+              `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
+          )
+          .join('')}</section>`;
   const yeses = item.yeses.length
     ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${stockTable(
         ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],
@@ -9451,11 +9975,11 @@ function renderLotExpiry(page: LotExpiryShown): string {
     : '';
   const history = item.dates.length
     ? `<details class="panel print-section" data-lot-date-history><summary>Who entered these dates</summary>${stockTable(
-        ['Lot', 'Expires', 'By', 'When'],
+        ['Lot', 'Expires', 'By', 'When', 'Why'],
         item.dates
           .map(
             (one) =>
-              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(one.at.slice(0, 16).replace('T', ' '))} UTC</td></tr>`,
+              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(one.at.slice(0, 16).replace('T', ' '))} UTC</td><td>${h(one.reason ?? '')}</td></tr>`,
           )
           .join(''),
       )}</details>`
@@ -9463,7 +9987,7 @@ function renderLotExpiry(page: LotExpiryShown): string {
   return `${heading}${stockAlert(problem)}<section class="panel" data-lot-expiry-item><h2>${h(item.label)}</h2><p>${
     item.mode === 'batch'
       ? item.on
-        ? 'Its lots can have an expiry date in this company. The one that ends first is offered first.'
+        ? 'Its lots can have an expiry date in this company. The day is asked when a lot comes in, and the one that ends first is offered first.'
         : 'Its lots have no expiry date in this company.'
       : 'Only an item followed by lot can have expiry dates.'
   }</p>${item.mode === 'batch' || item.on ? switchForm : ''}</section>${dates}${allow}${yeses}${history}<p class="panel"><a href="${h(lotExpiryHref(company))}">Everything that expires soon</a></p>`;
@@ -10387,12 +10911,15 @@ export function stepFiguresHtml(
 /**
  * STEPS-2: a finished record says how what its action posted is undone: each
  * step by its own button, the last one first, which is the order the engines
- * allow. Nothing undoes a whole list at once. It goes by what the press really
+ * allow. Only an action of the owner’s own takes a whole list back at once
+ * (LOST-UNIT-1B), and it is named first. It goes by what the press really
  * posted and what of it still stands (`readStepPostings`), never by the stage.
  */
 export function stepUndoHtml(
   postings: readonly {
     readonly action: string;
+    /** The action that takes all of it back. */
+    readonly takenBackBy?: string | undefined;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
       readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
@@ -10402,7 +10929,7 @@ export function stepUndoHtml(
   }[],
 ): string {
   if (!postings.length) return '';
-  const told = postings.map(({ action, posted }) => {
+  const told = postings.map(({ action, posted, takenBackBy }) => {
     const undo = posted.toReversed().map(({ kind, type, name }) => {
       const what = name
         ? `${type} ${name}`
@@ -10416,7 +10943,7 @@ export function stepUndoHtml(
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;
     });
-    return `<p>${h(`“${action}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
+    return `<p>${h(`“${action}” also posted. ${takenBackBy ? `“${takenBackBy}” takes all of it back at once. By hand it goes` : 'No button undoes all of it at once. Undo it'} step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
   });
   return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }
@@ -10439,12 +10966,15 @@ export function stepDraftPages(
   /** COMPANY-RULES-1: steps a rule asks for; their record's own fields are
    * shown as well, because the rule's yes is about one figure of it. */
   ruled: ReadonlySet<string> = new Set(),
+  /** LOST-UNIT-1B: steps that may add to what an earlier step made. It is then
+   * shown as it stands after the last of them, once. */
+  adding: ReadonlySet<string> = new Set(),
 ): {
   readonly describe: DescribeStepDraft;
   readonly html: () => string;
   readonly made: ReadonlyMap<string, string>;
 } {
-  const parts: string[] = [];
+  let drawnParts: { readonly of: string; readonly html: string }[] = [];
   const made = new Map<string, string>();
   const described = new Set<string>();
   const serial = {
@@ -10469,7 +10999,13 @@ export function stepDraftPages(
     // STEPS-2: a step that posts it shows its figures, not the lines again.
     const drawn = draft.recordIds.every((id) => described.has(id));
     for (const id of draft.recordIds) described.add(id);
-    if (drawn && draft.recordIds.length) return undefined;
+    if (drawn && draft.recordIds.length && !adding.has(draft.stepId))
+      return undefined;
+    const of = draft.recordIds.join(' ');
+    if (of) drawnParts = drawnParts.filter((part) => part.of !== of);
+    const parts = {
+      push: (html: string) => drawnParts.push({ of, html }),
+    };
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
     if (!surface?.composition) {
@@ -10575,5 +11111,9 @@ export function stepDraftPages(
     // STEPS-2 (c): the same tables, for the approver of what is issued.
     return whole ? { tables, queryIds: [...queryIds] } : undefined;
   };
-  return { describe, html: () => parts.join(''), made };
+  return {
+    describe,
+    html: () => drawnParts.map(({ html }) => html).join(''),
+    made,
+  };
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { COST_HOLDING_ROLES } from './recognition.js';
+import { dueTermsSchema, type DueTerms } from './due-terms.js';
 import { returnedGoodsDeclaration } from './open-item-returned-goods.js';
 
 /**
@@ -96,6 +97,14 @@ export interface OpenItemDeclaration {
    * for a record, is not.
    */
   readonly sending?: 'marked' | 'notMarked' | undefined;
+  /**
+   * MONEY-ASKS-1 (opt-in): the company says that this held money is a part of
+   * the price of the record it is held for, so more than the price is refused.
+   * Absent, both figures are shown and nothing is refused.
+   */
+  readonly heldAs?: 'partOfPrice' | undefined;
+  /** CUSTOMER-TERMS-1: the days to pay its due date is worked out from. */
+  readonly dueTerms?: DueTerms | undefined;
 }
 
 export interface OpenItemApplicationDeclaration {
@@ -123,6 +132,27 @@ export interface OpenItemApplicationDeclaration {
    * replaces the target's issue, so the target is never posted alone.
    */
   readonly targetIssue?: { readonly operationId: string } | undefined;
+}
+
+/** SHOP-RESULT-1A: which links of a paper give each declared kind. */
+export function dimensionLinks(id: z.ZodType<string>) {
+  return z
+    .array(
+      z
+        .strictObject({
+          dimensionId: z.string().regex(/^[a-z][A-Za-z0-9]{0,63}$/u),
+          lineRelationId: id.optional(),
+          headerRelationId: id.optional(),
+        })
+        .refine(
+          (link) =>
+            link.lineRelationId !== undefined ||
+            link.headerRelationId !== undefined,
+          'Name a link of the lines, of the item, or both.',
+        ),
+    )
+    .min(1)
+    .max(3);
 }
 
 export function postingCounterRole(id: z.ZodType<string>) {
@@ -159,6 +189,12 @@ export function postingCounterRole(id: z.ZodType<string>) {
      * a line naming a record on any other counter role is refused.
      */
     costObjectLink: id.optional(),
+    /**
+     * SHOP-RESULT-1A (opt-in): the declared kinds an income or cost line is
+     * booked for: the link of the line that names it, else the link of the
+     * item itself. One entry for each kind, sorted by dimension ID.
+     */
+    dimensionLinks: dimensionLinks(id).optional(),
     /**
      * DEFERRED-REVENUE-1 (opt-in): the line dates that recognize a line over
      * time. A line whose start date is set posts to deferred revenue at issue
@@ -249,6 +285,8 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       })
       .optional(),
     sending: z.enum(['marked', 'notMarked']).optional(),
+    heldAs: z.literal('partOfPrice').optional(),
+    dueTerms: dueTermsSchema(canonicalId).optional(),
   });
   const application: z.ZodType<OpenItemApplicationDeclaration> = z.strictObject(
     {

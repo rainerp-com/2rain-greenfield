@@ -1,4 +1,4 @@
-// postgres-suite: postgres-408 (estimate 252 s)
+// postgres-suite: postgres-418 (estimate 303 s)
 /**
  * BATCH-267: "What it makes goes into stock" stands on the form "Add to a
  * record type", whose shapes a staff review admits without the list of kinds.
@@ -145,6 +145,19 @@ test('finished goods are refused in words until the installer opens them by name
           target: { lines: { share: { describe: 'x' } } },
         },
         { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
+        // SMALL-GAPS-275: the list of what is ready to bill.
+        { kind: 'declareDocumentGeneration', target: { kind: 'ready' } },
+        // SEVERAL-UNITS-1: a price on a line, and a later version of it.
+        { kind: 'bindRatePlan', within: { record: 'r' } },
+        { kind: 'addRatePlanVersion', ratePlan: { drafts: { within: {} } } },
+        // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says,
+        // and a month that ends with a day of its own.
+        { kind: 'bindRatePlan', rhythm: {} },
+        { kind: 'addRatePlanVersion', ratePlan: { bindings: { rhythm: {} } } },
+        {
+          kind: 'addRatePlanVersion',
+          ratePlan: { schedule: { closingDay: 5 } },
+        },
         // CLOCK-FIX-1
         {
           kind: 'declareDocumentGeneration',
@@ -158,6 +171,11 @@ test('finished goods are refused in words until the installer opens them by name
           choices: { stock: {}, corrections: {} },
         },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, dates: {} } },
+        // MOVE-IN-BOOKS-1
+        {
+          kind: 'addBookingSlotTasks',
+          choices: { stock: { placeChanges: true } },
+        },
         {
           kind: 'addRatePlanVersion',
           ratePlan: { bindings: { drafts: { prepared: 'whenDue' } } },
@@ -170,6 +188,8 @@ test('finished goods are refused in words until the installer opens them by name
         // BATCH-272: income over months.
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'periods' },
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'endDate' },
+        // BATCH-276: a credit on the accounts its lines were billed to.
+        { kind: 'declareOpenItem', creditsLines: { eachAccount: true } },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);

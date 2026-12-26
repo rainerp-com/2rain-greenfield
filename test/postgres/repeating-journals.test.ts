@@ -1,4 +1,4 @@
-// postgres-suite: postgres-451 (estimate 110 s)
+// postgres-suite: postgres-289 (estimate 110 s)
 /**
  * BOOKS-MONTH-1, part 1 on PostgreSQL: rent of 2,000.00 on the first of each
  * month. A draft for each month whose day has come, once; a change and a stop

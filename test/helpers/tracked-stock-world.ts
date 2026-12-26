@@ -179,11 +179,13 @@ export async function trackedStockWorld(f: Fixture) {
     return {
       form: started.html,
       review: review.html,
-      confirm: async () => {
+      /** `more`: what the review itself asks, such as the day of a lot. */
+      confirm: async (more: Record<string, string> = {}) => {
         const done = await page(at, {
           ...common,
           taskStage: 'confirm',
           preparedId: hidden(review.html, 'preparedId'),
+          ...more,
         });
         return done.html;
       },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-410 (estimate 251 s)
+// postgres-suite: postgres-537 (estimate 251 s)
 /**
  * HIRE-CORRECT-1, slice 2: what a hand-over or return put right on the page does
  * to the bill. Worked out by hand at 30.00 for each started day: 7 days are
@@ -126,7 +126,8 @@ test(
             says(
               (await on.prepare()).shown,
               'There is something to do by hand, and nothing to draft.',
-              'That is CAD 60.00 too much: give a credit for CAD 60.00 on ',
+              'That is CAD 60.00 too much: HI-',
+              ', 4 to 11 May 2026, 60.00 too much. For it, give a credit for CAD 60.00 on HI-',
             );
             await (
               await books.credit(party, line!, '60', '2026-05-12')

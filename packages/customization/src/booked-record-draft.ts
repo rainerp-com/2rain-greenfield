@@ -1,7 +1,10 @@
 import { preparedBillsHosts } from './apply/declare-prepared-bills.js';
 import { isDeepStrictEqual } from 'node:util';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
-import { hasBillingPriceReached } from '../../canonical-model/src/billing.js';
+import {
+  hasBillingPriceReached,
+  type AuthoredBillingPlan,
+} from '../../canonical-model/src/billing.js';
 
 import { applyCustomizationPatches } from './apply.js';
 import { recordTypeEntityId, slug } from './apply/shared.js';
@@ -18,7 +21,7 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
-import { chargeStagesSentence } from './charge-stages.js';
+import { chargeStagesSentence, lineStagesSentence } from './charge-stages.js';
 import { slotStockTargets } from './booking-slot-stock.js';
 import { draftBookingStates } from './booking-states.js';
 import {
@@ -60,6 +63,7 @@ import {
 } from './stocked-booking-draft.js';
 import {
   calendarMonthWords,
+  closingDayWords,
   monthCountWords,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
@@ -74,6 +78,8 @@ import {
   type PricedByChoice,
 } from './priced-by-words.js';
 import { oncePerRelease } from './release-authored.js';
+import { rhythmSentences } from './rhythm-words.js';
+import { withUnusedTimeCredit } from './unused-time-draft.js';
 
 /**
  * RENTAL-FORMS-1: two choices a signed-in owner makes by clicking, each
@@ -310,6 +316,12 @@ export interface PriceRuleChoice {
   readonly pricedBy?: PricedByChoice;
   /** With it: a price a set leaves out comes from the list. */
   readonly fillGaps?: true;
+  /** RHYTHM-CUSTOMER-1: with `calendarMonth`, the last day billed in each month;
+   * absent, the last day of every month. */
+  readonly closingDay?: number;
+  /** RHYTHM-CUSTOMER-1: how often it is billed follows the record, then its
+   * customer, then this rule; `ahead`: each may also ask to be billed ahead. */
+  readonly rhythm?: { readonly ahead?: true | undefined };
   /** REPEAT-BILL-1: its drafts are prepared when they are due. Every rule of the
    * record type shares this, so it is added once. */
   readonly prepared?: true;
@@ -328,6 +340,8 @@ export interface PriceRuleTarget {
   readonly slots: readonly BindingChoice[];
   /** PRICE-KIND-1: what the prices of a rule on it may differ by. */
   readonly pricedBy?: readonly BindingChoice[];
+  /** SEVERAL-UNITS-1: the record whose lines it bills, by its label. */
+  readonly within?: string;
   /** The rules it already carries, by rate plan. */
   readonly rules: readonly string[];
   readonly invoices: readonly {
@@ -737,6 +751,7 @@ export function priceRuleTargets(
             .filter((o) => o.reads.every((e) => readable.has(e)))
             .map((o) => ({ id: o.id, label: o.label })),
         }),
+        ...(t.within && { within: t.within.label }),
         rules: (t.bound ?? []).map((b) => b.planId).sort(),
         invoices: offered.invoices
           .filter(
@@ -778,16 +793,19 @@ export function priceRuleUnits(
 const pricesFourWeeks = (units: readonly PriceUnit[]) =>
   units.length > 1 && !units.includes('month');
 /** The pricing window a rule states: none for one price and for month by
- * month, which is what a plan that states none has. */
+ * month, which is what a plan that states none has. A price per month alone
+ * goes by the calendar (PRICE-DAYS-1); beside others it does not. */
 const windowOf = (
   units: readonly PriceUnit[],
   eachPeriod: boolean | undefined,
 ) =>
   units.length > 1 && !eachPeriod
     ? 'serviceTerm'
-    : pricesFourWeeks(units)
-      ? 'fourWeek'
-      : undefined;
+    : units.length === 1 && units[0] === 'month'
+      ? 'calendarMonth'
+      : pricesFourWeeks(units)
+        ? 'fourWeek'
+        : undefined;
 
 /** BILL-AT-CAP-1: when a rule is billed if the form leaves it open. A price
  * for 4 weeks beside others is the usual long price: at least every 28 days,
@@ -833,6 +851,11 @@ function percentageIds(
   return ids;
 }
 
+/** How a price per month alone charges a month that is not whole. */
+const CALENDAR_MONTH_TERMS = {
+  partial: { month: 'prorate' },
+  partialBy: 'startedDays',
+} as const;
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
  * cheapest combination, over the whole time as one stretch (`serviceTerm`).
@@ -846,6 +869,7 @@ export function pricePlan(
     | 'also'
     | 'eachPeriod'
     | 'schedule'
+    | 'closingDay'
     | 'currency'
     | 'percentages'
   >,
@@ -866,7 +890,10 @@ export function pricePlan(
     // The unit a booking of a named record counts.
     serviceUnit: 'each',
     ...(pricingWindow && { pricingWindow }),
-    schedule: SCHEDULES[choice.schedule],
+    schedule: {
+      ...SCHEDULES[choice.schedule],
+      ...(choice.closingDay !== undefined && { closingDay: choice.closingDay }),
+    },
     slots: [
       ...units.map((unit) => ({
         kind: 'money',
@@ -909,6 +936,7 @@ export function pricePlan(
             rates: Object.fromEntries(
               units.map((unit) => [unit, slotOf(unit)]),
             ),
+            ...(pricingWindow === 'calendarMonth' && CALENDAR_MONTH_TERMS),
             // A plan with a percentage states when its time is billed.
             ...(percentages.length && { timing: { when: 'arrears' } }),
           },
@@ -926,6 +954,7 @@ export function pricePlan(
 
 interface PricedPlan {
   readonly schedule?: object | undefined;
+  readonly pricingWindow?: string | undefined;
   readonly components: readonly {
     readonly kind: string;
     readonly rates?: object;
@@ -987,6 +1016,14 @@ export function planPriceUnits(
         !PLAIN_TERMS.has(term) &&
         // The default a release states: a started period is charged whole.
         !(term === 'partialTime' && value === 'wholeStarted') &&
+        // What a price per month by the calendar is.
+        !(
+          plan.pricingWindow === 'calendarMonth' &&
+          isDeepStrictEqual(
+            value,
+            CALENDAR_MONTH_TERMS[term as keyof typeof CALENDAR_MONTH_TERMS],
+          )
+        ) &&
         // The combination a plan that states none has.
         !(
           term === 'combination' &&
@@ -1081,6 +1118,16 @@ export function draftPriceRule(
     return sentence(
       'Billing as soon as the 28-day price is reached needs a price per 4 weeks (28 days) beside another time price in this rule, priced as one stretch. Add it, or choose another time to bill.',
     );
+  if (
+    choice.closingDay !== undefined &&
+    (choice.schedule !== 'calendarMonth' ||
+      !Number.isInteger(choice.closingDay) ||
+      choice.closingDay < 1 ||
+      choice.closingDay > 30)
+  )
+    return sentence(
+      'The last day billed in a month is a day from 1 to 30, for a rule billed every calendar month. Leave it out for the last day of every month.',
+    );
   const plans = ((authored as Json).billingPlans as Json[] | undefined) ?? [];
   if (plans.some((p) => slug(String(p.id)) === binding))
     return sentence(
@@ -1126,6 +1173,10 @@ export function draftPriceRule(
   const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
     planPatch.ratePlan.slots.length > 1 ||
+    // PRICE-DAYS-1: which days of which month.
+    planPatch.ratePlan.pricingWindow === 'calendarMonth' ||
+    // SEVERAL-UNITS-1: a line's charge always says which line it is for.
+    targets.billedTypes.some((t) => t.entityId === choice.record && t.within) ||
     choice.pricedBy ||
     (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
@@ -1157,6 +1208,7 @@ export function draftPriceRule(
         ...(choice.fillGaps && { gaps: 'fromList' }),
       },
     }),
+    ...(choice.rhythm && { rhythm: choice.rhythm }),
     drafts: {
       documentType: invoice.target,
       ...(invoice.roleId && {
@@ -1169,9 +1221,11 @@ export function draftPriceRule(
       ...(wordsField && { wordsField }),
     },
   });
-  const rule = [...base, member];
+  const rule = [...base, ...withUnusedTimeCredit(targets, member)];
+  // Prepared are the drafts of the record a line belongs to.
+  const prepares = member.within?.record ?? choice.record;
   const already = preparedBillsHosts(authored as Json).some(
-    (host) => host.entityId === choice.record && host.prepared,
+    (host) => host.entityId === prepares && host.prepared,
   );
   return applied(authored, [
     ...rule,
@@ -1179,7 +1233,7 @@ export function draftPriceRule(
       ? [
           {
             kind: 'declarePreparedBills',
-            entity: choice.record,
+            entity: prepares,
             prepare: 'whenDue',
           },
         ]
@@ -1313,7 +1367,12 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   const prepared = parsed.patch.patches.at(-1)?.kind === 'declarePreparedBills';
-  const members = parsed.patch.patches.slice(0, prepared ? -1 : undefined);
+  const told = parsed.patch.patches.slice(0, prepared ? -1 : undefined);
+  // RHYTHM-CUSTOMER-1: a rule that may bill ahead brings its credit button.
+  const members =
+    told.at(-1)?.kind === 'declareDocumentGeneration'
+      ? told.slice(0, -1)
+      : told;
   const bind = members.at(-1);
   const plan = members.at(-2);
   if (bind?.kind !== 'bindRatePlan' || plan?.kind !== 'addRatePlanVersion')
@@ -1321,8 +1380,12 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   const [unit, ...also] = (planPriceUnits(plan.ratePlan) ?? []).map(
     (price) => price.unit,
   );
+  const { closingDay, ...own } = {
+    closingDay: undefined,
+    ...plan.ratePlan.schedule,
+  } as { readonly closingDay?: number };
   const schedule = PRICE_SCHEDULES.find((key) =>
-    isDeepStrictEqual(SCHEDULES[key], plan.ratePlan.schedule),
+    isDeepStrictEqual(SCHEDULES[key], own),
   );
   const drafts = bind.drafts;
   if (!unit || !schedule || !drafts) return false;
@@ -1341,6 +1404,8 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       }),
       ...(percentages.length && { percentages }),
       schedule,
+      ...(closingDay !== undefined && { closingDay }),
+      ...(bind.rhythm && { rhythm: bind.rhythm }),
       currency: plan.ratePlan.currency,
       customer: bind.roles.customer,
       currencyField: bind.roles.currency,
@@ -1481,11 +1546,13 @@ export function priceRuleSentences(
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
   const prices = priceRuleUnits(choice);
   const units = prices.map((unit) => PRICE_UNIT_WORDS[unit]);
+  const target = priceRuleTargets(authored, everyEntity(authored)).find(
+    (t) => t.record === choice.record,
+  );
   const slot = choice.slot
-    ? priceRuleTargets(authored, everyEntity(authored))
-        .find((t) => t.record === choice.record)
-        ?.slots.find((s) => s.id === choice.slot)?.label
+    ? target?.slots.find((s) => s.id === choice.slot)?.label
     : undefined;
+  const within = target?.within;
   const invoice =
     'newLabel' in choice.invoice
       ? choice.invoice.newLabel.trim()
@@ -1520,7 +1587,8 @@ export function priceRuleSentences(
           EARLY_START_EFFECTS[choice.earlyStart ?? 'ask'],
         ]
       : []),
-    `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
+    `When it is billed: ${choice.closingDay === undefined ? PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase() : closingDayWords(choice.closingDay)}. Days are counted in ${choice.zone.trim()}.`,
+    ...rhythmOfRule(authored, choice, record),
     ...(choice.schedule === 'days28Reached'
       ? [PRICE_REACHED_WORDS, PERCENTAGES_REMADE_WORDS]
       : []),
@@ -1541,14 +1609,56 @@ export function priceRuleSentences(
           `The draft ${invoice} of each period is prepared when it is due: by “Prepare what is due” on the list of ${invoice}, one draft for each period and never twice. A person checks each one under “Ready to check” and issues it. Nothing is issued or sent by itself.`,
         ]
       : []),
-    `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
+    within === undefined
+      ? `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`
+      : `A person presses Generate charges on one of the ${within}. That drafts every price rule of it and of all its ${record} onto one ${invoice}, and never the same time or fee twice. Each line of the invoice says which of the ${record} it is for. Issuing the invoice is a separate step.`,
+    ...(within === undefined
+      ? []
+      : withinWords(record, within, invoice, choice)),
     ...pricedByWords(authored, choice),
-    ...(units.length > 1 || choice.pricedBy
+    ...(units.length > 1 ||
+    choice.pricedBy ||
+    pricePlan(choice).pricingWindow === 'calendarMonth'
       ? [reasonSentence(authored, choice, invoice)]
       : []),
     ...chargeStageWords(authored, choice, record),
     `This sets no price. After it is live, publish ${units.length === 1 ? 'the price' : 'all its prices together'} on one of the records${priceStages(authored, choice.record)}.`,
   ];
+}
+
+/** SEVERAL-UNITS-1: what billing several lines together means, before the yes. */
+const withinWords = (
+  record: string,
+  within: string,
+  invoice: string,
+  choice: PriceRuleChoice,
+): readonly string[] => [
+  `One of the ${record} that was not handed over yet, or whose hand-over was taken back, is left out and named; the others are billed. Anything else that is not clear stops the whole press, and names it.`,
+  `Each of the ${record} counts its days and periods from its own start.${choice.prepared ? ` Those whose periods end on the same day stand on one prepared ${invoice}; those that end on different days get one for each day.` : ''}`,
+  `An approval that depends on the amount of an ${invoice} sees the sum of all ${record} on it.`,
+  `Once one of the ${record} is on an issued ${invoice}, the customer of its record on ${within} can no longer be changed.`,
+];
+
+/** RHYTHM-CUSTOMER-1: who is asked, read from the change itself. */
+function rhythmOfRule(
+  authored: unknown,
+  choice: PriceRuleChoice,
+  record: string,
+): readonly string[] {
+  if (!choice.rhythm) return [];
+  const change = draftPriceRule(authored, choice);
+  const plan = (applied(authored, [change]).authored.billingPlans as Json[])
+    .map((one) => one as unknown as AuthoredBillingPlan)
+    .find(({ id }) => id === choice.name.trim());
+  const rhythm = plan?.bindings?.rhythm;
+  return rhythm
+    ? rhythmSentences(
+        rhythm,
+        record,
+        choice.slot !== undefined,
+        SCHEDULES[choice.schedule],
+      )
+    : [];
 }
 
 /** What its prices go by, by the offer's own label. */
@@ -1583,14 +1693,28 @@ function chargeStageWords(
   const generate = (made.operations as Json[]).find(
     (o) => o.operationId === (drafts as Json | undefined)?.generateOperationId,
   );
-  const said = chargeStagesSentence(
-    made,
-    choice.record,
-    record,
-    String(generate?.label),
-    generate?.precondition,
-  );
-  return said ? [said] : [];
+  const within = (drafts as Json | undefined)?.within as Json | undefined;
+  const held = within
+    ? (made.relations as Json[]).find((r) => r.relationId === within.relationId)
+        ?.targetEntity
+    : undefined;
+  const holder = held ? String((held as Json).targetId) : choice.record;
+  const said = [
+    chargeStagesSentence(
+      made,
+      holder,
+      held ? entityLabel(authored, holder) : record,
+      String(generate?.label),
+      generate?.precondition,
+    ),
+    lineStagesSentence(
+      made,
+      choice.record,
+      record,
+      (within?.stages as { states: string[] } | undefined)?.states,
+    ),
+  ];
+  return said.flatMap((words) => words ?? []);
 }
 
 /** A price is published from a record that can still be edited: the price's

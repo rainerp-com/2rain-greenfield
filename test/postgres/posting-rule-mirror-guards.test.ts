@@ -1,4 +1,4 @@
-// postgres-suite: postgres-158 (estimate 70 s)
+// postgres-suite: postgres-225 (estimate 70 s)
 /**
  * POSTING-RULES-2 on PostgreSQL (batch-246 integration review H1 and H2):
  * an owner's posting rules beside a linked step, a bank deposit and a fixed
@@ -596,15 +596,16 @@ async function proof(
     await register(capitalizedPost!.entryId, capitalized),
     'admitted',
   );
+  const inService =
+    'The cost booked here is registered as a fixed asset in service. Withdraw that asset first (reverse its posted depreciation before that), or leave this as it is: what you owe the supplier is lowered with a supplier credit, not on the Fixed asset account, and your bookkeeper corrects the rest with a journal entry.';
   const refusedMirror = await stepOf('asset_purchase', 'cancel', capitalized);
-  assert.match(
-    refusedMirror,
-    /This record's cost is registered as a fixed asset\. Dispose of or withdraw the asset first, then take this step\./u,
+  assert.ok(
+    refusedMirror.includes(inService),
     `a capitalized purchase was cancelled (H2 scenario C): ${refusedMirror}`,
   );
   assert.equal(
     pageSentence(await pressOnPage('asset_purchase', 'Cancel', capitalized)),
-    'This record&#39;s cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.',
+    inService,
     'the page did not say why a capitalized purchase cannot be cancelled',
   );
   assert.equal((await entriesOf(capitalized)).length, 1);

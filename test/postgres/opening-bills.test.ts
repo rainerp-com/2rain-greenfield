@@ -1,4 +1,4 @@
-// postgres-suite: postgres-524 (estimate 210 s)
+// postgres-suite: postgres-491 (estimate 210 s)
 /**
  * MOVE-IN-1 on PostgreSQL, through the pages: what customers still owe and what
  * is still owed to suppliers comes over from the old system, once. The figures

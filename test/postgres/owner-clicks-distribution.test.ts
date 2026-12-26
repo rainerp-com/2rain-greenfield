@@ -1,4 +1,4 @@
-// postgres-suite: postgres-19 (estimate 738 s)
+// postgres-suite: postgres-11 (estimate 886 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -353,7 +353,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.press('Confirm release of an applied amount');
         await o.sidebar('Customer bill');
         await o.openRow('CB-000001');
-        await o.press('Void');
+        await o.pressVoid('Entered by mistake', 'bill');
         await o.press('Confirm Void');
         assert.match(await o.text(), /Void complete\./u);
         const refund = await clickMoney(o, 'Customer refund', 'Refund 1', '35');

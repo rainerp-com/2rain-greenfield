@@ -47,6 +47,9 @@ export interface JobLine {
   readonly months?: number;
   /** BATCH-272: its tax code, where the bill has tax. */
   readonly code?: string;
+  /** SHOP-RESULT-1A: the account kind of the line, and its other links. */
+  readonly role?: string;
+  readonly links?: Readonly<Record<string, string>>;
 }
 
 function application(side: 'bill' | 'invoice', printedTax?: number) {
@@ -102,15 +105,22 @@ export async function withJobMonths(
   /** BATCH-272: bills with tax, as the supplier prints it within so many cents.
    * An invoice prints none: 0 turns its tax on. */
   printedTax?: number,
+  /** SHOP-RESULT-1A: another design with the same papers. */
+  compiled = application(side, printedTax),
+  options?: Parameters<typeof withEphemeralPostgres>[2],
 ) {
-  await withEphemeralPostgres(tenantSlug, async ({ connection: c, pool }) => {
-    const { app, steps } = await build(tenantSlug, side, c, pool, printedTax);
-    try {
-      await body(steps);
-    } finally {
-      await app.close();
-    }
-  });
+  await withEphemeralPostgres(
+    tenantSlug,
+    async ({ connection: c, pool }) => {
+      const { app, steps } = await build(tenantSlug, side, c, pool, compiled);
+      try {
+        await body(steps);
+      } finally {
+        await app.close();
+      }
+    },
+    options,
+  );
 }
 
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
@@ -120,7 +130,7 @@ async function build(
   side: 'bill' | 'invoice',
   c: Database['connection'],
   pool: Database['pool'],
-  printedTax?: number,
+  compiledApplication: ReturnType<typeof application>,
 ) {
   const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
   const app = await createComposedApplicationRuntime({
@@ -130,7 +140,7 @@ async function build(
       ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
       ...LEDGER_CAPABILITY_EXECUTOR_FACTORIES,
     ],
-    compiledApplication: application(side, printedTax),
+    compiledApplication,
     databaseUrl,
     tenantSlug,
     migrationsDirectory,
@@ -214,6 +224,7 @@ async function build(
     for (const [code, kind] of side === 'bill'
       ? ([
           ['1400', 'prepaid_expense'],
+          ['1500', 'fixed_asset'],
           ['2000', 'payable'],
           ['6000', 'expense'],
           ['6900', 'other_expense'],
@@ -276,6 +287,7 @@ async function build(
     lines: readonly JobLine[],
     invoice?: string,
     printed?: string,
+    links: Readonly<Record<string, string>> = {},
   ) => {
     const field = type === 'fee_note' ? note : credit;
     const recordId = randomUUID();
@@ -294,6 +306,7 @@ async function build(
           ...(invoice && {
             [`${NS}relation.custom_credit_note_credits_invoice`]: invoice,
           }),
+          ...links,
         },
       }),
     );
@@ -308,9 +321,9 @@ async function build(
             [field('lines_line_number')]: String(ids.length + 1),
             [field('lines_amount')]: line.amount,
             [field('lines_item')]:
-              type === 'credit_note'
+              type === 'credit_note' && !line.role
                 ? 'Credit'
-                : role(side === 'bill' ? 'expense' : 'revenue'),
+                : role(line.role ?? (side === 'bill' ? 'expense' : 'revenue')),
             ...(line.code && { [field('lines_tax_code')]: line.code }),
             ...(line.from && { [field('lines_recognize_from')]: line.from }),
             ...(line.months !== undefined && {
@@ -322,6 +335,7 @@ async function build(
             ...(line.job && {
               [`${NS}relation.custom_${type}_lines_unit`]: line.job,
             }),
+            ...line.links,
           },
         }),
       );
@@ -332,6 +346,7 @@ async function build(
       previewPosting(pool, world, issueOperation, recordId, owner);
     return {
       recordId,
+      lineIds: ids.map((line) => line.recordId),
       preview,
       review: () =>
         app.entry.run(MANAGER, (view) =>
@@ -356,12 +371,13 @@ async function build(
             },
           }),
         ),
-      void: () =>
+      /** MONEY-ASKS-1: `said` is the reason and the answer; none by a step. */
+      void: (said: Readonly<Record<string, string>> = {}) =>
         ok(
           world.invoke(`custom_${type}_action_void`, {
             recordId,
             expectedRevision: 2,
-            arguments: {},
+            arguments: said,
           }),
         ),
     };
@@ -432,6 +448,7 @@ async function build(
     app,
     steps: {
       app,
+      databaseUrl,
       world,
       pool,
       scope,

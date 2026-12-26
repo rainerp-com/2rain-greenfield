@@ -1,4 +1,4 @@
-// postgres-suite: postgres-490 (estimate 130 s)
+// postgres-suite: postgres-434 (estimate 130 s)
 /**
  * MADE-PLAN-1, part 3, with many invoices on PostgreSQL: an order that was
  * billed on 5,201 lines, in a company with 50,000 more of other orders. Its

@@ -1,3 +1,4 @@
+import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
@@ -20,6 +21,10 @@ import {
   bindDueAgain,
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
+import {
+  bindRecordFollowers,
+  declaresRecordFollowers,
+} from '../../canonical-model/src/record-follower.js';
 import {
   FIRST_PAGE_SURFACE_READER,
   declaresFirstPages,
@@ -46,6 +51,10 @@ import {
   linksKeptAfterArchive,
 } from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  LINKED_PAPER_SURFACE_READER,
+  printsLinkedRecords,
+} from '../../canonical-model/src/linked-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -65,6 +74,7 @@ import {
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
+  DOCGEN_READY_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,
@@ -77,6 +87,11 @@ import {
   DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  boundTakeBacks,
+  isTakeBack,
+  TAKE_BACK_SURFACE_READER,
+} from '../../canonical-model/src/press-undo.js';
 import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
@@ -95,7 +110,9 @@ import {
 import {
   bindOrderedCosts,
   ORDERED_COST_SURFACE_READER,
+  ORDERED_PARTS_SURFACE_READER,
   orderedCostsOf,
+  orderedPartsDeclared,
 } from '../../canonical-model/src/ordered-cost.js';
 import {
   LINKED_VIEW_SURFACE_READER,
@@ -336,6 +353,7 @@ import {
   type FieldNumbering,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
+import { ownNumberingOf } from '../../canonical-model/src/field-numbering.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   CUSTOMER_DECISION_SURFACE_READER,
@@ -1068,6 +1086,10 @@ export function lowerBaseProjectionPayloads(
               )
                 ? STATEMENT_SURFACE_READER
                 : 0,
+              // PAPERS-LINKED-1: an older reader knows neither block.
+              documents.templates?.revisions.some(printsLinkedRecords)
+                ? LINKED_PAPER_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1271,6 +1293,17 @@ export function lowerBaseProjectionPayloads(
       dueAgain: bindDueAgain(verificationPackageRevision),
     };
   }
+  // RECORD-FOLLOWS-1: the resolved followers ride the surface manifest; the
+  // operation catalog's floor asks for a runtime that keeps them.
+  if (declaresRecordFollowers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordFollowers: bindRecordFollowers(verificationPackageRevision),
+    };
+  }
   // BUDGET-CHARTS-1: the type a company calls its budget rides the surface
   // manifest; the operation catalog's floor asks for a runtime that reads it.
   const companyBudget = bindCompanyBudget(verificationPackageRevision);
@@ -1348,9 +1381,9 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: namedDrafts(
+      documentGenerations: boundTakeBacks(
         verificationPackageRevision,
-        generations,
+        namedDrafts(verificationPackageRevision, generations),
       ),
     };
     surface.requiredRuntimeCapability = {
@@ -1445,6 +1478,10 @@ export function lowerBaseProjectionPayloads(
         generations.some((g) => g.target.kind === 'correctedTime')
           ? CORRECTED_TIME_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // START-UNDO-1: a runtime without it would not know what it undoes.
+        generations.some(isTakeBack)
+          ? TAKE_BACK_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.
         generations.some(
@@ -1456,6 +1493,10 @@ export function lowerBaseProjectionPayloads(
             }),
         )
           ? DOCGEN_PRICED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // SMALL-GAPS-275: a button that names what is ready to bill.
+        generations.some((g) => g.readyStateIds !== undefined)
+          ? DOCGEN_READY_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
@@ -1985,6 +2026,13 @@ function operationCatalogPayload(
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
   const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
+  const numberedMoves = new Map(
+    packageRevision.fields.flatMap((field) =>
+      (ownNumberingOf(field)?.onMoves ?? []).map(
+        (move) => [String(move), field.entity.targetId] as const,
+      ),
+    ),
+  );
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -2002,7 +2050,13 @@ function operationCatalogPayload(
       const entityId =
         'entity' in operation.effect
           ? operation.effect.entity.targetId
-          : args?.entityId;
+          : (args?.entityId ??
+            // SMALL-GAPS-275: a move that gives a number writes its record type.
+            numberedMoves.get(
+              operation.effect.kind === 'transitionStateEffect'
+                ? operation.effect.transition.targetId
+                : '',
+            ));
       return {
         confirmation: operation.confirmation,
         ...('custody' in operation && operation.custody
@@ -2575,6 +2629,8 @@ function surfaceManifestPayload(
       : 0,
     // SMALL-GAPS-271: an older reader refuses the block, and the view's key.
     orderedCostsOf(original).length ? ORDERED_COST_SURFACE_READER : 0,
+    // ORDERED-PARTS-1: an older one would leave credits and quantities out.
+    orderedPartsDeclared(original) ? ORDERED_PARTS_SURFACE_READER : 0,
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,
@@ -3420,15 +3476,19 @@ export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
  * OO-2a: operations the release declares but no executor runs yet stay out of
  * agent discovery, so the assistant is never offered a dead action. The
  * declared carry-in is withheld until OO-2b registers its executor.
+ * PARTS-BY-SECTION-1: so does the action that puts a saved line on another
+ * record its parts are for: only the page of the line's record runs it.
  */
 function notYetExecutable(
   revision: VersionedNormalizedApplicationPackage,
 ): ReadonlySet<string> {
-  return new Set(
-    [...openItemsOf(revision).operations].flatMap(([operationId, binding]) =>
-      isOpenItemCarryIn(binding) ? [operationId] : [],
+  return new Set([
+    ...[...openItemsOf(revision).operations].flatMap(
+      ([operationId, binding]) =>
+        isOpenItemCarryIn(binding) ? [operationId] : [],
     ),
-  );
+    ...lineCostSetters(revision).keys(),
+  ]);
 }
 
 function hasSavedListLayouts(original: VersionedNormalizedApplicationPackage) {
@@ -3929,6 +3989,8 @@ function verificationPlanPayload(
       entry.lifecycle === 'active' &&
       !materializedStateFieldIds.has(entry.fieldId) &&
       !coreWrittenFieldIds.has(entry.fieldId) &&
+      // SMALL-GAPS-275: nor does a create write a number an action gives.
+      !ownNumberingOf(entry)?.onMoves &&
       !coreWrittenEntityIds.has(entry.entity.targetId),
   )) {
     if (field.fieldType.kind === 'enumFieldType') {
@@ -4132,9 +4194,17 @@ function operationInputContract(
   const assignedFields = allFields.flatMap((field) => {
     const declared = numberingOf(field);
     if (!declared || declared.assignOn) return [];
+    // SMALL-GAPS-275: a create gives the numbers no action gives, and a move
+    // the ones that name it.
     // NUMBER-OWN-1: a count for the approver, nothing the server works by.
-    const { notCounted: _notCounted, ...numbering } = declared;
+    const { notCounted: _notCounted, onMoves, ...numbering } = declared;
     void _notCounted;
+    if (
+      operation.effect.kind === 'transitionStateEffect'
+        ? !onMoves?.includes(operation.effect.transition.targetId)
+        : onMoves !== undefined
+    )
+      return [];
     return [
       {
         classification:
@@ -4275,7 +4345,9 @@ function operationInputContract(
         ? MODULE_INPUT_CONTRACT_V2_VERSION
         : MODULE_INPUT_CONTRACT_VERSION,
     ...(systemInput ? { systemInput } : {}),
-    ...(effectKind === 'createRecordEffect' && assignedFields.length > 0
+    ...((effectKind === 'createRecordEffect' ||
+      effectKind === 'transitionStateEffect') &&
+    assignedFields.length > 0
       ? { assignedFields }
       : {}),
     ...(writesFields && looked.length ? { resolvedValues: looked } : {}),

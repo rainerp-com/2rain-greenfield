@@ -1,5 +1,6 @@
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -23,6 +24,7 @@ import {
   documentSendNamed,
   sendIsShown,
 } from '../../canonical-model/src/document-send.js';
+import { VOID_ON_ITS_PAGE } from '../../canonical-model/src/open-item-void.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -462,7 +464,14 @@ export class OperationsAgentSession {
         content: {
           error:
             error instanceof Error
-              ? `${error.name}: ${error.message}`
+              ? `${error.name}: ${
+                  // MONEY-ASKS-1: a refusal that brings its own words says them.
+                  error.message.startsWith('openItem.') &&
+                  'sentence' in error &&
+                  typeof error.sentence === 'string'
+                    ? error.sentence
+                    : error.message
+                }`
               : String(error),
         },
         isError: true,
@@ -1892,6 +1901,14 @@ export class OperationsAgentSession {
             reason:
               'no active registered operation has this id; the plan was not created',
           };
+        // MONEY-ASKS-1: a void asks why, and whether each line it makes due
+        // is billed again; that is read and answered on the document's page.
+        if (
+          ('openItem' in operation &&
+            operation.openItem?.bindingVersion === 'openItem.void/v1') ||
+          ('billAgain' in operation && operation.billAgain)
+        )
+          throw new ToolInputError(VOID_ON_ITS_PAGE);
         const built = await this.#planStep(
           view,
           catalog,
@@ -2458,8 +2475,11 @@ export class OperationsAgentSession {
           recordId: target,
           pinnedRevision: preview.input.expectedRevision,
           arguments: preview.input.arguments,
-          lineFillReview:
-            'Add ' + String(cells.length) + ' lines. ' + cells.join(' · '),
+          lineFillReview: [
+            'Add ' + String(cells.length) + ' lines.',
+            cells.join(' · '),
+            ...(preview.notes ?? []),
+          ].join(' '),
           targetLabel: recordLabel(record),
         },
         check: 'The reviewed lines will be checked again at confirmation.',
@@ -3490,8 +3510,15 @@ const warnsBeforeMove = (
   operation: RegisteredOperationDefinition,
 ): boolean =>
   letsGoOfOthers(catalog, operation) ||
+  // SELL-HOME-1: which slip its stock still needs.
+  stockBesideMove(catalog, operation.effect) !== null ||
   (operation.effect.kind === 'transitionStateEffect' &&
-    operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
+    operation.effect.conditions?.some(
+      (c) =>
+        c.otherwise === 'warn' ||
+        // SELL-HOME-1: who has it is said before the yes, a refusal too.
+        (c.kind === 'notBooked' && c.nobodyHas === true),
+    ) === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
 

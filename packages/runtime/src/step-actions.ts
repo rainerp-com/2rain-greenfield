@@ -27,6 +27,8 @@ export class StepActionRefusal extends Error {
   override readonly name = 'LinkedStepRefusalError';
   readonly code = 'MODULE_LINKED_STEP_REFUSED' as const;
   readonly details: Readonly<Record<string, string>>;
+  /** LOST-UNIT-2: every action an undo would do, once they are known. */
+  needs?: readonly string[];
   constructor(
     readonly reason: LinkedStepRefusal,
     step: Pick<CompiledLinkedStep, 'stepId' | 'operationId'>,
@@ -98,13 +100,15 @@ export function actionKind(
   documentGenerations: unknown,
 ): StepActionKind | null {
   return (
+    step.acts ??
     linkableAction(
       { operations, documentGenerations } as unknown as Parameters<
         typeof linkableAction
       >[0],
       step.operationId,
       step.targetEntityId,
-    )?.kind ?? null
+    )?.kind ??
+    null
   );
 }
 
@@ -149,8 +153,15 @@ export function actionInput(
     case 'issueBill':
       // Its input is its button's own review, of the record a step made.
       return null;
+    case 'endLost':
+    case 'moveBooked':
+    case 'addLine':
+    case 'takeBack':
+      // LOST-UNIT-1B: worked out in the list's own transaction (`pressStep`).
+      return null;
     case 'makeRecord':
     case 'billLines':
+    case 'billTime':
       return revision === null
         ? null
         : { recordId, expectedRevision: revision };
@@ -160,11 +171,14 @@ export function actionInput(
 /** STEPS-2 (a): whether what a person read is still what the design says. A day
  * was fixed when they read it; a value the owner chose is that value. */
 export const reviewedValueStands = (
-  step: Pick<CompiledLinkedStep, 'setField'>,
+  step: Pick<CompiledLinkedStep, 'setField' | 'acts'>,
   value: string | boolean | undefined,
 ): boolean =>
   step.setField === undefined
-    ? value === undefined
+    ? // LOST-UNIT-1B: the moment a booking ends, as the person read it.
+      step.acts === 'endLost'
+      ? typeof value === 'string' && value.length > 0
+      : value === undefined
     : step.setField.value.kind === 'today'
       ? typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
       : value === step.setField.value.value;
@@ -251,6 +265,19 @@ export interface StepFigures {
 
 /** STEPS-2 (c): a date the person's own read withholds from them. */
 export const DATE_NOT_SHOWN = 'not shown to you';
+
+/** CUSTOMER-TERMS-1: the draft has no due date yet where Issue works it out:
+ * then the one it is about to store, as its own review has it. */
+export function withDueDate(
+  issued: IssuedInvoice,
+  input: unknown,
+): IssuedInvoice {
+  const given = (input as { arguments?: { dueDate?: unknown } } | undefined)
+    ?.arguments?.dueDate;
+  return typeof given === 'string' && issued.dueDate !== DATE_NOT_SHOWN
+    ? { ...issued, dueDate: given }
+    : issued;
+}
 
 /**
  * STEPS-2 (c): for whom, dated when and due when: the same words for the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-539 (estimate 240 s)
+// postgres-suite: postgres-567 (estimate 240 s)
 /**
  * BATCH-272, the second join: the supplier delivers straight to the customer
  * (DROP-SHIP-1) and bills it with tax (SALES-TAX-T7A). Tax that is claimed back

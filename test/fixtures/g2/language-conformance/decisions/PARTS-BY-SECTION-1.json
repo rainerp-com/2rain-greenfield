@@ -1,0 +1,13 @@
+{
+  "packet": "PARTS-BY-SECTION-1",
+  "rationale": {
+    "unobserved": "PARTS-BY-SECTION-1: which link of a line says what its parts are for (`lineStock.host.costFor`) is written only by declareCostPlan with keeping byLine, for an owner-built record type whose lines take stock and name a record of the same job; no coverage sample binds it. test/unit/parts-by-section.test.ts declares it and compares the design without it; test/postgres/parts-by-section.test.ts and parts-by-section-moved.test.ts use it. `setBy`, the action that puts a saved line on another section, is written with it; the unit test holds its right and that no other link of a line gets one, and test/postgres/parts-by-section-button.test.ts presses it. `throughLines` on the condition linkedHereIn says that the link is one of lines and the stage that of the record a line stands on; only guardMove writes it, test/unit/parts-by-section.test.ts drafts it by the form and test/postgres/parts-by-section-billed.test.ts uses it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.costFor.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.costFor.host.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.costFor.setBy.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].throughLines",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].throughLines.$presence"
+  ]
+}

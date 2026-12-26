@@ -102,6 +102,10 @@ import {
 import type { TrustedRequestContext } from './request-context.js';
 import { calculatedDisplaysForQuery } from './calculated-display.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
+import {
+  ITEM_COST_RESULT,
+  ownCostReads,
+} from '../../canonical-model/src/item-costs.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   ownRecordsFor,
@@ -185,6 +189,58 @@ export interface SemanticQueryRequestEnvelope {
   readonly schemaVersion: typeof SEMANTIC_QUERY_REQUEST_VERSION;
 }
 
+export type PartsFor =
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'available';
+      /** Other records' lines name this one: `totals`, `months`, `moves` and
+       * `waiting` are of those parts, its own, and of nothing else. */
+      readonly own: boolean;
+      /** What a line of `parts` names, as the company calls it. */
+      readonly kind: string;
+      /** Movements that are not in the books yet: of `totals`, and of `parts`. */
+      readonly waiting: number;
+      readonly partsWaiting: number;
+      /** What lines took on this record or below it, by what they name. */
+      readonly parts: readonly {
+        /** Null: the lines that name none. */
+        readonly record: string | null;
+        /** Null: this person may not read it. */
+        readonly name: string | null;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      /** Of `parts`, what lines of this very record took: in its own books. */
+      readonly taken: readonly {
+        readonly record: string | null;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      readonly totals: readonly {
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      /** On the record its parts were taken on: what no line caused, and what
+       * finished goods took into stock. With them the rows are its cost in the
+       * books. */
+      readonly beside: readonly {
+        readonly what: 'other' | 'finished';
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      /** Only of a record that lines name: when a line came to it or left. */
+      readonly moves: readonly {
+        readonly day: string;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      readonly months: readonly {
+        readonly month: string;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+    };
+
 export interface SemanticRecordDto {
   /**
    * SHARED-NAMES-1: only the name and what identifies the record are here.
@@ -216,6 +272,10 @@ export interface SemanticRecordDto {
   readonly finishedGoods?: FinishStanding;
   /** MADE-PLAN-1: what its parts were planned to cost, beside what they did. */
   readonly costPlan?: CostPlanStanding;
+  /** PARTS-BY-SECTION-1: parts by the record each line names. `own`: this is
+   * such a record, and its cost is not posted to it but to where they were
+   * taken; so it is told here and in its own margin, and nowhere summed twice. */
+  readonly partsFor?: PartsFor;
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {
@@ -2222,6 +2282,14 @@ export class SemanticQueryGateway {
       definition.readModel?.capability.targetId === WORK_LOG_READ_CAPABILITY
     )
       await authorizeDependentReads(definition.readModel.queries);
+    // COST-HOME-1: what items cost is told to who may read every document that
+    // says so. The reader never lists an owner's own ones, so they are asked here.
+    if (
+      definition.queryType !== 'aggregate' &&
+      definition.readModel &&
+      Object.hasOwn(definition.readModel.resultFields, ITEM_COST_RESULT)
+    )
+      await authorizeDependentReads(ownCostReads(definition.readModel.queries));
     const rollups =
       definition.queryType === 'get'
         ? await authorizeRollups(
@@ -2326,9 +2394,12 @@ export class SemanticQueryGateway {
                 intervalSource.interval.end.fieldId,
                 ...Object.keys(timelineAsk.filters),
               ],
-          intervalSource.kind === 'plannedWork' &&
-          intervalSource.afterRelationId
-            ? [intervalSource.relationId, intervalSource.afterRelationId]
+          intervalSource.kind === 'plannedWork'
+            ? [
+                intervalSource.relationId,
+                intervalSource.afterRelationId,
+                intervalSource.withRelationId,
+              ].filter((relationId) => relationId !== undefined)
             : [intervalSource.relationId],
         ],
       ] as const) {

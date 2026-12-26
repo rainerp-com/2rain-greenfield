@@ -1,0 +1,9 @@
+{
+  "packet": "SHOP-RESULT-2",
+  "rationale": {
+    "unobserved": "Which links give goods their shop, department or place (`ledgerDimensions[].goodsLinks`) is a company's own choice, made with “Result by...” in Customize. No first-party sample declares one. The change, its refusals and the compiler's are exercised in test/unit/goods-marks-customize.test.ts, the amounts on PostgreSQL in test/postgres/goods-marks-taken.test.ts, goods-marks-finished.test.ts, goods-marks-later-cost.test.ts, goods-marks-counted.test.ts, goods-marks-credit.test.ts and goods-marks-same.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.ledgerDimensions[].goodsLinks.$presence"
+  ]
+}

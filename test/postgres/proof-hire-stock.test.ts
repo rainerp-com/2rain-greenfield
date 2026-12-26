@@ -1,4 +1,4 @@
-// postgres-suite: postgres-158 (estimate 409 s)
+// postgres-suite: postgres-227 (estimate 409 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S14 to S16, S18 to S24, S26 to S30 and S44, with
  * pumps that are stock: booking, hand-over, return, exchange, check, repair,
@@ -642,6 +642,8 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
     await t.test(
       'TODAY WRONG S29: a lost pump that is written off stays in stock, 2/1, expected 2/0; its hire cannot be closed without a return, expected closed',
       async () => {
+        // Written off by hand on the pump's own page: this company has no “Report
+        // lost” list, whose action (LOST-UNIT-2) does take the unit out of stock.
         // By the real clock: an adjustment of stock is recorded when it is made.
         const y = await stocked(w, { code: '-W', since: iso(day(-6)) });
         await w.clock(day(-6, '10:00'));

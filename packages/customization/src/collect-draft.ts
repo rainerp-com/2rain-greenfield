@@ -1,3 +1,4 @@
+import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
   bindOpenItems,
@@ -139,6 +140,7 @@ export function collectTargets(source: unknown): CollectTarget[] {
   try {
     def = catalogDefinition(source);
   } catch {
+    noteUnreadOffer();
     return [];
   }
   if (def.languageVersion !== 'v6') return [];

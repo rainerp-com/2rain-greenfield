@@ -152,6 +152,25 @@ test('the order: started, fixed day, agreed before quoted, priority, due, oldest
   assert.deepEqual(plan(items, saw), plan([...items].reverse(), saw));
 });
 
+test('a “not before” day that has passed is marked while nothing has begun', () => {
+  const saw = [resource('saw', 6)];
+  const marks = (more: Partial<WorkItem>) =>
+    one(
+      plan([work('a', 'saw', 3, { earliest: '2026-10-30', ...more })], saw),
+      'a',
+    ).marks;
+  assert.deepEqual(marks({}), ['earliestPassed']);
+  assert.deepEqual(marks({ phase: 'quoted' }), ['earliestPassed']);
+  // Today is not past; its stage, its hours or a clock say that it began; and
+  // a fixed day speaks for itself.
+  assert.deepEqual(marks({ earliest: MONDAY }), []);
+  assert.deepEqual(marks({ phase: 'started' }), []);
+  assert.deepEqual(marks({ done: 60 }), []);
+  assert.deepEqual(marks({ begun: true }), []);
+  assert.deepEqual(marks({ fixed: '2026-10-30' }), ['fixedPassed']);
+  assert.deepEqual(marks({ fixed: '2026-11-04' }), []);
+});
+
 test('a fixed day that is past, full or a day off is planned late and marked', () => {
   const saw = [resource('saw', 6)];
   assert.deepEqual(

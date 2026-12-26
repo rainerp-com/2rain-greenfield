@@ -167,11 +167,18 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
   ).filter(
     (operation) =>
       operation.lifecycle === 'active' &&
+      // MOVE-IN-BOOKS-1: a link of a saved record is changed on its own page,
+      // which says what rests on it before the yes; a plan card cannot
+      // (LINK-SET-LATER, B3).
+      operation.effect.kind !== 'setRelationEffect' &&
       // MARK-SENT-1: known to the assistant exactly when its Issue is.
       discovered.has(
         'documentSend' in operation && operation.documentSend
           ? operation.documentSend.issueOperationId
-          : operation.operationId,
+          : // MONEY-ASKS-1: and "Bill it again" exactly when its Void is.
+            'billAgain' in operation && operation.billAgain
+            ? operation.billAgain.voidOperationId
+            : operation.operationId,
       ),
   );
   const queries = (

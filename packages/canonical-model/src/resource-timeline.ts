@@ -27,6 +27,8 @@ export const PROGRESS_FIELD_KINDS: readonly string[] = [
   'integerFieldType',
   'exactDecimalFieldType',
 ];
+/** PLAN-DATES-1: only for a plan whose work can start together. */
+export const WORK_PLAN_TOGETHER_READER = 236;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
@@ -37,8 +39,10 @@ export function timelineReader(body: TimelineBody) {
     (source.progress || source.afterRelationId || source.overlap)
   )
     return TIMELINE_DETAIL_READER;
-  return kind === 'plannedWork'
-    ? WORK_PLAN_READER
+  return source?.kind === 'plannedWork'
+    ? source.withRelationId === undefined
+      ? WORK_PLAN_READER
+      : WORK_PLAN_TOGETHER_READER
     : kind === 'bookingSlot'
       ? BOOKING_TIMELINE_READER
       : RESOURCE_TIMELINE_READER;

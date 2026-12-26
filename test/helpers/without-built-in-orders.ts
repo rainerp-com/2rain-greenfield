@@ -11,6 +11,12 @@ import {
   ITEM_BUYING_LIST,
   ITEM_STOCK_LIST,
 } from '../../packages/domain/src/app/list-declarations.js';
+import {
+  BUILT_IN_COSTS,
+  itemCostSources,
+} from '../../packages/domain/src/inventory/valuation.js';
+import { linePricing } from '../../packages/domain/src/app/builder.js';
+import { customerCreditQueries } from '../../packages/domain/src/party/credit.js';
 import { dropDanglingReadModels } from './drop-dangling-read-models.js';
 
 type Row = Record<string, unknown>;
@@ -178,6 +184,27 @@ export function withoutBuiltInOrders(
       mended.push(String(query.queryId));
       delete query.readModel;
     }
+  // As the product declares what an item costs for what is left (COST-HOME-1).
+  const costs = new Set(itemCostSources(NS, rows('queries')));
+  for (const query of rows('queries')) {
+    const model = query.readModel as
+      { binding: string; queries: Row } | undefined;
+    // The value of an item, and the cost of a shipment, an invoice and an order.
+    if (model && 'inventory_movement' in model.queries)
+      model.queries = Object.fromEntries(
+        Object.entries(model.queries).filter(
+          ([local]) => costs.has(local) || !BUILT_IN_COSTS.includes(local),
+        ),
+      );
+  }
+  // The customer's page reads as the product declares it for what is left.
+  const [credit] = customerCreditQueries(NS, rows('queries'));
+  app.queries = rows('queries').map((query) =>
+    credit && query.queryId === credit.queryId ? credit : query,
+  );
+  // So does what prices a line: the sales order, or the catalog itself.
+  delete app.resolvedValues;
+  Object.assign(app, linePricing(NS, rows('entities')));
   const asked = new Set(rows('queries').map((q) => String(q.queryId)));
   dropDanglingReadModels(app);
   for (const { queryId } of rows('queries')) asked.delete(String(queryId));

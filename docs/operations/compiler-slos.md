@@ -13,7 +13,7 @@ byte/hash/invariant oracles pass.
 | **Publish path (platform exclusion)** | time other tenants' `prepare`/`executeApprovedAttempt` and kernel migration replay are blocked by one tenant's transition | PR-6c's rehearsed **2,000 ms** writer-blocking promotion trigger, recorded in [`runtime-slos.md`](runtime-slos.md) and currently procedural rather than coded | online-strategy packet, which should make approval consume rehearsal evidence |
 | Preview | accepted draft bytes to complete preview bundle | family reserved; no target until preview runtime exists | G6 preview packet |
 | Incremental compile | accepted complete candidate to cache-equivalent complete bundle | family reserved; v0 is cold-only | G6 compiler packet, triggered by measured need |
-| Full compile | normalized bytes accepted to complete cold bundle | **≤ 5,000 ms** at the effective v0 maximum-field envelope and at the package-byte envelope (≥ 85% of the 4 MiB maximum) on pinned Node | G1-P2 gate; every bounds raise |
+| Full compile | normalized bytes accepted to complete cold bundle | **≤ 5,000 ms** at the effective v0 maximum-field envelope and at the package-byte envelope (≥ 85% of the maximum) on pinned Node | G1-P2 gate; every bounds raise |
 | Transition preparation | verified candidate transition plan to prepared/verified data transition | family reserved; no seconds-fast claim yet | G2 storage packet + G1-P4 protocol |
 | Approval | reviewable bound diff available to valid human approval decision | reported separately; no compiler target | G1-P4/G6 approval flow |
 | Activation | approved and prepared candidate to CAS/read-back completion | reported separately; excludes preparation and human wait | G1-P4 |
@@ -82,6 +82,13 @@ output 8,879,326 bytes = 53% of the 16 MiB output cap):
 
 **The 5,000 ms budget holds at the 4 MiB ceiling**: about 3.5x headroom on the
 official CI runner and about 2.5x locally. The budget was not changed.
+
+**Raised again by APP-SIZE-1 to 7,667,712 bytes** (owner ruling 2026-12-25;
+ADR-0070, second raise). Rerun in the lane's sandbox, CPU idle 100%, not the
+official runner: the same envelope is 6,651,889 bytes (86.8% of the maximum; the
+counts of entities, queries and surfaces end it), gives 14,921,322 bytes of output
+and compiles in **846 ms**, the field envelope in 1,261 ms. The budget stays 5,000
+ms. The largest design an owner's forms make is `app-size-limits.test.ts`.
 
 The inherited quarry's compiled-manifest ≤4 MiB and module-context ≤18K
 character values remain planning references, not adopted greenfield gates;

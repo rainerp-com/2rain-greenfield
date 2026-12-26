@@ -1006,6 +1006,10 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen addLineTotal': { kind: 'addDerivedValue', status: { member: true } },
   // LINE-HOST-1: the same member twice at most: the lines' hours, their sum.
   'screen addLineHours': { kind: 'addDerivedValue', status: { member: true } },
+  'screen extendLifecycle': {
+    kind: 'extendLifecycle',
+    status: { member: true },
+  },
   'screen showTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addMadeTotal': { kind: 'addDerivedValue', status: { member: true } },
@@ -1581,12 +1585,13 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'addRatePlanVersion',
   'declareItemFlow',
   'addUploadCategory',
-  'extendLifecycle',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',
   // MOVE-IN-1: the declarative descriptor form; parity is asserted in
   // opening-bills-customize.test.ts.
   'declareOpenItemCarryIn',
+  // CUSTOMER-TERMS-1: the same form; parity in declare-due-terms-customize.
+  'declareDueTerms',
   'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).
@@ -1608,6 +1613,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SALES-TAX-T7A: the same form; parity is asserted in
   // declare-journal-tax-customize.test.ts.
   'declareJournalTax',
+  // SHOP-RESULT-1A: the same form; parity is asserted in
+  // declare-result-mark-customize.test.ts.
+  'declareResultMark',
   // BOOKS-MONTH-1: the same form; parity is asserted in
   // declare-monthly-books-customize.test.ts.
   'declareMonthlyBooks',
@@ -1626,6 +1634,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  'declareFollower',
   // LOOKUP-KEEP-1: the same form, linked from the Customize page; parity is
   // asserted in starting-values.test.ts.
   'declareStartingValue',
@@ -1658,6 +1667,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareTimeCorrections',
   // And in day-clock.test.ts.
   'declareDayClock',
+  // MONEY-ASKS-1: and in declare-held-money-customize.test.ts.
+  'declareHeldMoney',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

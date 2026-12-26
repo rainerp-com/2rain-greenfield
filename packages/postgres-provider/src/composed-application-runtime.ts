@@ -1,3 +1,4 @@
+import type { LineCostMoveGateway } from './line-cost-move.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
@@ -19,6 +20,7 @@ import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { RecordNumberingGateway } from './give-numbers.js';
@@ -192,6 +194,7 @@ import {
   type JournalReversals,
 } from './journal-reversals.js';
 import { documentSendReader } from './document-send.js';
+import { openItemVoids } from './open-item-voids.js';
 import {
   raisedFromRead,
   recordInvoicedRead,
@@ -343,8 +346,12 @@ export interface ComposedApplicationRuntime {
   readonly heldRoles: HeldRolesGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** LOST-UNIT-2: who was faster, and which roles may. */
+  readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
+  readonly lineCostMoves: LineCostMoveGateway;
   readonly recordNumbers: RecordNumberingGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
@@ -360,6 +367,8 @@ export interface ComposedApplicationRuntime {
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
+  /** MONEY-ASKS-1: what a void said, and what it makes due again. */
+  readonly itemVoids: ReturnType<typeof openItemVoids>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
   /** SEND-MAIL-1: the unpaid documents that are due for a reminder. */
@@ -660,7 +669,9 @@ export async function createComposedApplicationRuntime(
       stepLate,
       heldRoles,
       recordChanges,
+      pressTold,
       recordMerges,
+      lineCostMoves,
       recordNumbers,
     } = composeServingGateways(
       runtimePool,
@@ -724,7 +735,9 @@ export async function createComposedApplicationRuntime(
       stepLate,
       heldRoles,
       recordChanges,
+      pressTold,
       recordMerges,
+      lineCostMoves,
       recordNumbers,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
@@ -751,6 +764,7 @@ export async function createComposedApplicationRuntime(
           )) === 'eligible',
       ),
       documentSends: documentSendReader(runtimePool, queryGateway),
+      itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
       documentReminders: documentReminderReader(runtimePool),
       recordInvoiced: recordInvoicedRead(

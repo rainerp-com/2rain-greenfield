@@ -1,4 +1,4 @@
-// postgres-suite: postgres-263 (estimate 327 s)
+// postgres-suite: postgres-360 (estimate 327 s)
 /**
  * FORM-GAPS-1 on PostgreSQL: price rules as the owner's form drafts them,
  * billed by calendar month through the record page's own Generate charges,
@@ -88,17 +88,18 @@ test(
         await t.test(
           '31 January and one month, in a plain and in a leap year',
           async () => {
+            // PRICE-DAYS-1: one day of January, and February by its days.
             assert.deepEqual(
               await billed(RENT, '2026-01-31T09:00', 28 * DAY),
-              [100000],
+              [3226, 96428],
             );
             assert.deepEqual(
               await billed(RENT, '2026-01-31T09:00', 28 * DAY + HOUR),
-              [100000, 100000],
+              [3226, 100000],
             );
             assert.deepEqual(
               await billed(RENT, '2024-01-31T09:00', 29 * DAY),
-              [100000],
+              [3226, 96552],
             );
             assert.deepEqual(
               await billed(CARD, '2024-01-31T09:00', 29 * DAY),
@@ -119,7 +120,7 @@ test(
           // Until 16 March, across the clock change of 8 March.
           assert.deepEqual(
             await billed(RENT, '2026-01-01T00:00', 74 * DAY - HOUR),
-            [100000, 100000, 100000],
+            [100000, 100000, 48387],
           );
         });
 

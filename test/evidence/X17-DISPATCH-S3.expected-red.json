@@ -131,7 +131,7 @@
     {
       "name": "dispatch-resource-detail",
       "claim": "Exact set detail returns a resource identity only with its read grant.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0336_booking_owner_page.sql",
       "original": "AND (g.permission_id,g.resource_id)=(body#>>'{binding,resourceReadPermission}',d.entity_id)",
       "replacement": "AND (g.resource_id=d.entity_id OR g.resource_id=body#>>'{binding,ownerEntity}')",
       "test": {

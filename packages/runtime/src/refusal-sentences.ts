@@ -1,5 +1,6 @@
 import { DOCUMENT_EMAIL_REFUSALS } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
+import { VOID_REFUSALS } from '../../canonical-model/src/open-item-void.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -176,6 +177,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} is the one this booking has already, or this booking has none to exchange. Choose another one.`,
       returnsToEntry: true,
     },
+    // EXCHANGE-ASKS-1: what the company wants to know of an exchange.
+    'booking.exchangeReasonRequired': {
+      sentence: () =>
+        'Type the reason for this exchange first. Nothing was changed.',
+      returnsToEntry: true,
+    },
+    'booking.exchangeOtherKind': {
+      sentence: (w) =>
+        `${w.unit} is not of the same kind as the one this booking has, or one of the two has none. Nothing was changed. Choose one of the same kind.`,
+      returnsToEntry: true,
+    },
     // BOOKING-EDGES-1: nothing brings the other one to the stage of this record's.
     'booking.exchangeNoStage': {
       sentence: (w) =>
@@ -240,7 +252,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.stopInvoiced': {
       sentence: () =>
-        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. Nothing was changed.',
+        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. If that invoice was voided and its lines left as not to be billed, press “Bill it again” on it first. Nothing was changed.',
       returnsToEntry: false,
       ofStatedTime: true,
     },
@@ -332,6 +344,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
       returnsToEntry: false,
     },
+    // MOVE-IN-BOOKS-1: the place a unit names and its stock do not agree.
+    'booking.stockMovedElsewhere': {
+      sentence: () =>
+        'Stock of this item was moved to another place, and no record says yet that it is kept there. Nothing was changed. Change the place of the one that was moved first, or move the stock back.',
+      returnsToEntry: false,
+    },
+    'booking.stockKeptElsewhere': {
+      sentence: (w) =>
+        `${sentenceCase(w.unit)} is kept at another place since it came back, so its return cannot be taken back. Nothing was changed. Move its stock back and put its place back first.`,
+      returnsToEntry: false,
+    },
     // LOT-SERIAL-2: its item is followed by number, and the unit has none.
     'booking.stockNumberNotLinked': {
       sentence: (w) =>
@@ -346,6 +369,22 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.stockTransferRequired': {
       sentence: (w) =>
         `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Open the booking again, then use Hand over or Return there.`,
+      returnsToEntry: false,
+    },
+    // LOST-UNIT-1B: a loss is reported, and taken back, by the owner's action.
+    'booking.lossStockRequired': {
+      sentence: (w) =>
+        `${w.unit} is stock, and this would not have moved all of its stock. Nothing was changed. The action needs a step that takes it out of stock where it stands, or puts it back there.`,
+      returnsToEntry: false,
+    },
+    'booking.lossNeedsAction': {
+      sentence: (w) =>
+        `${w.unit} is reported lost, or found again, only by the action on the record that does it with its steps. Nothing was changed.`,
+      returnsToEntry: false,
+    },
+    'booking.lossFirst': {
+      sentence: (w) =>
+        `${w.unit} is reported lost on this booking. Take that report back first. Nothing was changed.`,
       returnsToEntry: false,
     },
     'booking.stockLinkRemoved': {
@@ -637,7 +676,10 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  const send = DOCUMENT_SEND_REFUSALS[code] ?? DOCUMENT_EMAIL_REFUSALS[code];
+  const send =
+    DOCUMENT_SEND_REFUSALS[code] ??
+    DOCUMENT_EMAIL_REFUSALS[code] ??
+    VOID_REFUSALS[code];
   return send ? { code, sentence: send, details } : null;
 }
 

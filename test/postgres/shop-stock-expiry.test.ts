@@ -1,4 +1,4 @@
-// postgres-suite: postgres-486 (estimate 200 s)
+// postgres-suite: postgres-579 (estimate 200 s)
 /**
  * SHOP-STOCK-1 on PostgreSQL: an expiry date on a lot, by the pages a person
  * uses, over an owner-built record whose lines take stock. The lot that ends
@@ -245,6 +245,7 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
                   act: 'date',
                   lot: 'X',
                   expires: yesterday,
+                  reason: 'Read wrong on the box',
                 })
               ).status,
               303,

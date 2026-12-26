@@ -1,8 +1,12 @@
-// postgres-suite: postgres-297 (estimate 309 s)
+// postgres-suite: postgres-304 (estimate 362 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CALENDAR_MONTH_WORDS } from '../../packages/customization/src/pricing-window-words.js';
+import {
+  CALENDAR_MONTH_WORDS,
+  CALENDAR_PRICE_WORDS,
+  PRICING_WINDOW_WORDS,
+} from '../../packages/customization/src/pricing-window-words.js';
 import { phaseClock } from '../helpers/from-blank-journey.js';
 import { clickFirstLocation } from '../helpers/owner-clicks-journey.js';
 import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
@@ -31,7 +35,14 @@ import {
 // price per month, billed by calendar month, picked by its visible words on the
 // price form, read in the preview, approved and live. What it then bills is in
 // calendar-month-bills.test.ts. Machines and orders are a test case only
-// (rule 17).
+// (rule 17). PRICE-DAYS-1: such a price goes by the days of the calendar month;
+// the preview and the approver say both amounts of the example.
+const READ = [
+  CALENDAR_MONTH_WORDS.cut,
+  PRICING_WINDOW_WORDS.calendarMonth,
+  CALENDAR_PRICE_WORDS.example,
+  CALENDAR_PRICE_WORDS.remade,
+];
 const MONTHLY = {
   ...DAILY_RULE_DESIGN,
   fields: [
@@ -47,8 +58,7 @@ const MONTHLY = {
   says: [
     'Rent charges one CAD price per month on each of the Rental orders.',
     'When it is billed: every calendar month, on its first day.',
-    CALENDAR_MONTH_WORDS.cut,
-    CALENDAR_MONTH_WORDS.whole,
+    ...READ,
   ],
 };
 
@@ -81,7 +91,7 @@ test('FORM-GAPS-1: an owner makes a rule billed by calendar month by clicking', 
             title,
             true,
             design === MONTHLY
-              ? [CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole].map(
+              ? READ.map(
                   (sentence) =>
                     new RegExp(
                       sentence.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'),
@@ -96,7 +106,7 @@ test('FORM-GAPS-1: an owner makes a rule billed by calendar month by clicking', 
         await assertOwnApprovals(f.pool, realm, designs.length);
         const { rows } = await f.pool.query<{ found: number }>(
           `SELECT count(*)::int AS found FROM platform.customization_patches
-            WHERE convert_from(payload, 'UTF8') LIKE '%calendarMonth%'`,
+            WHERE convert_from(payload, 'UTF8') LIKE '%"pricingWindow":"calendarMonth"%'`,
         );
         assert.equal(rows[0]!.found, 1);
         o.assertClean('during the design');

@@ -63,6 +63,8 @@ import {
   BookingSlotPatch,
   slotRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
@@ -109,6 +111,11 @@ import {
   lifecycle as statesLifecycle,
   limitTo,
 } from '../helpers/booking-states-fixture.js';
+import {
+  assemblyFollower,
+  followButtons,
+  followTypes,
+} from '../helpers/record-follows-fixture.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
@@ -570,6 +577,10 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 )!.documentDateFieldId = id('field.custom_fee_note_document_date');
 // OO-2a: posted fee notes, and the same with the carry-in already declared.
 const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
+const DUE_DAYS = { companyDays: '30' };
+const dueFeeNotes = applied(postedFeeNotes, [
+  { kind: 'declareDueTerms', entity: openItemFixture.NOTE, ...DUE_DAYS },
+]) as Base;
 const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
 // POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
@@ -706,6 +717,18 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// RECORD-FOLLOWS-1: the types and buttons, before one record follows another.
+const followHosts = applied(base, [
+  ...followTypes(),
+  ...followButtons(),
+]) as Base;
+const retiredFollowHosts = structuredClone(followHosts);
+declaration(
+  retiredFollowHosts,
+  'entities',
+  'entityId',
+  id('entity.custom_unit'),
+).lifecycle = 'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
@@ -826,6 +849,15 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_work_day'),
+).lifecycle = 'retired';
+// MONEY-ASKS-1: a company that holds deposits, and the same with them retired.
+const withHeldMoney = composeSteps(MONEY_STEPS).authored as unknown as Base;
+const retiredHeldMoney = structuredClone(withHeldMoney);
+declaration(
+  retiredHeldMoney,
+  'entities',
+  'entityId',
+  id(`entity.${HELD}`),
 ).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
@@ -2014,6 +2046,51 @@ const cases = {
       entity: id('entity.custom_repair_order'),
       state: id('state.custom_repair_order_open'),
       days: '2',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // MONEY-ASKS-1: a retired kind of held money identifies it.
+  declareHeldMoney: {
+    source: withHeldMoney,
+    conflict: retiredHeldMoney,
+    change: {
+      kind: 'declareHeldMoney',
+      entity: id(`entity.${HELD}`),
+      partOfPrice: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id(`entity.${HELD}`),
+  },
+  // CUSTOMER-TERMS-1: the destination has its fields already.
+  declareDueTerms: {
+    source: postedFeeNotes,
+    conflict: dueFeeNotes,
+    change: patch({
+      kind: 'declareDueTerms',
+      entity: openItemFixture.NOTE,
+      ...DUE_DAYS,
+    }),
+    code: 'FIELD_COLLISION',
+    subject: id('field.custom_account_days_to_pay'),
+  },
+  // RECORD-FOLLOWS-1: the retired type of the first record identifies it.
+  declareFollower: {
+    source: followHosts,
+    conflict: retiredFollowHosts,
+    change: assemblyFollower(),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_unit'),
+  },
+  // SHOP-RESULT-1A: the list that holds the shops identifies it.
+  declareResultMark: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareResultMark',
+      entity: id('entity.custom_repair_order'),
+      name: 'Shop',
+      sources: [id('entity.bookkeeping_draft')],
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),

@@ -22,6 +22,14 @@ import { N } from './proof-names.js';
 import { unitStockWorld } from './unit-stock-world.js';
 
 const NONE = '0 / 0.00';
+/** The live records of units, by their number. */
+const fleetOf = async (w: Workshop) =>
+  new Map(
+    (await w.world.list(`${N}query.${CART}_list`)).map((unit) => [
+      String(unit.values[`${N}field.${CART}_name`]),
+      unit.recordId,
+    ]),
+  );
 const list = async (w: Workshop, type: string) =>
   (await w.world.list(`${N}query.${type}_list`)).length;
 /** The page of a work order from its money on. */
@@ -68,7 +76,7 @@ async function twoCarts(w: Workshop) {
       [axle, '2'],
     ],
     { how_many: '2' },
-    { makes: cart },
+    { makes: cart, rents_out_at: await w.outPlace() },
   );
   const slip = await w.take(job.id);
   await w.payRate(job.id, '38', day(40));
@@ -135,11 +143,10 @@ export async function cartsWithoutLabour(
     role: 'equipment',
     values: {},
   });
-  const unit = await w.create(
-    CART,
-    { name: 'CART-01' },
-    { stock_item: cart, available_at: w.main, out_at: await w.outPlace() },
-  );
+  // 41: the finish made the record of each cart, and no other.
+  const fleet = await fleetOf(w);
+  assert.deepEqual([...fleet.keys()].sort(), ['CART-01', 'CART-02']);
+  const unit = fleet.get('CART-01')!;
   const visit = await units.confirmedVisit(unit);
   const gone = await visit.handOver();
   assert.match(
@@ -152,6 +159,7 @@ export async function cartsWithoutLabour(
   const held = await w.shelf(cart);
   for (const one of [second, first]) await w.takeOut(one, ['1']);
   assert.equal(await w.shelf(cart), NONE);
+  assert.equal((await fleetOf(w)).size, 0, 'a record stayed without its cart');
   assert.deepEqual(await net(), building);
   await w.putBack(slip, ['3', '2']);
   assert.deepEqual(
@@ -172,8 +180,12 @@ export async function cartSold(w: Workshop) {
   const after = await net();
   assert.equal(after['4000'], '-700.00');
   assert.equal(await w.shelf(cart), '1 / 326.50');
-  // What is sold is not taken out of stock again.
-  assert.notEqual(await refused(w.takeOut(second, ['1'])), 'done');
+  // What is sold is not taken out of stock again, and it is named.
+  assert.match(
+    await refused(w.takeOut(second, ['1'])),
+    /CART-12 stays in stock\. Stock of this item left after these goods were finished/u,
+  );
+  assert.ok((await fleetOf(w)).has('CART-12'));
   return { before: before['5000'] ?? '0.00', cost: after['5000'] };
 }
 /** 2: 1,000.00 over three units. */
@@ -200,13 +212,30 @@ export async function thirds(w: Workshop) {
   assert.equal(before, 1000);
   return values.sort().reverse();
 }
-/** 41: a unit record is made by a person, not by the finish. */
+/** 41: each finished unit is a record, made once, and archived it stays so. */
 export async function unitRecords(w: Workshop) {
   const { cart, job } = await twoCarts(w);
-  const before = await list(w, CART);
-  for (const serial of ['SN-1', 'SN-2'])
-    await w.finish(job.id, cart, [['1', serial]]);
-  return (await list(w, CART)) - before;
+  const before = await fleetOf(w);
+  const made = async () =>
+    [...(await fleetOf(w)).keys()].filter((name) => !before.has(name)).sort();
+  assert.match(
+    await refused(w.finish(job.id, cart, [['1']])),
+    /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+  );
+  assert.deepEqual(await made(), []);
+  await w.finish(job.id, cart, [['1', 'SN-1']]);
+  const second = await w.finish(job.id, cart, [['1', 'SN-2']]);
+  const both = await made();
+  assert.notEqual(await refused(w.finishAgain(second)), 'done');
+  assert.notEqual(
+    await refused(w.finish(job.id, cart, [['1', 'SN-1']])),
+    'done',
+  );
+  assert.deepEqual(await made(), both);
+  // Undo: SN-2 is archived before use. SN-1 stays; pressing makes no SN-2.
+  await w.archive(CART, (await fleetOf(w)).get('SN-2')!);
+  assert.notEqual(await refused(w.finishAgain(second)), 'done');
+  return { both, after: await made() };
 }
 
 /** 26 and 28: 4 clamps at 7.25, 2.25 hours at 38.00, 98.00 outside, 600.00. */
@@ -313,19 +342,20 @@ export async function missingParts(w: Workshop) {
   const job = await w.job('Valves', [[valve, '5']], {}, {}, false);
   const page = () => w.page(JOB, job.id);
   assert.match(await page(), /Sample VALVE: 3 EA still to order\./u);
-  const opened = await refused(w.move(JOB, job.id, 'open'));
+  // The 2 on the shelf are held at once, and the page says what is short.
+  await w.move(JOB, job.id, 'open');
+  const opened = await page();
   const order = await w.buy([[valve, '3', '12']], { forLine: job.lines[0]! });
   assert.match(await page(), /Line 1 · Sample VALVE Order 3 EA — 0 EA/u);
   await order.receive();
-  assert.match(await page(), /3 EA here and held for this record/u);
-  await w.move(JOB, job.id, 'open');
   assert.match(
     await page(),
     /5 EA here and held for this record\. Nobody else can take it\./u,
   );
+  const other = await w.job('Other', [[valve, '1']]);
   assert.match(
-    await refused(w.job('Other', [[valve, '1']])),
-    /Only 0 of VALVE\S* is free/u,
+    await w.page(JOB, other.id),
+    /Sample VALVE: 1 EA still to order\./u,
   );
   const net = await w.since();
   const slip = await w.take(job.id);
@@ -344,23 +374,20 @@ export async function whoWaits(w: Workshop) {
     await w.job('L', [[seal, '4']], {}, {}, false),
   ];
   await (await w.buy([[seal, '6', '1']])).receive();
-  const held = [];
-  for (const { id } of [k, l])
-    held.push(
-      /(\d+) EA here and held for this record/u.exec(
-        await w.page(JOB, id),
-      )?.[1] ?? '0',
-    );
-  // Whoever presses Open first gets them, here the younger one.
+  const here = async (id: string) =>
+    /(\d+) EA here and held for this record/u.exec(
+      await w.page(JOB, id),
+    )?.[1] ?? '0';
+  const held = [await here(k.id), await here(l.id)];
+  // Whoever presses Open first gets them, here the younger one; the other
+  // opens too and holds the 2 that are left.
   await w.move(JOB, l.id, 'open');
-  assert.match(
-    await refused(w.move(JOB, k.id, 'open')),
-    /Only 2 of SEAL\S* is free at this location; line 1 needs 4/u,
-  );
-  // Undo: the held ones let go are free again.
+  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['4', '2']);
+  // Undo: what the cancelled one lets go serves the one that still waits.
   await w.edit(JOB, l.id, { reason: 'Later' });
   await w.move(JOB, l.id, 'cancel');
-  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['0', '4']);
   return held;
 }
 /** 25: parts and materials, each needed once; and what is not stock. */

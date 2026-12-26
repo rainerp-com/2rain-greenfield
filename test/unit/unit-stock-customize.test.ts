@@ -35,6 +35,12 @@ import {
   type CustomizationPatch,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
+import { applySlotStock } from '../../packages/customization/src/booking-slot-stock.js';
+import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { changeMemberKindEffects } from '../../packages/customization/src/change-member.js';
 import { describeDrafterKind } from '../../packages/customization/src/ai-draft-kinds.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -316,6 +322,160 @@ test('what cannot be linked says why, in the form and again when applied', () =>
     assert.throws(() => draftSlotStock(targets, { ...LINK, ...choice }), words);
     assert.match(sent(chain, choice), words);
   }
+});
+
+test('MOVE-IN-BOOKS-1: the place may be changed on a saved record, only where the owner says so', () => {
+  const PLACE = `${ns}operation.custom_tool_kept_at_change_place`;
+  const targets = slotStockTargets(apply(linked));
+  // Without the choice nothing is made: the same members, the same bytes.
+  assert.equal(op(apply(linked), PLACE), undefined);
+  const chosen = [
+    ...linked,
+    ...draftSlotStock(targets, { ...LINK, placeChanges: true }),
+  ];
+  const app = apply(chosen);
+  const made = op(app, PLACE);
+  assert.equal(made.effect.relationId, home);
+  assert.equal(made.confirmation, 'humanRequired');
+  // No right of its own: whoever may edit the record.
+  assert.equal(
+    made.permission.targetId,
+    op(app, `${ns}operation.custom_tool_update`).permission.targetId,
+  );
+  assert.equal(slotStockTargets(app)[0]!.linked!.placeChanges, true);
+  // A required link that is this place compiles, for a program that asks.
+  const rung = (of: Authored) =>
+    parseCompiledApplication(
+      release(of),
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      (projection) =>
+        projection.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.ok(
+    rung(app) >= SET_STOCK_PLACE_OPERATION_READER,
+    'an older program would change the place and not ask about the stock',
+  );
+  assert.ok(rung(apply(linked)) < SET_STOCK_PLACE_OPERATION_READER);
+  const said = (from: Authored, to: Authored) =>
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] },
+        storage: [],
+        from: normalizeApplicationPackage(from),
+        to: normalizeApplicationPackage(to),
+      } as never),
+    );
+  assert.match(
+    said(apply(linked), app),
+    /Whoever may edit a Tool may change its “Kept at” after it was saved/u,
+  );
+  // Taken back, and taken off with the stock itself.
+  const fixed = apply([
+    ...chosen,
+    ...draftSlotStock(slotStockTargets(app), LINK),
+  ]);
+  assert.equal(op(fixed, PLACE).lifecycle, 'retired');
+  assert.match(said(app, fixed), /can no longer be changed/u);
+  const unlinked = apply([
+    ...chosen,
+    ...draftSlotStock(slotStockTargets(app), {
+      action: 'unlinkStock',
+      slotId: SLOT,
+    }),
+  ]);
+  assert.equal(op(unlinked, PLACE).lifecycle, 'retired');
+  assert.ok(release(unlinked, release(app) as never));
+  // Another link as the place: the first one is fixed again.
+  const swapped = apply([
+    ...chosen,
+    ...draftSlotStock(slotStockTargets(app), {
+      ...LINK,
+      location: away,
+      outLocation: home,
+      placeChanges: true,
+    }),
+  ]);
+  assert.equal(op(swapped, PLACE).lifecycle, 'retired');
+  assert.ok(op(swapped, `${ns}operation.custom_tool_out_at_change_place`));
+});
+
+test('MOVE-IN-BOOKS-1: the assistant does not offer the change, which its card cannot explain', () => {
+  const [choice] = draftSlotStock(slotStockTargets(apply(linked)), {
+    ...LINK,
+    placeChanges: true,
+  });
+  const { compiled } = parseCompiledApplication(
+    release(apply([...linked, choice])),
+  ).application;
+  const payloads = compiled.bundle.artifacts.flatMap((artifact) =>
+    artifact.artifactKind === 'projectionChunk'
+      ? [
+          JSON.parse(
+            new TextDecoder().decode(artifact.canonicalBytes),
+          ) as Authored,
+        ]
+      : [],
+  );
+  const payload = (kind: string) => ({
+    payload: payloads.find((one) => one.kind === kind)!,
+  });
+  const offered = pinnedCatalog({
+    projections: {
+      agent: payload('agentDiscoveryPayload'),
+      operation: payload('operationCatalogPayload'),
+      query: payload('queryCatalogPayload'),
+      surface: payload('surfaceManifestPayload'),
+    },
+  } as never);
+  const ids = offered.operations.map((o) => o.operationId);
+  assert.ok(ids.includes(`${ns}operation.custom_tool_update`));
+  assert.ok(!ids.includes(`${ns}operation.custom_tool_kept_at_change_place`));
+});
+
+test('MOVE-IN-BOOKS-1: one choice for a record that two roles hand over, and no other required link', () => {
+  const two = role(chain, errand, 'Loan');
+  const both = [...two, ...draftSlotStock(slotStockTargets(apply(two)), LINK)];
+  const one = draftSlotStock(slotStockTargets(apply(both)), {
+    ...LINK,
+    placeChanges: true,
+  });
+  assert.equal(one.length, 1);
+  assert.ok(release(apply([...both, ...one])));
+  // The writer asks the stock for this link only, so no other one may move.
+  const app = apply([...both, ...one]);
+  const wrong = structuredClone(app);
+  op(
+    wrong,
+    `${ns}operation.custom_tool_kept_at_change_place`,
+  ).effect.relationId = item;
+  assert.throws(() => release(wrong), /COMPILER_SET_RELATION_UNSUPPORTED/u);
+});
+
+test('MOVE-IN-BOOKS-1: a place that a booking rule chooses by gets no such operation', () => {
+  const ruled = apply(linked);
+  op(
+    ruled,
+    `${ns}operation.custom_visit_tool_start`,
+  ).booking.resourceEligibility = { relationId: home };
+  const [choice] = draftSlotStock(slotStockTargets(apply(linked)), {
+    ...LINK,
+    placeChanges: true,
+  });
+  const refused = applySlotStock(ruled, SLOT, choice!.choices as never, 'Tool');
+  assert.match(
+    String(refused?.sentence),
+    /because a booking rule chooses by it/u,
+  );
+});
+
+test('MOVE-IN-BOOKS-1: the choice stays closed for a signed-in owner, alone and in a set', () => {
+  const [choice] = draftSlotStock(slotStockTargets(apply(linked)), {
+    ...LINK,
+    placeChanges: true,
+  });
+  assert.equal(holdsClosedPart(choice as never), true);
+  const [plain] = draftSlotStock(slotStockTargets(apply(chain)), LINK);
+  assert.equal(holdsClosedPart(plain as never), false);
 });
 
 test('UNIT-LINK-LATER-1: a type already in use, whose links may be empty, is linked and says what an empty one means', async () => {

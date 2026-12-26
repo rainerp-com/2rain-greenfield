@@ -1,4 +1,4 @@
-// postgres-suite: postgres-165 (estimate 403 s)
+// postgres-suite: postgres-238 (estimate 403 s)
 /**
  * SANDBOXED-LOGIC-2 on PostgreSQL, a move with arguments: an owner-built
  * Rental type is added through Customize with a lifecycle whose Extend move

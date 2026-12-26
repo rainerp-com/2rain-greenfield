@@ -231,7 +231,7 @@
       "name": "hold-relief-applied",
       "claim": "The kernel half: a posted slip relieves its record's hold in the posting transaction, so no hold survives a posted slip. The mutant skips the relief; the hold is still Active after its slip is posted.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "          const written = await applyLineStockHoldRelief(client, relief);",
+      "original": "          const written = await applyLineStockHoldRelief(\n            client,\n            relief,\n            staysFree,\n          );",
       "replacement": "          const written: LineStockHoldReliefWrite[] = [];",
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
@@ -258,7 +258,7 @@
       "name": "hold-put-back-held-again",
       "claim": "After a confirmed put-back of a record still in a holding step, the returned quantity is held for it again in the posting transaction (review defect 2, ruling b). The mutant holds nothing again; the 6 put back are free for anyone.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "  if (relief.putBack)\n    return applyPutBackHold(client, { ...relief, putBack: relief.putBack });\n",
+      "original": "  if (relief.putBack)\n    return applyPutBackHold(\n      client,\n      { ...relief, putBack: relief.putBack },\n      kept,\n    );\n",
       "replacement": "  if (relief.putBack) return [];\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]

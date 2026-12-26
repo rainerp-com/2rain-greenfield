@@ -5,7 +5,8 @@ import {
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
   type AuthoredBillingPlan,
-  hasBillingUnusedTimeCredit,
+  mayGiveTimeBack,
+  rhythmProblem,
 } from '../../canonical-model/src/billing.js';
 import {
   isOpenItemIssue,
@@ -16,6 +17,13 @@ import {
   documentGenerationsOf,
   UNUSED_TIME_NEEDS_BUTTON,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  billedWithin,
+  chargedOn,
+  chargedTwiceProblem,
+  generateReadsBack,
+  withinResolves,
+} from '../../canonical-model/src/billing-family.js';
 import { bindProgress } from '../../canonical-model/src/progress.js';
 import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
@@ -23,6 +31,7 @@ import {
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
 import { pricedByResolves } from '../../canonical-model/src/billing-priced-by.js';
+import { rhythmResolves } from '../../canonical-model/src/billing-rhythm-resolves.js';
 import {
   pausesUnseenBy,
   recordsPauses,
@@ -263,6 +272,15 @@ export function billingBindingProblem(
       !(source && pricedByResolves(def, p, source.sourceEntity.targetId))
     )
       return 'BILLING_PRICED_BY_UNRESOLVED';
+    if (b.rhythm) {
+      const problem = source
+        ? (rhythmProblem(p) ??
+          (rhythmResolves(def, p, source.sourceEntity.targetId)
+            ? null
+            : 'the records and fields it asks are not those of the billed record and its customer'))
+        : 'it has no billed record';
+      if (problem) return `BILLING_RHYTHM_UNRESOLVED: ${problem}`;
+    }
     if (
       owners.has(b.quoteQueryId) ||
       publishers.has(b.publishOperationId) ||
@@ -298,14 +316,15 @@ export function billingBindingProblem(
     if (b.drafts) {
       generators.add(b.drafts.generateOperationId);
       const problem =
-        sharedGenerateProblem(plans, p) ??
+        (withinResolves(def, p) ? undefined : 'BILLING_DRAFT_TARGET_INVALID') ??
+        sharedGenerateProblem(def, plans, p) ??
         billingDraftProblem(def, p, boundGenerates);
       if (problem) return problem;
     }
     // CREDIT-AHEAD-1: money is promised back only where a button of the same
     // record can draft it, so no approved rule promises what nobody can give.
     if (
-      hasBillingUnusedTimeCredit(p) &&
+      mayGiveTimeBack(p) &&
       !documentGenerationsOf(def).some(
         (g) =>
           g.target.kind === 'unusedTime' &&
@@ -314,6 +333,8 @@ export function billingBindingProblem(
     )
       return `BILLING_DRAFT_TARGET_INVALID: ${UNUSED_TIME_NEEDS_BUTTON}`;
   }
+  const twice = chargedTwiceProblem(def);
+  if (twice) return `BILLING_DRAFT_TARGET_INVALID: ${twice}`;
   for (const op of def.operations)
     if (
       op.effect.kind === 'registeredCapabilityEffect' &&
@@ -348,8 +369,11 @@ type V6 = Extract<
  * share a Generate exactly when they bill the same record type onto the same
  * document type, and then for the same customer, in the same currency, each
  * under its own plan ID (coverage is kept per plan ID).
+ * SEVERAL-UNITS-1: a plan of a line that says it is drafted with its record
+ * (`within`) shares that record's Generate in the same way.
  */
 function sharedGenerateProblem(
+  def: V6,
   plans: readonly AuthoredBillingPlan[],
   p: AuthoredBillingPlan,
 ): string | undefined {
@@ -360,7 +384,9 @@ function sharedGenerateProblem(
     const shared =
       o.drafts.generateOperationId === b.drafts!.generateOperationId;
     const together =
-      o.evidenceQueryId === b.evidenceQueryId &&
+      (billedWithin(p) || billedWithin(other)
+        ? chargedOn(def, other) === chargedOn(def, p)
+        : o.evidenceQueryId === b.evidenceQueryId) &&
       o.drafts.documentEntityId === b.drafts!.documentEntityId;
     if (
       shared !== together ||
@@ -495,7 +521,7 @@ function billingDraftProblem(
     !(def.billingPlans ?? []).some(
       (plan) =>
         plan.bindings?.drafts?.generateOperationId === op.operationId &&
-        plan.bindings.quoteQueryId === op.readBack.targetId,
+        generateReadsBack(def, plan, op.readBack.targetId),
     ) ||
     permission?.action !== 'create' ||
     permission.resource.targetId !== document.entityId ||

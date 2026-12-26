@@ -208,7 +208,7 @@
       "name": "start-converts-a-currency",
       "claim": "Money starts only from money in the same currency.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "          type.currency !== amount.currency ||\n          type.unit !== amount.unit\n        )\n          return `${name} is not in",
+      "original": "          (type.currency !== amount.currency && !mixed(type)) ||\n          type.unit !== amount.unit\n        )\n          return `${name} is not in",
       "replacement": "          type.unit !== amount.unit\n        )\n          return `${name} is not in",
       "test": {
         "files": ["test/unit/starting-values.test.ts"]
@@ -354,8 +354,8 @@
       "name": "start-adds-to-what-was-approved",
       "claim": "An approved change writes what was approved and fills in nothing.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (stagedChangeApplication.getStore())\n    return accept({ allowed: false, made: false });",
-      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({ allowed: false, made: false });",
+      "original": "  if (stagedChangeApplication.getStore())\n    return accept({ allowed: false, staged: true, made: false });",
+      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({ allowed: false, staged: true, made: false });",
       "test": {
         "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
@@ -512,8 +512,8 @@
       "name": "start-forged-evidence",
       "claim": "Nobody writes the evidence of a value.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    delete patch[basisFieldId];\n    delete patch[referenceValueFieldId];\n    const wanted",
-      "replacement": "    const wanted",
+      "original": "    delete patch[basisFieldId];\n    delete patch[referenceValueFieldId];\n    const own =",
+      "replacement": "    const own =",
       "test": {
         "files": ["test/postgres/starting-values.test.ts"]
       },

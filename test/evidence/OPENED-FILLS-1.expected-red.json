@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "OPENED-FILLS-1",
+  "entries": [
+    {
+      "name": "of-confirmed-in-a-set-opens-nothing",
+      "file": "packages/canonical-model/src/opened-record.ts",
+      "claim": "Bookings confirmed as one set do not press each member's Confirm: were such a design let through, the booking would be confirmed and the record it promises left out without a word.",
+      "original": "      return { subject, rule: SET_AND_OPENED_RECORD };\n",
+      "replacement": "      void SET_AND_OPENED_RECORD;\n",
+      "test": {
+        "files": ["test/unit/opened-fills.test.ts"],
+        "namePattern": "a Confirm that a set presses for its members opens nothing, so it is refused and not offered"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-fills.test.ts",
+          "name": "a Confirm that a set presses for its members opens nothing, so it is refused and not offered",
+          "expected": "subject"
+        }
+      ]
+    }
+  ]
+}

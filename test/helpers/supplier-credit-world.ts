@@ -115,6 +115,8 @@ export async function prepare(
   books: boolean,
   /** The application brought the seed's own records already. */
   seeded = false,
+  /** COST-HOME-1: the place the business has already. */
+  at?: string,
 ) {
   const world = worldOver(runtime, database, databaseUrl, slug);
   const scope = (
@@ -162,10 +164,12 @@ export async function prepare(
     assert.equal(made.outcome, 'succeeded', kind);
     return recordId;
   };
-  const location = seeded
-    ? seed.find((r) => r.operationId === `${NS}operation.location_create`)!
-        .recordId
-    : await master('location');
+  const location = at
+    ? at
+    : seeded
+      ? seed.find((r) => r.operationId === `${NS}operation.location_create`)!
+          .recordId
+      : await master('location');
   /** LOT-SERIAL-2: `by` follows it by lot ('batch') or serial number. */
   const item = (sku: string, by?: 'batch' | 'unit') =>
     master('item', {
@@ -308,7 +312,13 @@ export async function prepare(
   const buy = async (
     supplierId: string,
     itemId: string,
-    lines: readonly { quantity: string; cost: string; number?: string }[],
+    lines: readonly {
+      quantity: string;
+      cost: string;
+      number?: string;
+      /** SHOP-RESULT-2: another place than the usual one. */
+      place?: string;
+    }[],
     at = new Date(Date.now() - 86_400_000),
   ) => {
     const order = await create(
@@ -354,7 +364,7 @@ export async function prepare(
           {
             parent: receipt,
             product: itemId,
-            stock_location: location,
+            stock_location: line.place ?? location,
             origin: orderLines[i]!,
           },
         ),
@@ -611,6 +621,7 @@ export async function prepare(
   };
   return {
     pool,
+    databaseUrl,
     keys,
     scope,
     runtime,

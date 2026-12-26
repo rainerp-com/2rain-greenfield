@@ -3,7 +3,11 @@ import {
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
+import { dateWrite } from '../../canonical-model/src/copied-moment.js';
+import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import type { PoolClient } from 'pg';
@@ -18,7 +22,9 @@ import {
   DOCGEN_PER_LINE_CAP,
   docgenLineNumberFieldId,
   documentGenerationSchemas,
+  type DocumentGenerationCreateTarget,
   type DocumentGenerationDeclaration,
+  raisedTable,
 } from '../../canonical-model/src/document-generation.js';
 import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
@@ -30,6 +36,8 @@ import {
   type RegisteredRecordOperationDefinition,
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationExecutionRequest,
+  type TakeBackHost,
+  type PressUndoPlan,
   type TaskStepPreview,
   type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -76,6 +84,15 @@ import {
   type Copies,
 } from './docgen-copied-lines.js';
 import { openFollowUp } from './due-again-read.js';
+import {
+  planTakeBack,
+  previewTakeBack,
+  recordTakeBack,
+} from './press-taken-back.js';
+import {
+  isTakeBack,
+  TAKE_BACK_READ,
+} from '../../canonical-model/src/press-undo.js';
 import { withRecordWrite } from './record-writer-transaction.js';
 
 /**
@@ -148,7 +165,7 @@ export function inputValue(
       kind === 'quantityFieldType') &&
     value.includes('.')
   ) {
-    const trimmed = value.replace(/0+$/u, '').replace(/\.$/u, '');
+    const trimmed = withoutTrailing(value, '0').replace(/\.$/u, '');
     return trimmed === '-0' ? '0' : trimmed;
   }
   return value;
@@ -214,8 +231,22 @@ function docgenExecutor(
     return found;
   };
 
+  /** START-UNDO-1: one `takeBack` generation, as the undo's reads take it. */
+  const undoOf = (operationId: string) => {
+    const generation = generations.find((g) => g.operationId === operationId);
+    if (!generation || !isTakeBack(generation)) throw unbound();
+    return { ctx, storage, generation };
+  };
+  /** What the gateway has done, for the receipt written under that plan. */
+  const undone = new AsyncLocalStorage<PressUndoPlan>();
+
   return {
     capabilityId: DOCGEN_CAPABILITY,
+    takeBack: Object.freeze({
+      plan: (request) =>
+        planTakeBack(undoOf(request.definition.operationId), request),
+      record: (plan, run) => undone.run(plan, run),
+    } satisfies TakeBackHost),
     // RETURN-CREDIT-1: the drafts a person confirms, read first. Other
     // buttons say nothing here, as before.
     async previewTaskStep(request) {
@@ -223,6 +254,8 @@ function docgenExecutor(
         request.definition.operationId,
         request.readBackDefinition.sourceEntityId,
       );
+      if (isTakeBack(generation))
+        return previewTakeBack({ ctx, storage, generation }, request);
       if (generation.target.kind === 'create' && generation.target.perLinked)
         return previewLinked(ctx, storage, generation, request, unbound);
       if (
@@ -250,7 +283,14 @@ function docgenExecutor(
         !('expectedRevision' in i) ||
         !Number.isSafeInteger(i.expectedRevision) ||
         Object.keys(i).some(
-          (key) => !['recordId', 'expectedRevision', BILL_SHARES].includes(key),
+          (key) =>
+            ![
+              'recordId',
+              'expectedRevision',
+              BILL_SHARES,
+              'arguments',
+              TAKE_BACK_READ,
+            ].includes(key),
         ) ||
         q.queryType !== 'get' ||
         q.legalEntityScope?.cardinality !== 'exactlyOne'
@@ -258,6 +298,11 @@ function docgenExecutor(
         throw unbound();
       const generation = bind(r.definition.operationId, q.sourceEntityId);
       if (Object.hasOwn(i, BILL_SHARES) && !billsShares(generation))
+        throw unbound();
+      if (
+        !isTakeBack(generation) &&
+        ['arguments', TAKE_BACK_READ].some((key) => Object.hasOwn(i, key))
+      )
         throw unbound();
       const source = entityOf(generation.sourceEntityId);
       const recordId = i.recordId;
@@ -365,7 +410,14 @@ function docgenExecutor(
           expectedRevision,
           unbound,
         );
-      const target = generation.target;
+      if (isTakeBack(generation))
+        return recordTakeBack(
+          { ctx, storage, generation },
+          r,
+          { view: r.view, company, recordId: sourceId },
+          undone.getStore(),
+        );
+      const target = generation.target as DocumentGenerationCreateTarget;
       const source = entityOf(generation.sourceEntityId);
       const created = entityOf(target.entityId);
       const catalog = parsePinnedOperationCatalog(
@@ -473,7 +525,8 @@ function docgenExecutor(
               sourceLineId: line?.id ?? null,
               targetEntityId: target.entityId,
               operationId: generation.operationId,
-              sourceTable: line ? '' : (target.lines?.fromRelationId ?? ''),
+              // RECORD-FOLLOWS-2: or this button, where it tells its own apart.
+              sourceTable: line ? '' : raisedTable(generation),
             };
       /** The store's live rows for this source and target type. */
       const raisedRows = async (client: PoolClient) =>
@@ -551,12 +604,17 @@ function docgenExecutor(
                 ).rows
               : [];
           const plan = await withModuleRuntimeRole(client, async () => {
-            const headerColumns = mapped.map(({ from }) =>
+            const headerColumns = mapped.map(({ from, to }) =>
               onLine(from)
                 ? 'NULL'
                 : isRelation(from)
                   ? relationColumn(from)
-                  : column(source, from),
+                  : (copiedMoment(
+                      source,
+                      from,
+                      dateTimeCheck(created, to) !== undefined,
+                      identifier,
+                    ) ?? column(source, from)),
             );
             // The lifecycle state is the column its moves write (a
             // Customize lifecycle stores it as a plain field).
@@ -834,13 +892,17 @@ function docgenExecutor(
           values[fieldId] = read.zone
             ? (dateTimeWriteAt(pressInstant, read.zone) as ImmutableJsonValue)
             : pressInstant;
+        if (target.mark) values[target.mark.fieldId] = target.mark.optionId;
         mapped.forEach(({ from, to }, k) => {
           const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
           if (raw === null) return;
           if (isRelation(to)) relations[to] = raw;
           else {
             const value = inputValue(created, to, raw);
-            if (value !== undefined) values[to] = value;
+            if (value !== undefined)
+              values[to] = dateTimeCheck(created, to)
+                ? (dateWrite(raw) as unknown as ImmutableJsonValue)
+                : value;
           }
         });
         return { recordId, legalEntityId: company, values, relations };

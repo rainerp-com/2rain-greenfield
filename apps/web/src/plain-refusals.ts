@@ -1,3 +1,4 @@
+import { VOID_REFUSALS } from '../../../packages/canonical-model/src/open-item-void.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
@@ -5,6 +6,7 @@ import {
   lateStockSentence,
   supplyRefusalSentence,
 } from '../../../packages/runtime/src/refusal-sentences.js';
+import { followsRefusalSentence } from '../../../packages/runtime/src/record-follows.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 
@@ -102,8 +104,28 @@ export const STOCK_HELD =
 const STOCK_HELD_MESSAGE =
   'Stock-reducing posting would consume inventory held by live reservations';
 
+/** LOST-UNIT-2: to somebody who may take goods and may not see what they cost.
+ * It says that costs are the reason, and nothing of them. */
+export const COSTS_NOT_SEEN =
+  'Goods that move are also booked at what they cost, and you may not see costs, so you cannot confirm this. Nothing was changed.';
+const stockClosedSentence = (through: unknown) =>
+  `Stock is closed${typeof through === 'string' ? ` through ${through.slice(0, 10)} ${through.slice(11, 16)} UTC` : ' for that day'}, and this would move goods in the closed time. Nothing was changed. Give a later day where one is asked, or ask whoever closes stock periods to open it.`;
+
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
+
+/** The words of an owner's own rule, as the page of that record says them. */
+const ruleWords = (error: unknown): string | null => {
+  const { code, details, message } = (error ?? {}) as {
+    readonly code?: unknown;
+    readonly details?: { readonly message?: unknown };
+    readonly message?: unknown;
+  };
+  if (typeof details?.message === 'string') return details.message;
+  return code === 'MODULE_VALIDATION_REFUSED' && typeof message === 'string'
+    ? message
+    : null;
+};
 
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
@@ -114,8 +136,21 @@ export function plainRefusalSentence(error: unknown): string | null {
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
   // SHOP-STOCK-1: stock typed in later than the company allows: days only.
+  // RECORD-FOLLOWS-1: a record that follows. Its sentences name only records
+  // the person may read; what the follower itself refused is told as ever.
+  const follows = followsRefusalSentence(error);
+  if (follows) {
+    const { cause } = error as { readonly cause?: unknown };
+    const why = cause
+      ? (plainRefusalSentence(cause) ?? ruleWords(cause))
+      : null;
+    return why ? `${follows} ${why}` : follows;
+  }
   const late = lateStockSentence(error);
   if (late) return late;
+  // MONEY-ASKS-1: what a void may not say, by its fixed words.
+  if (error instanceof Error && Object.hasOwn(VOID_REFUSALS, error.message))
+    return VOID_REFUSALS[error.message]!;
   if (
     error instanceof Error &&
     (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&
@@ -149,6 +184,8 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.notOpen',
       // SALES-TAX-T3A: the lines of this very document that have no tax code.
       'openItem.lineTaxCodeMissing',
+      // MONEY-ASKS-1: a deposit above what its record is worth.
+      'openItem.holdAboveWorth',
       // SALES-TAX-T4A: those the company's tax rules have no answer for.
       'openItem.lineTaxAnswer',
     ].includes(error.message) &&
@@ -157,6 +194,15 @@ export function plainRefusalSentence(error: unknown): string | null {
     typeof error.sentence === 'string'
   )
     return error.sentence;
+  // LOST-UNIT-2: these two are raised without words of their own.
+  const { details } = error as {
+    readonly details?: Readonly<Record<string, unknown>>;
+  };
+  if (error.name === 'InventoryPostingError') {
+    if (details?.missing === 'stockCost') return COSTS_NOT_SEEN;
+    if (error.code === 'INVENTORY_PERIOD_CLOSED')
+      return stockClosedSentence(details?.closedThrough);
+  }
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;
   const message = (
@@ -193,6 +239,15 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'DOCGEN_LINE_INVOICED'
   )
     return message;
+  // TAKEN-LINE-1: a line whose parts are out. It names the line the person is
+  // changing, its item, how many are out, and the record's own slip.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'LINE_STOCK_PARTS_OUT' ||
+      // PARTS-BY-SECTION-1: names the line and two kinds of record, no figure.
+      code === 'LINE_COST_OTHER_RECORD')
+  )
+    return message;
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
@@ -217,7 +272,10 @@ export function plainRefusalSentence(error: unknown): string | null {
   // booked. Fixed sentences: the record's own field and role labels only.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    (code === 'MODULE_BOOKED_DATE_KEPT' || code === 'MODULE_ARCHIVE_BOOKED')
+    (code === 'MODULE_BOOKED_DATE_KEPT' ||
+      code === 'MODULE_ARCHIVE_BOOKED' ||
+      // MADE-UNIT-1: what stands on a finished piece, as this person may read.
+      code === 'MODULE_PIECE_STAYS')
   )
     return message;
   // JOB-RIGHT-1: a record that stays as it was agreed; the sentence names the

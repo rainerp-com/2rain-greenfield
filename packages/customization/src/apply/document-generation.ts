@@ -12,13 +12,16 @@
  * its revision. The refusal sentences come from the same binder the compiler
  * calls (`documentGenerationProblem`), so an applied generation compiles.
  */
+import { readyStagesProblem } from '../../../canonical-model/src/document-generation.js';
 import {
   DOCGEN_CAPABILITY,
   docgenLineUnit,
+  toldApart,
   docgenLineNumberFieldId,
   documentGenerationProblem,
   lineStockBindings,
   normalizeApplicationPackage,
+  TAKE_BACK_REASON,
   type DocumentGenerationDeclaration,
   type DocumentGenerationLineWords,
   type VersionedNormalizedApplicationPackage,
@@ -115,6 +118,28 @@ export function declareCorrectedTimeCredit(
 }
 export const CORRECTED_TIME_LABEL = 'Draft a credit for corrected time';
 
+/**
+ * APP-SIZE-1: what trying one pair writes, copied, and nothing else: the whole
+ * design was copied for every pair of record types, so the offers of a large
+ * company took most of a minute. Added rows, the presence of a field, and the
+ * actions and slots of the source's page. The rest stays the served release's
+ * own, which is frozen: a write that is forgotten here throws.
+ */
+function probedCopy(authored: Json, detailId: string): Json {
+  const copy = (table: string) => [...rows(authored, table)];
+  return {
+    ...authored,
+    permissions: copy('permissions'),
+    operations: copy('operations'),
+    capabilityRequirements: copy('capabilityRequirements'),
+    documentGenerations: copy('documentGenerations'),
+    fields: rows(authored, 'fields').map((field) => ({ ...field })),
+    surfaces: rows(authored, 'surfaces').map((surface) =>
+      surface.surfaceId === detailId ? structuredClone(surface) : surface,
+    ),
+  };
+}
+
 function buildGeneration(
   authored: Json,
   patch: DeclareDocumentGeneration,
@@ -123,6 +148,7 @@ function buildGeneration(
 ): Outcome | null {
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
+  if (target.kind === 'ready') return setReadyStages(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
@@ -174,6 +200,17 @@ function buildGeneration(
     deriveGenerationIds(patch, (id) =>
       operations.some((o) => o.operationId === id),
     );
+  if (target.kind === 'create') {
+    const timed = rows(authored, 'fields').find(
+      (field) =>
+        (field.fieldType as Json | undefined)?.kind === 'dateTimeFieldType' &&
+        target.header.some(({ from }) => from === field.fieldId),
+    );
+    if (timed && !builtInTarget)
+      return invalid(
+        `${String(timed.label)} has a time. List it among the dates that are copied with a time.`,
+      );
+  }
   const beside = besideProblem(authored, patch, made, {
     source: sourceLabel,
     created: String(created.label),
@@ -181,6 +218,18 @@ function buildGeneration(
   if (beside) return beside;
   const twice = probe ? billedOntoAnotherType(authored, patch) : null;
   if (twice) return invalid(twice);
+  // START-UNDO-1: whoever may press it may undo it, and nobody else: the undo
+  // takes the right of the press, and brings none of its own.
+  const undone =
+    target.kind === 'takeBack'
+      ? operations.find(
+          (o) => o.operationId === target.press && o.lifecycle !== 'retired',
+        )
+      : undefined;
+  if (target.kind === 'takeBack' && !undone)
+    return invalid(
+      `Choose a button of ${sourceLabel} that makes records, or an action of it that does.`,
+    );
   const taken = (
     [
       ['Permission', 'permissions', 'permissionId', ids.permissionId],
@@ -192,20 +241,26 @@ function buildGeneration(
   if (taken)
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
-      `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
+      target.kind === 'takeBack'
+        ? `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that undoes “${String(undone?.label)}”.`
+        : `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
     );
 
-  const work = structuredClone(authored);
+  const detailId = `${namespace}:surface.${localOf(patch.source)}_detail`;
+  const work = probe
+    ? probedCopy(authored, detailId)
+    : structuredClone(authored);
   const find = (table: Json[], key: string, value: string) =>
     table.find((row) => row[key] === value)!;
-  rows(work, 'permissions').push({
-    ...find(
-      rows(work, 'permissions'),
-      'permissionId',
-      String(createGrant.permissionId),
-    ),
-    permissionId: ids.permissionId,
-  });
+  if (!undone)
+    rows(work, 'permissions').push({
+      ...find(
+        rows(work, 'permissions'),
+        'permissionId',
+        String(createGrant.permissionId),
+      ),
+      permissionId: ids.permissionId,
+    });
   const operation: Json = {
     ...find(
       rows(work, 'operations'),
@@ -223,7 +278,9 @@ function buildGeneration(
       target.kind !== 'create' || builtInTarget || target.perLinked
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
-    permission: ref('permissionReference', ids.permissionId),
+    permission: undone
+      ? structuredClone(undone.permission)
+      : ref('permissionReference', ids.permissionId),
     readBack: ref('queryReference', String(get.queryId)),
     effect: {
       kind: 'registeredCapabilityEffect',
@@ -271,7 +328,7 @@ function buildGeneration(
           admission?.stamp?.length && { stampFieldIds: admission.stamp }),
         ...(!builtInTarget &&
           target.stamp && { stampFieldIds: [target.stamp] }),
-        header: target.header,
+        header: [...target.header, ...(target.moments ?? [])],
         ...(target.lines && {
           lines: {
             fromRelationId: target.lines.from,
@@ -312,6 +369,9 @@ function buildGeneration(
           },
         }),
         repeat: target.repeat,
+        ...(target.mark && {
+          mark: { fieldId: target.mark.field, optionId: target.mark.option },
+        }),
       },
     };
   else if (target.kind === 'collect') {
@@ -358,6 +418,19 @@ function buildGeneration(
         ...(target.describe && { describeFieldId: target.describe }),
       },
     };
+  } else if (target.kind === 'takeBack') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'takeBack',
+        pressOperationId: target.press,
+        ...(target.back && { backOperationId: target.back }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -389,21 +462,35 @@ function buildGeneration(
         },
       };
   }
+  // RECORD-FOLLOWS-2: the first button writes its own choice from now on.
+  if (target.kind === 'create' && target.mark?.first) {
+    const { field: fieldId, first: optionId } = target.mark;
+    work.documentGenerations = rows(work, 'documentGenerations').map((one) =>
+      unmarkedTwin(one, patch.source, target.entity)
+        ? {
+            ...one,
+            target: { ...(one.target as Json), mark: { fieldId, optionId } },
+          }
+        : one,
+    );
+  }
   ((work.documentGenerations ??= []) as Json[]).push(
     declaration as unknown as Json,
   );
 
   // The record Task on the source's page: one step bound to the record and
   // its revision, as Generate charges is placed (bindRatePlan).
-  const detail = rows(work, 'surfaces').find(
-    (s) =>
-      s.surfaceId === `${namespace}:surface.${localOf(patch.source)}_detail`,
-  );
+  const detail = rows(work, 'surfaces').find((s) => s.surfaceId === detailId);
   if (!detail || detail.surfaceRole !== 'record')
     return invalid('Choose a company-owned record type you built.');
   const actions = recordComposition(work, detail, patch.source)
     .actions as Json[];
   const taskId = ids.operationId.replace(':operation.', ':action.');
+  // START-UNDO-1: a person says why.
+  const reasonInput =
+    target.kind === 'takeBack'
+      ? `${ids.operationId.replace(':operation.', ':input.')}_reason`
+      : undefined;
   if (actions.some((a) => a.actionId === taskId))
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -433,10 +520,22 @@ function buildGeneration(
               ? corrected
                 ? `Draft a ${String(created.label)} for clocked time of this ${sourceLabel} that was corrected after it was invoiced. A person reads it and issues it.`
                 : `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
-              : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+              : target.kind === 'takeBack'
+                ? `Call off everything the last “${String(undone?.label)}” of this ${sourceLabel} made, while nothing has happened with it.`
+                : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
-    inputs: [],
+    inputs: reasonInput
+      ? [
+          {
+            inputId: reasonInput,
+            label: 'Reason',
+            orderKey: 1,
+            required: true,
+            type: 'text',
+          },
+        ]
+      : [],
     steps: [
       {
         stepId: ids.operationId.replace(':operation.', ':step.'),
@@ -450,6 +549,14 @@ function buildGeneration(
             path: ['expectedRevision'],
             value: { source: 'record', field: 'revision' },
           },
+          ...(reasonInput
+            ? [
+                {
+                  path: ['arguments', TAKE_BACK_REASON],
+                  value: { source: 'input', inputId: reasonInput },
+                },
+              ]
+            : []),
         ],
       },
     ],
@@ -465,6 +572,23 @@ function buildGeneration(
   if (problem) return invalid(problem);
   if (!probe) for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
+}
+
+/** RECORD-FOLLOWS-2: the button there already that makes one record of the
+ * type from the whole of the same one, and writes no choice yet. */
+function unmarkedTwin(one: Json, source: string, made: string): boolean {
+  const { sourceEntityId, target } =
+    one as unknown as DocumentGenerationDeclaration;
+  return (
+    sourceEntityId === source &&
+    target.kind === 'create' &&
+    target.entityId === made &&
+    !target.lines &&
+    !target.ownLine &&
+    !target.perLine &&
+    !target.perLinked &&
+    !target.mark
+  );
 }
 
 /**
@@ -501,7 +625,32 @@ function besideProblem(
     readonly perLine?: unknown;
     readonly perLinked?: unknown;
   }) => !target.perLine && !target.perLinked;
+  const mark = asked.kind === 'create' ? asked.mark : undefined;
+  const bare = there.find((g) =>
+    unmarkedTwin(g as unknown as Json, patch.source, made),
+  );
+  if (mark?.first && !bare)
+    return invalid(
+      `No button of ${label.source} that creates a ${label.created} writes nothing yet. Say only what this one writes.`,
+    );
   const twin = there.find((g) => {
+    if (
+      mark &&
+      g.target.kind === 'create' &&
+      toldApart(
+        g === bare && mark.first
+          ? {
+              ...g.target,
+              mark: { fieldId: mark.field, optionId: mark.first },
+            }
+          : g.target,
+        {
+          ...g.target,
+          mark: { fieldId: mark.field, optionId: mark.option },
+        },
+      )
+    )
+      return false;
     const theirs = tableOf(g);
     return (
       g.target.kind !== asked.kind ||
@@ -511,6 +660,12 @@ function besideProblem(
         whole(asked as object))
     );
   });
+  if (twin && mark)
+    return invalid(
+      twin === bare
+        ? `“${twin.label}” makes a ${label.created} from the same ${label.source} and writes nothing yet. Say what it writes too, and another choice than this one.`
+        : `“${twin.label}” makes a ${label.created} from the same ${label.source}. Let this button write another choice into the same field.`,
+    );
   if (twin)
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -806,6 +961,43 @@ function setLineWords(
   if (words) now.words = words;
   else delete now.words;
   const problem = documentGenerationProblem(
+    normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
+    button,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
+  return null;
+}
+
+/** SMALL-GAPS-275: the button, its amounts and its right stay as they are. */
+function setReadyStages(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'ready' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const button = (
+    (work.documentGenerations ??
+      []) as unknown as (DocumentGenerationDeclaration & {
+      readyStateIds?: string[];
+    })[]
+  ).find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  if (!button)
+    return invalid('Choose a button that bills the lines of a record.');
+  const same = (a: readonly string[], b: readonly string[]) =>
+    JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (same(asked.states, button.readyStateIds ?? []))
+    return invalid(
+      `“${button.label}” already says that. Choose other stages for “Ready to bill”.`,
+    );
+  if (asked.states.length) button.readyStateIds = [...asked.states];
+  else delete button.readyStateIds;
+  const problem = readyStagesProblem(
     normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
     button,
   );

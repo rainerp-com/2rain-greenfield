@@ -1,4 +1,4 @@
-// postgres-suite: postgres-361 (estimate 130 s)
+// postgres-suite: postgres-326 (estimate 130 s)
 /**
  * BILLED-STANDS-1, clicked in a real browser on the record's own page: Cancel
  * is refused by the bill's number, an agreed price takes the other bill

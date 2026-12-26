@@ -152,8 +152,10 @@ import { documentEmailProblem } from '../../canonical-model/src/document-email.j
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
+import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
 import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
+import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
@@ -161,6 +163,10 @@ import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
 } from './workflows.js';
+import {
+  costQueryReads,
+  statesItemCost,
+} from './document-stock-dependencies.js';
 import { compileDocuments, lockedStageRefusal } from './documents.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
@@ -237,9 +243,11 @@ import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
+import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
+import { exchangesAskProblem } from '../../canonical-model/src/exchange-asks.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -831,6 +839,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // PRICES-HOME-1: a catalog that lacks a part of its prices prices nothing.
+  const pricing = catalogPricingProblem(packageRevision);
+  if (pricing)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.catalogPricing',
+            pricing,
+          ),
+          rule: 'The prices of the catalog name a list, link, field or type that is not in the application.',
+        },
+      ],
+      maximumDiagnostics,
+    );
   // BOOKS-MONTH-1: the same hosts Customize offers.
   const booksProblem = monthlyBooksProblem(packageRevision);
   if (booksProblem)
@@ -861,6 +886,23 @@ function compileApplicationInternal(
             orderedProblem.subject,
           ),
           rule: orderedProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // RECORD-FOLLOWS-1: the same check Customize apply calls.
+  const followerProblem = recordFollowerProblem(packageRevision);
+  if (followerProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordFollowers',
+            'recordFollowers',
+          ),
+          rule: followerProblem,
         },
       ],
       maximumDiagnostics,
@@ -1249,6 +1291,26 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // SMALL-GAPS-275: every way an action is made gives its number.
+  const numberProblem = moveNumberingProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (numberProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.fields.numbering',
+            numberProblem.subject,
+          ),
+          rule: numberProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // JOB-RIGHT-1: what a record type keeps is something the writer can decide.
   const keptProblem = keptRecordsProblem(
     packageRevision,
@@ -1270,7 +1332,9 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // READ-SCOPE-1: nothing in the application shows what a role is kept from.
-  const roleReadProblem = roleReadsProblem(packageRevision);
+  // Every recorded design compiles here: what is asked only of a change that is
+  // being saved is asked where it is applied (MARKUP-1, BATCH-275).
+  const roleReadProblem = roleReadsProblem(packageRevision, 'recorded');
   if (roleReadProblem)
     return failure(
       [
@@ -1299,6 +1363,23 @@ function compileApplicationInternal(
             openedProblem.subject,
           ),
           rule: openedProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // EXCHANGE-ASKS-1: an exchange asks and writes down only what can be done.
+  const askProblem = exchangesAskProblem(packageRevision);
+  if (askProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.booking.asks',
+            askProblem.subject,
+          ),
+          rule: askProblem.rule,
         },
       ],
       maximumDiagnostics,
@@ -2434,6 +2515,8 @@ function decorateV3ProjectionPlans(
       const postingRules = postingRuleCatalog(packageRevision);
       // READ-SCOPE-1: which role is kept from what (read by the gateway).
       const roleReads = compiledRoleReads(packageRevision);
+      // COST-HOME-1: the owner's arrivals that say what goods cost.
+      const ownCosts = costQueryReads(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2564,7 +2647,18 @@ function decorateV3ProjectionPlans(
                   }
                 : {
                     ...('readModel' in query && query.readModel
-                      ? { readModel: query.readModel }
+                      ? {
+                          readModel:
+                            ownCosts.size > 0 && statesItemCost(query)
+                              ? {
+                                  ...query.readModel,
+                                  queries: {
+                                    ...query.readModel.queries,
+                                    ...Object.fromEntries(ownCosts),
+                                  },
+                                }
+                              : query.readModel,
+                        }
                       : {}),
                     filter: query.filter,
                     ...(query.tier === 'q1' &&
