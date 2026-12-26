@@ -31,6 +31,19 @@ export const TAKE_BACK_REASON_LENGTH = 500;
 /** The input beside them that binds the yes to what the person read. */
 export const TAKE_BACK_READ = 'read';
 
+/** How the history of the pressed record keeps it, and what it then says: the
+ * reason. The records are kept by their IDs, which nobody is shown. */
+export const PRESS_UNDONE = 'pressUndone';
+export function pressUndoneWords(kept: unknown): string {
+  let reason: unknown;
+  try {
+    ({ reason } = JSON.parse(String(kept)) as { reason?: unknown });
+  } catch {
+    reason = undefined;
+  }
+  return `Took back what a press made${typeof reason === 'string' ? `: ${reason}` : ''}`;
+}
+
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
   const value = (def as Row | null)?.[key];

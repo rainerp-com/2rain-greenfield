@@ -10,6 +10,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  PRESS_UNDONE,
   TAKE_BACK_READ,
   TAKE_BACK_REASON,
   TAKE_BACK_REASON_LENGTH,
@@ -37,10 +38,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
-import {
-  auditFieldId,
-  withModuleRuntimeRole,
-} from './module-runtime-interpreter.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { factCatalogs } from './record-facts.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { namingColumns, parentOf } from './record-merge-references.js';
@@ -514,7 +512,9 @@ async function find(
       more: its.some(({ act }) => act === 'also'),
       partOfAnother:
         sources !== null &&
-        (pressed !== undefined || sources.some((id) => ids.has(id))),
+        // It moved or changed the pressed record, or made it.
+        (its.some(({ act, record }) => act === 'also' && record === recordId) ||
+          sources.some((id) => ids.has(id))),
       move:
         (pressed && {
           from: pressed.from_stage!,
@@ -998,18 +998,18 @@ export async function recordTakeBack(
             recordType: source.entityId,
             revision: Number(rows[0]!.revision),
             changes: [
-              ...[
-                ['press_undone_reason', reason],
-                [
-                  'press_undone_records',
-                  taken.records.map((one) => one.recordId).join(' '),
-                ],
-              ].map(([field, value]) => ({
+              {
                 classification: 'INTERNAL' as const,
-                fieldId: auditFieldId(field!),
+                fieldId: PRESS_UNDONE,
                 oldState: { state: 'ABSENT' as const },
-                newState: { state: 'VALUE' as const, value: value! },
-              })),
+                newState: {
+                  state: 'VALUE' as const,
+                  value: JSON.stringify({
+                    reason,
+                    records: taken.records.map((one) => one.recordId),
+                  }),
+                },
+              },
             ],
           },
           event: {

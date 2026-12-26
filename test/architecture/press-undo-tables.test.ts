@@ -1,0 +1,128 @@
+/**
+ * START-UNDO-1: "nothing has happened with it" is only true while every table
+ * that can say otherwise is asked. Each table of the platform that names a
+ * record has its answer here; a new one without an answer fails, so that it is
+ * asked in `platform.press_touched` or left out for a reason.
+ */
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+
+/** A record or a line of one, whatever the column is called; a company or a
+ * type alone is none. */
+const NAMES_A_RECORD =
+  /(?:^|_)(?:record|record_id|line_id|holder_id|held_id|source_id|parent_id|subject_id|sources|target_id)$/u;
+
+const AMOUNTS =
+  'a document of amounts, whose Void is no plain action: no press that makes one can be undone';
+const POSTED = 'follows a posting or a movement, which is asked';
+const AUTOMATION = 'an automation; what it did leaves its own change';
+/** Left out, each with its reason. */
+const NOT_ASKED: Readonly<Record<string, string>> = {
+  address_geocodes: 'where an address is on the map, worked out by itself',
+  bill_clearing_claims: POSTED,
+  bill_clearing_settlements: POSTED,
+  billing_charge_lines: 'the lines of a charge set, which is asked',
+  communication_admission: 'the setting of a thread, which is asked',
+  communication_participants: 'who takes part in a thread, which is asked',
+  communication_record: 'a type of the thread table, which is asked',
+  confirmation_grants:
+    'a yes that was offered; what it did leaves its own change',
+  contact_access_events: 'comes with a customer link, which is asked',
+  custody_positions:
+    'who holds goods, a party of the program itself; its events are asked',
+  daily_items: 'a day’s work list; what it did leaves its own change',
+  discussion_notice_source: 'comes with a message, which is asked',
+  document_match_evaluations: AMOUNTS,
+  document_tax_assessments: AMOUNTS,
+  document_tax_line_components: AMOUNTS,
+  document_tax_line_rules: AMOUNTS,
+  document_tax_lines: AMOUNTS,
+  document_upload_staging:
+    'a file nobody attached yet; an attached one is asked',
+  inventory_document_grants: 'a yes to a posting; the movement is asked',
+  labour_rate_lines: 'the pay of a worker, not of a record that is made',
+  ledger_journal_repeat_drafts: POSTED,
+  ledger_journal_repeats: POSTED,
+  ledger_recognition_credits: POSTED,
+  ledger_recognition_reductions: POSTED,
+  ledger_recognition_runs: POSTED,
+  ledger_recognition_schedule: POSTED,
+  linked_step_runs:
+    'a step leaves its own change or move on the record it acts on',
+  open_item_carry_ins: AMOUNTS,
+  open_item_credited_claims: AMOUNTS,
+  open_item_issued_numbers: AMOUNTS,
+  open_item_post_dispositions: AMOUNTS,
+  open_item_send_withdrawals: AMOUNTS,
+  open_item_sends: AMOUNTS,
+  open_item_target_sources: AMOUNTS,
+  open_item_void_undos: AMOUNTS,
+  open_item_voids: AMOUNTS,
+  personal_inbox: 'a notice to a person about something that is asked',
+  record_template_creations:
+    'the lines a template brought are lines of the record, which are asked',
+  staff_authentication_audit: 'signing in, not a record',
+  staff_record_links: 'the sign-in of a worker, a record of the program itself',
+  stock_clearing_entitlements: POSTED,
+  stock_expired_taken: POSTED,
+  stock_finishes: POSTED,
+  stock_return_credit_uses: POSTED,
+  stock_return_credits_due: POSTED,
+  supplier_credit_claims: AMOUNTS,
+  task_journal_dismissals:
+    'a task somebody left unfinished: nothing is done yet',
+  task_journals: 'a task somebody left unfinished: nothing is done yet',
+  time_entry_revisions: 'the versions of a clock entry, which is asked',
+  work_log_records: 'the counter of the work log, which is asked',
+  workflow_condition_gaps: AUTOMATION,
+  workflow_condition_states: AUTOMATION,
+  workflow_date_registrations: AUTOMATION,
+  workflow_instances: AUTOMATION,
+};
+
+const lastText = (): string => {
+  const files = readdirSync('db/migrations')
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => readFileSync(`db/migrations/${name}`, 'utf8'))
+    .filter((sql) => /FUNCTION platform\.press_touched\(/u.test(sql));
+  const sql = files.at(-1)!;
+  const from = sql.search(/FUNCTION platform\.press_touched\(/u);
+  return sql.slice(from, sql.indexOf('END $$;', from));
+};
+
+test('every table that names a record is asked what stands on one, or says why not', () => {
+  const { columns } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as {
+    readonly columns: readonly {
+      readonly schema: string;
+      readonly relation: string;
+      readonly column_name: string;
+    }[];
+  };
+  const tables = new Set(
+    columns
+      .filter(
+        ({ schema, column_name }) =>
+          schema === 'platform' && NAMES_A_RECORD.test(column_name),
+      )
+      .map(({ relation }) => relation),
+  );
+  const asked = new Set(
+    [...lastText().matchAll(/platform\.([a-z_]+)/gu)].map((m) => m[1]!),
+  );
+  assert.deepEqual(
+    [...tables].filter((name) => !asked.has(name) && !(name in NOT_ASKED)),
+    [],
+    'say in press_touched or in NOT_ASKED what a record there means for an undo',
+  );
+  assert.deepEqual(
+    Object.keys(NOT_ASKED).filter(
+      (name) => !tables.has(name) || asked.has(name),
+    ),
+    [],
+    'an answer for a table that is asked, or is gone',
+  );
+});

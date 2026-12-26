@@ -21,6 +21,8 @@ export const UNDO = {
   jobs: op('quote_undo_quote_job_generate_generate'),
   job: op('phase_undo_phase_job_generate_generate'),
   hire: op('hire_undo_hire_action_start_hire_generate'),
+  delivery: op('hire_undo_hire_delivery_generate_generate'),
+  check: op('delivery_undo_delivery_check_generate_generate'),
   fixes: op('intake_undo_intake_fix_generate_generate'),
 } as const;
 
@@ -235,6 +237,10 @@ export const undos = (): Json[] => [
   undo('phase', 'phase_job_generate'),
   undo('hire', 'hire_action_start_hire', 'hire_action_back_to_quote'),
   undo('intake', 'intake_fix_generate'),
+  // Buttons that also run as a step of "Start hire", and as what follows a
+  // delivery.
+  undo('hire', 'hire_delivery_generate', undefined, 'Undo delivery'),
+  undo('delivery', 'delivery_check_generate', undefined, 'Undo check'),
 ];
 export const startUndoRelease = (more: readonly Json[] = []) =>
   followsRelease([...starts(), ...undos(), ...more]);

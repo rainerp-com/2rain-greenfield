@@ -128,6 +128,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ON (p.tenant_id, p.environment_id, p.entity_id, p.record_id) = (t, e, a.entity, a.id)
     UNION ALL SELECT a.id, 'posted' FROM asked a JOIN platform.ledger_entries l
         ON (l.tenant_id, l.environment_id, l.company_id, l.record_id) = (t, e, company, a.id)
+    UNION ALL SELECT a.id, 'posted' FROM asked a JOIN platform.fixed_assets x
+        ON (x.tenant_id, x.environment_id, x.company_id, x.entity_id, x.record_id) = (t, e, company, a.entity, a.id)
     -- Bills: on a draft or an issued one, and charges by a price rule.
     UNION ALL SELECT a.id, 'billed' FROM asked a JOIN platform.open_item_supplied_lines s
         ON (s.tenant_id, s.environment_id) = (t, e) AND s.released_at IS NULL
@@ -152,6 +154,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     UNION ALL SELECT a.id, 'message' FROM asked a JOIN platform.communication_record_links m
         ON (m.tenant_id, m.environment_id, m.entity_id, m.record_id) = (t, e, a.entity, a.id)
     UNION ALL SELECT a.id, 'message' FROM asked a JOIN platform.communication_threads m
+        ON (m.tenant_id, m.environment_id, m.company_id, m.primary_entity, m.primary_record) = (t, e, company, a.entity, a.id)
+    UNION ALL SELECT a.id, 'message' FROM asked a JOIN platform.communication_discussion_anchors m
         ON (m.tenant_id, m.environment_id, m.company_id, m.primary_entity, m.primary_record) = (t, e, company, a.entity, a.id)
     UNION ALL SELECT a.id, 'approval' FROM asked a JOIN platform.record_move_approvals p
         ON (p.tenant_id, p.environment_id, p.record_type, p.record_id) = (t, e, a.entity, a.id)
