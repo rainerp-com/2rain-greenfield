@@ -35,3 +35,5 @@ Taking an opened record off a step that is no action of a lifecycle (a finish, a
 - "Rents out at" and other places the kind requires come from the work order or the finish; empty there, the finish is refused in words.
 - The names in a refusal are shown only to a person who may read those records; others read the kind alone.
 - Turning a made unit into own equipment on the books needs the owner's word on accounts; not here.
+
+NOTE: the first session is still at work here (05:15 UTC): it writes the follower test and finishes the gates. A second session need not start.
