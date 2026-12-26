@@ -1,5 +1,20 @@
-Verdict: REVISE
-24d2afe8124bb07396ec138d4f31e4fea8f84258
+Verdict: ACCEPT
+0c9877abaf215456004adbe7ce7da79427e599c0
+
+LOT-EXPIRY-1, second read: only `git diff 24d2afe812 0c9877abaf` and the record. By reading; no test was run by the reviewer. Nothing blocking.
+
+- **B1 is cured.** `lotValue` (`packages/postgres-provider/src/lot-expiry-screens.ts`) gives no value unless the item's `unvalued_quantity` is exactly `'0'`; a figure that is missing counts as unknown. The check comes before the "all of an item" branch, so a lot that is the whole item says "Not known" too. Every row of every place goes through this one function, and the page shows no total.
+- **A failed value read leaves the list standing:** the days and quantities stay, the value column goes, and one sentence says why. Who may not see costs still gets no value and no such sentence.
+- **The new tests are red without the cure (by reading):** the unit row expects null for 10, 90 and 100, where the old code gave 32.50, 292.50 and 32.50; the PostgreSQL row expects null for R-1 and R-2, where it gave 19.50 and 32.50.
+- **Nothing else changed** but shard 594 in the generated `scripts/run-matrix.sh`. No migration, right, posting or control.
+
+Filed: that the list stands after a failed read is tested on the page's words only, not with a read that really fails.
+
+Owed before the join: the gates the record still calls STILL RUNNING (neighbouring PostgreSQL files, unit, compiler, integration, agent). "At the join" below stands unchanged.
+
+---
+
+# First read (REVISE at 24d2afe8124bb07396ec138d4f31e4fea8f84258; B1 answered above)
 
 LOT-EXPIRY-1, independent code review. Base 610cd3762 (packet/BATCH-274). Read by diff only; no test was run by the reviewer. One blocking point, a small cure. Stock, rights, company separation and the migration hold. The next read covers only the change for B1.
 
