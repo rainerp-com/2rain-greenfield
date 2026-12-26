@@ -2,6 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+
+import {
+  brandColours,
+  type AccentColours,
+} from '../../../packages/canonical-model/src/brand-colour.js';
 import {
   brotliCompressSync,
   constants as zlibConstants,
@@ -66,7 +71,38 @@ export function registerStaticAsset(
 }
 
 export function staticAsset(pathname: string): StaticAsset | undefined {
-  return assets.get(pathname);
+  return assets.get(pathname) ?? brandAsset(pathname);
+}
+
+/**
+ * SCREENS-UPGRADE-1: a company's own colour as a stylesheet. It is worked out
+ * from the code in its own address, so every server answers it without having
+ * drawn the page, and nothing is kept: an address whose hash is not that of
+ * the sheet it names is unknown. The standard tokens stay in design-tokens.ts.
+ */
+const brandSheet = (brand: string): string => {
+  const { light, dark } = brandColours(brand);
+  const rule = (colours: AccentColours) =>
+    `{--accent:${colours.accent};--accent-hover:${colours.hover};--on-accent:${colours.on};--accent-soft:${colours.soft};--accent-text:${colours.text};}`;
+  const root = ':root[data-accent="own"]';
+  return `${root}${rule(light)}\n@media (prefers-color-scheme:dark){${root}:not([data-theme="light"])${rule(dark)}}\n${root}[data-theme="dark"]${rule(dark)}\n`;
+};
+export function brandStylesheetHref(brand: string): string {
+  const hash = createHash('sha256').update(brandSheet(brand)).digest('hex');
+  return `/assets/brand-${brand.slice(1).toLowerCase()}-${hash.slice(0, 20)}.css`;
+}
+function brandAsset(pathname: string): StaticAsset | undefined {
+  const code = /^\/assets\/brand-([0-9a-f]{6})-[0-9a-f]{20}\.css$/u.exec(
+    pathname,
+  )?.[1];
+  const brand = code && `#${code.toUpperCase()}`;
+  return brand && brandStylesheetHref(brand) === pathname
+    ? {
+        body: Buffer.from(brandSheet(brand), 'utf8'),
+        contentType: 'text/css; charset=utf-8',
+        encodings: {},
+      }
+    : undefined;
 }
 
 function fontFaces(): string {

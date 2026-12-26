@@ -307,6 +307,7 @@ function collision(
 const changeSet = (...patches: unknown[]) => ({ kind: 'changeSet', patches });
 const blueLook = {
   accent: 'blue',
+  ground: 'grey',
   corners: 'round',
   rows: 'compact',
   mode: 'dark',

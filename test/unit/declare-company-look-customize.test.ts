@@ -8,10 +8,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import {
+  brandStylesheetHref,
+  staticAsset,
+} from '../../apps/web/src/surface-assets.js';
 import { DESIGN_TOKENS } from '../../apps/web/src/design-tokens.js';
+import { brandColours } from '../../packages/canonical-model/src/brand-colour.js';
 import {
   COMPANY_LOOK_SURFACE_READER,
   LOOK_ACCENTS,
+  LOOK_GROUNDS,
 } from '../../packages/canonical-model/src/company-look.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { companyLookSentences } from '../../packages/customization/src/company-look-words.js';
@@ -27,6 +33,7 @@ const base = JSON.parse(
 const blue = {
   kind: 'declareCompanyLook',
   accent: 'blue',
+  ground: 'grey',
   corners: 'round',
   rows: 'compact',
   mode: 'dark',
@@ -34,6 +41,7 @@ const blue = {
 const standard = {
   kind: 'declareCompanyLook',
   accent: 'teal',
+  ground: 'grey',
   corners: 'soft',
   rows: 'comfortable',
   mode: 'device',
@@ -56,6 +64,7 @@ test('a look stands beside the design, and the standard one leaves the same byte
   assert.deepEqual(companyLook, {
     schemaVersion: 'v6',
     accent: 'blue',
+    ground: 'grey',
     corners: 'round',
     rows: 'compact',
     mode: 'dark',
@@ -83,6 +92,10 @@ test('no change is refused, and so is a colour of its own', () => {
   }
   for (const wrong of [
     { ...blue, accent: '#1F5FBF' },
+    { ...blue, accent: 'own' },
+    { ...blue, brand: '#1F5FBF' },
+    { ...blue, accent: 'own', brand: 'red' },
+    { ...blue, ground: '#FFFFFF' },
     { ...blue, corners: '3px' },
     { ...blue, css: 'body{}' },
   ])
@@ -122,7 +135,9 @@ const contrast = (one: string, other: string) => {
   return (high + 0.05) / (low + 0.05);
 };
 test('every accent reads well in light and in dark', () => {
-  const chosen = LOOK_ACCENTS.filter((name) => name !== 'teal');
+  const chosen = LOOK_ACCENTS.filter(
+    (name) => name !== 'teal' && name !== 'own',
+  );
   const surfaces = [...DESIGN_TOKENS.matchAll(/--sheet:(#[0-9A-Fa-f]{6})/gu)];
   const [light, dark] = [surfaces[0]![1]!, surfaces[1]![1]!];
   assert.ok(luminance(light) > 0.8 && luminance(dark) < 0.1);
@@ -160,6 +175,92 @@ test('every accent reads well in light and in dark', () => {
   }
 });
 
+test('any colour of its own gives words that read, in light and in dark', () => {
+  const codes = ['#000000', '#FFFFFF', '#FFFF00', '#808080', '#0E6B75'];
+  for (let at = 0; at < 4096; at += 7)
+    codes.push(
+      `#${[at >> 8, (at >> 4) & 15, at & 15].map((part) => (part * 17).toString(16).padStart(2, '0')).join('')}`.toUpperCase(),
+    );
+  for (const code of codes) {
+    const { light, dark } = brandColours(code);
+    for (const [mode, colours, sheet, hover] of [
+      ['light', light, '#FFFFFF', '#EEF0F3'],
+      ['dark', dark, '#17191D', '#24272C'],
+    ] as const)
+      for (const [a, b] of [
+        [colours.accent, colours.on],
+        [colours.hover, colours.on],
+        [colours.accent, sheet],
+        [colours.text, colours.soft],
+        [colours.text, sheet],
+        [colours.text, hover],
+      ] as const)
+        assert.ok(
+          contrast(a, b) >= 4.5,
+          `${code} ${mode}: ${a} on ${b} is ${contrast(a, b).toFixed(2)}`,
+        );
+  }
+  // One that reads already is used to the letter; a pale one is darkened.
+  assert.equal(brandColours('#1F5FBF').light.accent, '#1F5FBF');
+  assert.notEqual(brandColours('#FFD400').light.accent, '#FFD400');
+});
+
+test('a colour of its own is served from its own address, and no other is', () => {
+  const href = brandStylesheetHref('#D4502A');
+  assert.match(href, /^\/assets\/brand-d4502a-[0-9a-f]{20}\.css$/u);
+  assert.match(
+    staticAsset(href)!.body.toString('utf8'),
+    /^:root\[data-accent="own"\]\{--accent:#/u,
+  );
+  assert.equal(staticAsset(href.replace('d4502a', 'd4502b')), undefined);
+  const own = { ...blue, accent: 'own', brand: '#ffd400' };
+  assert.equal((made(own).companyLook as Json).brand, '#FFD400');
+  const said = companyLookSentences(base, made(own));
+  assert.match(said[0]!, /to “Our own colour, #FFD400”/u);
+  assert.match(said[1]!, /hard to read with #FFD400/u);
+});
+
+test('words stay readable on every background', () => {
+  const token = (name: string) =>
+    [
+      ...DESIGN_TOKENS.matchAll(
+        new RegExp(`--${name}:(#[0-9A-Fa-f]{6})`, 'gu'),
+      ),
+    ].map((match) => match[1]!);
+  const inks = ['ink', 'ink-2', 'muted'].map((name) => token(name));
+  const texts = LOOK_ACCENTS.filter((name) => name !== 'own').map((name) =>
+    name === 'teal'
+      ? token('accent-text').slice(0, 2)
+      : [
+          ...DESIGN_TOKENS.matchAll(
+            new RegExp(
+              `data-accent="${name}"\\][^{]*\\{[^}]*--accent-text:(#[0-9A-F]{6})`,
+              'gu',
+            ),
+          ),
+        ].map((match) => match[1]!),
+  );
+  for (const name of LOOK_GROUNDS.filter((one) => one !== 'grey')) {
+    const both = [
+      ...DESIGN_TOKENS.matchAll(
+        new RegExp(
+          `data-ground="${name}"\\][^{]*\\{--paper:(#[0-9A-F]{6});--side:(#[0-9A-F]{6});`,
+          'gu',
+        ),
+      ),
+    ].map((match) => [match[1]!, match[2]!]);
+    assert.equal(both.length, 3, name);
+    assert.deepEqual(both[1], both[2]);
+    for (const at of [0, 1])
+      for (const ground of both[at]!)
+        for (const ink of [...inks, ...texts])
+          assert.ok(
+            contrast(ink[at]!, ground) >= 4.5,
+            `${name}: ${ink[at]!} on ${ground} is ${contrast(ink[at]!, ground).toFixed(2)}`,
+          );
+  }
+});
+
 test('the form and the assistant propose the same look', async () => {
   const targets = customization.customizationTargets(
     normalizeApplicationPackage(made(blue)) as never,
@@ -171,13 +272,16 @@ test('the form and the assistant propose the same look', async () => {
   assert.equal(more.length, 0);
   // The look it has now is the first choice of every list.
   assert.deepEqual(
-    companyLookKind.builder.fields!.map(
-      (field) => field.options!(offer)[0]!.value,
+    companyLookKind.builder.fields!.flatMap((field) =>
+      field.options ? [field.options(offer)[0]!.value] : [],
     ),
-    ['blue', 'round', 'compact', 'dark'],
+    ['blue', 'grey', 'round', 'compact', 'dark'],
   );
   const form = {
     accent: 'plum',
+    // The colour box always sends something; it counts only for "own".
+    brand: '#0e6b75',
+    ground: blue.ground,
     corners: blue.corners,
     rows: blue.rows,
     mode: blue.mode,

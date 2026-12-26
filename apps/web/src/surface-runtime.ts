@@ -733,7 +733,11 @@ import {
   type RecordSignatures,
   type StatementEdition,
 } from '../../../packages/runtime/src/document-gateway.js';
-import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+import {
+  FONT_STYLESHEET_HREF,
+  brandStylesheetHref,
+  registerStaticAsset,
+} from './surface-assets.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
   offsetLabel,
@@ -20593,7 +20597,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -20632,6 +20636,7 @@ function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
   if (!look) return '';
   return [
     ['accent', look.accent, STANDARD_LOOK.accent],
+    ['ground', look.ground, STANDARD_LOOK.ground],
     ['corners', look.corners, STANDARD_LOOK.corners],
     ['density', look.rows, STANDARD_LOOK.rows],
     ['theme', look.mode, STANDARD_LOOK.mode],
@@ -20639,6 +20644,14 @@ function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
     .filter(([, chosen, standard]) => chosen !== standard)
     .map(([name, chosen]) => ` data-${name!}="${escapeHtml(chosen!)}"`)
     .join('');
+}
+
+/** The sheet of a colour of its own; nothing for one of the listed colours. */
+function brandLink(view: RuntimeViewContract.RequestRuntimeView): string {
+  const brand = companyLookOf(view.projections.surface.payload)?.brand;
+  return brand
+    ? `<link rel="stylesheet" href="${brandStylesheetHref(brand)}">`
+    : '';
 }
 
 /** Up to two capitals from a name's first words: the sidebar's mark. */

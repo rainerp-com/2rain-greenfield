@@ -83,7 +83,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       for (const field of fields) {
         const on = form.elements.namedItem(field.dataset.showWhen);
         if (!on) continue;
-        const controls = [...field.querySelectorAll('input:not([type=hidden]),select,textarea')];
+        const controls = [...field.querySelectorAll('input:not([type=hidden],[type=color]),select,textarea')];
         const filled = controls.some((control) => (control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value !== ''));
         field.hidden = !filled && !field.contains(document.activeElement) && !JSON.parse(field.dataset.showValues).includes(on.value);
       }

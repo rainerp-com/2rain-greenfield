@@ -5179,7 +5179,7 @@ function renderPage(
     ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${body.includes('role="status" hidden') ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${/role="status" hidden|data-show-when/u.test(body) ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
     statusCode,
   });
 }
@@ -8785,9 +8785,15 @@ export function renderChangeKindForm(
   const h = escapeHtml;
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
+  const waiting = (field: (typeof fields)[number]) =>
+    field.when
+      ? ` data-show-when="${h(field.when.field)}" data-show-values="${h(JSON.stringify([field.when.value]))}"`
+      : '';
   const controls = fields
     .map((field) => {
       const options = field.options?.(offer) ?? [];
+      if (field.control === 'colour')
+        return `<label${waiting(field)}>${h(field.label)} <input type="color" name="${h(field.name)}" value="${h(field.value?.(offer) ?? '')}"></label>`;
       if (field.control === 'checkboxes')
         return `<fieldset><legend>${h(field.label)}</legend>${options
           .map(

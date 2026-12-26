@@ -145,6 +145,23 @@ color-scheme:dark;
 :root[data-accent="slate"]{--accent:#3F4C5E;--accent-hover:#333E4D;--on-accent:#FFFFFF;--accent-soft:#E9ECF1;--accent-text:#37424F;}
 @media (prefers-color-scheme:dark){:root[data-accent="slate"]:not([data-theme="light"]){--accent:#A7B4C6;--accent-hover:#BAC5D4;--on-accent:#0F141B;--accent-soft:#262D37;--accent-text:#C6D0DD;}}
 :root[data-accent="slate"][data-theme="dark"]{--accent:#A7B4C6;--accent-hover:#BAC5D4;--on-accent:#0F141B;--accent-soft:#262D37;--accent-text:#C6D0DD;}
+/* What lies behind every page, where a company chose it. Cards stay --sheet, and
+   declare-company-look-customize.test.ts measures the words that stand on it. */
+:root[data-ground="white"]{--paper:#FFFFFF;--side:#FFFFFF;}
+@media (prefers-color-scheme:dark){:root[data-ground="white"]:not([data-theme="light"]){--paper:#0E1012;--side:#121417;}}
+:root[data-ground="white"][data-theme="dark"]{--paper:#0E1012;--side:#121417;}
+:root[data-ground="warm"]{--paper:#F8F4EC;--side:#FCFAF5;}
+@media (prefers-color-scheme:dark){:root[data-ground="warm"]:not([data-theme="light"]){--paper:#151310;--side:#191714;}}
+:root[data-ground="warm"][data-theme="dark"]{--paper:#151310;--side:#191714;}
+:root[data-ground="sky"]{--paper:#EFF5FB;--side:#F8FBFE;}
+@media (prefers-color-scheme:dark){:root[data-ground="sky"]:not([data-theme="light"]){--paper:#0F1419;--side:#13181E;}}
+:root[data-ground="sky"][data-theme="dark"]{--paper:#0F1419;--side:#13181E;}
+:root[data-ground="sage"]{--paper:#F0F6F0;--side:#F9FCF9;}
+@media (prefers-color-scheme:dark){:root[data-ground="sage"]:not([data-theme="light"]){--paper:#101511;--side:#141915;}}
+:root[data-ground="sage"][data-theme="dark"]{--paper:#101511;--side:#141915;}
+:root[data-ground="rose"]{--paper:#FBF2F3;--side:#FEF9F9;}
+@media (prefers-color-scheme:dark){:root[data-ground="rose"]:not([data-theme="light"]){--paper:#161213;--side:#1A1617;}}
+:root[data-ground="rose"][data-theme="dark"]{--paper:#161213;--side:#1A1617;}
 :root[data-corners="square"]{--r-xs:1px;--r-sm:2px;--r-md:3px;--r-lg:4px}
 :root[data-corners="round"]{--r-xs:8px;--r-sm:14px;--r-md:18px;--r-lg:24px}
 /* token-definition-block:end */

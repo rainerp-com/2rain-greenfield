@@ -12,10 +12,12 @@ export function applyCompanyLook(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareCompanyLook' }>,
 ): Outcome | null {
-  const { accent, corners, rows, mode } = patch;
+  const { accent, brand, ground, corners, rows, mode } = patch;
   const next: CompanyLook = {
     schemaVersion: version,
     accent,
+    ...(brand === undefined ? {} : { brand }),
+    ground,
     corners,
     rows,
     mode,
