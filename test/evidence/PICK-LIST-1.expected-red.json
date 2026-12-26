@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "packet": "PICK-LIST-1",
+  "entries": [
+    {
+      "name": "pl1-choice-by-a-colleague",
+      "claim": "Only the owner says what a company's list is made of; the database asks. The mutant lets a colleague.",
+      "file": "db/migrations/0351_pick_list_sources.sql",
+      "original": "  IF NOT platform.stock_tracking_owner() THEN RAISE EXCEPTION 'stockLot.ownerOnly'; END IF;",
+      "replacement": "  -- not asked",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "the database itself lets nobody but the owner choose",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pl1-choice-of-another-company",
+      "claim": "What one company chose is no other company's list. The mutant reads every company's choice.",
+      "file": "db/migrations/0351_pick_list_sources.sql",
+      "original": "      WHERE (x.tenant_id,x.environment_id,x.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)",
+      "replacement": "      WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "a second company has its own choice, records and stock, and nothing of the first",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pl1-own-records-as-all",
+      "claim": "Who may open only their own records reads no list, for a part would look like all. The mutant shows it.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "        if (await own(queryId))",
+      "replacement": "        if (false as boolean)",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "who may not see all of it reads a sentence and no list",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pl1-stock-without-the-right",
+      "claim": "Who may not see reservations or balances reads no figure of stock. The mutant shows the list.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "      if (!(await may(queryId)) || (await own(queryId))) return NO_STOCK;",
+      "replacement": "      if (await own(queryId)) return NO_STOCK;",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "who may not see all of it reads a sentence and no list",
+          "expected": "reservation_list"
+        }
+      ]
+    },
+    {
+      "name": "pl1-choice-told-to-a-stranger",
+      "claim": "Only who works in a company reads what its list is made of. The mutant tells anybody.",
+      "file": "db/migrations/0351_pick_list_sources.sql",
+      "original": "      AND north_star_internal.stock_part_person(c) IS NOT NULL ORDER BY s.entity_id",
+      "replacement": "      ORDER BY s.entity_id",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "a second company has its own choice, records and stock, and nothing of the first",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pl1-hidden-unit-as-known",
+      "claim": "A booked unit the reader may not open is said to be chosen and hidden, with nothing of it. The mutant shows it as any other.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "      const hidden = name === undefined || name === UNOPENABLE_RECORD;",
+      "replacement": "      const hidden = name === undefined;",
+      "test": {
+        "files": ["test/postgres/pick-sheet-booked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "one the reader may not open: chosen, and no name, number or place of it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pl1-unit-without-place-vanishes",
+      "claim": "A booked unit without a known place stands on every shop's list. The mutant leaves it out where a shop is asked for.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "        asked.place === null || location === null || location === asked.place;",
+      "replacement": "        asked.place === null || location === asked.place;",
+      "test": {
+        "files": ["test/postgres/pick-sheet-booked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "one without a place stands on every shop’s list, with its name and its hire",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "a kind with two links to a place waits for the owner’s choice, and says so",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "one the reader may not open: chosen, and no name, number or place of it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/pick-sheet-booked.test.ts",
+          "name": "without the right to the kind at all, the same, never “not chosen yet”",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

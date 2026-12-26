@@ -508,6 +508,7 @@ export const reachabilityProducers = [
     'test/unit/exchange-asks-words.test.ts',
     'test/unit/press-undo.test.ts',
     'test/unit/starter-complete-own.test.ts',
+    'test/unit/pick-sheet.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',

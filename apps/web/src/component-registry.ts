@@ -819,6 +819,8 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
+        /** PICK-LIST-1: where the owner says what the pick list is made of. */
+        readonly pickChoice?: string | null;
         /** SIGNIN-KEY-1: these choices began as the assistant's. */
         readonly assisted?: true;
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -4806,7 +4808,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (data.fieldPreview.page
           ? '<a href="/?customize">All your changes</a> · '
           : '') +
-        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
+        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a>' +
+        (data.fieldPreview.pickChoice
+          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What the pick list is made of</a>`
+          : '') +
+        '</p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped

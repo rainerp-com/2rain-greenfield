@@ -137,7 +137,7 @@ async function placesOfUnits(
 }
 
 /** Since when each line stands: its item is chosen when it is made. */
-async function waitingSince(
+export async function waitingSince(
   { client, scope }: Pick<FreeingAt, 'client' | 'scope'>,
   binding: LineStockBinding,
   facts: readonly { readonly id: string; readonly hostId: string }[],

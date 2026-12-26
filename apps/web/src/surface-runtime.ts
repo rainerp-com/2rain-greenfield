@@ -818,6 +818,7 @@ import {
   LOT_EXPIRY_TITLE,
   lotExpiryHref,
   PICK_LIST_TITLE,
+  pickChoiceFor,
   pickListHref,
   type DailyStockGateway,
   type DailyStockShown,
@@ -4360,6 +4361,11 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               ...(gateways.customizePage && { page: true as const }),
+              ...(gateways.customizePage && {
+                pickChoice: pickChoiceFor(
+                  (await gateways.dailyStock?.shown(view as never)) ?? null,
+                ),
+              }),
               entityLabel: result.entityLabel,
               ...((proposed || asked?.assisted) && {
                 assisted: true as const,
@@ -21760,6 +21766,13 @@ export async function renderDailyStock(
       ),
       hrefOf: (record, company) =>
         recordPageHref(view, selection.surfaces, record, company),
+      stageLabel: (stage, entityId) => {
+        const said = stepFieldLabels(view)(stage);
+        // Without words of its own, the type's name is left off.
+        return said === stateLabelFromId(stage)
+          ? stateLabelFromId(stage, entityId)
+          : said;
+      },
     },
     form,
   );
@@ -21767,7 +21780,7 @@ export async function renderDailyStock(
   if (page.kind === 'go')
     return { html: '', statusCode: 303, location: page.to };
   const body = renderDailyStockPage(page);
-  if (page.kind === 'pick' && page.print)
+  if ((page.kind === 'pick' || page.kind === 'sheet') && page.print)
     return printDocumentPage(view, page.title, body, page.status);
   return {
     statusCode: page.status,
