@@ -98,8 +98,10 @@ export interface PickRow {
   /** Of a booked unit: why its place is not known. `hidden`: the reader may
    * not open it; `links`: its type has several links to a place and nobody
    * chose one; `none`: it has none; `empty`: nobody filled it in; `lost`:
-   * what was booked is lost, and nobody is sent to fetch it. */
-  readonly noPlace?: 'hidden' | 'links' | 'none' | 'empty' | 'lost';
+   * what was booked is lost, and nobody is sent to fetch it; `notChosen`: some
+   * of a kind are asked for, and nobody said which. */
+  readonly noPlace?:
+    'hidden' | 'links' | 'none' | 'empty' | 'lost' | 'notChosen';
   readonly what: string;
   readonly unit: string | null;
   readonly take: string;
@@ -205,6 +207,44 @@ export function slotsOf(view: RequestRuntimeView) {
   }
   return slots;
 }
+/** KIND-COUNT-1: the record types that are asked for by how many. None of
+ * their records lies at a place, so nothing is chosen for them. */
+export function kindTypesOf(view: RequestRuntimeView): ReadonlySet<string> {
+  return new Set(
+    parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.kind === 'class'
+          ? [op.booking.resourceEntity]
+          : [],
+    ),
+  );
+}
+/** KIND-COUNT-1: said of an item where Take may be refused, because some of a
+ * kind are asked for by kind and none may be missing. */
+export const SOME_ASKED_BY_KIND =
+  'some are asked for by kind, so Take may be refused';
+/** The shelves of which that is so. */
+export const askedShelves = (
+  kept:
+    | readonly {
+        readonly itemId: string;
+        readonly locationId: string;
+        readonly askedByKind?: boolean;
+      }[]
+    | null,
+): ReadonlySet<string> =>
+  new Set(
+    (kept ?? [])
+      .filter(({ askedByKind }) => askedByKind)
+      .map(({ itemId, locationId }) =>
+        lineStockHoldIdentityKey(itemId, locationId),
+      ),
+  );
+/** KIND-COUNT-1: what is asked for and not chosen yet. */
+export const notChosenYet = (count: string, kind: string | null) =>
+  `${count} ${kind === null ? 'asked for by kind' : `of ${kind}`}, not chosen yet`;
 function usageOf(view: RequestRuntimeView, entityId: string) {
   const { queries } = view.projections.query.payload as {
     readonly queries?: readonly {
@@ -634,6 +674,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
         }
       }
     }
+    const kinds = kindTypesOf(view);
     const names = new Map<string, string>();
     const places = new Map<string, string | null>();
     const linkOf = new Map<string, string | null>();
@@ -670,6 +711,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
       const unitId = booking.resourceId;
       const name = unitId === null ? undefined : names.get(unitId);
       const hidden = name === undefined || name === UNOPENABLE_RECORD;
+      const asked = kinds.has(unitType) ? (booking.quantity ?? '1') : null;
       const lost = booking.unitLost === true;
       const placeId = hidden || lost ? null : (places.get(unitId!) ?? null);
       const link = linkOf.get(unitType);
@@ -678,17 +720,27 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
         place: placeId ? await placeName(placeId) : null,
         placeId,
         ...(!placeId && {
-          noPlace: lost
-            ? 'lost'
-            : hidden
-              ? 'hidden'
-              : link === 'links' || link === 'none'
-                ? link
-                : 'empty',
+          noPlace:
+            asked !== null
+              ? 'notChosen'
+              : lost
+                ? 'lost'
+                : hidden
+                  ? 'hidden'
+                  : link === 'links' || link === 'none'
+                    ? link
+                    : 'empty',
         }),
-        what: lost ? LOST_UNIT : hidden ? HIDDEN_UNIT : name,
+        what:
+          asked !== null
+            ? notChosenYet(asked, hidden ? null : name)
+            : lost
+              ? LOST_UNIT
+              : hidden
+                ? HIDDEN_UNIT
+                : name,
         unit: null,
-        take: '1',
+        take: asked ?? '1',
         here: null,
         short: null,
         lots: null,
@@ -853,6 +905,9 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
             )
           : null;
       if (wanted.length && !free) stockWithheld = true;
+      const byKind = askedShelves(
+        keptByBookings === 'withheld' ? null : keptByBookings,
+      );
       if (free && keptByBookings && keptByBookings !== 'withheld')
         for (const { itemId, locationId, count } of keptByBookings) {
           const shelf = lineStockHoldIdentityKey(itemId, locationId);
@@ -953,7 +1008,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           place: line.location ? await placeName(line.location) : null,
           what:
             line.item && line.name
-              ? `${line.name}${line.sku ? ` (${line.sku})` : ''}`
+              ? `${line.name}${line.sku ? ` (${line.sku})` : ''}${shelf && byKind.has(shelf) ? `, ${SOME_ASKED_BY_KIND}` : ''}`
               : 'An item without a name',
           unit: line.unit ?? line.baseUnit,
           take: unitsDecimal(take),

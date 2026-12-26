@@ -101,6 +101,7 @@ import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
+import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
@@ -900,6 +901,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of askingActionSentences(from, to)) lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
+    ...slotKindChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
   ])
     lines.push(sentence);

@@ -49,6 +49,7 @@ import {
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
+  BOOKING_KIND_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
@@ -372,6 +373,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // PRICE-LIST-ANY-1, in the family of operations.
     PRICED_START_OPERATION_READER,
     START_PLACES_OPERATION_READER,
+    BOOKING_KIND_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

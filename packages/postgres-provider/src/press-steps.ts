@@ -955,6 +955,8 @@ async function movedBySlip(
  * LOST-UNIT-2: what a list that takes back an earlier press needs before its
  * rows, as that press took it: the stock keys and the customers' turns. Read
  * before any lock; `takeBackPlan` reads it again and waits for none of them.
+ * BATCH-277: and the lost one, whose diary is taken with those of its kinds
+ * (KIND-COUNT-1) before its item, as a hand-over of another one takes them.
  */
 export async function keysOfTakeBack(
   read: PressStepRead,
@@ -964,13 +966,38 @@ export async function keysOfTakeBack(
 ): Promise<{
   readonly stock: readonly { itemId: string; locationId: string }[];
   readonly customers: readonly string[];
+  readonly units: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+  }[];
 }> {
+  const units: { entityId: string; recordId: string }[] = [];
   const stock: { itemId: string; locationId: string }[] = [];
   const customers = new Set<string>();
   for (const { undoes } of steps) {
     if (!undoes) continue;
     const { press, steps: done } = await lastPress(read, undoes, record);
     if (!press) continue;
+    for (const step of done.filter(({ acts }) => acts === 'endLost')) {
+      const { slotId } = bookingOf(
+        catalogOf(read.view).find(
+          ({ operationId }) => operationId === step.operationId,
+        ),
+      )!;
+      const { undo } = lossOperations(read.view, slotId);
+      const unit =
+        undo &&
+        (
+          await lossFacts(
+            read.client,
+            read.view,
+            undo.operationId,
+            record.recordId,
+          )
+        ).loss?.unit;
+      if (unit)
+        units.push({ entityId: unit.entityId, recordId: unit.recordId });
+    }
     for (const step of done.filter(postsItsRecord)) {
       const maker = done.find(({ stepId }) => stepId === step.madeBy);
       const recordId =
@@ -1001,7 +1028,7 @@ export async function keysOfTakeBack(
         stock.push({ itemId, locationId: place });
     }
   }
-  return { stock, customers: [...customers].sort() };
+  return { stock, customers: [...customers].sort(), units };
 }
 
 /**

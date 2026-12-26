@@ -1,3 +1,4 @@
+import { followsRole } from '../../canonical-model/src/booking-kind.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -74,7 +75,8 @@ function periodRoles(source: unknown): PeriodRole[] {
       const b = op.booking as Row | undefined;
       return active(op) &&
         b?.bindingVersion === 'booking.commitment/v1' &&
-        b.operation === 'hold'
+        b.operation === 'hold' &&
+        !followsRole(source, b)
         ? [[String(op.operationId), { op, b }] as const]
         : [];
     }),

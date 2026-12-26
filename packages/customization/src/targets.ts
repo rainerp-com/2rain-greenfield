@@ -156,6 +156,7 @@ import {
   slotExchangeTargets,
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
+import { slotKindTargets, type SlotKindTarget } from './booking-slot-kind.js';
 import {
   slotPauseTargets,
   type SlotPauseTarget,
@@ -385,6 +386,8 @@ export interface CustomizationTargets {
   readonly bookingSlotLosses?: readonly SlotLossesTarget[];
   /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
+  /** KIND-COUNT-1: roles that can also ask for some of a kind. */
+  readonly bookingSlotKinds?: readonly SlotKindTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
   readonly bookingSlotChargeStop?: readonly SlotStopTarget[];
   /**
@@ -2451,6 +2454,7 @@ function formOffers(definition: unknown): {
   lifecycleActions?: readonly LifecycleActionTarget[];
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
 } {
@@ -2597,6 +2601,11 @@ function formOffers(definition: unknown): {
     () => slotPauseTargets(definition),
     [],
   );
+  const bookingSlotKinds = safe(
+    'booking role down time',
+    () => slotKindTargets(definition),
+    [],
+  );
   const bookingSlotChargeStop = safe(
     'booking role charge stop',
     () => slotStopTargets(definition),
@@ -2623,6 +2632,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
+    ...(bookingSlotKinds.length ? { bookingSlotKinds } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),

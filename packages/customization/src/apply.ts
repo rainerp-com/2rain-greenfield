@@ -37,6 +37,7 @@ import type {
 } from './patch.js';
 import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
 import { declareBookingClass } from './apply/booking-class.js';
+import { settleKindRules } from './booking-slot-kind.js';
 import {
   declareBookableResource,
   declareBookingSlot,
@@ -323,6 +324,8 @@ export function applyCustomizationPatches(
           ...memberOf(change, memberIndex),
         });
       previous.push(effectivePatch);
+      // KIND-COUNT-1: asking by kind keeps the rules of its role.
+      settleKindRules(authored);
       // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
       // type given by name only is born given by name only.
       keepByNameFamilies(authored);

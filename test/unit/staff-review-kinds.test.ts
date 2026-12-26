@@ -212,6 +212,7 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     'asks',
     'placeChanges',
     'losses',
+    'byKind',
   ])
     assert.equal(
       waits(

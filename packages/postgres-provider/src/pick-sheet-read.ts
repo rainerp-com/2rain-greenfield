@@ -50,11 +50,14 @@ import {
 import { freeOnShelves, lineStockHoldIdentityKey } from './line-stock-hold.js';
 import { getOf, inBatches, queryOf } from './line-stock-position-read.js';
 import {
+  askedShelves,
+  kindTypesOf,
   neededLines,
   linkLabel,
   pickListRead,
   placeLinksOf,
   slotsOf,
+  SOME_ASKED_BY_KIND,
   titleFieldOf,
   typeLabel,
   UNITS_OFF,
@@ -224,6 +227,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
     const bindings = frozenLineStockBindings(
       view.projections.operation.payload,
     );
+    const kinds = kindTypesOf(view);
     return (await list.types(view, company)).map((type) => {
       const takes = bindings
         .filter(({ binding }) => binding.host.entity === type.entityId)
@@ -236,16 +240,16 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             !takes.length ||
             takes.some((states) => !states || states.includes(id)),
         })),
-        units: [
-          ...new Set(slotsOf(view).get(type.entityId)?.values() ?? []),
-        ].map((entityId) => ({
-          entityId,
-          label: typeLabel(view, entityId),
-          links: placeLinksOf(view, storage, entityId).map((id) => ({
-            id,
-            label: linkLabel(view, entityId, id),
+        units: [...new Set(slotsOf(view).get(type.entityId)?.values() ?? [])]
+          .filter((one) => !kinds.has(one))
+          .map((entityId) => ({
+            entityId,
+            label: typeLabel(view, entityId),
+            links: placeLinksOf(view, storage, entityId).map((id) => ({
+              id,
+              label: linkLabel(view, entityId, id),
+            })),
           })),
-        })),
       };
     });
   };
@@ -694,6 +698,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             ].map(([shelf, quantity]) => [shelf, decimalUnits(quantity)])
           : [],
       );
+      const byKind = askedShelves(kept);
       for (const { itemId, locationId, count } of kept ?? []) {
         const shelf = lineStockHoldIdentityKey(itemId, locationId);
         const quantity = free.get(shelf);
@@ -812,7 +817,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         const { line, shelf, own } = of[0]!;
         const what =
           line.item && line.name
-            ? `${line.name}${line.sku ? ` (${line.sku})` : ''}`
+            ? `${line.name}${line.sku ? ` (${line.sku})` : ''}${shelf && byKind.has(shelf) ? `, ${SOME_ASKED_BY_KIND}` : ''}`
             : 'An item without a name';
         const mode = (line.item && modes.get(line.item)) || 'none';
         const choose =

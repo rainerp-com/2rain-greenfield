@@ -195,6 +195,11 @@ import {
   type SlotExchangeTarget,
 } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
+  draftSlotKind,
+  slotKindSentence,
+  type SlotKindTarget,
+} from '../../../packages/customization/src/booking-slot-kind.js';
+import {
   draftSlotPause,
   slotPauseSentence,
   slotPauseStopSentence,
@@ -419,6 +424,7 @@ interface CustomizationTargets {
   readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
+  readonly bookingSlotKinds?: ServiceTargets['bookingSlotKinds'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
@@ -2018,6 +2024,27 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (submission.kind === 'addBookingSlotTasks' && submission.kindAction)
+          return drafted(
+            await service.draft(
+              draftSlotKind((await loadTargets()).bookingSlotKinds ?? [], {
+                slotId: String(submission.slotId ?? ''),
+                ...(submission.kindAction === 'stopByKind'
+                  ? { action: 'stopByKind' }
+                  : {
+                      action: 'askByKind',
+                      kind: String(submission.kindOf ?? ''),
+                      short: askedShort(submission.kindShort),
+                      ...(submission.kindDay && {
+                        countsFrom: String(submission.kindDay),
+                      }),
+                    }),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -3125,6 +3152,7 @@ function overviewGroups(
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
         lifecycleActionForms(targets.lifecycleActions ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
+        bookingSlotKindForms(targets.bookingSlotKinds ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
@@ -9051,6 +9079,59 @@ function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
       const pick = (label: string, field: string, chosen: string | undefined) =>
         `<label>${label} <select name="${field}"><option value="">None: only the booking changes</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
       return `<form method="post"><fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(slotDatesWords(t, t.suggested))}</p>${head}<input type="hidden" name="datesAction" value="allowDates">${t.dates.length > 1 ? `${pick('Date that follows the start', 'datesStart', t.suggested?.start)}${pick('Date that follows the end', 'datesEnd', t.suggested?.end)}` : ''}<button>Review change of dates</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** KIND-COUNT-1: the company says it; nothing is chosen for it. */
+function askedShort(value: unknown): 'stop' | 'warn' {
+  if (value === 'stop' || value === 'warn') return value;
+  throw new Error(
+    'Choose what happens when more are booked than there are: it is refused, or it is only said.',
+  );
+}
+
+/** KIND-COUNT-1: whether a role also asks for some of a kind. */
+function bookingSlotKindForms(targets: readonly SlotKindTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+        fields = '',
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="kindAction" value="${action}">${fields}<button>${button}</button></fieldset></form>`;
+      if (t.problem && !t.byKind)
+        return `<fieldset class="panel"><legend>Ask for ${name} by kind</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const option = (id: string, label: string, chosen: boolean) =>
+        `<option value="${escapeHtml(id)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+      const fields = [
+        `<label>The kinds are the records of <select name="kindOf" required><option value="">Choose a record type</option>${t.kinds.map((k) => option(k.id, k.label, k.id === t.byKind?.kind)).join('')}</select></label>`,
+        `<label>When more are booked than there are <select name="kindShort" required><option value="">Choose</option>${option('stop', 'Refuse the booking', t.byKind?.short === 'stop')}${option('warn', 'Say so, and make it all the same', t.byKind?.short === 'warn')}</select></label>`,
+        t.days.length
+          ? `<label>It counts from <select name="kindDay"><option value="">Today: each one is here</option>${t.days.map((d) => option(d.id, d.label, d.id === t.byKind?.countsFrom)).join('')}</select></label>`
+          : '',
+      ].join('');
+      return (
+        form(
+          'askByKind',
+          `Ask for ${name} by kind`,
+          slotKindSentence(t),
+          'Review asking by kind',
+          fields,
+        ) +
+        (t.byKind
+          ? form(
+              'stopByKind',
+              `Stop asking for ${name} by kind`,
+              'Nothing more can be asked for by kind. What was asked for already stays, is counted, and can still be picked, changed or cancelled.',
+              'Review removal',
+            )
+          : '')
+      );
     })
     .join('');
 }

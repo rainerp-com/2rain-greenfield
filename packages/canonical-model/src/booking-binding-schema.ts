@@ -308,10 +308,25 @@ const classCommand = commitment.extend({
     'addMember',
     'removeMember',
     'recordOutage',
+    'chooseUnit',
+    'changeCount',
   ]),
   kind: z.literal('class'),
   memberEntity: id,
   memberReadPermission: id,
+  /** KIND-COUNT-1: on `chooseUnit` only. The role by name that the picked
+   * member is booked in from then on, by its Hold: one asked for by kind less,
+   * one booked by name more, in one commit. */
+  names: z.strictObject({ slotId: id, holdOperationId: id }).optional(),
+  /** On `chooseUnit` only: more may be promised than there is. Left out, a
+   * booking that no longer fits is refused; there, it is only said. */
+  short: z.literal('warn').optional(),
+  /** On `chooseUnit` only: the day from which a member counts, one of its own
+   * date fields. Not arrived before that day; one without a day is here. */
+  countsFrom: id.optional(),
+  /** On `chooseUnit` only: the company no longer asks by kind here. What was
+   * asked for keeps its rules, is counted and can be picked; nothing new. */
+  ended: z.literal(true).optional(),
   /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
    * has one of these values. The class record's own status stays
    * `resourceBlocks`. */
@@ -326,6 +341,17 @@ export const BookingOperationBinding = z
     classCommand,
   ])
   .refine((binding) => binding.kind === 'pool' || binding.scale === 0)
+  .refine(
+    (binding) =>
+      binding.bindingVersion !== 'booking.class/v1' ||
+      (binding.operation === 'chooseUnit') === (binding.names !== undefined),
+  )
+  .refine(
+    (binding) =>
+      binding.bindingVersion !== 'booking.class/v1' ||
+      binding.operation === 'chooseUnit' ||
+      (binding.short === undefined && binding.countsFrom === undefined),
+  )
   .refine(
     (binding) =>
       binding.operation !== 'setCapacity' ||
@@ -351,6 +377,8 @@ const liveBooking = z.object({
   deadline: z.string().nullable(),
   /** LOST-UNIT-1B: what it has booked is lost: it needs another one. */
   unitLost: z.literal(true).optional(),
+  /** KIND-COUNT-1: how many, where some of a kind are asked for. */
+  quantity: z.string().optional(),
 });
 export type LiveBooking = z.infer<typeof liveBooking>;
 /** LOST-UNIT-1B: the last booking of a role, ended because its unit is lost. */
@@ -557,6 +585,11 @@ export const BookingFreeAnswer = z.object({
       blocked: z.boolean().optional(),
       /** HIRE-RIGHT-1: free for these later hours, and blocked at present. */
       blockedNow: z.boolean().optional(),
+      /** KIND-COUNT-1: `class` for a kind, and how many of it are free. */
+      kind: z.string().nullable().optional(),
+      available: z.string().optional(),
+      /** Whether it is counted by a kind, whose bookings may need it. */
+      classMember: z.boolean().optional(),
     }),
   ),
   taken: z.array(

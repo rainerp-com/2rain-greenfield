@@ -139,7 +139,7 @@
     {
       "name": "prepaid-open-in-sql",
       "claim": "Rights: the same in the database, which asks for itself.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").spreadCosts')\n",
       "replacement": "",
       "test": {

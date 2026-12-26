@@ -283,6 +283,7 @@ async function readSides(
 const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'booking.activeAllocation': 'booking',
   'booking.classMemberActive': 'booking',
+  'booking.kindHasThings': 'booking',
   'merge.staffLink': 'staffLink',
   'merge.runningClock': 'runningClock',
   'merge.contactAccount': 'contactAccount',

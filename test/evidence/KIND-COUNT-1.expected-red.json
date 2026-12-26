@@ -1,0 +1,408 @@
+{
+  "version": 1,
+  "packet": "KIND-COUNT-1",
+  "entries": [
+    {
+      "name": "kc1-more-than-there-is",
+      "claim": "More of a kind are never booked than there are, by name or by kind, where the company wants to be stopped.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "      IF s.worse THEN RAISE EXCEPTION 'booking.classCapacityTaken'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/kind-count-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "exchanged, and moved to other days",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "the last one, two people at the same moment",
+          "expected": "succeeded,succeeded"
+        },
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "two kinds, and a thing that changes its kind",
+          "expected": "classCapacityTaken"
+        }
+      ]
+    },
+    {
+      "name": "kc1-picked-counted-twice",
+      "claim": "A picked thing is booked by its name and one less is asked for; counted both ways it would be kept from two people.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "quantity=CASE WHEN quantity>1 THEN quantity-1 ELSE quantity END",
+      "replacement": "quantity=quantity",
+      "test": {
+        "files": ["test/postgres/kind-count-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "two on one line, picked onto two lines of the order",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-picked-for-another-order",
+      "claim": "A thing asked for on one order is never booked onto the line of another one.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "      OR NOT north_star_internal.booking_same_parent(t,e,storage,class_binding->>'ownerEntity',owner_id,into_id)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/kind-count-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "two on one line, picked onto two lines of the order",
+          "expected": "kindOtherRecord"
+        }
+      ]
+    },
+    {
+      "name": "kc1-pick-refused-by-order",
+      "claim": "What is missing is compared with what was missing, so a pick at the hand-over goes through whoever asked last.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "worse:=(p.sure AND b.sure AND p.missing>b.missing)",
+      "replacement": "worse:=(p.sure AND b.sure AND p.missing>0)",
+      "test": {
+        "files": ["test/postgres/kind-count-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-sums.test.ts",
+          "name": "two of three are down: the hand-over goes through in either order",
+          "expected": "classCapacityTaken"
+        }
+      ]
+    },
+    {
+      "name": "kc1-shortage-of-another-shop",
+      "claim": "What is missing in one shop is not missing in another: requests hang together only where one thing could serve both.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "string_agg(CASE WHEN x.v && y.v THEN 'y' ELSE 'n' END,'' ORDER BY y.nr)",
+      "replacement": "string_agg('y','' ORDER BY y.nr)",
+      "test": {
+        "files": ["test/postgres/kind-count-corners.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "one missing in North, and eight in South",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-days-pay-for-each-other",
+      "claim": "A shortage that ends never pays for one that begins on other days.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "  SELECT EXISTS (SELECT FROM own CROSS JOIN moment",
+      "replacement": "  SELECT false AND EXISTS (SELECT FROM own CROSS JOIN moment",
+      "test": {
+        "files": ["test/postgres/kind-count-corners.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "two months do not pay for each other",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-unproved-is-not-free",
+      "claim": "Where the count cannot be proved the worst day decides: as many are missing at least.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "SELECT greatest(0,max(x.short)) INTO least_missing",
+      "replacement": "SELECT 0*max(x.short) INTO least_missing",
+      "test": {
+        "files": ["test/postgres/kind-count-corners.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "a full fleet: never less than its worst day says",
+          "expected": " of "
+        },
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "seven of six on one day, whoever gets which",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-promised-number-asked-too",
+      "claim": "A thing whose own number an order has reserved is not free for others.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "WHERE k=ANY(h0.own))-%12$s END AS own_pieces",
+      "replacement": "WHERE k=ANY(h0.own)) END AS own_pieces",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a number that is promised to an order",
+          "expected": "without saying which ones"
+        }
+      ]
+    },
+    {
+      "name": "kc1-lot-out-with-one-piece",
+      "claim": "Of a lot as many things are free as pieces of it are left; one reserved piece takes no other out of the count.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "WHERE k=ANY(h0.own))-%12$s END AS own_pieces",
+      "replacement": "WHERE k=ANY(h0.own))-1000*%12$s END AS own_pieces",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "ten of one lot, three of them in the kind",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "with a number: nothing leaves from under it",
+          "expected": "sale"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a number that is promised to an order",
+          "expected": "without saying which ones"
+        }
+      ]
+    },
+    {
+      "name": "kc1-number-sold-from-under",
+      "claim": "A thing with a number that leaves was there before it left, so its sale asks like any other.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "            +(SELECT coalesce(sum(v::numeric),0) FROM jsonb_each_text(h0.still) x(k,v) WHERE k=ANY(h0.own))-",
+      "replacement": "            -",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "with a number: nothing leaves from under it",
+          "expected": "sale"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a number that is promised to an order",
+          "expected": "without saying which ones"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "ten of one lot, three of them in the kind",
+          "expected": "without saying which ones"
+        }
+      ]
+    },
+    {
+      "name": "kc1-first-request-overtaken",
+      "claim": "A sale takes its turn with every booking of the kind, the very first one too, and with other sales.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "  IF cardinality(asked)>0 THEN BEGIN",
+      "replacement": "  IF false THEN BEGIN",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a sale beside the very first request",
+          "expected": "fewer than 2 sessions wait"
+        }
+      ]
+    },
+    {
+      "name": "kc1-not-here-yet",
+      "claim": "A thing that is still to come is not handed out, and not counted, before its day.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "      WHERE a.arrives>decision;\n    IF one.p",
+      "replacement": "      WHERE false;\n    IF one.p",
+      "test": {
+        "files": ["test/postgres/kind-count-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-told.test.ts",
+          "name": "one that is expected counts from its day",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-stock-sold-from-under",
+      "claim": "Stock does not leave from under what is asked for by kind.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "    PERFORM north_star_internal.booking_kind_stock_keep(t,e,r,c,item,place,beyond.pieces,beyond.numbers); END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/kind-count-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-sums.test.ts",
+          "name": "stock does not leave from under what is asked for",
+          "expected": "without saying which ones"
+        }
+      ]
+    },
+    {
+      "name": "kc1-stock-promised-from-under",
+      "claim": "Stock that is asked for by kind is not promised to an order.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "    IF NOT s.turned THEN PERFORM north_star_internal.booking_kind_stock_keep(",
+      "replacement": "    IF false THEN PERFORM north_star_internal.booking_kind_stock_keep(",
+      "test": {
+        "files": ["test/postgres/kind-count-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-sums.test.ts",
+          "name": "nor is it sold or promised to an order",
+          "expected": "without saying which ones"
+        }
+      ]
+    },
+    {
+      "name": "kc1-machine-without-a-piece",
+      "claim": "A thing that has no piece in stock is not free.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "SELECT key FROM placed WHERE nth>pieces UNION ALL",
+      "replacement": "SELECT key FROM placed WHERE false UNION ALL",
+      "test": {
+        "files": ["test/postgres/kind-count-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-sums.test.ts",
+          "name": "stock does not leave from under what is asked for",
+          "expected": "without saying which ones"
+        },
+        {
+          "file": "test/postgres/kind-count-sums.test.ts",
+          "name": "nor is it sold or promised to an order",
+          "expected": "without saying which ones"
+        }
+      ]
+    },
+    {
+      "name": "kc1-names-shown-without-the-right",
+      "claim": "A person who may not see the bookings of a record reads how many are missing and no name.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "      IF NOT named THEN hidden:=hidden+short.missing; CONTINUE; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/kind-count-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-doors.test.ts",
+          "name": "the number free without the right to see bookings",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-other-company-read",
+      "claim": "One company never reads of another company's booking of a kind they share, not even the number.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "      CONTINUE WHEN f.company_id IS DISTINCT FROM booking_kind_short.company\n        OR (",
+      "replacement": "      CONTINUE WHEN (",
+      "test": {
+        "files": ["test/postgres/kind-count-shared.test.ts"],
+        "namePattern": "^(?:jigs\\ that\\ two\\ companies\\ share)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-shared.test.ts",
+          "name": "jigs that two companies share",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-more-than-one-can-take",
+      "claim": "A record without lines never asks for more than it can hand over; the rest would be kept from everybody.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "  refused('booking.kindNeedsLines');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/kind-count-shared.test.ts"],
+        "namePattern": "^(?:jigs\\ that\\ two\\ companies\\ share)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-shared.test.ts",
+          "name": "jigs that two companies share",
+          "expected": "kindNeedsLines"
+        }
+      ]
+    },
+    {
+      "name": "kc1-free-seen-by-everybody",
+      "claim": "How many are free is a right of its own that nobody has until the company gives it by its name.",
+      "file": "packages/customization/src/booking-slot-kind.ts",
+      "original": "    byNameOnly: true,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/kind-count.test.ts"],
+        "namePattern": "^(?:a\\ line\\ asks\\ for\\ stock\\ by\\ kind\\ and\\ books\\ it\\ by\\ name)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/kind-count.test.ts",
+          "name": "a line asks for stock by kind and books it by name",
+          "expected": "byNameOnly|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-role-rules-left-behind",
+      "claim": "The stages of the role, giving back and what must match hold for the asking too, or the release is refused.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "        if (asking && rules(asking) !== rules(hold as typeof asking))\n          return operation.operationId;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/kind-count.test.ts"],
+        "namePattern": "^(?:the\\ asking\\ follows\\ its\\ role\\,\\ whatever\\ changes\\ there\\ later)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/kind-count.test.ts",
+          "name": "the asking follows its role, whatever changes there later",
+          "expected": "_kind"
+        }
+      ]
+    },
+    {
+      "name": "kc1-open-in-sign-in",
+      "claim": "Asking by kind stays closed in the real sign-in until it is opened.",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "|| exists(@.losses) || exists(@.byKind))",
+      "replacement": "|| exists(@.losses))",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "^(?:finished\\ goods\\ are\\ refused\\ in\\ words\\ until\\ the\\ installer\\ opens\\ them\\ by\\ name\\,\\ with\\ a\\ ruling)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "byKind"
+        }
+      ]
+    }
+  ]
+}

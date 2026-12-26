@@ -5727,7 +5727,8 @@ export class PostgresModuleRuntimeInterpreter
     company: string | null | undefined,
   ): ReturnType<typeof keysOfTakeBack> {
     const undoing = steps.filter(({ compiled }) => compiled.undoes);
-    if (!undoing.length || !company) return { stock: [], customers: [] };
+    if (!undoing.length || !company)
+      return { stock: [], customers: [], units: [] };
     return keysOfTakeBack(
       {
         client,
@@ -5827,6 +5828,13 @@ export class PostgresModuleRuntimeInterpreter
       (await under(() => readActionTarget(client, storage, own, recordId)))
         ?.company;
     const charged: StepLockRecord[] = [];
+    const undone = await this.#keysOfTakeBack(
+      client,
+      request,
+      all,
+      recordId,
+      company,
+    );
     if (company)
       await lockStepKeys(
         client,
@@ -5847,9 +5855,7 @@ export class PostgresModuleRuntimeInterpreter
               all,
             ),
           )),
-          ...(
-            await this.#keysOfTakeBack(client, request, all, recordId, company)
-          ).customers,
+          ...undone.customers,
         ],
         await under(() =>
           sharedDrafts(
@@ -5879,9 +5885,11 @@ export class PostgresModuleRuntimeInterpreter
     // booking engine takes them.
     const booked = (await this.#bookedByList(client, request, all, recordId))
       .of;
-    for (const { unit } of [...booked].sort((a, b) =>
-      a.unit.recordId < b.unit.recordId ? -1 : 1,
-    ))
+    // BATCH-277: and of one whose loss is taken back.
+    for (const unit of [
+      ...booked.map(({ unit }) => unit),
+      ...undone.units,
+    ].sort((a, b) => (a.recordId < b.recordId ? -1 : 1)))
       await client.query('SELECT platform.lock_record_allocations($1,$2)', [
         unit.entityId,
         unit.recordId,
@@ -12988,6 +12996,17 @@ async function prepareMutationBody(
         input.recordId,
       ])
       .catch((error: unknown) => {
+        // KIND-COUNT-1: a kind and its things belong together until they are parted.
+        const ofKind =
+          error instanceof Error &&
+          {
+            'booking.kindHasThings':
+              'Things are still counted under this one. Take them out on its page first, then archive it. Nothing was changed.',
+            'booking.classMemberActive':
+              'This one is still counted under its kind. Take it out on the page of the kind first, then archive it. Nothing was changed.',
+          }[error.message];
+        if (ofKind)
+          throw failure('MODULE_ARCHIVE_BOOKED', ofKind, entity.entityId);
         if (
           !(error instanceof Error) ||
           error.message !== 'booking.activeAllocation'

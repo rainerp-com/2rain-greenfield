@@ -98,6 +98,10 @@ const Held = z.object({
         units: z.array(z.uuid()),
       }),
     ),
+    /** KIND-COUNT-1: where some of a kind are asked for by kind. */
+    askedByKind: z
+      .array(z.object({ itemId: z.uuid(), locationId: z.uuid() }))
+      .optional(),
   }),
 });
 
@@ -372,7 +376,16 @@ export function bookedStockRead(
         null,
         types,
       );
-      return [...held.places.values()];
+      return [
+        ...[...held.places].map(([key, place]) => ({
+          ...place,
+          askedByKind: held.asked.has(key),
+        })),
+        // Nothing is booked there by its name.
+        ...[...held.asked]
+          .filter(([key]) => !held.places.has(key))
+          .map(([, at]) => ({ ...at, count: 0, units: [], askedByKind: true })),
+      ];
     } catch {
       return 'withheld';
     }
@@ -405,6 +418,7 @@ export function bookedStockRead(
       { itemId: string; locationId: string; count: number; units: Unit[] }
     >();
     const uncounted = { count: 0, units: [] as Unit[] };
+    const asked = new Map<string, { itemId: string; locationId: string }>();
     for (const entityId of types.keys()) {
       const stock = await heldOf(reads, view, entityId, clock());
       if (!stock) continue;
@@ -416,6 +430,8 @@ export function bookedStockRead(
         place.units.push(...held.units.map((u) => ({ entityId, ...u })));
         places.set(key, place);
       }
+      for (const at of stock.askedByKind ?? [])
+        asked.set(`${at.itemId}/${at.locationId}`, at);
       for (const loose of stock.uncounted) {
         if (itemId !== null && loose.itemId !== itemId) continue;
         uncounted.count += loose.count;
@@ -428,7 +444,7 @@ export function bookedStockRead(
         );
       }
     }
-    return { places, uncounted };
+    return { places, uncounted, asked };
   }
 
   async function stockOf(

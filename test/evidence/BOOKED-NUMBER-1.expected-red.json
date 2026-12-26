@@ -5,7 +5,7 @@
     {
       "name": "bn1-booked-number-leaves",
       "claim": "With D-1 and D-2 in the yard and D-2 booked, D-2 does not leave by any movement. Without the check of the number, the count alone is satisfied by D-1 and the booked unit is gone.",
-      "file": "db/migrations/0259_booked_unit_number.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF n IS NOT NULL THEN PERFORM north_star_internal.booking_number_keep",
       "replacement": "IF false THEN PERFORM north_star_internal.booking_number_keep",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "bn1-booked-number-reserved",
       "claim": "An order never reserves the very number a booking keeps. Without the check, the order is promised D-2 because D-1 satisfies the count.",
-      "file": "db/migrations/0259_booked_unit_number.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF s.held>0 AND NOT s.turned AND north_star_internal.stock_number_key(made.number)<>'' THEN",
       "replacement": "IF false THEN",
       "test": {

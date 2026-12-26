@@ -44,6 +44,7 @@ import {
   slotLossesRevision,
 } from '../../packages/customization/src/booking-slot-losses.js';
 import { slotDatesRevision } from '../../packages/customization/src/booking-slot-dates.js';
+import { slotKindMember } from '../../packages/customization/src/booking-slot-kind.js';
 import {
   slotPauseIds,
   slotPauseRevision,
@@ -1092,6 +1093,12 @@ test('every refusal cause has a plain sentence with its ID', () => {
         choices: losses,
       },
     ]),
+    s.slotId,
+  );
+  // KIND-COUNT-1: nor anything asked for by kind.
+  check(
+    'slotKind',
+    apply([...rentalTypes, r, s, slotKindMember(s.slotId, null)]),
     s.slotId,
   );
   const stopped = { chargeStop: slotStopIds(s.slotId) };

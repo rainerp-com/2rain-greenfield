@@ -71,7 +71,7 @@
     {
       "name": "booking-class-archive-member",
       "claim": "F2: a current class member, pinned or not, cannot be archived out from under the class's promises.",
-      "file": "db/migrations/0307_loose_ends.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "test": {
@@ -143,9 +143,9 @@
     {
       "name": "booking-class-shortfall-identity",
       "claim": "An additive move must cover every previously serviceable customer.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
-      "original": "IF s.deficiency=0 THEN CONTINUE; END IF;",
-      "replacement": "IF s.deficiency=0 OR (prior_answers->c::text <> '{}'::jsonb AND s.deficiency <=\n      (SELECT sum(value::int) FROM jsonb_each_text(prior_answers->c::text))) THEN CONTINUE; END IF;",
+      "file": "db/migrations/0352_kind_count.sql",
+      "original": "    IF s.deficiency=0 THEN CONTINUE; END IF;\n    IF NOT s.exact",
+      "replacement": "    IF s.deficiency=0 OR (prior_answers->c::text <> '{}'::jsonb AND s.deficiency <=\n      (SELECT sum(value::int) FROM jsonb_each_text(prior_answers->c::text))) THEN CONTINUE; END IF;\n    IF NOT s.exact",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^a reschedule cannot move an overdue shortfall to another promise$"
@@ -215,7 +215,7 @@
     {
       "name": "booking-class-member-read",
       "claim": "Class availability checks the member availability grant in its actual company.",
-      "file": "db/migrations/0292_hire_right.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.availability,member_diary.entity_id);",
       "replacement": "NULL; /* omit the member availability permission */",
       "test": {

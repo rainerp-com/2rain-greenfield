@@ -303,7 +303,8 @@ export interface PickListView {
     readonly lots: string | null;
     readonly from: string | null;
     readonly held: { readonly until: string | null } | null;
-    readonly noPlace?: 'hidden' | 'links' | 'none' | 'empty' | 'lost';
+    readonly noPlace?:
+      'hidden' | 'links' | 'none' | 'empty' | 'lost' | 'notChosen';
     readonly unknown: 'expired' | 'unit' | 'place' | null;
   }[];
   readonly stockWithheld: boolean;
@@ -696,6 +697,7 @@ export function pickSheetSaid(sheet: PickSheetView): readonly string[] {
 export const noPlaceSaid = {
   hidden: '',
   lost: '',
+  notChosen: '',
   links:
     'Its kind has more than one link to a place. The owner chooses which one counts.',
   none: 'Its kind has no link to a place.',

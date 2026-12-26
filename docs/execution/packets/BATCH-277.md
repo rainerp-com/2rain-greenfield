@@ -1,6 +1,6 @@
 # BATCH-277 — accepted pieces joined, and their crossings with batch 276
 
-Status: BUILDING (six pieces joined; joined save ready; KIND-COUNT-1 waits for its reviewer; tests are running)
+Status: BUILDING (all seven pieces joined; joined save ready; tests are running)
 CI tier: pending full
 Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: no new feature.
 
@@ -10,9 +10,10 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
 | BILL-PRICE-1 | `a5a25c313` | 0348, operation 256 | A supplier's bill may say another price than the goods came in at. The difference goes to the goods still here and to the jobs that used the rest, and voiding the bill takes it back to the cent. |
 | PAPER-NAMES-1 | `ec45fe853` | 0349, page 257 | A printed paper can show the name, address or number of a linked record. Who may not see that record is told which place stays empty, and never the name. |
 | STARTER-2 | `3a49edf79` | none | The ready-made company can take fifteen more steps, such as holding stock, credit limits, returns and papers. Each is an ordinary change with its own review, and nothing is added by itself. |
-| PRICE-LIST-ANY-1 | `fa0ad36d3` | 0350, operation 258 | The price of a line can come from a price list, by customer, quantity, unit, day and currency, and the line says which row it took. Two equal prices are refused in words instead of guessed. |
+| PRICE-LIST-ANY-1 | `50c12b751` | 0350, operation 258 | The price of a line can come from a price list, by customer, quantity, unit, day and currency, and the line says which row it took. Two equal prices are refused in words instead of guessed. |
 | PICK-LIST-1 | `c06312a1a` | 0351 | The list of what to fetch now also names booked units, each with its place and the hire it is for. A lost or hidden unit is said in words, and nobody is sent to fetch it. |
 | LINK-START-1 | `0a352f14c` | none, operation 259 | Choosing a customer or an item can fill in other links and fields, also from two or three places in turn. What a person typed stays, and the page says why a value stayed. |
+| KIND-COUNT-1 | `957d6ca55` | 0352, operation 260 | A line can ask for some of a kind, such as two small pumps, without saying which. The company sees how many are free on those days, and picks the ones that go at the hand-over. |
 
 ## Where they meet
 1. **The parts closed in the sign-in.** `staff_member_closed_part` is stated by BILL-PRICE-1 (0348) and PAPER-NAMES-1 (0349); 0349 starts from 0348's text and adds its row, so every row of 0347 stands. `staff_part_waits`: last text 0347.
@@ -26,6 +27,14 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
    - `v6` is one shape that holds both; reader 258 refuses prices and 259 refuses places on an older server.
 4. **An order whose bill is compared (BILL-PRICE-1 with PRICE-LIST-ANY-1)** keeps its price required; without one the save is refused in words. Test `batch-277-supplier-price`.
 5. **A lost unit on the pick list (PICK-LIST-1 with LOST-UNIT-2):** "The booked one is lost, choose another". Test `batch-277-lost-list`.
+
+6. **KIND-COUNT-1 with the others** (tests `batch-277-kind-*`):
+   - Lost (LOST-UNIT-2): of three, one lost leaves two, as stock and where nothing is stock; the lost one is never offered; taken back, three.
+   - Kept at (MOVE-IN-BOOKS-1): a transfer is refused under "stop" and says why; a machine given to another shop leaves the short hire named.
+   - Exchange (EXCHANGE-ASKS-1): one of the kind nobody asked for; the last one asked for is refused or told, as the company chose.
+   - Pick list (PICK-LIST-1): "2 of Small, not chosen yet", then each by name; goods of an item say "some are asked for by kind, so Take may be refused".
+   - Closed parts: 0352 adds only its two `byKind` rows to the last texts (0350 and 0347).
+7. **The order of locks** of a sale, a shipment, a bill and a write-off: request and stock keys; charges (coverage); the diaries of booked things, up to their kind; bill, order and arrival rows; items, ascending; clearing rows; the company's books; and at commit, for goods that leave, the things' rows (never waited for) and the kinds' rows (0.7 s at most, below PostgreSQL's 1 s: never longer). A list of steps and the undo of a loss now take the kind with the thing (`lock_record_allocations`, `keysOfTakeBack`). A bill at another price moves no goods and asks no kind; goods sent back to a supplier do.
 
 ## The general rule: does a compile check become stricter for something that could be live?
 BILL-PRICE-1, STARTER-2: no. PAPER-NAMES-1: a stored number is refused only through a link (`via`), which is new; an old template that prints one still opens.

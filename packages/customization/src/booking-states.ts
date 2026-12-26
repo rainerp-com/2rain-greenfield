@@ -1,3 +1,4 @@
+import { followsRole } from '../../canonical-model/src/booking-kind.js';
 import { createHash } from 'node:crypto';
 import {
   BOOKING_LIMITED_COMMANDS,
@@ -200,7 +201,9 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
     if (
       active(op) &&
       b?.bindingVersion === 'booking.commitment/v1' &&
-      b.operation === 'hold'
+      b.operation === 'hold' &&
+      // KIND-COUNT-1: it follows the role that books by name.
+      !followsRole(source, b)
     )
       slots.set(String(b.slotId), op);
   }

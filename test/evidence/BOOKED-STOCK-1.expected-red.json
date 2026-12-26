@@ -28,7 +28,7 @@
     {
       "name": "bs1-held-counted-twice",
       "claim": "A unit is held once however many bookings it has. Counted per booking, stock that is free to take is refused.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,item,place) h;",
       "replacement": "SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,item,place) h JOIN platform.booking_resources d USING (record_id)\n    JOIN platform.booking_commitments f USING (resource_key);",
       "test": {
@@ -46,7 +46,7 @@
     {
       "name": "bs1-booking-overtaken",
       "claim": "A booking being made at the same moment is never overtaken by a shipment. Without the lock, the shipment does not see it and takes the unit.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": " ORDER BY u.record_id FOR SHARE NOWAIT',",
       "replacement": "',",
       "test": {
@@ -118,7 +118,7 @@
     {
       "name": "bs1-promised-stock-taken",
       "claim": "A slip never takes the last stock that a booking and the orders hold together. Judged one by one, each of them still seems covered.",
-      "file": "db/migrations/0259_booked_unit_number.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved",
       "replacement": "IF false",
       "test": {
@@ -136,7 +136,7 @@
     {
       "name": "bs1-order-reserves-booked",
       "claim": "A sales order never reserves a unit a booking holds, or more than would then be free.",
-      "file": "db/migrations/0259_booked_unit_number.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF s.held>0 AND NOT s.turned AND s.on_hand-s.reserved<s.held",
       "replacement": "IF false",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "bs1-earlier-reservation-ships",
       "claim": "What an order reserved before the booking still ships. Without this, the booking would stop every one of those shipments.",
-      "file": "db/migrations/0259_booked_unit_number.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved",
       "replacement": "IF NOT s.turned AND s.on_hand<s.held+s.reserved",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "bs1-record-takes-its-hold",
       "claim": "An owner-built record takes what it held before the booking, whole or in part. Judged as a new promise, its slip is refused although nothing new is promised.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "turned:=let_go>0 AND taken+anew<=let_go;",
       "replacement": "turned:=false;",
       "test": {
@@ -213,7 +213,7 @@
     {
       "name": "bs1-grown-hold-judged",
       "claim": "A hold that grows is judged like any new promise. Excused because an older hold was let go, it promises stock that bookings and orders already hold.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "turned:=let_go>0 AND taken+anew<=let_go;",
       "replacement": "turned:=let_go>0;",
       "test": {
@@ -231,7 +231,7 @@
     {
       "name": "bs1-reserved-unit-shipped",
       "claim": "A booked unit is not shipped to an order that reserved it before the booking. Without the check, the shipment takes the unit from under the booking.",
-      "file": "db/migrations/0259_booked_unit_number.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF s.on_hand<s.held THEN PERFORM",
       "replacement": "IF false THEN PERFORM",
       "test": {

@@ -1,3 +1,4 @@
+import { followsRole } from '../../canonical-model/src/booking-kind.js';
 import { createHash } from 'node:crypto';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
@@ -559,7 +560,9 @@ export function bookingRuleTargets(source: Catalog) {
   const blocks = [...units, ...members];
   const holds = operations.filter(
     ({ b }) =>
-      b.bindingVersion === 'booking.commitment/v1' && b.operation === 'hold',
+      b.bindingVersion === 'booking.commitment/v1' &&
+      b.operation === 'hold' &&
+      !followsRole(source, b),
   );
   const eligibility = holds.flatMap(({ binding, b }) => {
     const member = operations

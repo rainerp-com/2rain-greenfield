@@ -36,6 +36,7 @@ import {
   loadTimeEntries,
 } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
+import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
@@ -774,6 +775,7 @@ import {
   voidQuestionHtml,
   voidSaidPanel,
   type ListTotals,
+  renderKindShort,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
@@ -1382,6 +1384,12 @@ export interface SurfaceRuntimeGateways {
     company: string,
     record: { readonly entityId: string; readonly recordId: string },
   ) => Promise<HasNowPanel | null>;
+  /** KIND-COUNT-1: bookings by kind that can no longer be served. */
+  readonly kindShort?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    of: { readonly entityId: string; readonly recordId?: string },
+  ) => Promise<KindShortPanel | null>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -3194,6 +3202,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         };
       if (
         data.status === 'READY' &&
+        gateways.kindShort &&
+        legalEntitySelection.length === 1 &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const kindShort = await gateways
+          .kindShort(view, legalEntitySelection[0]!, {
+            entityId: binding.query.sourceEntityId,
+          })
+          .catch(() => null);
+        if (kindShort) data = { ...data, kindShort };
+      }
+      if (
+        data.status === 'READY' &&
         selection.selected.surfaceRole === 'list'
       ) {
         const links = await linksToSend(view, gateways, binding, url);
@@ -3345,6 +3366,18 @@ async function renderSurfaceRuntimeWithDataInContext(
             .whoHas(view, compositionScope, { entityId, recordId })
             .catch(() => null);
           if (hasNow) data = { ...data, hasNow };
+        }
+        if (
+          gateways.kindShort &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const { entityId, recordId } = data.records[0]!;
+          const kindShort = await gateways
+            .kindShort(view, compositionScope, { entityId, recordId })
+            .catch(() => null);
+          if (kindShort) data = { ...data, kindShort };
         }
         if (
           gateways.taxReasons &&
@@ -14799,6 +14832,9 @@ function renderSelectedSurface(
     selected.composition?.presentation?.task?.mode === 'nativeDialog' ||
     !!selected.popupActions;
   const billing =
+    (data.status === 'READY' && selected.surfaceRole === 'list'
+      ? renderKindShort({ view, data, legalEntitySelection })
+      : '') +
     (data.status === 'READY' && data.readyToBill
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
       : '') +

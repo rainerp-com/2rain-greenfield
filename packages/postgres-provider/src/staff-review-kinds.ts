@@ -277,13 +277,14 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
     // MOVE-IN-BOOKS-1: the place of booked stock, changed on a saved record.
-    // LOST-UNIT-1B: and what is lost.
+    // LOST-UNIT-1B: and what is lost. KIND-COUNT-1: and what is asked for by kind.
     addBookingSlotTasks: [
       'corrections',
       'dates',
       'losses',
       'asks',
       'placeChanges',
+      'byKind',
     ],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
@@ -420,6 +421,8 @@ const onNoForm = (change: unknown): boolean => {
             'asks',
             'placeChanges',
             'losses',
+            // KIND-COUNT-1: what is booked by name asked for by kind too.
+            'byKind',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&

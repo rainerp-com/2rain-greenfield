@@ -5428,6 +5428,7 @@ async function submitTaskStage(
     choices: readonly SemanticRecordDto[],
     interval: string,
     atPresent?: Map<string, string>,
+    counted?: Parameters<typeof notAvailable>[10],
   ) => {
     const hold = holdInputs(view, current.action);
     if (!hold || !choices.length) return Promise.resolve(null);
@@ -5449,6 +5450,7 @@ async function submitTaskStage(
       (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
       (entityId) => resourceLabel(view, entityId),
       atPresent,
+      counted,
     );
   };
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
@@ -6438,6 +6440,10 @@ async function submitTaskStage(
   > = {};
   // BOOKING-EDGES-1 (N7): the chosen record is not free for these hours.
   let notFree = '';
+  // KIND-COUNT-1: how many of the kind are free for these hours.
+  let freeOfKind = '';
+  // More than that is asked for: said first, also where a Hold needs no yes.
+  let shortOfKind = false;
   // GREEN-TAG-1: a stage the owner wants noticed, on what is booked.
   let caution: string | null = null;
   // T6: a booking refusal of step 1 that returns to the entry step.
@@ -6980,6 +6986,14 @@ async function submitTaskStage(
         // decides, under its locks, when it is confirmed.
         const hold = holdInputs(view, current.action);
         const atPresent = new Map<string, string>();
+        // KIND-COUNT-1: the number free is said before the yes, either way.
+        const counted = {
+          wanted:
+            (hold?.quantityInputId && inputs[hold.quantityInputId]) || '1',
+          recordId: current.data.record.recordId,
+          free: new Map<string, number>(),
+          told: new Set<string>(),
+        };
         const taken =
           choice &&
           hold?.resourceInputId === input.inputId &&
@@ -6991,11 +7005,24 @@ async function submitTaskStage(
                   [choice],
                   inputs[hold.intervalInputId]!,
                   atPresent,
+                  counted,
                 )
               )?.get(choice.recordId)
             : undefined;
-        if (taken)
-          notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
+        const free = choice && counted.free.get(choice.recordId);
+        if (taken) {
+          shortOfKind =
+            free !== undefined || counted.told.has(choice!.recordId);
+          const name = text(recordValue(choice!, input.labelField!.targetId));
+          notFree = `${name}${free === undefined ? ` is not available: ${taken}` : `: ${taken}`}. ${
+            counted.told.has(choice!.recordId)
+              ? 'It can be booked all the same; more is then promised than there is.'
+              : free
+                ? 'Choose fewer or other hours; confirming this will be refused.'
+                : 'Choose another or other hours; confirming this one will be refused.'
+          }`;
+        } else if (free !== undefined)
+          freeOfKind = `${String(free)} of ${text(recordValue(choice!, input.labelField!.targetId))} ${free === 1 ? 'is' : 'are'} free for these hours.`;
         // HIRE-RIGHT-1: it may be booked for later, and is not ready today.
         const present = choice && !taken && atPresent.get(choice.recordId);
         const notYet =
@@ -7605,11 +7632,12 @@ async function submitTaskStage(
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
       });
       current.prepared = prepared;
-      if (apply && !earlyNotice && !arriving.length) applyPrepared = true;
+      if (apply && !earlyNotice && !arriving.length && !shortOfKind)
+        applyPrepared = true;
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${unsigned ? `<p role="alert" data-task-unsigned>${h(unsigned)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${freeOfKind ? `<p role="status" data-task-free-of-kind>${h(freeOfKind)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${unsigned ? `<p role="alert" data-task-unsigned>${h(unsigned)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
               stating
                 ? `<ul data-time-correction-notes>${correctionNotes(
                     correctedRecordWords(
