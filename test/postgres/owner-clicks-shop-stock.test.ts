@@ -203,6 +203,81 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             );
           },
         );
+        await t.test(
+          'LOT-EXPIRY-1: Post of a count asks the day of a lot it finds, in the dialog',
+          async () => {
+            const option = (one: string) => `${NS}option.stock_count_${one}`;
+            const count = await w.world.create('stock_count', {
+              state: option('state_draft'),
+              kind: option('kind_initial'),
+              counted_at: new Date().toISOString(),
+              location_id: w.van,
+              count_type: option('count_type_opening'),
+              counting_mode: option('counting_mode_open'),
+              reason_code: 'FOUND',
+              reason_narrative: 'Behind the shelf',
+            });
+            await w.world.create(
+              'stock_count_line',
+              {
+                line_number: '1',
+                item_id: flour,
+                unit_id: 'EA',
+                expected_quantity: '0',
+                counted_quantity: '0',
+                variance_quantity: '0',
+                physical_quantity: '3',
+                tracking_number: 'Q',
+              },
+              { session: count.recordId },
+            );
+            for (const [index, step] of ['start', 'review'].entries())
+              w.succeeded(
+                await w.world.invoke(`stock_count_${step}`, {
+                  recordId: count.recordId,
+                  expectedRevision: index + 1,
+                }),
+              );
+            await page.goto(
+              `${w.app.baseUrl}/?${new URLSearchParams({
+                surface: `${NS}surface.stock_count_detail`,
+                record: count.recordId,
+                [`${NS}parameter.stock_count_get_legal_entity_scope`]: COMPANY,
+              }).toString()}`,
+            );
+            const more = page.locator(
+              'details.composition-record-actions > summary',
+            );
+            const post = page
+              .locator(`button[data-action-id="${NS}action.count_post"]`)
+              .first();
+            if (!(await post.isVisible())) await more.click();
+            await post.click();
+            const day = page.locator('input[data-arriving-lot="Q"]');
+            const confirm = page.locator(
+              'button[name="taskStage"][value="confirm"]',
+            );
+            const prepare = page.locator(
+              'button[name="taskStage"][value="prepare"]',
+            );
+            await day.or(prepare.last()).first().waitFor();
+            if (!(await day.isVisible())) await prepare.last().click();
+            await day.fill('2048-06-30');
+            await confirm.click();
+            await confirm.waitFor({ state: 'detached', timeout: 60_000 });
+            const { rows } = await pool.query<{ day: string }>(
+              "SELECT expires_on::text AS day FROM platform.stock_lot_dates WHERE lot='Q'",
+            );
+            assert.deepEqual(rows, [{ day: '2048-06-30' }]);
+            await menu('Expiry dates of lots');
+            await page
+              .locator('form[method="get"] input[name="days"]')
+              .fill('9999');
+            await press('Show');
+            await page.locator('tr[data-lot="Q"]').waitFor();
+            assert.match(await said(), /2048-06-30 FLOUR.*? Q 3/u);
+          },
+        );
       } finally {
         await browser.close();
         await w.close();
