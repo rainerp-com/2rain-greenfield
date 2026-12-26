@@ -31,7 +31,7 @@
       "kills": [
         {
           "file": "test/postgres/charge-fast.test.ts",
-          "name": "a record of another company, and one that is not there, are refused alone; the others are answered",
+          "name": "a record of another company, an archived one, and one that is not there, are refused alone; the others are answered",
           "expected": "a page told of a record of another company"
         }
       ]

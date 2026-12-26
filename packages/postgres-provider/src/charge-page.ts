@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 /**
  * RUNNING-CHARGE-2: one page's per-row charge reads, where a read
@@ -112,6 +113,9 @@ async function flush(scope: PendingScope): Promise<void> {
       if (missing)
         waiter.reject(new Error('A page read did not return its key.'));
       else waiter.resolve(values.get(key));
+    // The rows go on one by one, so other people's requests are served between
+    // two of them. A pause in each row would not do: all would end together.
+    await nextTurn();
   }
 }
 
