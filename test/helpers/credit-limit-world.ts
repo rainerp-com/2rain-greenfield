@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { FIGURES_SEEN } from '../../packages/canonical-model/src/credit-limit.js';
+import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -28,6 +29,33 @@ export async function withCreditLimit(
   on?: Parameters<typeof withCreditedBills>[3],
 ): Promise<void> {
   await withCreditedBills(name, (company) => run(limited(company)), rules, on);
+}
+
+/** What the page of a customer says of its credit to this person. */
+export async function customerCreditPage(
+  runtime: Pick<ComposedApplicationRuntime, 'entry' | 'queryGateway'>,
+  person: { readonly headers: { readonly cookie: string } },
+  recordId: string,
+) {
+  const { values } = await runtime.entry.run(
+    person,
+    async (view) =>
+      (
+        await runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: `${NS}query.party_credit_get`,
+          arguments: { recordId, includeArchived: false },
+        })
+      ).records[0]!,
+  );
+  const [limit, open, agreed, available, status] = [
+    'credit_limit',
+    'open_balance',
+    'on_order',
+    'available_credit',
+    'credit_status',
+  ].map((key) => values[`${NS}metric.customer_${key}`] ?? null);
+  return { limit, open, agreed, available, status };
 }
 
 type Company = Parameters<Parameters<typeof withCreditedBills>[1]>[0];
@@ -163,28 +191,8 @@ function limited(company: Company) {
     );
     return recordId;
   };
-  /** What the page of a customer says of its credit. */
-  const customerPage = async (recordId: string) => {
-    const { values } = await runtime.entry.run(
-      MANAGER,
-      async (view) =>
-        (
-          await runtime.queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: `${NS}query.party_credit_get`,
-            arguments: { recordId, includeArchived: false },
-          })
-        ).records[0]!,
-    );
-    const [limit, open, agreed, available, status] = [
-      'credit_limit',
-      'open_balance',
-      'on_order',
-      'available_credit',
-      'credit_status',
-    ].map((key) => values[`${NS}metric.customer_${key}`] ?? null);
-    return { limit, open, agreed, available, status };
-  };
+  const customerPage = (recordId: string) =>
+    customerCreditPage(runtime, MANAGER, recordId);
   /** An order that is open, taken and on an issued bill. */
   const billed = async (title: string, customer: string, amount: string) => {
     const order = await draft(title, customer, [amount]);

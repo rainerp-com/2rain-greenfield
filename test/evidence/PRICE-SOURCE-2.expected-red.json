@@ -150,7 +150,7 @@
       "name": "priced-lines-default",
       "claim": "The editor resolves currency from the selected customer.",
       "file": "packages/customization/src/apply/priced-record.ts",
-      "original": "              defaultFrom: {\n                referenceFieldId: id('Customer'),\n                sourceFieldId: currencyDefault.sourceFieldId,\n              },",
+      "original": "              defaultFrom: {\n                referenceFieldId: id('Customer'),\n                sourceFieldId: declared.currencySourceFieldId,\n              },",
       "replacement": "              ...{},",
       "test": {
         "files": ["test/unit/customization.test.ts"],
