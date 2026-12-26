@@ -16,6 +16,11 @@
           "file": "test/unit/facts-of-dates-count.test.ts",
           "name": "a started day is a day, and the clocks change nothing",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/facts-of-dates-count.test.ts",
+          "name": "the count is the price block’s: its month and week windows close on the same days",
+          "expected": "Expected values to be strictly"
         }
       ]
     },
