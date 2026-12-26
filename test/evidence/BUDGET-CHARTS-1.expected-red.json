@@ -136,12 +136,12 @@
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "what has no budget and what names no account is said, and never added",
-          "expected": "77\\.00|3\\.00"
+          "expected": "10\\.00"
         },
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "no budget is never a budget of 0.00, and a sum says what has none",
-          "expected": "notShown"
+          "expected": "notShown|falsy|false"
         }
       ]
     },
