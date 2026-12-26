@@ -191,7 +191,7 @@ export function ownCostSources(
             p.permissionId === query.permission.targetId &&
             p.lifecycle === 'active' &&
             p.action === 'read' &&
-            p.resource.targetId === entityId,
+            p.resource.targetId === query.sourceEntity.targetId,
         );
       found.set(entityId, {
         entityId,
