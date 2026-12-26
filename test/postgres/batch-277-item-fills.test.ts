@@ -24,9 +24,11 @@ import {
   field,
   LINES,
   ORDERS,
+  PARTS,
   PRICE_RULES,
   PRICE_SETUP,
   relation,
+  REPAIRS,
   worksOut,
 } from '../helpers/line-prices-fixture.js';
 import { typed } from '../helpers/starting-values-world.js';
@@ -44,6 +46,7 @@ const SETS = [
   [ASKED, 'item'],
   [ASKED, 'place'],
   [ORDERS, 'place'],
+  [REPAIRS, 'place'],
 ] as const;
 const SHARED = [
   'party',
@@ -60,13 +63,54 @@ const link = (from: string, to: string, label: string) => ({
   label,
   required: false,
 });
+/** The owner's own check: no part dearer than its highest price. */
+const [PRICE, HIGHEST] = ['price', 'highest_price'].map((name) => ({
+  schemaVersion: 'v6',
+  kind: 'field',
+  fieldId: field(`${PARTS}_${name}`),
+  select: 'value',
+}));
+const noLineAbove = {
+  kind: 'addValidation',
+  rule: {
+    kind: 'validationRule',
+    schemaVersion: 'v6',
+    ruleId: `${N}rule.custom_highest_price`,
+    targetId: entity(PARTS),
+    boundOperationIds: ['create', 'update'].map(
+      (one) => `${N}operation.${PARTS}_${one}`,
+    ),
+    trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' },
+    absence: { kind: 'validationThreeValued', schemaVersion: 'v6' },
+    effect: 'refuse',
+    existingRecords: 'grandfather',
+    message: 'The price is above the highest price.',
+    fieldAnchors: [PRICE!.fieldId],
+    predicate: {
+      kind: 'comparison',
+      schemaVersion: 'v6',
+      operator: 'lessThanOrEqual',
+      left: PRICE,
+      right: HIGHEST,
+    },
+  },
+};
 const STEPS = [
+  {
+    kind: 'addField',
+    entity: entity(PARTS),
+    field: { ...cad('Highest price'), required: false },
+  },
+  noLineAbove,
   changeSet([
     {
       kind: 'addRecordType',
       label: 'Places',
       companyOwnership: 'entityOwned',
-      fields: [{ label: 'Name', type: 'text', required: true }],
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Usual quantity', type: 'decimal', scale: 2 },
+      ],
     },
     {
       kind: 'addRecordType',
@@ -84,6 +128,7 @@ const STEPS = [
     link(PLACES, 'item', 'Usual item'),
     link(ASKED, PLACES, 'Place'),
     link(ORDERS, PLACES, 'Place'),
+    link(REPAIRS, PLACES, 'Place'),
     link(ASKED, 'party', 'Customer'),
     link(ASKED, 'item', 'Item'),
   ]),
@@ -101,6 +146,12 @@ const STEPS = [
     {
       kind: 'declareStartingValue',
       entity: entity(ASKED),
+      fieldId: field(`${ASKED}_quantity`),
+      from: `${relation(`${ASKED}_place`)} ${field(`${PLACES}_usual_quantity`)}`,
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(ASKED),
       fieldId: field(`${ASKED}_what`),
       from: `${relation(`${ASKED}_item`)} ${field('item_name')}`,
     },
@@ -110,12 +161,12 @@ const STEPS = [
       fieldId: relation(`${ASKED}_item`),
       from: `${relation(`${ASKED}_place`)} ${relation(`${PLACES}_usual_item`)}`,
     },
-    {
+    ...[ORDERS, REPAIRS].map((type) => ({
       kind: 'declareStartingValue',
-      entity: entity(ORDERS),
-      fieldId: relation(`${ORDERS}_customer`),
-      from: `${relation(`${ORDERS}_place`)} ${relation(`${PLACES}_customer`)}`,
-    },
+      entity: entity(type),
+      fieldId: relation(`${type}_customer`),
+      from: `${relation(`${type}_place`)} ${relation(`${PLACES}_customer`)}`,
+    })),
   ]),
 ].map((patch, at) => ({ name: `More ${String(at)}`, draft: () => patch }));
 
@@ -316,6 +367,13 @@ test(
         { line_number: String((made += 1)), ...values },
         { parent: order, item: of },
       );
+    /** A part of a repair. */
+    const part = (repair: string, of: string, values: Json) =>
+      create(
+        PARTS,
+        { line_number: String((made += 1)), ...values },
+        { parent: repair, part: of },
+      );
     try {
       const [oak, elm] = [await party('Oak'), await party('Elm')];
       const [bolt, nut] = [await item('Bolt'), await item('Nut')];
@@ -432,6 +490,72 @@ test(
         },
       );
 
+      const [northFirst, southFirst] = [
+        await create(PLACES, { name: 'First' }, { customer: oak }),
+        await create(PLACES, { name: 'Second' }, { customer: elm }),
+      ];
+      const customerOf = async (order: string) =>
+        (await read(REPAIRS, order)).values[relation(`${REPAIRS}_customer`)];
+
+      await t.test(
+        'the quantity starts from the place, before the price is asked: 12 at 9.00',
+        async () => {
+          const ash = await party('Ash');
+          await list('G', ash, [[bolt, '10']]);
+          await create(
+            'price_list_entry',
+            { item_id: bolt, minimum_quantity: '10', unit_price: '9' },
+            { price_list: lists.get('G')! },
+          );
+          const [dozen, pair] = [
+            await create(
+              PLACES,
+              { name: 'Dozen', usual_quantity: '12' },
+              { usual_item: bolt },
+            ),
+            await create(
+              PLACES,
+              { name: 'Pair', usual_quantity: '2' },
+              { usual_item: bolt },
+            ),
+          ];
+          const id = await create(
+            ASKED,
+            { name: 'Asked' },
+            { customer: ash, place: dozen },
+          );
+          assert.deepEqual((await shown(id)).slice(0, 2), ['9.00', '108.00']);
+          await relink(ASKED, id, 'place', pair);
+          assert.deepEqual((await shown(id)).slice(0, 2), ['10.00', '20.00']);
+        },
+      );
+
+      await t.test(
+        'the check refuses the new price of one line: all keep theirs and say so',
+        async () => {
+          const placed = await create(
+            REPAIRS,
+            { name: 'Pump' },
+            { place: southFirst },
+          );
+          const lines = [
+            await part(placed, bolt, { quantity: '2' }),
+            await part(placed, bolt, { quantity: '2', highest_price: '9' }),
+            await part(placed, bolt, { quantity: '4' }),
+          ];
+          await relink(REPAIRS, placed, 'place', northFirst);
+          assert.equal(await customerOf(placed), oak);
+          for (const [at, amount] of ['17.00', '17.00', '34.00'].entries()) {
+            const [price, comesTo, note] = await shown(lines[at]!, PARTS);
+            assert.deepEqual([price, comesTo], ['8.50', amount]);
+            assert.match(
+              String(note),
+              /Since then: Price list “A”, which makes 10\.00, 1\.50 more than here/u,
+            );
+          }
+        },
+      );
+
       // Two lists for one customer that ask as much for 8, as an older design
       // could leave them; for 12 one of them is closer.
       const fir = await party('Fir');
@@ -542,6 +666,32 @@ test(
           `a line takes ${each.toFixed(0)} ms, another place on 30 lines ${all.toFixed(0)} ms`,
         );
         assert.ok(all < 20_000, `${all.toFixed(0)} ms`);
+        // The same on a repair, where one part may not cost 10.00.
+        const repair = await create(
+          REPAIRS,
+          { name: 'Thirty' },
+          { place: south },
+        );
+        const parts: string[] = [];
+        for (let at = 0; at < 30; at += 1)
+          parts.push(
+            await part(repair, bolt, {
+              quantity: '2',
+              ...(at === 15 && { highest_price: '9' }),
+            }),
+          );
+        const again = performance.now();
+        await relink(REPAIRS, repair, 'place', north);
+        const refusedOne = performance.now() - again;
+        for (const id of [parts[0]!, parts[15]!, parts[29]!])
+          assert.deepEqual((await shown(id, PARTS)).slice(0, 2), [
+            '8.50',
+            '17.00',
+          ]);
+        t.diagnostic(
+          `the same with one line refused by a check ${refusedOne.toFixed(0)} ms`,
+        );
+        assert.ok(refusedOne < 20_000, `${refusedOne.toFixed(0)} ms`);
       });
     } finally {
       await w.close();

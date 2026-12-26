@@ -9,7 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { LOST_AND_MOVED } from '../helpers/batch-277-kind-steps.js';
+import {
+  keptElsewhere,
+  LOST_AND_MOVED,
+} from '../helpers/batch-277-kind-steps.js';
 import { kindYard } from '../helpers/kind-count-world.js';
 import { lostOfSeveral } from '../helpers/lost-of-several.js';
 import { at as wall } from '../helpers/lost-unit-world.js';
@@ -125,10 +128,7 @@ test(
         });
         // P-2 and P-3 are still written down at the depot, where one piece lies.
         assert.equal(await free(), 2);
-        await w.press(`${PUMP}_kept_at_change_place`, {
-          ...(await w.onRecord(PUMP, p2)),
-          target: yard,
-        });
+        assert.equal(await keptElsewhere(w, p2, yard), 'succeeded');
         assert.equal(await free(), 3);
         assert.equal(await birk.asks.hold('3', ...later), 'succeeded');
         assert.equal(await birk.asks.confirm(), 'succeeded');

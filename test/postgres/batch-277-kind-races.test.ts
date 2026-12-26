@@ -95,5 +95,30 @@ test(
         assert.equal(await y.pieces(), '2/1');
         assert.equal(await y.free(wall(30), wall(32)), 3);
       });
+
+      await t.test(
+        'all are asked for, then one is lost: who is short',
+        async () => {
+          await now();
+          const later = [wall(30), wall(32)] as const;
+          const cedar = await y.lineOf('Cedar', ...later);
+          assert.equal(await cedar.asks.hold('3', ...later), 'succeeded');
+          assert.equal(await cedar.asks.confirm(), 'succeeded');
+          assert.equal(await y.short(y.kind), null);
+          // It is gone, whoever asked for it: the loss is never refused.
+          await l.report(alder.unit.line, wall(-1).slice(0, 10));
+          assert.deepEqual(
+            (await y.short(y.kind))?.lines.map((one) => [
+              one.by.recordId,
+              one.asked,
+              one.missing,
+            ]),
+            [[cedar.unit.line, 3, 1]],
+          );
+          await l.undo(alder.unit.line);
+          await now();
+          assert.equal(await y.short(y.kind), null);
+        },
+      );
     }),
 );

@@ -130,6 +130,42 @@ test('BATCH-277: ordered at the supplier’s own price, billed dearer', async ()
         /No price of this supplier in CAD, and this field must be filled\. Type the value yourself\./u,
       );
 
+      // A price that is there no more: 10 to 12 pieces is refused whole, for
+      // the old price is not kept in silence and nobody typed another.
+      const dogwood = await w.supplier('DOGWOOD');
+      const once = await asks(dogwood, '9');
+      const { line, price } = await ordered(dogwood, '10');
+      assert.deepEqual(price, [9, 'Price of this supplier']);
+      const saved = async (of: string, id: string) => ({
+        recordId: id,
+        expectedRevision: (await w.world.read(of, id)).revision,
+      });
+      const gone = await w.world.invoke(
+        `${SUPPLIER_PRICES}_archive`,
+        await saved(SUPPLIER_PRICES, once),
+      );
+      assert.equal(gone.outcome, 'succeeded');
+      const twelve = async (more: Record<string, string> = {}) =>
+        w.world.invoke(`${LINES}_update`, {
+          ...(await saved(LINES, line)),
+          patch: Object.fromEntries(
+            Object.entries({ ordered: '12', ...more }).map(([name, value]) => [
+              `${N}field.${LINES}_${name}`,
+              value,
+            ]),
+          ),
+        });
+      const stands = async () => {
+        const { values } = await w.world.read(LINES, line);
+        return ['ordered', 'unit_price'].map((name) =>
+          Number(values[`${N}field.${LINES}_${name}`]),
+        );
+      };
+      await assert.rejects(twelve(), /Type the value yourself\./u);
+      assert.deepEqual(await stands(), [10, 9]);
+      assert.equal((await twelve({ unit_price: '9.5' })).outcome, 'succeeded');
+      assert.deepEqual(await stands(), [12, 9.5]);
+
       // Neither supplier's price moved, and the next orders start from them.
       assert.deepEqual(await listed(), [12, 11.5]);
       assert.deepEqual((await ordered(w.supplierId, '3')).price, [

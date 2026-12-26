@@ -3,14 +3,20 @@
  * book a machine. Drafts only, by the functions of Customize's forms. Machines
  * and yards are test cases only (rule 17).
  */
+import { randomUUID } from 'node:crypto';
+
 import {
   draftSlotExchange,
   draftSlotStock,
   slotExchangeTargets,
   slotStockTargets,
 } from '../../packages/customization/src/index.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { outcome } from './billing-drafts-world.js';
 import { askByKind, KIND_STEPS } from './kind-count-steps.js';
 import { LOST_OF_SEVERAL } from './lost-of-several-steps.js';
+import { N, type ProofWorld } from './proof-world.js';
 import { PUMP, SLOT } from './several-units-steps.js';
 import {
   entity,
@@ -73,3 +79,35 @@ export const LOST_WITHOUT_STOCK: readonly Step[] = LOST_AND_MOVED.filter(
   (step) =>
     !/in stock$|[Ll]osses|from stock|: Issue$|changed later/u.test(step.name),
 );
+
+/** "Change place" on a machine's own page, which names its company. */
+export const keptElsewhere = async (
+  w: ProofWorld,
+  pump: string,
+  target: string,
+): Promise<string> =>
+  outcome(
+    w.app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      async (view) => {
+        const { operationGateway, operationMediation } = w.app.runtime;
+        const operationId = `${N}operation.${PUMP}_kept_at_change_place`;
+        const input = { ...(await w.onRecord(PUMP, pump)), target } as never;
+        return operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: operationMediation.issueConfirmationGrant(
+              view,
+              operationId,
+              input,
+            ),
+          },
+          operationMediation.issueInvocation(view, 'UI', COMPANY),
+        );
+      },
+    ),
+  );

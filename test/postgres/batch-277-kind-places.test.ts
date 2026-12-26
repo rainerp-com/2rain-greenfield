@@ -12,7 +12,10 @@ import test from 'node:test';
 
 import type { PickSheetView } from '../../apps/web/src/daily-stock.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { LOST_AND_MOVED } from '../helpers/batch-277-kind-steps.js';
+import {
+  keptElsewhere,
+  LOST_AND_MOVED,
+} from '../helpers/batch-277-kind-steps.js';
 import {
   managerIsOwner,
   openDailyStock,
@@ -147,10 +150,7 @@ test(
         });
         await transfer(w, y, yard);
         const south = async (pump: string) => {
-          await w.press(`${PUMP}_kept_at_change_place`, {
-            ...(await w.onRecord(PUMP, pump)),
-            target: yard,
-          });
+          assert.equal(await keptElsewhere(w, pump, yard), 'succeeded');
           await w.edit(PUMP, pump, { shop: 'South' });
         };
         await south(p2);
