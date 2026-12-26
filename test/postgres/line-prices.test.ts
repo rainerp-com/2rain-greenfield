@@ -47,6 +47,13 @@ test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
     });
     const before = await p.order(plain, '2026-07-02');
     const old = await p.line(before, bolt, '12', { price: '7', amount: '85' });
+    // A lump sum, on a line whose price was left empty.
+    const lumpOrder = await w.create(
+      REPAIRS,
+      { name: 'Lump' },
+      { customer: plain },
+    );
+    const lump = await p.line(lumpOrder, bolt, '12', { amount: '85' }, PARTS);
 
     for (const rule of PRICE_RULES) await w.ship([rule]);
 
@@ -54,6 +61,93 @@ test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
       assert.deepEqual(await p.shown(old), ['7.00', '85.00', null]);
       await p.edit(old, { what: 'Looked at' });
       assert.deepEqual((await p.shown(old)).slice(0, 2), ['7.00', '85.00']);
+    });
+
+    await t.test('a lump sum stays when a remark is edited', async () => {
+      await p.edit(lump, { what: 'Looked at' }, PARTS);
+      assert.deepEqual(await p.shown(lump, PARTS), [null, '85.00', null]);
+      await p.edit(lump, { quantity: '8' }, PARTS);
+      assert.deepEqual(await p.shown(lump, PARTS), [
+        '10.00',
+        '80.00',
+        'Price list “A”',
+      ]);
+    });
+
+    await t.test('goods that come back: -2 at the price of 2', async () => {
+      const order = await p.order(special, '2026-07-02');
+      assert.deepEqual(
+        (await p.shown(await p.line(order, bolt, '-2'))).slice(0, 2),
+        ['8.50', '-17.00'],
+      );
+    });
+
+    await t.test(
+      'a price with more places is never rounded in silence',
+      async () => {
+        const washer = await p.item('Washer');
+        await p.priceList('W', {
+          of: washer,
+          prices: [['1', '0.125']],
+          customers: [plain],
+        });
+        const line = await p.line(
+          await p.order(plain, '2026-07-02'),
+          washer,
+          '1000',
+        );
+        assert.deepEqual(await p.shown(line), [
+          null,
+          null,
+          'The price is 0.125, more decimal places than this field keeps, so type it: Price list “W”',
+        ]);
+        const [found] = [await w.party('Fine')];
+        await p.supplierPrice(washer, found, '1', '0.125');
+        const buy = await p.order(found, '2026-07-02', 'CAD', BUYS);
+        assert.equal(
+          (
+            await p.shown(
+              await p.line(buy, washer, '1000', {}, BUY_LINES),
+              BUY_LINES,
+            )
+          )[1],
+          null,
+        );
+      },
+    );
+
+    await t.test('the last day counts, then the next list', async () => {
+      const pin = await p.item('Pin');
+      await p.priceList('Until', {
+        of: pin,
+        priority: '20',
+        prices: [['1', '3']],
+        customers: [plain],
+        to: '2026-06-30',
+      });
+      await p.priceList('After', {
+        of: pin,
+        prices: [['1', '4']],
+        customers: [plain],
+      });
+      const at = async (day: string) =>
+        (await p.shown(await p.line(await p.order(plain, day), pin, '1')))[0];
+      assert.deepEqual(
+        [await at('2026-06-30'), await at('2026-07-01')],
+        ['3.00', '4.00'],
+      );
+    });
+
+    await t.test('a box on a customer’s line gets no price', async () => {
+      const order = await p.order(plain, '2026-07-02');
+      assert.deepEqual(
+        await p.shown(await p.line(order, bolt, '1', { unit: 'BOX' })),
+        [null, null, 'Counted in another unit than the item, so no price'],
+      );
+      assert.equal(
+        (await p.shown(await p.line(order, bolt, '1', { unit: 'ea' })))[0],
+        '10.00',
+      );
     });
 
     await t.test('12 pieces: 108.00, 108.00 and 102.00', async () => {

@@ -107,6 +107,7 @@ export const PRICE_SETUP = [
     changeSet([
       table(ORDERS, 'Lines', [
         count('Quantity'),
+        { label: 'Unit', type: 'text' },
         { ...inOwn('Price', ORDERS), required: true },
         { ...inOwn('Amount', ORDERS), required: true },
       ]),
@@ -121,10 +122,7 @@ export const PRICE_SETUP = [
       link(PARTS, 'item', 'Part'),
     ]),
   ),
-  step(
-    'What bought lines and parts come to',
-    changeSet([worksOut(BUY_LINES), worksOut(PARTS)]),
-  ),
+  step('What bought lines come to', worksOut(BUY_LINES)),
 ];
 
 export const orderPrice = {
@@ -160,7 +158,14 @@ export const PRICE_RULES = [
     'What an order line comes to',
     worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
   ),
-  step('A part and a bought line too', changeSet([partPrice, buyPrice])),
+  step(
+    'A part and a bought line too',
+    changeSet([
+      partPrice,
+      buyPrice,
+      worksOut(PARTS, 'quantity', { savedRecords: 'keep' }),
+    ]),
+  ),
 ];
 
 /** What the tests of prices press and read, on one world. */
@@ -204,6 +209,7 @@ export function pricesWorld(w: ProofWorld) {
       prices,
       customers,
       from,
+      to,
     }: {
       readonly of: string;
       readonly priority?: string;
@@ -211,6 +217,7 @@ export function pricesWorld(w: ProofWorld) {
       readonly prices: readonly (readonly [string, string])[];
       readonly customers: readonly string[];
       readonly from?: string;
+      readonly to?: string;
     },
   ) => {
     const list = await shared('price_list', {
@@ -230,6 +237,7 @@ export function pricesWorld(w: ProofWorld) {
             minimum_quantity: minimum,
             unit_price: price,
             ...(from ? { valid_from: from } : {}),
+            ...(to ? { valid_to: to } : {}),
           },
           { price_list: list },
         ),
