@@ -173,7 +173,7 @@
         {
           "file": "test/unit/report-offers-saved.test.ts",
           "name": "money of papers leaves void ones out, and only that",
-          "expected": "voidPapers"
+          "expected": "custom_order_invoice_void"
         }
       ]
     }
