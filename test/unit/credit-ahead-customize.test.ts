@@ -201,6 +201,10 @@ test('RHYTHM-CUSTOMER-1, by clicking: a rule in arrears that a customer can ask 
     /asked in this order: the Hires, else the Customer, else the company/u,
   );
   assert.match(text, /No day is billed twice or left out/u);
+  assert.match(
+    text,
+    /Time billed ahead counts from the agreed start, so after a late hand-over it can come to more/u,
+  );
   // Without the button the same rule is refused: money nobody could give back.
   assert.match(
     String(billingBindingProblem(goneLive(authored, [bind]) as never)),

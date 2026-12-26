@@ -35,7 +35,7 @@ export function rhythmSentences(
     ...(rhythm.customer.aheadFieldId === undefined
       ? []
       : [
-          `“${ahead}” beside it bills each period on its first day; left empty it is not billed ahead, also where this rule is. After an early end, time that was billed ahead and not used is given back, also when it is not billed ahead any more.`,
+          `“${ahead}” beside it bills each period on its first day; left empty it is not billed ahead, also where this rule is. After an early end, time that was billed ahead and not used is given back, also when it is not billed ahead any more. Time billed ahead counts from the agreed start, so after a late hand-over it can come to more than time billed afterwards.`,
         ]),
     ...(schedule.orWhen === undefined
       ? []

@@ -1,6 +1,6 @@
 # RHYTHM-CUSTOMER-1 — How often it is billed follows the order, the customer, then the company
 
-Status: CODE FINAL (gates green in lane; code review asked)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/RHYTHM-CUSTOMER-1` from `packet/BATCH-274` 2d55460ef. Slice 4 of SEVERAL-UNITS-1. Critical: money. No question for the owner: no new role, permission, account or tax rule. Migration 0327 (CREDIT-FREES-1 takes it too) and surface reader 240 are provisional.
 Trades: hire of machines or vehicles; storage, rooms and service agreements without a booking. No trade word stands in the code.
@@ -43,6 +43,9 @@ Declared: identity, prices, digests, `otherFormLines`, the line's `reached` mark
 ## Design read: REVISE at 68398ba1b, its points
 B1 (time billed ahead under a rule in arrears was not given back): `mayGiveTimeBack` asks the declared rule in all six places; its rows are in the table, except that an invoice for days to come cannot be issued before they pass (CREDIT-AHEAD-1), so those rows issue on 29 June and write the return down late. Rulings 1 to 5 and 7 built. Ruling 6 (two customers merged) needs nothing: a merge is refused while a record of the duplicate still runs, and nothing open is moved, so no running hire can change its customer that way (`merge-running-time`).
 
+## Code review: ACCEPT at 5e62e9bdf
+Taken since, words only: form and approver say that time billed ahead counts from the agreed start, so after a late hand-over it can come to more (330.00 afterwards, 600.00 ahead). What batch 275 must watch stands in the review: reader 240 is also PRICE-DAYS-1's.
+
 ## Doors and functions that changed
 `billing.ts`, `billing-rhythm.ts` (rule), `-resolves.ts`, `billing-normalization.ts`, `occurrences.ts`, `postgres-provider/billing-rhythm.ts` (reads), `billing-quote.ts` (`reviewService`), `billing-generate.ts`, `charge-so-far.ts`, `unused-time-plan.ts`, `document-generation.ts`, `billing-pauses.ts`, `apply/billing-binding.ts`, both rule forms, `render.ts`, compiler `billing.ts`; SQL: new `billing_rhythm_said`, `billing_value_at`; `staff_member_closed_part`, `staff_part_waits` whole from 0325. No lock is added.
 Closed in the real sign-in, in the worker and in SQL; no name opens it.
@@ -72,3 +75,4 @@ Older ones: 15 name 0327 now, which holds the live text of the two functions res
 - "Agreed" of a record without a booking is the day it was made, not a stage the owner names; a person can type another answer on the record.
 - A record is called by its type's label ("The Hires says ..."), as the days to pay do.
 - 29 to 31 in “Billed monthly, through this day” end a shorter month with its last day.
+- The refusal of two answers names the fields, never a value, also to who may not read them. After a change from ahead to the company's own rule one more press can be needed.
