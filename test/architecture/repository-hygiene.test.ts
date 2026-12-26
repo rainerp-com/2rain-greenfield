@@ -229,6 +229,7 @@ const suiteDefinitions = [
       'test/unit/ext-fields.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',
+      'test/unit/fee-with-time.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/file-words.test.ts',
       'test/unit/files-fields.test.ts',

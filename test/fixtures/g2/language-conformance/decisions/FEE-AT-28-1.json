@@ -1,0 +1,10 @@
+{
+  "packet": "FEE-AT-28-1",
+  "rationale": {
+    "unobserved": "FEE-AT-28-1: a fee charged once that is billed with the first bill of the time it belongs to (`schedule.orWith: 'firstTimeBill'`) is written only by a price rule for one amount on an owner-built record type; no coverage sample declares one. test/unit/fee-with-time.test.ts parses, refuses and rates it, and test/postgres/fee-with-time.test.ts bills by it through the record's own Generate charges."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].schedule.orWith",
+    "authoredLanguage:$.billingPlans[].schedule.orWith.$presence"
+  ]
+}

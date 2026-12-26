@@ -50,6 +50,8 @@ export interface HireRule {
   readonly early?: PriceRuleChoice['early'];
   /** A second rule of the same record: one amount, due when it is back. */
   readonly fee?: string;
+  /** FEE-AT-28-1: that amount goes with the first bill of the time instead. */
+  readonly feeWithTime?: true;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
   /** HIRE-CORRECT-1: a hand-over or return can be put right on its page. */
@@ -232,9 +234,9 @@ export function composeHires(
           ? { newLabel: 'Hire invoice', prefix: 'HI' }
           : { target: NS + 'entity.custom_hire_invoice' },
     };
-    if (type.ahead) continue;
-    if (type.later) later.push(rule);
-    else add(draftPriceRule(authored, rule));
+    if (!type.ahead)
+      if (type.later) later.push(rule);
+      else add(draftPriceRule(authored, rule));
     if (type.fee)
       add(
         draftPriceRule(authored, {
@@ -243,7 +245,7 @@ export function composeHires(
           name: type.fee,
           unit: 'atStart',
           also: [],
-          schedule: 'end',
+          schedule: type.feeWithTime ? 'withTime' : 'end',
           early: 'actualEnd',
           invoice: { target: NS + 'entity.custom_hire_invoice' },
         }),
