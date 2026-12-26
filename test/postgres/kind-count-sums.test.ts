@@ -6,6 +6,7 @@
  * for can be made longer, larger and smaller.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -22,7 +23,7 @@ import {
 } from '../helpers/kind-count-world.js';
 import { salesOrder, ship } from '../agent/arrange.js';
 import { outcome } from '../helpers/billing-drafts-world.js';
-import { withProofWorld } from '../helpers/proof-world.js';
+import { N, field, relation, withProofWorld } from '../helpers/proof-world.js';
 import { KIND, PUMP, SLOT, UNIT } from '../helpers/several-units.js';
 
 test('the sums of a kind', { timeout: 900_000 }, (t) =>
@@ -182,6 +183,14 @@ test('the sums of a kind', { timeout: 900_000 }, (t) =>
       const line = await y.lineOf('Vale');
       assert.equal(await line.asks.hold('2'), 'succeeded');
       const buyer = await w.party('Buyer');
+      await w.press('party_role_create', {
+        recordId: randomUUID(),
+        values: {
+          [field('party_role_kind')]: `${N}option.customer`,
+          [field('party_role_status')]: `${N}option.active`,
+        },
+        relations: { [relation('party_role_party')]: buyer },
+      });
       const sale = async (quantity: string) => {
         const order = await salesOrder(w.world, buyer, [
           { item: y.item, quantity, price: '25.00' },
