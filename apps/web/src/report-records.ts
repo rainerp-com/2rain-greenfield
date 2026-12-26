@@ -3,18 +3,10 @@
  * report of money says what it does with void papers.
  */
 import { ReportFigureSchema } from '@north-star/canonical-model';
+import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
 import {
-  effectiveMeasures,
-  reportDimensionLabel,
-  type RegisteredReport,
-} from '../../../packages/canonical-model/src/declared-report.js';
-import {
-  displayColumnKey,
-  displayGroupKey,
-  partitionLabel,
   voidPapersLeftOut,
   type ReportFigure,
-  type ReportRecordsResult,
   type ReportRequest,
 } from '../../../packages/runtime/src/declared-report.js';
 import { escapeHtml as h } from './html.js';
@@ -40,7 +32,11 @@ export function openedFigure(
   }
 }
 
-const address = (url: URL, change: Record<string, string | null>) => {
+/** The address of a report, with some of its parameters changed. */
+export const reportAddress = (
+  url: URL,
+  change: Record<string, string | null>,
+) => {
   const to = new URLSearchParams(url.search);
   for (const gone of ['after', 'export', 'result', 'open', 'openFrom'])
     to.delete(gone);
@@ -52,7 +48,7 @@ const address = (url: URL, change: Record<string, string | null>) => {
 
 /** The figure as a link to its records. */
 export const figureLink = (url: URL, figure: ReportFigure, text: string) =>
-  `<a data-report-figure href="${h(address(url, { open: JSON.stringify(figure) }))}">${h(text)}</a>`;
+  `<a data-report-figure href="${h(reportAddress(url, { open: JSON.stringify(figure) }))}">${h(text)}</a>`;
 
 /** What stands beside the figures. A report of before counts void papers: it
  * keeps its figures and says so. */
@@ -73,12 +69,12 @@ export function voidPapersNote(
   if (voidPapersLeftOut(report, request))
     return said(
       'Void papers are left out. ',
-      `<a href="${h(address(url, { voidPapers: 'counted' }))}">Count them too</a>`,
+      `<a href="${h(reportAddress(url, { voidPapers: 'counted' }))}">Count them too</a>`,
     );
   return said(
     'Void papers are counted, because you asked for them. ',
     request.voidPapers
-      ? `<a href="${h(address(url, { voidPapers: null }))}">Leave them out</a>`
+      ? `<a href="${h(reportAddress(url, { voidPapers: null }))}">Leave them out</a>`
       : '',
   );
 }
@@ -87,68 +83,4 @@ export interface OpenedRecord {
   readonly href: string | null;
   /** Null: this one record is not shown to the person. */
   readonly title: string | null;
-}
-
-export function reportRecordsHtml(
-  report: RegisteredReport,
-  url: URL,
-  asked: { figure: ReportFigure; offset: number } | null,
-  answer: ReportRecordsResult,
-  names: readonly OpenedRecord[],
-  note: string,
-): string {
-  const back = `<p><a href="${h(address(url, {}))}">Back to ${h(report.label)}</a></p>`;
-  if (!asked || answer.kind !== 'records')
-    return `${back}<p role="status">${
-      answer.kind === 'recordsHidden'
-        ? 'You may read this figure, but not the records it adds up.'
-        : answer.kind === 'narrow'
-          ? 'These records cannot be listed as asked. Go back and narrow the filter.'
-          : 'View not available'
-    }</p>`;
-  const { figure, offset } = asked;
-  const measures = effectiveMeasures(report);
-  // Only what a record adds has a column: a count adds one for each row.
-  const shown = measures.flatMap((m, i) =>
-    ['sum', 'average', 'min', 'max'].includes(m.operator.kind) ? [i] : [],
-  );
-  const groups = [
-    ...figure.keys.map(
-      (value, i) =>
-        `${reportDimensionLabel(report, i)}: ${displayGroupKey(report, i, value, answer.keyLabels[i])}`,
-    ),
-    ...(figure.column === undefined
-      ? []
-      : [displayColumnKey(report, figure.column)]),
-  ];
-  const currency = partitionLabel({
-    partition: figure.partition,
-    keys: [],
-    cells: [],
-  });
-  const count = answer.recordCount;
-  const what = (report.links ?? []).some((l) => l.required) ? 'line' : 'record';
-  const cell = (label: string, text: string) =>
-    `<td data-label="${h(label)}">${text}</td>`;
-  const total = answer.figure
-    .map((c, i) =>
-      shown.includes(i)
-        ? ''
-        : `<p>${h(measures[i]!.label)}: ${h(c.value ?? 'No value')}</p>`,
-    )
-    .join('');
-  const next = offset + answer.records.length;
-  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${h(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${h(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
-    .map((r, at) => {
-      const name = names[at];
-      const text = h(name?.title ?? 'Not shown to you');
-      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${h(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, h(r.values[i] ?? 'No value'))).join('')}</tr>`;
-    })
-    .join(
-      '',
-    )}</tbody><tfoot><tr>${cell('Record', h(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, h(answer.figure[i]!.value ?? 'No value'))).join('')}</tr></tfoot></table>${total}${
-    next < count && answer.records.length
-      ? `<a rel="next" href="${h(address(url, { open: JSON.stringify(figure), openFrom: String(next) }))}">Next page</a>`
-      : ''
-  }`;
 }

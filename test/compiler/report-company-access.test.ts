@@ -430,6 +430,7 @@ test('a report keeps selected contracts across list edits, renames and retiremen
     patchIndex: 0,
     message:
       '“Balance” cannot be used here the way it was chosen: the list no longer shows it to reports, or it is another kind of field. Choose it again, or leave it out.',
+    subject: id('_balance'),
   });
   assert.equal(apply(removed, [first, retire]).status, 'applied');
   const broken = {

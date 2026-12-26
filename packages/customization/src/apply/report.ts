@@ -2,12 +2,27 @@
  * Customize patch application, report (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { applyReportRevision } from '../report-revision.js';
+import { applyReportRevision, reportProblemWords } from '../report-revision.js';
 import { applyMeasureRevision } from '../measure-revision.js';
 import type { ReportCatalogSource } from '../../../canonical-model/src/declared-report.js';
 import { catalogDefinition } from '../catalog-definition.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, refusal } from './shared.js';
+
+/** The refusal as a sentence; `subject` keeps the ID an upgrade looks up. */
+function inWords(authored: Json, problem: string): Outcome {
+  let catalog = authored as unknown as ReportCatalogSource;
+  try {
+    catalog = catalogDefinition(authored);
+  } catch {
+    // The names of the written design are enough.
+  }
+  const words = reportProblemWords(catalog, problem);
+  return {
+    ...refusal('CUSTOMIZE_REPORT_CONFLICT', words),
+    ...(words !== problem && { subject: problem }),
+  };
+}
 
 export function addReportRevision(
   authored: Json,
@@ -31,7 +46,7 @@ export function addReportRevision(
     identityOnly,
     () => catalogDefinition(authored),
   );
-  return problem ? refusal('CUSTOMIZE_REPORT_CONFLICT', problem) : null;
+  return problem ? inWords(authored, problem) : null;
 }
 
 export function addMeasureRevision(
@@ -56,5 +71,5 @@ export function addMeasureRevision(
     identityOnly,
     () => catalogDefinition(authored),
   );
-  return problem ? refusal('CUSTOMIZE_REPORT_CONFLICT', problem) : null;
+  return problem ? inWords(authored, problem) : null;
 }

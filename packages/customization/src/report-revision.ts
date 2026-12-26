@@ -201,16 +201,16 @@ export function savedBindingProblem(
   finished: () => ReportCatalogSource,
   problem: (def: ReportCatalogSource) => string | null,
 ): string | null {
+  // Still by ID: an upgrade asks what the ID names on its new base.
   const written = problem(def);
   if (!written) return null;
   let catalog: ReportCatalogSource;
   try {
     catalog = finished();
   } catch {
-    return reportProblemWords(def, written);
+    return written;
   }
-  const left = problem(catalog);
-  return left && reportProblemWords(catalog, left);
+  return problem(catalog);
 }
 
 /** A refusal of the binder, which names fields by their IDs, as a sentence. */

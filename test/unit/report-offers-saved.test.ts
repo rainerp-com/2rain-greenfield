@@ -114,13 +114,14 @@ test('a refusal names the field and never its ID', () => {
     outputs: [{ kind: 'table' }],
   } as never);
   // Without the finished design this is the refusal of the finding.
-  const refused = applyReportRevision(
-    { ...authored, surfaces: [...(authored.surfaces as object[])] } as never,
-    patch,
-    false,
+  assert.equal(
+    applyReportRevision(
+      { ...authored, surfaces: [...(authored.surfaces as object[])] } as never,
+      patch,
+      false,
+    ),
+    STATE,
   );
-  assert.ok(refused);
-  assert.doesNotMatch(refused, /northstar\.app:/u);
   assert.match(reportProblemWords(finished, STATE), /^“State” cannot be used/u);
   assert.throws(
     () =>

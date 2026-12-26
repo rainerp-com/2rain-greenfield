@@ -87,6 +87,8 @@ export type CustomizationRefusalCode =
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
   readonly message: string;
+  /** REPORT-OPENS-1: the ID the sentence is about, for an upgrade. */
+  readonly subject?: string;
   readonly patchIndex: number;
   /** PUBLISH-SET-1: inside a change set, the refused member and its title. */
   readonly memberIndex?: number;

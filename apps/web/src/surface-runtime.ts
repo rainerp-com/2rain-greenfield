@@ -397,7 +397,6 @@ import { reportOpensEntity } from '../../../packages/runtime/src/report-authoriz
 import {
   openedFigure,
   RECORDS_PER_PAGE,
-  reportRecordsHtml,
   voidPapersNote,
   type OpenedRecord,
 } from './report-records.js';
@@ -737,6 +736,7 @@ import {
   findRelatedSurface,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  reportRecordsHtml,
   mergedNoticeHtml,
   openAccountsBody,
   taxReportBody,
@@ -2874,10 +2874,12 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     if (url.searchParams.has('open')) {
       const asked = openedFigure(url);
-      const { cursor: _cursor, export: _export, ...input } = request;
       const opened = asked
         ? await gateways.queryGateway.invokeReportRecords(view, {
-            ...input,
+            company: request.company,
+            queryId: request.queryId,
+            parameters: request.parameters,
+            ...(request.voidPapers && { voidPapers: request.voidPapers }),
             ...asked,
             pageSize: RECORDS_PER_PAGE,
           })

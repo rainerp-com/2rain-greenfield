@@ -2,33 +2,52 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/REPORT-OPENS-1` from `packet/BATCH-277` 6d97a5271. Critical: money, permissions, company separation; one migration (0353, a read). Findings F5 and F6 of TASKS-RENTAL. Names and amounts are invented. No new role, permission, account, ledger role or tax rule.
+Branch `packet/REPORT-OPENS-1` from `packet/BATCH-277` 6d97a5271. Critical: money, permissions, company separation; one migration (0353, two reads). Findings F5 and F6 of TASKS-RENTAL. Names and amounts are invented. No new role, permission, account, ledger role, table or tax rule. No question for the owner.
 
-## What exists and is reused
-- The report bodies v1 to v4, their offers (`reportOfferV2`), the two readers, the one authorization (`authorizeReportBody`), the read-only snapshot, the compiled registration.
-- `open_item_supplied_lines` (0082, 0159): every line that Generate charges, a bill button or Collect wrote names its sources: the record, its line, and for a line its record. "Raised from" on the page reads the same rows. So **no field is added to an invoice**, and invoices of before are grouped as well.
-- LINK-START-1, LINK-SET-LATER-S3 and TOTALS-SHOWN-1 give no such link: a bill's lines are left out of all three. SHOP-RESULT marks entries of the books, not papers.
-- The state "void" of a paper: `openItem.states.void`, which the design names itself (rule J).
+## What a person gets
+1. **What the form offers can be saved.** State was offered and refused, because the check of the save read the design as it is written, and State is added by the compiler. It now asks the finished design when the written one refuses. A test saves every offer of the form on every list of a company, one by one. It found three more, cured too: the sum of a line's amount (its currency stands on the invoice) was refused; a moment counted apart, and a long text as a group, are no longer offered.
+2. **A refusal is a sentence with the name of the field**, never an ID.
+3. **Void papers are left out of a new report of money**, and of a new named measure, and the page says so with a link "Count them too". Choosing Void in a State filter asks for them as well. The author can tick "Count void papers too"; the approver reads which it is; the CSV has a column for it. **A report that is live keeps its figures** and says beside them that void papers are counted.
+4. **A figure opens the records it adds up**: figures of groups, totals, subtotals and pivot cells, with the same filters, period, company and void choice. 540.00 for L-1 opens its two invoices of 270.00, each a link; the last row is the figure, worked out again in the same snapshot. A line opens its invoice.
+5. **"Raised from"**: invoices, and their lines, are grouped by the record that billing wrote them from (a price rule, a bill button, Collect), by a link of that record, and by what it had out (its booking). One invoice for L-1 (270.00) and L-2 (1,230.00) and a second one for L-1: by line L-1 540.00, L-2 1,230.00, together 1,770.00.
 
-## What is new
-1. **F5, saving.** Cause: State is a field the compiler adds; the form reads the finished design, the check of the save the written one. The check asks the finished design when the written one refuses. A test saves every single offer of the form, one by one. What cannot be saved is not offered. A refusal is a sentence with the field's name.
-2. **F5, void papers.** A new report or named measure that measures money of papers which can be void keeps `voidPapers` (the state field, and the void state) in its body and leaves them out. The author can tick "Count void papers too"; a reader can ask on the page, by a link or by choosing Void in a State filter. The page and the CSV say which. A live report has no such key: same figures, and one sentence beside them. Reports without money do not change.
-3. **F6, a figure opens its records.** Each figure of a table is a link to the same report with `open=<group>`. The same reader runs, with the same filters, company, void choice and row rules, and lists the records of that group with what each adds, a link to each, and the figure worked out again by the same SQL in the same snapshot. Totals, subtotals and pivot cells too. Asked besides the report's own rights: the read of one record. Without it: one sentence, no names and no count.
-4. **Raised from.** A link offer `raised_from.<type>` for every type whose billing (price rule, bill button, Collect) writes this paper, on the paper and on its lines, and one link further on (the machine). A paper of several such records stands under "Several records"; its lines tell them apart. A record the reader may not see is "Restricted".
+## How
+- **Nothing is stored for it.** `open_item_supplied_lines` (0082, 0159) already names the sources of every billed line, so invoices of before are grouped too. LINK-START-1, LINK-SET-LATER-S3 and TOTALS-SHOWN-1 leave the lines of a bill out; no field was added.
+- 0353: `report_raised_from` and `report_booked_by`, read only, for the module runtime role: IDs of the trusted tenant and the named company. The record itself is joined under the reader's own row rules.
+- **An invoice of several records or machines** stands under "Several records", never under one of them; a report of its lines tells them apart. The same after an exchange of the machine: no amount is split by a guess.
+- The void state is the one the design names (`openItems[].states.void`, rule J). It is read to leave papers out, never shown, and asks no permission.
+- The records are read by the reader of the figure (`readFigureRecords`), in its read-only snapshot. Their names are read one by one as their own pages read them.
+- Body keys `voidPapers`, `links[].raised`, `links[].booked`; surface reader 261: an older server refuses the release. A release without them keeps its bytes.
 
-## Doors and functions that change
-- canonical-model: `schemas.ts` (body key `voidPapers`, choice `voidPapers: 'counted'`, a link group of two hops behind `raised_from`), `declared-report.ts`, `declared-report-v2.ts`, `reader-rungs.ts` (one surface rung for both keys: an older server refuses the release).
-- compiler `declared-reports.ts`, `projections.ts`; `release-repository.ts` (floor check).
-- customization `report-revision.ts`, `measure-revision.ts`, `render.ts` (the approver reads it), `ai-draft-kinds.ts` (guidance).
-- runtime `semantic-query-gateway.ts` (`invokeReportRecords`), `declared-report.ts`, `report-authorization.ts`; provider `grouped-report-v2.ts`, interpreter; web: report form and page.
-- 0353: `north_star_internal.report_raised_from(company, type, ids, by line)`, read only, SECURITY DEFINER for the module runtime role: IDs of the trusted tenant and the named company only; the record itself is joined under the reader's own row rules. And `staff_member_closed_part`, from its last text (0352): a report that uses `raised_from` is closed in the real sign-in.
+## Rights
+- A report by "Raised from" needs the read of that record type; by what was booked also "See ... bookings" and the read of the thing. Grouped by the record alone, one a person may not read is "Restricted".
+- Hidden fields, costs and own records only: the whole report is withheld, as before, and with it every figure's records.
+- Who may read the figure and not the records reads one sentence, without a name or a count.
+- Closed in the real sign-in: `raised` and `booked`, in the worker and in `staff_member_closed_part` (from its last text, 0352).
 
 ## Decided here, to be overruled by a note
-- Leaving void papers out is **not** closed in the real sign-in: reports are open there today, and closing it would shut every report of money or leave it wrong.
-- A figure of a chart opens nothing itself; the table beside it has the same figures.
+- **Leaving void papers out is not closed in the real sign-in.** Reports are open there today; closing it would shut every report of money or leave it wrong. It shows less, never more.
+- "By what it had out" goes one step beyond the brief ("a link of that record"): the hires of TASKS-RENTAL book their machine and have no link to it, so the finding stayed otherwise.
+
+## Filed
+- A bar of a chart opens nothing itself; the table beside it has the same figures.
+- Groups of linked records stand in the order of their IDs, not their names, as before.
+- A thing booked by its kind or from a pool is not named by a report; a record made by a Raise button without a back link is not grouped by its source.
+- A test of TASKS-RENTAL (`machineIncome`) states today's refusal and that a figure opens nothing: after the join both lines must say the new behaviour.
 
 ## Neighbours
-ONE-SHOP-ROLE-1 and FACTS-OF-DATES-1 also take 0353 and state `staff_member_closed_part` or `surface-runtime.ts` again: the joiner renumbers and keeps all rows.
+ONE-SHOP-ROLE-1 and FACTS-OF-DATES-1 also take 0353 and reader 261, and `surface-runtime.ts`. `staff_member_closed_part` is stated whole here: the joiner keeps the rows of all.
 
-## Questions for the owner
-None.
+## Controls (`test/evidence/REPORT-OPENS-1.expected-red.json`, 10)
+@@CONTROLS@@
+
+## Gates (Node 22, PostgreSQL 16 en_US.utf8)
+@@GATES@@
+
+## Not verified
+Hosted CI; clicking in a browser (the pages were read and their links followed as a browser does); an archived server against the new keys.
+
+## Test it yourself
+1. Customize, a report on an invoice list: group by "Raised from ...", sum Total, filter State. Draft, approve, activate.
+2. Open it: the note about void papers, then press a figure: its invoices, and the same sum below.
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/report-opens.test.ts` (4 minutes).

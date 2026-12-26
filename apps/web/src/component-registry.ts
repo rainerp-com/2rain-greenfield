@@ -318,19 +318,26 @@ import {
   effectiveMeasures,
   filterParameterId,
   reportColumnFor,
+  reportDimensionLabel,
   type RegisteredReport,
 } from '../../../packages/canonical-model/src/declared-report.js';
 import type { GroupedCell, GroupedRow } from '@north-star/canonical-model';
 import {
   displayGroupKey,
   partitionLabel,
+  displayColumnKey,
   type ReportFigure,
   type ReportPage,
+  type ReportRecordsResult,
   type ReportResult,
   reportHash,
   REPORT_READER_POLICY,
 } from '../../../packages/runtime/src/declared-report.js';
-import { figureLink } from './report-records.js';
+import {
+  figureLink,
+  reportAddress,
+  type OpenedRecord,
+} from './report-records.js';
 import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
@@ -12041,6 +12048,71 @@ export function groupedReportHtml(
       : '') +
     (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
   );
+}
+
+/** REPORT-OPENS-1: the records a figure adds up, and that figure. */
+export function reportRecordsHtml(
+  report: RegisteredReport,
+  url: URL,
+  asked: { figure: ReportFigure; offset: number } | null,
+  answer: ReportRecordsResult,
+  names: readonly OpenedRecord[],
+  note: string,
+): string {
+  const back = `<p><a href="${escapeHtml(reportAddress(url, {}))}">Back to ${escapeHtml(report.label)}</a></p>`;
+  if (!asked || answer.kind !== 'records')
+    return `${back}<p role="status">${
+      answer.kind === 'recordsHidden'
+        ? 'You may read this figure, but not the records it adds up.'
+        : answer.kind === 'narrow'
+          ? 'These records cannot be listed as asked. Go back and narrow the filter.'
+          : 'View not available'
+    }</p>`;
+  const { figure, offset } = asked;
+  const measures = effectiveMeasures(report);
+  // Only what a record adds has a column: a count adds one for each row.
+  const shown = measures.flatMap((m, i) =>
+    ['sum', 'average', 'min', 'max'].includes(m.operator.kind) ? [i] : [],
+  );
+  const groups = [
+    ...figure.keys.map(
+      (value, i) =>
+        `${reportDimensionLabel(report, i)}: ${displayGroupKey(report, i, value, answer.keyLabels[i])}`,
+    ),
+    ...(figure.column === undefined
+      ? []
+      : [displayColumnKey(report, figure.column)]),
+  ];
+  const currency = partitionLabel({
+    partition: figure.partition,
+    keys: [],
+    cells: [],
+  });
+  const count = answer.recordCount;
+  const what = (report.links ?? []).some((l) => l.required) ? 'line' : 'record';
+  const cell = (label: string, text: string) =>
+    `<td data-label="${escapeHtml(label)}">${text}</td>`;
+  const total = answer.figure
+    .map((c, i) =>
+      shown.includes(i)
+        ? ''
+        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(c.value ?? 'No value')}</p>`,
+    )
+    .join('');
+  const next = offset + answer.records.length;
+  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
+    .map((r, at) => {
+      const name = names[at];
+      const text = escapeHtml(name?.title ?? 'Not shown to you');
+      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(r.values[i] ?? 'No value'))).join('')}</tr>`;
+    })
+    .join(
+      '',
+    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(answer.figure[i]!.value ?? 'No value'))).join('')}</tr></tfoot></table>${total}${
+    next < count && answer.records.length
+      ? `<a rel="next" href="${escapeHtml(reportAddress(url, { open: JSON.stringify(figure), openFrom: String(next) }))}">Next page</a>`
+      : ''
+  }`;
 }
 
 export function renderRecordImportSlot(

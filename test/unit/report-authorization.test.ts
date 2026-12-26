@@ -32,6 +32,7 @@ import {
   type SemanticQueryExecutor,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import type {
+  ReportRecordsResult,
   ReportRequest,
   ReportResult,
 } from '../../packages/runtime/src/declared-report.js';
