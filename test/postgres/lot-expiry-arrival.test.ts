@@ -1,4 +1,4 @@
-// postgres-suite: postgres-580 (estimate 180 s)
+// postgres-suite: postgres-592 (estimate 180 s)
 /**
  * LOT-EXPIRY-1 on PostgreSQL, through the application's own pages: the day a
  * lot is good to is asked where a person confirms that it comes in, a company
@@ -283,10 +283,10 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           ['soon', /from 1 to 3650/u],
         ] as const)
           assert.match(
-            (await press({ act: 'rule', expired: 'ask', days })).said,
+            (await press({ act: 'rule', expired: 'ask', soonDays: days })).said,
             said,
           );
-        await pressed({ act: 'rule', expired: 'ask', days: '90' });
+        await pressed({ act: 'rule', expired: 'ask', soonDays: '90' });
         assert.deepEqual((await rows()).map((row) => row[3]).toSorted(), [
           'L-17',
           'L-19',
@@ -433,7 +433,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
       'a company that refuses an expired lot: no yes opens it, none given before either',
       async () => {
         assert.equal((await yes()).status, 303);
-        await pressed({ act: 'rule', expired: 'refuse', days: '90' });
+        await pressed({ act: 'rule', expired: 'refuse', soonDays: '90' });
         const run = await ship({ 'L-17': '2' });
         assert.match(
           words(await run.confirm()),
@@ -452,7 +452,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
         await (await ship({ 'L-19': '1' })).confirm();
         assert.equal((await w.stock(sealant))['L-19'], '3');
         // Asked again instead: the yes from before counts.
-        await pressed({ act: 'rule', expired: 'ask', days: '90' });
+        await pressed({ act: 'rule', expired: 'ask', soonDays: '90' });
         await (await ship({ 'L-17': '2' })).confirm();
         assert.equal((await w.stock(sealant))['L-17'], '8');
       },

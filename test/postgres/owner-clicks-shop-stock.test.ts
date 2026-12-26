@@ -185,6 +185,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             await page.getByRole('link', { name: 'FLOUR' }).first().click();
             const row = page.locator('tr[data-lot="X"]');
             await row.locator('input[type="date"]').fill(yesterday);
+            await row.locator('[name="reason"]').fill('Read wrong on the box');
             await row.getByRole('button', { name: 'Save the date' }).click();
             const [slip] = await w.slips(first.recordId);
             const post = async () => w.post(await w.review(slip!.id));

@@ -387,13 +387,13 @@ async function expiryPage(
   let problem: string | null = null;
   if (form && !itemId) {
     if (form.act === 'rule')
-      problem = !/^\d{1,4}$/u.test(form.days ?? '')
+      problem = !/^\d{1,4}$/u.test(form.soonDays ?? '')
         ? 'Enter a number of days from 1 to 3650. Nothing was changed.'
         : form.expired !== 'ask' && form.expired !== 'refuse'
           ? 'Choose what happens with an expired lot. Nothing was changed.'
           : await gateway.setRule(view, company, {
               refuse: form.expired === 'refuse',
-              days: Number(form.days),
+              days: Number(form.soonDays),
             });
     else if (form.act === 'file') {
       const read = readLotDays(form.rows ?? '');
