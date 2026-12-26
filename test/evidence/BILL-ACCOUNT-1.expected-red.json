@@ -9,7 +9,8 @@
       "original": "      account := a.account_id;\n",
       "replacement": "      SELECT x.account_id INTO account FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(company,line->>'role') ORDER BY x.account_code LIMIT 1;\n",
       "test": {
-        "files": ["test/postgres/line-accounts.test.ts"]
+        "files": ["test/postgres/line-accounts.test.ts"],
+        "namePattern": "the rent goes to Rent, the rest where it says, and back at the void"
       },
       "kills": [
         {
