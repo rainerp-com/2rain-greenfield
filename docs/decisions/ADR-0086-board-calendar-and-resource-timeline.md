@@ -113,7 +113,7 @@ Orchestrator ruling after the independent review of the merged Board (slice 1a, 
 An ordinary related-interval timeline may also bind, each optional and absent by
 default: a whole or decimal List number read as percent done; one single link of
 the type to itself, read as what a record waits for; and `overlap: 'warn'`. A body
-with any of them needs reader `TIMELINE_DETAIL_READER`; one without keeps its bytes
+with any of them needs reader `TIMELINE_DETAIL_SURFACE_READER`; one without keeps its bytes
 and its reader. The awaited record is read under the same company scope and query
 filters; one the person may not read is not named. A warning is words, never a refusal.
 

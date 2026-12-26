@@ -274,8 +274,8 @@ import {
 } from '../../canonical-model/src/popup-actions.js';
 import { compilePresentation } from '../../canonical-model/src/surface-presentation.js';
 import {
-  PRESENTATION_BAR_READER,
-  PRESENTATION_PAGE_READER,
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
   PRESENTATION_READER,
 } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
@@ -2489,7 +2489,7 @@ function surfaceManifestPayload(
         }
       ).presentation?.sizing?.some((entry) => entry.bar !== undefined),
     )
-      ? PRESENTATION_BAR_READER
+      ? PRESENTATION_BAR_SURFACE_READER
       : 0,
     // SCREENS-UPGRADE-1: a record page with a look of its own.
     original.surfaces.some(
@@ -2498,7 +2498,7 @@ function surfaceManifestPayload(
         'presentation' in surface &&
         surface.presentation,
     )
-      ? PRESENTATION_PAGE_READER
+      ? PRESENTATION_PAGE_SURFACE_READER
       : 0,
     // X6 W5: an older reader would compare the operand as a literal value.
     original.surfaces.some((surface) =>

@@ -26,7 +26,7 @@ import {
 import {
   normalizeApplicationPackage,
   RESOURCE_TIMELINE_READER,
-  TIMELINE_DETAIL_READER,
+  TIMELINE_DETAIL_SURFACE_READER,
   timelineDigest,
   timelineReader,
 } from '../../packages/canonical-model/src/index.js';
@@ -213,7 +213,7 @@ test('timeline bars show percent done, what they wait for and overlaps only when
     afterRelationId: t.waits[0]!.relationId,
     warnOverlap: true,
   });
-  assert.equal(timelineReader(full.body), TIMELINE_DETAIL_READER);
+  assert.equal(timelineReader(full.body), TIMELINE_DETAIL_SURFACE_READER);
   const after = apply(authored, full);
   assert.equal(after.status, 'applied', JSON.stringify(after));
   const live = (after as { authored: Row }).authored;
