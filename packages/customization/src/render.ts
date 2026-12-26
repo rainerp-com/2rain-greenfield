@@ -192,6 +192,11 @@ import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
 import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
+import { bookedRoleWords } from './booked-time-draft.js';
+import {
+  bookedTimeWords,
+  type BookedTimeCount,
+} from '../../canonical-model/src/booked-time.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
@@ -2155,7 +2160,15 @@ export function renderReleaseDiff(input: {
           ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; empty while a compared value is empty)`
           : term.kind === 'dayCount'
             ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
-            : formulaBase(term, exact);
+            : term.kind === 'calendarCount'
+              ? `(${
+                  {
+                    months: 'the whole calendar months',
+                    weeks: 'the whole weeks left after its whole months',
+                    days: 'the days left after its whole months and weeks',
+                  }[String(term.count) as 'months']
+                } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day; empty when the second is before the first)`
+              : formulaBase(term, exact);
   const formulaBase = (term: Json, exact = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
@@ -2238,6 +2251,11 @@ export function renderReleaseDiff(input: {
         ?.makes.find((m) => m.entityId === made.entityId);
       return `the ${entry.operator === 'count' ? 'number' : 'sum'} of ${entry.aggregandFieldId === undefined ? '' : `“${valueLabel(String(entry.aggregandFieldId))}” of `}${type ? madeTotalWords(type) : 'what its own buttons made'}; a person who may not read them is told so instead of a figure`;
     }
+    if (made?.kind === 'booking')
+      return bookedTimeWords(
+        made.count as BookedTimeCount,
+        bookedRoleWords(to, String(made.slotId)),
+      );
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
         ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'

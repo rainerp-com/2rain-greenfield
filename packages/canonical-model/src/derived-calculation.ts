@@ -18,18 +18,24 @@
 import type { DisplayDecimalType } from './calculated-display.js';
 import {
   CALCULATION_ROUNDINGS,
+  CALENDAR_COUNTS,
   CONDITION_COMPARISONS,
   DAY_COUNT_KINDS,
   MAXIMUM_CONDITION_TERMS,
   MAXIMUM_ROUND_SCALE,
   type CalculationRounding,
   type CalculationTerm,
+  type CalendarCountPart,
   type ConditionComparison,
   type DayCountKind,
   type DerivedCondition,
 } from './line-totals-schema.js';
 
 export const CALCULATION_OPERATION_READER = 134;
+/** FACTS-OF-DATES-1: months, weeks and days (`calendarCount`), or a date read
+ * from the header or a linked record. A lower runtime cannot parse the first
+ * and refuses the second. Provisional: renumbered at merge. */
+export const CALENDAR_COUNT_OPERATION_READER = 256;
 
 const CALCULATION_KINDS = new Set([
   'least',
@@ -91,6 +97,36 @@ export function declaresCalculation(revision: unknown): boolean {
         (declaration) =>
           isRecord(declaration) && termCalculates(declaration.expression),
       ),
+  );
+}
+
+/** FACTS-OF-DATES-1: the package counts months, weeks or days, or a stored
+ * value reads a date through a link. */
+export function declaresCalendarCount(revision: unknown): boolean {
+  if (!isRecord(revision) || !Array.isArray(revision.derivedDecimals))
+    return false;
+  const dates = new Set<unknown>();
+  for (const field of Array.isArray(revision.fields)
+    ? (revision.fields as unknown[])
+    : [])
+    if (
+      isRecord(field) &&
+      isRecord(field.fieldType) &&
+      field.fieldType.kind === 'dateFieldType'
+    )
+      dates.add(field.fieldId);
+  for (const field of Array.isArray(revision.dateTimeFields)
+    ? (revision.dateTimeFields as unknown[])
+    : [])
+    if (isRecord(field)) dates.add(field.fieldId);
+  const counts = (term: unknown, depth = 0): boolean =>
+    isRecord(term) &&
+    depth <= 24 &&
+    (term.kind === 'calendarCount' ||
+      (term.kind === 'path' && dates.has(term.fieldId)) ||
+      pinnedSubterms(term).some((sub) => counts(sub, depth + 1)));
+  return (revision.derivedDecimals as unknown[]).some(
+    (declaration) => isRecord(declaration) && counts(declaration.expression),
   );
 }
 
@@ -215,9 +251,40 @@ export function parseDayCount<T>(
     : null;
 }
 
+/** FACTS-OF-DATES-1: the pinned shape of months, weeks or days; `null` when
+ * malformed. Its two ends nest no level: they are dates, not a calculation. */
+export function parseCalendarCount<T>(
+  value: Record<string, unknown>,
+  depth: number,
+  parse: Parse<T>,
+): {
+  readonly kind: 'calendarCount';
+  readonly count: CalendarCountPart;
+  readonly from: T;
+  readonly to: T;
+} | null {
+  if (
+    !exactly(value, ['kind', 'count', 'from', 'to']) ||
+    !(CALENDAR_COUNTS as readonly unknown[]).includes(value.count)
+  )
+    return null;
+  const from = parse(value.from, depth);
+  const to = parse(value.to, depth);
+  return from && to
+    ? Object.freeze({
+        kind: 'calendarCount',
+        count: value.count as CalendarCountPart,
+        from,
+        to,
+      })
+    : null;
+}
+
 /** The operand terms a calculation term or a condition holds. */
 export function calculationChildren<T>(
-  term: CalculationTerm<T> | { readonly kind: 'dayCount'; from: T; to: T },
+  term:
+    | CalculationTerm<T>
+    | { readonly kind: 'dayCount' | 'calendarCount'; from: T; to: T },
 ): readonly T[] {
   switch (term.kind) {
     case 'least':
@@ -226,6 +293,7 @@ export function calculationChildren<T>(
     case 'round':
       return [term.operand];
     case 'dayCount':
+    case 'calendarCount':
       return [term.from, term.to];
     case 'conditional':
       return [...conditionOperands(term.when), term.then, term.else];

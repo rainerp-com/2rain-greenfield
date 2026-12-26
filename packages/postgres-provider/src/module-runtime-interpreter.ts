@@ -184,6 +184,11 @@ import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
+import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
+import {
+  countBetweenMoments,
+  type CalendarCount,
+} from '../../canonical-model/src/civil-calendar.js';
 import {
   actionInWords,
   guardMoveDefaultMessage,
@@ -1804,6 +1809,8 @@ export class PostgresModuleRuntimeInterpreter
             total.source === 'timeEntries' ||
             // MADE-PLAN-1: the links and the amounts are two reads as well.
             total.source === 'made' ||
+            // FACTS-OF-DATES-1: so is the time of a booking.
+            total.source === 'booking' ||
             total.aggregandTotal?.source === 'timeEntries'
               ? [total.fieldId]
               : [],
@@ -22992,12 +22999,16 @@ async function loadScopedRawRecord(
   const madeValues = rollups.some((plan) => plan.made)
     ? await resolveMadeTotals(client, rollups, row)
     : undefined;
+  const bookedValues = rollups.some((plan) => plan.booked)
+    ? await resolveBookedTimes(client, rollups, row)
+    : undefined;
   const record = withRollupValues(
     rawRecord(entity, row),
     rollups,
     row,
     timeValues,
     madeValues,
+    bookedValues,
   );
   // The stated targets are read in the same statement as the record itself.
   return relationTargets.length
@@ -23173,6 +23184,13 @@ interface RollupReadPlan {
   };
   /** MADE-PLAN-1: `lines` is what is added; read after the record. */
   readonly made?: MadeTotalPlan;
+  /** FACTS-OF-DATES-1: the time of the record's own booking in one role. */
+  readonly booked?: {
+    readonly slotId: string;
+    readonly count: BookedTimeCount;
+    readonly permissionId: string;
+    readonly entityId: string;
+  };
   /** TIME-TOTALS-1: a roll-up of clocked time reads at most this many. */
   readonly maximumLines?: number;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
@@ -23201,7 +23219,8 @@ interface AggregateSpec {
   readonly fieldId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
-  readonly source: 'lines' | 'link' | 'timeEntries' | 'made';
+  readonly source: 'lines' | 'link' | 'timeEntries' | 'made' | 'booking';
+  readonly booked?: BookedTimeCount;
   readonly made?: CompiledMadeSource;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   /** TIME-TOTALS-1: the Time list permission a time source is read under. */
@@ -23269,6 +23288,36 @@ function resolveAggregatePlan(
       parentColumn: entity.recordIdentity.column,
       aggregandColumn: null,
       made: plan,
+      operator: spec.operator,
+      precision: spec.precision,
+      scale: spec.scale,
+    });
+  }
+  // FACTS-OF-DATES-1: only a get reads the time of a booking, too.
+  if (spec.source === 'booking') {
+    if (
+      releaseId === undefined ||
+      spec.timePermissionId === undefined ||
+      spec.booked === undefined ||
+      spec.lineEntityId !== entity.entityId ||
+      spec.operator !== 'sum' ||
+      spec.aggregandFieldId !== undefined ||
+      spec.aggregandTotal ||
+      spec.filter ||
+      spec.window
+    )
+      throw malformed();
+    return Object.freeze({
+      fieldId: spec.fieldId,
+      lines: entity,
+      parentColumn: entity.recordIdentity.column,
+      aggregandColumn: null,
+      booked: Object.freeze({
+        slotId: spec.relationId,
+        count: spec.booked,
+        permissionId: spec.timePermissionId,
+        entityId: entity.entityId,
+      }),
       operator: spec.operator,
       precision: spec.precision,
       scale: spec.scale,
@@ -23435,9 +23484,11 @@ function rollupSpec(rollup: CompiledRollup): AggregateSpec {
     source:
       rollup.source === 'link' ||
       rollup.source === 'timeEntries' ||
-      rollup.source === 'made'
+      rollup.source === 'made' ||
+      rollup.source === 'booking'
         ? rollup.source
         : 'lines',
+    ...(rollup.booked !== undefined ? { booked: rollup.booked } : {}),
     ...(rollup.made !== undefined ? { made: rollup.made } : {}),
     operator: rollup.operator ?? 'sum',
     ...(rollup.timePermissionId !== undefined
@@ -23685,7 +23736,7 @@ function rollupSubquery(
     );
   // TIME-TOTALS-1: the record's own clocked time: the statement states the
   // record and its company; the hours are read after it, in that company.
-  if (plan.time)
+  if (plan.time || plan.booked)
     return `json_build_object('records', json_build_array(${qualified(recordAlias, record.recordIdentity.column)}), 'companies', json_build_array(${companySql(recordAlias, record)}))`;
   const timeInner = plan.aggregandTotal?.time ? plan.aggregandTotal : undefined;
   // ROLLUPS-S1: a total of totals reads each child's own total, computed
@@ -23826,6 +23877,7 @@ function withRollupValues(
   row: QueryResultRow,
   timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
   madeValues?: ReadonlyMap<string, MadeTotal>,
+  bookedValues?: ReadonlyMap<string, BookedTime>,
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
@@ -23849,6 +23901,23 @@ function withRollupValues(
         else if (fitsRollup(plan, made.value))
           return [plan.fieldId, made.value];
         else unread[plan.fieldId] = 'tooLarge';
+        return [plan.fieldId, null];
+      }
+      if (plan.booked) {
+        const booked = bookedValues?.get(plan.fieldId);
+        if (booked === undefined)
+          throw failure(
+            'MODULE_QUERY_CONTRACT_INVALID',
+            'the time of a booking was not read',
+            plan.fieldId,
+          );
+        if (booked === 'withheld') withheld.push(plan.fieldId);
+        else if (typeof booked === 'string') unread[plan.fieldId] = booked;
+        else
+          return [
+            plan.fieldId,
+            checkedRollupText(plan, String(booked[plan.booked.count])),
+          ];
         return [plan.fieldId, null];
       }
       // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
@@ -24064,6 +24133,86 @@ async function resolveTimeTotals(
     if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
   }
   return values;
+}
+
+/** Months, weeks and days; hidden from this person; or why there are none. */
+type BookedTime =
+  CalendarCount | 'withheld' | 'notOut' | 'stillOut' | 'timeWithGap';
+
+/**
+ * FACTS-OF-DATES-1: the time of the record's own booking, one read for each
+ * role however many totals count it, as the runtime login, in the read's own
+ * transaction. The count is the price block's (`countBetweenMoments`).
+ */
+async function resolveBookedTimes(
+  memoised: PoolClient,
+  rollups: readonly RollupReadPlan[],
+  row: QueryResultRow,
+): Promise<ReadonlyMap<string, BookedTime>> {
+  const values = new Map<string, BookedTime>();
+  const client = unmemoised(memoised);
+  const bySlot = new Map<string, BookedTime>();
+  await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  let failed = false;
+  try {
+    for (const [index, plan] of rollups.entries()) {
+      const stated: unknown = row[`rollup_total_${String(index)}`];
+      if (!plan.booked || stated === null || stated === undefined) continue;
+      const { slotId, permissionId, entityId } = plan.booked;
+      let time = bySlot.get(slotId);
+      if (!time) {
+        const { records, companies } = timeTotalInput(plan, stated);
+        const { rows } = await client.query<{
+          out_at: Date | null;
+          back_at: Date | null;
+          whole: boolean;
+          zone: string | null;
+        }>(
+          'SELECT out_at, back_at, whole, zone FROM platform.booking_moments_for_records($1::text, $2::text, $3::text, $4::uuid[], $5::uuid[])',
+          [permissionId, entityId, slotId, records, companies],
+        );
+        time = bookedTimeOf(rows);
+        bySlot.set(slotId, time);
+      }
+      values.set(plan.fieldId, time);
+    }
+  } catch (error) {
+    // As in `resolveTimeTotals`: the first error is the one that is told.
+    failed = true;
+    throw error;
+  } finally {
+    if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  }
+  return values;
+}
+
+function bookedTimeOf(
+  rows: readonly {
+    readonly out_at: Date | null;
+    readonly back_at: Date | null;
+    readonly whole: boolean;
+    readonly zone: string | null;
+  }[],
+): BookedTime {
+  const [moments] = rows;
+  if (rows.length !== 1 || !moments) return 'withheld';
+  if (!moments.out_at) return 'notOut';
+  if (!moments.back_at) return 'stillOut';
+  if (!moments.whole) return 'timeWithGap';
+  const count =
+    moments.zone === null
+      ? null
+      : countBetweenMoments(
+          moments.out_at.valueOf(),
+          moments.back_at.valueOf(),
+          moments.zone,
+        );
+  if (!count)
+    throw failure(
+      'MODULE_QUERY_CONTRACT_INVALID',
+      'a booking has a time and a company calendar',
+    );
+  return count;
 }
 
 /** MADE-PLAN-1: the links by the runtime login, the amounts by the module role,

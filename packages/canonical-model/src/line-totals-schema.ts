@@ -98,6 +98,14 @@ export const DAY_COUNT_KINDS = ['weekdays', 'weekendDays'] as const;
 export type DayCountKind = (typeof DAY_COUNT_KINDS)[number];
 
 /**
+ * FACTS-OF-DATES-1: the time from one date to another as whole months by the
+ * calendar, then whole weeks of what is left, then the days left; one term
+ * gives one of the three (`civil-calendar.ts`, the price block's own count).
+ */
+export const CALENDAR_COUNTS = ['months', 'weeks', 'days'] as const;
+export type CalendarCountPart = (typeof CALENDAR_COUNTS)[number];
+
+/**
  * X12's number-only term: what a derived total reads (totals, stored
  * decimals and literals under add, subtract, multiply and divide).
  */
@@ -163,6 +171,12 @@ export type DerivedTerm =
   | {
       readonly kind: 'dayCount';
       readonly days: DayCountKind;
+      readonly from: DerivedTerm;
+      readonly to: DerivedTerm;
+    }
+  | {
+      readonly kind: 'calendarCount';
+      readonly count: CalendarCountPart;
       readonly from: DerivedTerm;
       readonly to: DerivedTerm;
     }
@@ -285,6 +299,12 @@ export interface RollupDeclaration {
     | { readonly kind: 'timeEntries' }
     /** MADE-PLAN-1: the records of this type that this record's button made. */
     | { readonly kind: 'made'; readonly entityId: string }
+    /** FACTS-OF-DATES-1: the time of the record's own booking in one role. */
+    | {
+        readonly kind: 'booking';
+        readonly slotId: string;
+        readonly count: CalendarCountPart;
+      }
     | undefined;
   /** TIME-TOTALS-1: the hours' decimal places (0-4); a time source only. */
   readonly scale?: number | undefined;
@@ -678,6 +698,12 @@ export function lineTotalsSchemas(
         from: term,
         to: term,
       }),
+      z.strictObject({
+        kind: z.literal('calendarCount'),
+        count: z.enum(CALENDAR_COUNTS),
+        from: term,
+        to: term,
+      }),
       z.discriminatedUnion('kind', [
         z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
         z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
@@ -733,6 +759,11 @@ export function lineTotalsSchemas(
       .union([
         z.strictObject({ kind: z.literal('timeEntries') }),
         z.strictObject({ kind: z.literal('made'), entityId: canonicalId }),
+        z.strictObject({
+          kind: z.literal('booking'),
+          slotId: canonicalId,
+          count: z.enum(CALENDAR_COUNTS),
+        }),
       ])
       .optional(),
     scale: z.int().min(0).max(MAXIMUM_TIME_TOTAL_SCALE).optional(),

@@ -22,6 +22,7 @@ import {
 import {
   civilDateText,
   DURATION_INTEGER_DIGITS,
+  calendarCountBetween,
   durationBetween,
   readTemporal,
   sameTemporal,
@@ -50,6 +51,7 @@ import {
   DAY_COUNT_TYPE,
   evaluateCondition,
   parseCalculationTerm,
+  parseCalendarCount,
   parseDayCount,
   roundedType,
   roundExact,
@@ -79,6 +81,14 @@ import {
   type CompiledAggregateWindow,
 } from './filtered-aggregates.js';
 import { formulaFieldType } from './formula-validation-bindings.js';
+import {
+  BOOKED_TIME_COUNTS,
+  BOOKED_TIME_DIGITS,
+  BOOKED_TIME_SENTENCES,
+  BOOKED_TIME_SOURCE,
+  bookedTimeRoles,
+  type BookedTimeCount,
+} from './booked-time.js';
 import {
   DEFAULT_TIME_TOTAL_SCALE,
   TIME_TOTAL_SENTENCES,
@@ -166,6 +176,7 @@ export {
   TIME_TOTAL_QUERY_READER,
 } from './time-totals.js';
 export { MADE_TOTAL_QUERY_READER } from './made-totals.js';
+export { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
@@ -308,7 +319,13 @@ export interface CompiledRollup {
    * `relationId` is then its time block, `lineEntityId` the record type,
    * `lineQueryId` its Time list read, and a count counts entries.
    */
-  readonly source?: 'link' | 'timeEntries' | 'made';
+  readonly source?: 'link' | 'timeEntries' | 'made' | 'booking';
+  /**
+   * FACTS-OF-DATES-1: months, weeks or days of the record's own booking;
+   * `relationId` is then its booking role, `lineQueryId` its bookings read
+   * and `timePermissionId` that read's permission.
+   */
+  readonly booked?: BookedTimeCount;
   /** MADE-PLAN-1: what this record's own button made, and how it counts. */
   readonly made?: CompiledMadeSource;
   /**
@@ -376,6 +393,8 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   );
   if (calculation !== undefined) return calculation;
   if (value.kind === 'dayCount') return parseDayCount(value, depth, parseTerm);
+  if (value.kind === 'calendarCount')
+    return parseCalendarCount(value, depth, parseTerm);
   // G16-LINKED-READS-S2: one hop to the line's own header.
   if (value.kind === 'path')
     return exactKeys(value, ['kind', 'relationIds', 'fieldId']) &&
@@ -968,6 +987,7 @@ export function parseCompiledRollups(
   const optional = new Set([
     'aggregandFieldId',
     'aggregandTotal',
+    'booked',
     'filter',
     'made',
     'maximumLines',
@@ -1003,6 +1023,41 @@ export function parseCompiledRollups(
         !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
     )
       return null;
+    // FACTS-OF-DATES-1: the time of the record's own booking.
+    if (entry.source === BOOKED_TIME_SOURCE || entry.booked !== undefined) {
+      if (
+        entry.source !== BOOKED_TIME_SOURCE ||
+        !(BOOKED_TIME_COUNTS as readonly unknown[]).includes(entry.booked) ||
+        !isId(entry.timePermissionId) ||
+        entry.precision !== BOOKED_TIME_DIGITS ||
+        entry.scale !== 0 ||
+        operator !== undefined ||
+        [
+          'aggregandFieldId',
+          'aggregandTotal',
+          'filter',
+          'made',
+          'maximumLines',
+          'window',
+        ].some((key) => Object.hasOwn(entry, key))
+      )
+        return null;
+      seen.add(entry.fieldId);
+      out.push(
+        Object.freeze({
+          fieldId: entry.fieldId,
+          lineEntityId: entry.lineEntityId,
+          relationId: entry.relationId,
+          precision: BOOKED_TIME_DIGITS,
+          scale: 0,
+          lineQueryId: entry.lineQueryId,
+          source: BOOKED_TIME_SOURCE,
+          booked: entry.booked as BookedTimeCount,
+          timePermissionId: entry.timePermissionId,
+        }),
+      );
+      continue;
+    }
     // TIME-TOTALS-1: the time clocked on the record itself: hours (a sum,
     // spelled by omission) or entries (count), under a pinned permission,
     // reading no field, condition, window or inner total.
@@ -1161,6 +1216,9 @@ export function isMadeRollup(
 ): total is CompiledRollup & { readonly made: CompiledMadeSource } {
   return total.source === MADE_TOTAL_SOURCE && total.made !== undefined;
 }
+
+export const isBookedTimeRollup = (total: CompiledRollup): boolean =>
+  total.source === BOOKED_TIME_SOURCE;
 
 export function isTimeEntryRollup(total: CompiledRollup): boolean {
   return total.source === TIME_TOTAL_SOURCE;
@@ -1475,6 +1533,10 @@ export function evaluateDerivedField(
   };
   const temporal = (term: DerivedTerm): TemporalRead => {
     if (term.kind === 'field') return readTemporal(values[term.fieldId]);
+    if (term.kind === 'path')
+      return readTemporal(
+        values[pathOperandKey(term.relationIds[0], term.fieldId)],
+      );
     if (term.kind !== 'shift')
       throw new TypeError('a date operand is not a date or date-time');
     const from = temporal(term.from);
@@ -1555,6 +1617,16 @@ export function evaluateDerivedField(
           coefficient: BigInt(countDays(from.day, to.day, term.days)),
           scale: 0,
         };
+      }
+      case 'calendarCount': {
+        const outcome = calendarCountBetween(
+          temporal(term.from),
+          temporal(term.to),
+        );
+        if (outcome.kind === 'zoneMismatch') zoneMismatch = true;
+        return outcome.kind === 'value'
+          ? { coefficient: BigInt(outcome.count[term.count]), scale: 0 }
+          : null;
       }
       case 'duration': {
         const outcome = durationBetween(
@@ -1790,6 +1862,7 @@ export function termHasDateMaths(term: DerivedTerm): boolean {
     case 'duration':
     case 'shift':
     case 'dayCount':
+    case 'calendarCount':
       return true;
     default:
       return termChildren(term).some(termHasDateMaths);
@@ -1895,6 +1968,8 @@ export interface BoundLineTotals {
   readonly timeAggregates?: boolean;
   /** MADE-PLAN-1: some total reads what a button made (reader rung). */
   readonly madeAggregates?: boolean;
+  /** FACTS-OF-DATES-1: some total reads a booking's time (reader rung). */
+  readonly bookedTimes?: boolean;
   /** LINE-HOST-1: some total adds the clocked time of a record's lines. */
   readonly lineTimeAggregates?: boolean;
   readonly declared: boolean;
@@ -2314,6 +2389,7 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
     case 'round':
     case 'conditional':
     case 'dayCount':
+    case 'calendarCount':
       return calculationChildren(term);
     default:
       return [];
@@ -2377,6 +2453,9 @@ function termDepth(term: DerivedTerm): number {
       )
     );
   const children = termChildren(term);
+  // Its ends nest no level (`parseCalendarCount`).
+  if (term.kind === 'calendarCount')
+    return Math.max(...children.map(termDepth));
   return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
 }
 
@@ -3282,12 +3361,13 @@ export function bindLineTotals(
       source.classification !== 'internal'
     )
       return `${name} is restricted, so a stored value cannot read it.`;
-    const type = !temporalTypeOf(source) && decimalTypeOf(v6, source);
-    if (!type)
-      return `A stored value reads a number or quantity from a linked record; ${name} is not one.`;
+    const dated = temporalTypeOf(source) !== null;
+    const type = dated ? null : decimalTypeOf(v6, source);
+    if (!dated && !type)
+      return `A stored value reads a number, a quantity or a date from a linked record; ${name} is not one.`;
     // EXT-FIELDS-1: money that is in one currency on every record keeps its
     // currency through the link; money whose record names its own does not.
-    if (storedBindingField(type.binding))
+    if (type && storedBindingField(type.binding))
       return `A stored value reads money from a linked record only when it is always in one currency; ${name} keeps its currency in another field.`;
     written ??= directlyWrittenEntityIds(v6);
     if (written.has(entityId))
@@ -3358,12 +3438,11 @@ export function bindLineTotals(
       source.classification !== 'internal'
     )
       return `${name} is restricted, so a stored value cannot read it.`;
-    if (temporalTypeOf(source))
-      return `A stored value reads a number or quantity from its header; ${name} is a date.`;
-    const type = decimalTypeOf(v6, source);
-    if (!type)
-      return `A stored value reads a number or quantity from its header; ${name} is not one.`;
-    if (type.currency !== null)
+    const dated = temporalTypeOf(source) !== null;
+    const type = dated ? null : decimalTypeOf(v6, source);
+    if (!dated && !type)
+      return `A stored value reads a number, a quantity or a date from its header; ${name} is not one.`;
+    if (type && type.currency !== null)
       return `A stored value cannot read money from its header yet; ${name} is money. Show it as a column instead.`;
     // Amendment 3: every header writer must re-derive and every line
     // inserter read the header; a server writer does neither.
@@ -3906,6 +3985,15 @@ export function bindLineTotals(
             'A duration or a moved date reads a date or date-time field of the same record.';
         return type ?? null;
       }
+      // FACTS-OF-DATES-1: a date of the header or of a linked record, admitted
+      // by `headerReadRefusal` above.
+      if (term.kind === 'path') {
+        const source = fields.get(term.fieldId);
+        const type = source && temporalTypeOf(source);
+        if (!type)
+          refusal = `${source ? String(source.label) : term.fieldId} is not a date or a date with a time.`;
+        return type ?? null;
+      }
       if (term.kind !== 'shift') {
         refusal =
           'A duration or a moved date reads a date or date-time, not a number.';
@@ -3978,11 +4066,14 @@ export function bindLineTotals(
       // G16-LINKED-READS-S2: admitted by `headerReadRefusal` above.
       if (term.kind === 'path') {
         const source = fields.get(term.fieldId);
-        const type = source && decimalTypeOf(v6, source);
+        const type =
+          source && !temporalTypeOf(source) && decimalTypeOf(v6, source);
         if (!type)
           refusal =
-            'A stored value reads a number or quantity from its header.';
-        return type ?? null;
+            source && temporalTypeOf(source)
+              ? 'A date or date-time is not a number: measure it with a duration.'
+              : 'A stored value reads a number or quantity from its header.';
+        return type || null;
       }
       if (term.kind === 'field') {
         const total = provisionalTotals.get(term.fieldId);
@@ -3998,6 +4089,28 @@ export function bindLineTotals(
           refusal =
             'An operand is a decimal, money or quantity field of the same record with a declared currency.';
         return type ?? null;
+      }
+      if (term.kind === 'calendarCount') {
+        const from = temporalOf(term.from);
+        const to = temporalOf(term.to);
+        if (!from || !to) return null;
+        if (from.kind !== to.kind) {
+          refusal =
+            'Months, weeks and days are counted between two dates, or between two dates with a time; the two kinds are never mixed.';
+          return null;
+        }
+        if (
+          [from, to].some(
+            (end) =>
+              end.kind === 'dateTime' &&
+              end.zoneSource !== 'companyBusinessCalendar',
+          )
+        ) {
+          refusal =
+            'Months, weeks and days are counted on the company’s own clock, so both dates with a time use the company’s calendar.';
+          return null;
+        }
+        return DAY_COUNT_TYPE;
       }
       // UNIVERSAL-CALCULATIONS-1: a day count reads two dates.
       if (term.kind === 'dayCount') {
@@ -4369,6 +4482,7 @@ export function bindLineTotals(
   let nestedAggregates = false;
   let timeAggregates = false;
   let madeAggregates = false;
+  let bookedTimes = false;
   let lineTimeAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
@@ -4434,6 +4548,69 @@ export function bindLineTotals(
       rollups.set(declaration.entityId, [
         ...(rollups.get(declaration.entityId) ?? []),
         bound.total,
+      ]);
+      continue;
+    }
+    // FACTS-OF-DATES-1: the time of the record's own booking in one role.
+    if (declaration.source?.kind === BOOKED_TIME_SOURCE) {
+      const { slotId, count } = declaration.source;
+      if (
+        declaration.relationId !== undefined ||
+        declaration.aggregandFieldId !== undefined ||
+        declaration.filter !== undefined ||
+        declaration.window !== undefined ||
+        declaration.scale !== undefined ||
+        declaration.operator !== 'sum'
+      )
+        return refuse(path, id, BOOKED_TIME_SENTENCES.shape);
+      const read = bookedTimeRoles(v6, declaration.entityId).find(
+        (one) => one.slotId === slotId,
+      );
+      if (!read)
+        return refuse(
+          path,
+          id,
+          BOOKED_TIME_SENTENCES.none(
+            String(
+              entities.get(declaration.entityId)?.label ?? declaration.entityId,
+            ),
+          ),
+        );
+      if (
+        !v6.queries.some(
+          (query) =>
+            query.sourceEntity.targetId === declaration.entityId &&
+            readsRollups(query),
+        )
+      )
+        return refuse(
+          path,
+          id,
+          'A total is read by an active direct get of its record type.',
+        );
+      const whole: Typed = {
+        precision: BOOKED_TIME_DIGITS,
+        scale: 0,
+        currency: null,
+        unit: null,
+        binding: null,
+      };
+      bookedTimes = true;
+      rollupTypes.set(id, { entityId: declaration.entityId, ...whole });
+      totalTypes.set(id, whole);
+      rollups.set(declaration.entityId, [
+        ...(rollups.get(declaration.entityId) ?? []),
+        Object.freeze({
+          fieldId: id,
+          lineEntityId: declaration.entityId,
+          relationId: slotId,
+          precision: whole.precision,
+          scale: 0,
+          lineQueryId: read.queryId,
+          source: BOOKED_TIME_SOURCE,
+          booked: count,
+          timePermissionId: read.permissionId,
+        }),
       ]);
       continue;
     }
@@ -4620,6 +4797,8 @@ export function bindLineTotals(
           id,
           'A total of totals reads an inner total without a date window.',
         );
+      if (inner.source === BOOKED_TIME_SOURCE)
+        return refuse(path, id, BOOKED_TIME_SENTENCES.nested);
       if (inner.source === MADE_TOTAL_SOURCE)
         return refuse(path, id, MADE_TOTAL_SENTENCES.nested);
       if (inner.aggregandTotal)
@@ -4990,7 +5169,8 @@ export function bindLineTotals(
         if (
           term.kind === 'duration' ||
           term.kind === 'shift' ||
-          term.kind === 'dayCount'
+          term.kind === 'dayCount' ||
+          term.kind === 'calendarCount'
         )
           return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
         // UNIVERSAL-CALCULATIONS-1: the same calculation terms as a value.
@@ -5324,6 +5504,7 @@ export function bindLineTotals(
       ...(nestedAggregates ? { nestedAggregates } : {}),
       ...(timeAggregates ? { timeAggregates } : {}),
       ...(madeAggregates ? { madeAggregates } : {}),
+      ...(bookedTimes ? { bookedTimes } : {}),
       ...(lineTimeAggregates ? { lineTimeAggregates } : {}),
       declared: true,
       totalTypes,
@@ -5352,6 +5533,7 @@ export function lineTotalsReaderFloors(
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
   readonly madeAggregates: boolean;
+  readonly bookedTimes: boolean;
   readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
@@ -5374,6 +5556,7 @@ export function lineTotalsReaderFloors(
     nestedAggregates: binding.nestedAggregates === true,
     timeAggregates: binding.timeAggregates === true,
     madeAggregates: binding.madeAggregates === true,
+    bookedTimes: binding.bookedTimes === true,
     lineTimeAggregates: binding.lineTimeAggregates === true,
     aggregateGates,
     operation:

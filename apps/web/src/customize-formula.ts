@@ -32,12 +32,14 @@ export function formulaFields(target: LiteralValidationTarget): {
         ? [{ fieldId, label, date: valueType.kind === 'date' }]
         : [],
     ),
-    ...(target.headerFields ?? []).map(({ fieldId, label, relationId }) => ({
-      fieldId,
-      label,
-      relationId,
-      date: false,
-    })),
+    ...(target.headerFields ?? []).map(
+      ({ fieldId, label, relationId, date }) => ({
+        fieldId,
+        label,
+        relationId,
+        date: date === true,
+      }),
+    ),
     // UNIVERSAL-CALCULATIONS-2 (b): the record's totals by name, and the
     // numbers of its collections, totalled with sum/count/lowest/highest.
     ...(target.totals ?? []).map(({ fieldId, label }) => ({
@@ -57,12 +59,12 @@ export function formulaFields(target: LiteralValidationTarget): {
     ),
     // UNIVERSAL-CALCULATIONS-2 (a): [Link].[Field] of a linked record.
     ...(target.linkFields ?? []).map(
-      ({ fieldId, label, relationId, link }) => ({
+      ({ fieldId, label, relationId, link, date }) => ({
         fieldId,
         label,
         relationId,
         link,
-        date: false,
+        date: date === true,
       }),
     ),
   ];

@@ -525,7 +525,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               linkFields,
               totals,
             }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel }) => `${relationId} → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -989,6 +989,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               })),
             }),
           ),
+        ]
+      : []),
+    ...(targets.bookedTimes?.length
+      ? [
+          'Booking roles whose real time can be counted (addDerivedValue total source { kind: "booking", slotId, count }):',
+          ...targets.bookedTimes.map((offer) => JSON.stringify(offer)),
         ]
       : []),
     // LINE-HOST-1: the hours people clock on the lines of a record.

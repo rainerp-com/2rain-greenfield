@@ -8,6 +8,7 @@ import {
   type ValidationScalar,
 } from './formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import { BOOKED_TIME_SENTENCES } from './booked-time.js';
 import { MADE_TOTAL_SENTENCES } from './made-totals.js';
 import { timeTotalInRuleSentence } from './time-totals.js';
 import {
@@ -495,6 +496,8 @@ export function bindValidationAggregate(
   // lock, so a rule could pass on hours about to change.
   if (declaration.source?.kind === 'timeEntries')
     return timeTotalInRuleSentence(declaration.label);
+  if (declaration.source?.kind === 'booking')
+    return BOOKED_TIME_SENTENCES.inRule(declaration.label);
   if (declaration.source?.kind === 'made')
     return MADE_TOTAL_SENTENCES.inRule(declaration.label);
   const relationId = declaration.relationId;

@@ -40,6 +40,7 @@ import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.j
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
+import { bookedTimeOffers, type BookedTimeOffer } from './booked-time-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
 import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
@@ -489,6 +490,8 @@ export interface CustomizationTargets {
   readonly costPlanOffers?: readonly CostPlanOffer[];
   /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
   readonly madeTotals?: readonly MadeTotalOffer[];
+  /** FACTS-OF-DATES-1: booking roles whose real time a total can count. */
+  readonly bookedTimes?: readonly BookedTimeOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
@@ -1466,6 +1469,15 @@ export function customizationTargets(definition: {
                 : [];
             }),
           ];
+          // FACTS-OF-DATES-1: or a date of them, for a time between two dates.
+          const datedField = (field: Json): true | undefined =>
+            (field.fieldType as Json | undefined)?.kind === 'dateFieldType' ||
+            (
+              (definition as { dateTimeFields?: readonly Json[] })
+                .dateTimeFields ?? []
+            ).some(({ fieldId }) => fieldId === field.fieldId)
+              ? true
+              : undefined;
           // G16-LINKED-READS-S2: a stored value reads a number of the
           // record's own header (its parent link) and no other link.
           const computedTotals = new Set(
@@ -1503,12 +1515,14 @@ export function customizationTargets(definition: {
                   >[0],
                   field as unknown as Parameters<typeof decimalOperandType>[1],
                 );
-                return type && type.currency === null
+                const date = datedField(field);
+                return (type && type.currency === null) || date
                   ? [
                       {
                         relationId: String(relation.relationId),
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        ...(date ? { date } : {}),
                       },
                     ]
                   : [];
@@ -1546,13 +1560,15 @@ export function customizationTargets(definition: {
                   >[0],
                   field as unknown as Parameters<typeof decimalOperandType>[1],
                 );
-                return type && type.currency === null
+                const date = datedField(field);
+                return (type && type.currency === null) || date
                   ? [
                       {
                         relationId: String(relation.relationId),
                         link,
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        ...(date ? { date } : {}),
                       },
                     ]
                   : [];
@@ -2376,6 +2392,7 @@ function formOffers(definition: unknown): {
   taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
   madeTotals?: readonly MadeTotalOffer[];
+  bookedTimes?: readonly BookedTimeOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   pressUndos?: readonly PressUndoTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -2468,6 +2485,11 @@ function formOffers(definition: unknown): {
     () => wordedButtons(definition),
     [],
   );
+  const bookedTimes = safe(
+    'the time of a booking',
+    () => bookedTimeOffers(definition),
+    [],
+  );
   const madeTotals = safe(
     'totals of what a button made',
     () => madeTotalOffers(definition),
@@ -2544,6 +2566,7 @@ function formOffers(definition: unknown): {
     ...(readied.length ? { readyButtons: readied } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(madeTotals.length ? { madeTotals } : {}),
+    ...(bookedTimes.length ? { bookedTimes } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
     ...(taxRules.length ? { taxRules } : {}),

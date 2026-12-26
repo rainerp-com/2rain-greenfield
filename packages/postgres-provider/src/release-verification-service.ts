@@ -5093,7 +5093,7 @@ function durationEnds(
   const ends = new Set<string>();
   const visit = (term: CompiledDerivedField['expression']): void => {
     if (
-      term.kind === 'duration' &&
+      (term.kind === 'duration' || term.kind === 'calendarCount') &&
       term.to.kind === 'field' &&
       !derivedIds.has(term.to.fieldId) &&
       !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
@@ -5107,7 +5107,8 @@ function durationEnds(
       term.kind === 'greatest' ||
       term.kind === 'round' ||
       term.kind === 'conditional' ||
-      term.kind === 'dayCount'
+      term.kind === 'dayCount' ||
+      term.kind === 'calendarCount'
     )
       calculationChildren(term).forEach(visit);
   };
@@ -5158,7 +5159,8 @@ function derivedOperandValues(
     // UNIVERSAL-CALCULATIONS-1: a day count is whole days like a duration;
     // the other calculation terms are bounded by their largest operand
     // (a rounding adds at most one unit).
-    if (term.kind === 'dayCount') return 10_000;
+    if (term.kind === 'dayCount' || term.kind === 'calendarCount')
+      return 10_000;
     if (term.kind === 'round') return bound(term.operand) + 1;
     if (term.kind === 'conditional')
       return Math.max(bound(term.then), bound(term.else));
@@ -5203,7 +5205,7 @@ function derivedOperandValues(
       temporalOperandsOf(term.to, into);
     } else if (term.kind === 'shift') {
       temporalOperandsOf(term, into);
-    } else if (term.kind === 'dayCount') {
+    } else if (term.kind === 'dayCount' || term.kind === 'calendarCount') {
       temporalOperandsOf(term.from, into);
       temporalOperandsOf(term.to, into);
     } else if (term.kind === 'round') {

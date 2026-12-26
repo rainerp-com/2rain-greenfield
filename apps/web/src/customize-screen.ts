@@ -12,6 +12,7 @@ import {
 } from './customize-tax-rules-form.js';
 import { StockLeaves } from '../../../packages/canonical-model/src/move-condition.js';
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
+import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
@@ -418,6 +419,7 @@ interface CustomizationTargets {
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly madeTotals?: ServiceTargets['madeTotals'];
+  readonly bookedTimes?: ServiceTargets['bookedTimes'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -2456,6 +2458,44 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // FACTS-OF-DATES-1: the time a booking was really out, on the record.
+        if (submission.kind === 'addBookedTime') {
+          const [entityId = '', slotId = ''] = String(
+            submission.of ?? '',
+          ).split('|');
+          const text = (name: string) => String(submission[name] ?? '').trim();
+          const change = draftBookedTime(
+            (await loadTargets()).bookedTimes ?? [],
+            {
+              entityId,
+              slotId,
+              labels: {
+                months: text('months'),
+                weeks: text('weeks'),
+                days: text('days'),
+              },
+              ...(text('allowance')
+                ? {
+                    allowance: {
+                      label: text('allowance'),
+                      months: text('perMonth') || '0',
+                      weeks: text('perWeek') || '0',
+                      days: text('perDay') || '0',
+                    },
+                  }
+                : {}),
+              ...shownOn(submission),
+            },
+          );
+          if (!change)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>Choose a booking, give each figure a name of its own, and write what a month, a week and a day allow as numbers.</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+          );
+        }
         // MADE-PLAN-1: what the record's own buttons made, on the record.
         if (submission.kind === 'addMadeTotal') {
           const [entityId = '', madeEntityId = '', measure = ''] = String(
@@ -3045,6 +3085,7 @@ function overviewGroups(
         lineHoursForm(targets) +
         timeTotalForm(targets) +
         madeTotalForm(targets) +
+        bookedTimeForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         listedChangeKindForms(targets) +
@@ -7021,6 +7062,29 @@ function madeTotalForm(targets: CustomizationTargets): string {
       ? `<label>Also show what is left of <select name="leftOf"><option value="">Nothing</option>${[...new Set(left)].join('')}</select></label><label>Name of what is left <input name="leftLabel" maxlength="80" value="Left to bill"></label>`
       : ''
   }<p class="hint">Invoices count once they are issued and no longer when they are voided; a draft counts nothing, and an issued credit note takes its part off. Other records count until they are archived or cancelled.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
+}
+
+/**
+ * FACTS-OF-DATES-1: "Time of a booking": months, weeks and days from hand-over
+ * to return, and what that time allows.
+ */
+function bookedTimeForm(targets: CustomizationTargets): string {
+  const offers = targets.bookedTimes ?? [];
+  if (!offers.length) return '';
+  const name = (label: string, field: string, value: string) =>
+    `<label>${label} <input name="${field}" maxlength="80" required value="${value}"></label>`;
+  const number = (label: string, field: string) =>
+    `<label>${label} <input name="${field}" inputmode="decimal" maxlength="14"></label>`;
+  return `<form method="post" data-customize-form="addBookedTime"><fieldset class="panel"><legend>Time of a booking</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookedTime"><label>Of what <select name="of">${offers
+    .flatMap(({ entityId, label, roles }) =>
+      roles.map(
+        (role) =>
+          `<option value="${escapeHtml(`${entityId}|${role.slotId}`)}">${escapeHtml(`${label}: ${role.label}`)}</option>`,
+      ),
+    )
+    .join(
+      '',
+    )}</select></label>${name('Name of the whole months', 'months', 'Months out')}${name('Name of the weeks left', 'weeks', 'Weeks out')}${name('Name of the days left', 'days', 'Days out')}<label>Name of what this time allows (leave empty for none) <input name="allowance" maxlength="80"></label>${number('Allowed for a month', 'perMonth')}${number('for a week', 'perWeek')}${number('for a day', 'perDay')}<p class="hint">Counted from hand-over to return on the company’s clock, as prices are: months by the calendar, then weeks, then days, and a started day is a day. From 3 June to 20 July is 1 month, 2 weeks and 3 days. It follows a corrected hand-over or return; what is already billed stays. Empty while it is still out. People who cannot see the bookings read Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this time</button></fieldset></form>`;
 }
 
 /**

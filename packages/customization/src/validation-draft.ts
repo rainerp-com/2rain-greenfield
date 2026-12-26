@@ -51,6 +51,8 @@ export interface LiteralValidationTarget {
     readonly relationId: string;
     readonly fieldId: string;
     readonly label: string;
+    /** FACTS-OF-DATES-1: a date, read by a time between two dates only. */
+    readonly date?: true;
   }[];
   /**
    * UNIVERSAL-CALCULATIONS-2 (a): the numbers of each record this record
@@ -61,6 +63,8 @@ export interface LiteralValidationTarget {
     readonly link: string;
     readonly fieldId: string;
     readonly label: string;
+    /** FACTS-OF-DATES-1: a date, read by a time between two dates only. */
+    readonly date?: true;
   }[];
   /**
    * UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records a collection of

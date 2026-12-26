@@ -107,6 +107,7 @@ import {
 } from './ordered-cost.js';
 import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
+import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import {
@@ -253,7 +254,10 @@ import {
 } from './header-reads.js';
 import { LINE_PRICING_OPERATION_READER } from './line-pricing.js';
 import { DOCGEN_PRICED_SURFACE_READER } from './priced-supply.js';
-import { CALCULATION_OPERATION_READER } from './derived-calculation.js';
+import {
+  CALCULATION_OPERATION_READER,
+  CALENDAR_COUNT_OPERATION_READER,
+} from './derived-calculation.js';
 import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
@@ -589,6 +593,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   HEADER_READ_OPERATION_READER,
   LINE_PRICING_OPERATION_READER,
   CALCULATION_OPERATION_READER,
+  CALENDAR_COUNT_OPERATION_READER,
   LINK_READ_OPERATION_READER,
   DOCUMENT_POSTING_OPERATION_READER,
   DOCUMENT_TAX_OPERATION_READER,
@@ -732,6 +737,7 @@ export const QUERY_READER_RUNGS = rungTable({
   ROLLUP_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
+  BOOKED_TIME_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   ROLE_READS_QUERY_READER,
 });

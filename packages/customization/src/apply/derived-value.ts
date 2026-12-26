@@ -8,6 +8,7 @@ import {
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { BOOKED_TIME_SENTENCES } from '../../../canonical-model/src/booked-time.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../../canonical-model/src/time-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
@@ -232,6 +233,34 @@ export function addDerivedValue(
         });
         return place(fieldId, value.label);
       }
+      // FACTS-OF-DATES-1: the time of the record's own booking. The compiler
+      // refuses a role that is not there, by name.
+      if (value.kind === 'total' && value.source?.kind === 'booking') {
+        if (
+          value.relationId !== undefined ||
+          value.aggregandFieldId !== undefined ||
+          value.where ||
+          value.stages ||
+          value.window ||
+          value.scale !== undefined ||
+          (value.operator ?? 'sum') !== 'sum'
+        )
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            BOOKED_TIME_SENTENCES.shape,
+          );
+        append('rollups', {
+          schemaVersion: 'v6',
+          fieldId,
+          entityId: patch.entity,
+          label: value.label,
+          source: { ...value.source },
+          operator: 'sum',
+          maximumLines: DEFAULT_MAXIMUM_LINES,
+          materialize: 'onRead',
+        });
+        return place(fieldId, value.label);
+      }
       if (value.kind === 'total' && value.source) {
         // TIME-TOTALS-1: the time clocked on this record. The compiler
         // refuses a type with no clock-in, by name.
@@ -370,6 +399,7 @@ function readsHeader(term: DerivedValueTerm): boolean {
     case 'round':
       return readsHeader(term.operand);
     case 'dayCount':
+    case 'calendarCount':
       return readsHeader(term.from) || readsHeader(term.to);
     case 'conditional':
       return (
@@ -658,6 +688,7 @@ export function placeDerivedTerm(
       case 'round':
         return { ...term, operand: resolve(term.operand, false, term.scale) };
       case 'dayCount':
+      case 'calendarCount':
         return { ...term, from: resolve(term.from), to: resolve(term.to) };
       case 'conditional':
         return {

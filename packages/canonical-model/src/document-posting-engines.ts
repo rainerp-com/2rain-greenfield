@@ -207,7 +207,9 @@ import {
 } from './derived-division.js';
 import {
   CALCULATION_OPERATION_READER,
+  CALENDAR_COUNT_OPERATION_READER,
   declaresCalculation,
+  declaresCalendarCount,
 } from './derived-calculation.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
@@ -564,6 +566,9 @@ export function postingOperationReaderFloors(
   // greatest, round, if/else or day-count term.
   if (declaresCalculation(revision))
     declared.push(CALCULATION_OPERATION_READER);
+  // FACTS-OF-DATES-1: a lower runtime cannot count months, weeks and days.
+  if (declaresCalendarCount(revision))
+    declared.push(CALENDAR_COUNT_OPERATION_READER);
   // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 135 refuses a formula
   // that reads a record its record links to.
   // Ruling 3: or a stored formula over a total of its record's lines.
