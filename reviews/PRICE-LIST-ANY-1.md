@@ -1,5 +1,30 @@
 Verdict: ACCEPT
-aedaf1cad4f0119403a0de652a1ca680ee761c92
+3b1462793dbc94148907fc8bb975327ef74c9557
+
+Third read, small: only the difference from aedaf1cad to 3b1462793. Read only: nothing was run.
+
+## Blocking
+
+None.
+
+1. **"Price exact" hidden with "Price".** When the field is made, it joins the hidden fields of every role that has "Price" there (`apply/declare-starting-value.ts`, `placesField`). From there it is an ordinary hidden field, so every door asks the one rule for it: page, list, search, reports, export, history and assistant leave it out; a paper, an email or a customer link that would name it is refused. "Looked up", "comes from" and an amount made of it are hidden with it. The approver reads the names of the roles. The control bites for its own reason.
+2. **The old "Price"** becomes optional in the same change, and the approver reads it.
+3. **The page and the minus sign.** -2 is priced as 2 and -12 as 12, with and without dates; quantity 0 and an empty quantity go as before. Tested on the page.
+4. **The control of two equal prices.** The test adds lines until one stands before the refused one, so it bites every time.
+5. **The record** says 0347, reader 254, both rounds and the limits. Still to fill in when the gates end: `@@CONTROLS@@`, `@@GATES@@` and the status.
+6. **f4bc2e4c2, a new business.** The UTC day is taken only by the check of a release (`verificationSentinel`), which writes samples and takes them back. A person's save, a changed customer and a refreshed total still take the company's own day. The test installs a first release with such a design.
+
+All 341 controls whose file this difference changes find their text exactly once.
+
+## Build in
+
+- **Hidden later, it is not hidden along.** `apply/declare-role-reads.ts` (`hiddenFields` is taken as ticked) and `placesField` (the hiding stands inside "the field is not there yet"). Two ways: (a) "Price exact" is live and the owner hides "Price" from the technicians afterwards, or from a new role; (b) the rule was taken off, "Price" was hidden, and the rule is set again, so the field is there already. In both the technicians go on reading 0.125 and the 125.00 made of it, and nothing tells the owner. The ruling speaks of the moment the field is made, so this does not block; the owner's meaning is the same. Cure: when a field is hidden, hide its `everyPlaceField` too if there is one, and do the hiding in `placesField` also for a field that is there. One unit test for each way.
+- **"Price exact looked up" stays on a page without "Price".** `applyStartingValue`, `evidence`: `offForms` clears forms and lists, not the table of lines on the record's page. Where the owner took "Price" out of that table, "Price exact" is gone too, but its "looked up" column shows the same amount. The new test does not see it: it searches for the exact name of the one field. Roles that may not see the price do not see this column either. Cure: `onlyBeside(authored, wanted, price)` for the two evidence fields of the exact price, and count them in the test.
+- **An amount made of the old "Price".** Where "quantity times Price" is live already and the owner then chooses the field with every place, 1,000 washers get 0.125 in "Price exact", "Price" stays empty, and so does the amount; the order's total lacks 125.00 until the formula is changed. The line is named on the bill, so nothing is lost in silence. Say it to the approver: "“Amount” is still made of “Price”; make it of “Price exact”."
+
+---
+
+# Second read: ACCEPT at aedaf1cad4f0119403a0de652a1ca680ee761c92
 
 Second read: the packet's own commits after 1965fd555, without what the merge of BATCH-276 (cf9771dba) brought, against the six points and the "Build in" of the first read (bb3ce97d2) and the rulings in bb30cbaf5c. Read only: nothing was run. That tests are green and controls red is taken from their text, not seen.
 
