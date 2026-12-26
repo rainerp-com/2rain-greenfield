@@ -617,6 +617,7 @@ export async function prepare(
   };
   return {
     pool,
+    databaseUrl,
     keys,
     scope,
     runtime,

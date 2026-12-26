@@ -8,10 +8,14 @@
  * | 90.00 and 110.00 for 5 and 5 | 10.00 | -10.00 |  0.00 |
  * | undone                       |  0.00 |   0.00 |  0.00 |
  * | 95.00 and 80.00              |  5.00 |  20.00 | 25.00 |
+ *
+ * And after the owner rolled "Result by: Shop" back, for goods that came in for
+ * North at 100.00 before: 90.00 credited is 10.00 for North, undone 0.00.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
@@ -27,6 +31,13 @@ import { T, withSupplierCredit } from '../helpers/supplier-credit-world.js';
 import { supplierTaxShop } from '../helpers/supplier-tax-world.js';
 
 const NS = 'northstar.app:';
+/** The owner's own change, made in the open business: it can be rolled back. */
+const RESULT_BY_SHOP = {
+  kind: 'declareResultMark',
+  entity: SHOP,
+  name: 'Shop',
+  sources: [PLACE_SHOP],
+};
 function design() {
   const { base, patches } = supplierCreditDesign();
   const all = [
@@ -44,12 +55,6 @@ function design() {
         label: 'Shop',
         target: SHOP,
       },
-      {
-        kind: 'declareResultMark',
-        entity: SHOP,
-        name: 'Shop',
-        sources: [PLACE_SHOP],
-      },
     ].map((patch) => CustomizationPatchSchema.parse(patch)),
   ];
   const applied = applyCustomizationPatches(base, all, undefined, true);
@@ -64,9 +69,22 @@ test(
   'the price difference of a credit is the cost of the shop its goods came in for',
   { timeout: 900_000 },
   async (t) => {
+    const application = design();
     await withSupplierCredit(
       'goods-marks-credit',
       async (w) => {
+        const customize = await openCustomizeService({
+          databaseUrl: w.databaseUrl,
+          tenantSlug: 'goods-marks-credit',
+          compiledApplication: application.compiled,
+        });
+        t.after(() => customize.close());
+        const { service } = customize;
+        const drafted = await service.draft(RESULT_BY_SHOP, 'visualBuilder');
+        assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+        await service.approve(drafted.patchId);
+        const live = await service.activate(drafted.patchId);
+        assert.equal(live.status, 'activated', JSON.stringify(live));
         const { op, supplier } = await supplierTaxShop(w);
         const made = async (type: string, values: Record<string, string>) => {
           const recordId = randomUUID();
@@ -191,9 +209,41 @@ test(
           );
           await w.agree('after the second credit');
         });
+
+        await t.test(
+          'the owner rolled the kind back: goods of North are credited, and undone',
+          async () => {
+            const lot = await w.buy(supplier, await w.item('KIT-C'), [
+              { quantity: '5', cost: '20', place: north },
+            ]);
+            const line = { quantity: '5', price: '20', amount: '100' };
+            await w.confirm(await w.draftBill(lot, [line]), op.issueBill);
+            const before = await byShop();
+            assert.equal((await service.rollback()).status, 'rolledBack');
+            const sent = await w.draftReturn(lot, [{ quantity: '5' }]);
+            await w.confirm(sent.id, op.sendBack);
+            const given = await w.draftCredit(supplier, sent, [
+              { line: sent.lines[0]!, quantity: '5', amount: '90' },
+            ]);
+            await w.confirm(given, op.issueCredit);
+            assert.deepEqual(
+              await byShop(),
+              { ...before, North: (before.North ?? 0) + 1000 },
+              'a price difference stands on the wrong shop',
+            );
+            await w.agree('after the credit without the kind');
+            await w.voidIt(T.credit, given);
+            assert.deepEqual(
+              await byShop(),
+              before,
+              'a price difference stands on the wrong shop',
+            );
+            await w.agree('after its void without the kind');
+          },
+        );
       },
       true,
-      design(),
+      application,
     );
   },
 );
