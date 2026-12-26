@@ -10,6 +10,7 @@ import {
   billRuleButtons,
   draftBillRules,
   draftStageBill,
+  stageBillTargets,
 } from '../../packages/customization/src/bill-rules-draft.js';
 import type { BillRules } from '../../packages/canonical-model/src/bill-rules.js';
 import { JOB, JOB_STEPS } from './proof-jobs.js';
@@ -53,11 +54,11 @@ export const whenReached = (
 ): Step => ({
   name: `${action} prepares the bill`,
   draft: (authored) =>
-    draftStageBill(authored, {
+    draftStageBill(stageBillTargets(authored), {
       entity: entity(type),
       action,
       ...(back && { back }),
-    }) as never,
+    }).member as never,
 });
 export const SHOP_RULES: BillRules = {
   marks: {

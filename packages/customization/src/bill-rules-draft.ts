@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/bill-rules.js';
 import { billStagesOf, listOr } from '../../canonical-model/src/bill-stages.js';
 import {
+  amountCurrency,
   billRulesProblem,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -35,6 +36,7 @@ import {
   type LinkedStepChoice,
 } from './linked-step.js';
 
+type Row = Readonly<Record<string, unknown>>;
 interface Choice {
   readonly id: string;
   readonly label: string;
@@ -60,7 +62,10 @@ export interface BillRuleButton {
   /** Amounts of the line a difference can be worked out from. */
   readonly costs: readonly Choice[];
   /** Amounts a deposit can stand in, with the link that leads to it, if any. */
-  readonly deposits: readonly (Choice & { readonly link?: string })[];
+  readonly deposits: readonly (Choice & {
+    readonly link?: string;
+    readonly currency?: string;
+  })[];
   /** Of a button that bills in shares: its stages. */
   readonly stages: readonly Choice[];
   readonly now: BillRules | null;
@@ -190,20 +195,29 @@ export function billRuleButtons(source: unknown): BillRuleButton[] {
           lines.share &&
           !lines.share.depositFieldId
             ? holders.flatMap(({ id, link, label }) =>
-                amounts(id)
-                  .filter((f) =>
-                    fits({
-                      deposit: {
-                        fieldId: f.fieldId,
-                        ...(link && { relationId: link }),
-                      },
-                    }),
-                  )
-                  .map((f) => ({
-                    id: f.fieldId as string,
-                    label: `${label}${f.label}`,
-                    ...(link && { link }),
-                  })),
+                amounts(id).flatMap((f) => {
+                  const currency = link && amountCurrency(def, f);
+                  const kept = {
+                    fieldId: f.fieldId as string,
+                    ...(link && { relationId: link }),
+                    ...(currency &&
+                      currency.kind === 'stored' && {
+                        currencyFieldId: currency.fieldId as string,
+                      }),
+                  };
+                  return fits({ deposit: kept })
+                    ? [
+                        {
+                          id: kept.fieldId,
+                          label: `${label}${f.label}`,
+                          ...(link && { link }),
+                          ...(kept.currencyFieldId && {
+                            currency: kept.currencyFieldId,
+                          }),
+                        },
+                      ]
+                    : [];
+                }),
               )
             : [],
         stages:
@@ -354,8 +368,11 @@ export interface StageBillAction {
   readonly bills: readonly string[];
   /** Buttons left out, and why. */
   readonly leftOut: readonly string[];
-  /** The actions that lead straight back and do nothing else yet. */
-  readonly backs: readonly string[];
+  /** The actions that lead straight back and do nothing else yet, each with the
+   * step that takes the press back. */
+  readonly backs: readonly { readonly action: string; readonly member: Row }[];
+  /** The steps it would add, each as the form for one step drafts it. */
+  readonly members: readonly Row[];
 }
 export interface StageBillTarget {
   readonly entity: string;
@@ -363,7 +380,6 @@ export interface StageBillTarget {
   readonly actions: readonly StageBillAction[];
 }
 
-type Row = Readonly<Record<string, unknown>>;
 const targetIdOf = (ref: unknown): string | undefined =>
   (ref as { targetId?: string } | undefined)?.targetId;
 
@@ -410,8 +426,12 @@ function billSteps(
 }
 
 export function stageBillTargets(source: unknown): StageBillTarget[] {
-  const design = source as { readonly stateMachines?: readonly Row[] };
-  return linkedStepTargets(source).flatMap((target): StageBillTarget[] => {
+  const design = source as {
+    readonly stateMachines?: readonly Row[];
+    readonly operations?: readonly Row[];
+  };
+  const targets = linkedStepTargets(source);
+  return targets.flatMap((target): StageBillTarget[] => {
     const machine = (design.stateMachines ?? []).find(
       (m) =>
         targetIdOf(m.entity) === target.entityId && m.lifecycle !== 'retired',
@@ -436,20 +456,43 @@ export function stageBillTargets(source: unknown): StageBillTarget[] {
           to: move.to,
           bills: open.map((step) => step.operationLabel),
           leftOut,
+          members: open.map((step) =>
+            draftLinkedStep(targets, {
+              kind: 'addLinkedStep',
+              entity: target.entityId,
+              action: move.action,
+              operation: step.operation,
+              whenNothing: 'goOn',
+            }),
+          ),
           backs: move.does?.length
             ? []
-            : target.moves
-                .filter((back) => {
-                  const t = transitions.find(
-                    (one) => one.label === back.action,
-                  );
-                  return (
-                    !back.does?.length &&
-                    targetIdOf(t?.fromState) === targetIdOf(is?.toState) &&
-                    targetIdOf(t?.toState) === targetIdOf(is?.fromState)
-                  );
-                })
-                .map((back) => back.action),
+            : target.moves.flatMap((back) => {
+                const t = transitions.find((one) => one.label === back.action);
+                const pressed = (design.operations ?? []).find(
+                  (op) =>
+                    op.lifecycle !== 'retired' &&
+                    targetIdOf((op.effect as Row | undefined)?.transition) ===
+                      is?.transitionId,
+                );
+                return !back.does?.length &&
+                  pressed &&
+                  targetIdOf(t?.fromState) === targetIdOf(is?.toState) &&
+                  targetIdOf(t?.toState) === targetIdOf(is?.fromState)
+                  ? [
+                      {
+                        action: back.action,
+                        member: {
+                          kind: 'addLinkedStep',
+                          entity: target.entityId,
+                          action: back.action,
+                          operation: String(pressed.operationId),
+                          undoes: String(is!.transitionId),
+                        },
+                      },
+                    ]
+                  : [];
+              }),
         },
       ];
     });
@@ -467,65 +510,36 @@ export const StageBillDraft = z.strictObject({
   back: z.string().min(1).max(80).optional(),
 });
 
-/** The steps this choice writes, each as the form for one step drafts it. */
-export function draftStageBill(source: unknown, input: unknown) {
+/** The steps this choice writes, and what the author reads beside them. */
+export function draftStageBill(
+  targets: readonly StageBillTarget[],
+  input: unknown,
+) {
   const wanted = StageBillDraft.parse(input);
-  const listed = stageBillTargets(source)
-    .find((one) => one.entity === wanted.entity)
-    ?.actions.find((one) => one.action === wanted.action);
-  if (!listed)
+  const target = targets.find((one) => one.entity === wanted.entity);
+  const listed = target?.actions.find((one) => one.action === wanted.action);
+  if (!target || !listed)
     throw new Error(
       'Choose a listed record type and one of its actions that can prepare the bill.',
     );
-  if (wanted.back !== undefined && !listed.backs.includes(wanted.back))
+  const back = listed.backs.find((one) => one.action === wanted.back);
+  if (wanted.back !== undefined && !back)
     throw new Error(
       `Choose an action that leads straight back from “${listed.to}” to “${listed.from}” and does no step yet.`,
     );
-  const targets = linkedStepTargets(source);
-  const target = targets.find((one) => one.entityId === wanted.entity)!;
-  const move = target.moves.find((one) => one.action === wanted.action)!;
-  const { chosen } = billSteps(source, target.steps, move.action, move.leadsTo);
-  const patches: Row[] = chosen
-    .filter(
-      (step) => !move.does?.some((done) => done.operation === step.operation),
-    )
-    .map((step) =>
-      draftLinkedStep(targets, {
-        kind: 'addLinkedStep',
-        entity: wanted.entity,
-        action: wanted.action,
-        operation: step.operation,
-        whenNothing: 'goOn',
-      }),
-    );
-  if (wanted.back !== undefined) {
-    const { operations, stateMachines } = source as {
-      readonly operations: readonly Row[];
-      readonly stateMachines: readonly Row[];
-    };
-    const undone = stateMachines
-      .filter((m) => targetIdOf(m.entity) === wanted.entity)
-      .flatMap((m) => (m.transitions ?? []) as readonly Row[])
-      .find((t) => t.label === wanted.action)!.transitionId as string;
-    patches.push({
-      kind: 'addLinkedStep',
-      entity: wanted.entity,
-      action: wanted.back,
-      operation: String(
-        operations.find(
-          (op) =>
-            op.lifecycle !== 'retired' &&
-            targetIdOf((op.effect as Row | undefined)?.transition) === undone,
-        )!.operationId,
-      ),
-      undoes: undone,
-    });
-  }
-  return { kind: 'changeSet' as const, patches };
+  const patches = [...listed.members, ...(back ? [back.member] : [])];
+  return {
+    // One change alone is no set of them.
+    member:
+      patches.length === 1
+        ? patches[0]!
+        : { kind: 'changeSet' as const, patches },
+    sentences: stageBillSentences(target.label, listed, back?.action),
+  };
 }
 
 /** Said to the author beside the steps it writes. */
-export const stageBillSentence = (
+const stageBillSentences = (
   type: string,
   { action, to, bills, leftOut }: StageBillAction,
   back: string | undefined,

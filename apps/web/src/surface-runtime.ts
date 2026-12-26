@@ -7245,7 +7245,7 @@ export function renderReadyLines(
   const part = ({ label: button, read }: ReadyPart, index: number) => {
     if (read.status === 'withheld')
       return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
-    const rows = read.rows.map(({ record, customer, since, amount }) => {
+    const rows = read.rows.map(({ record, customer, since, amount, waits }) => {
       return `<tr>${[
         readyCell(
           heads[0]!,
@@ -7254,7 +7254,8 @@ export function renderReadyLines(
         readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
         readyCell(
           heads[2]!,
-          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
+          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))) +
+            (waits ?? []).map((why) => `<p>${escapeHtml(why)}</p>`).join(''),
         ),
         readyCell(
           heads[3]!,

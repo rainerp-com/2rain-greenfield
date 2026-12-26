@@ -48,6 +48,8 @@ export interface BillDifference {
 export interface BillDeposit {
   readonly relationId?: string | undefined;
   readonly fieldId: string;
+  /** Of another record: the field its currency stands in, compared at a press. */
+  readonly currencyFieldId?: string | undefined;
 }
 
 export interface BillRules {
@@ -101,7 +103,11 @@ export function billRulesSchema(id: z.ZodType<string>) {
         })
         .optional(),
       deposit: z
-        .strictObject({ relationId: id.optional(), fieldId: id })
+        .strictObject({
+          relationId: id.optional(),
+          fieldId: id,
+          currencyFieldId: id.optional(),
+        })
         .optional(),
       upTo: z
         .array(
@@ -267,6 +273,8 @@ export const BILL_RULE_WORDS = Object.freeze({
     `${line} came in at another cost, but its amount is not the price of the cost that was expected. Look at it by hand: nothing more is billed for it.`,
   depositLeft: (record: string, amount: string): string =>
     `${amount} of the deposit of ${record} belongs to no bill: every part of the work is billed. Give it back, or use it on another bill.`,
+  depositCurrency: (record: string, currency: string): string =>
+    `The deposit of ${record} is kept in ${currency}, and this bill is in another currency, so no part of it is worked out.`,
   depositOver: (record: string, amount: string): string =>
     `The bills of ${record} already take ${amount} more than its deposit. Correct the deposit, or void a bill of it.`,
   /** A button in shares, pressed by an action, for a stage without a percent. */

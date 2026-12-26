@@ -343,7 +343,7 @@ function copyProblem(from: Field, to: Field): string | null {
 }
 
 /** A tenant amount's declared currency (its record type's `reportSource`). */
-function amountCurrency(
+export function amountCurrency(
   def: Def,
   field: Field,
 ): ReportCurrencyBinding | undefined {
@@ -1583,8 +1583,15 @@ export function billRulesProblem(
     if (deposit.relationId !== undefined && !link)
       return `Choose the link from ${source.label} to the record its deposit is agreed on.`;
     const holder: string = link?.targetEntity.targetId ?? source.entityId;
-    if (!amountOf(holder, deposit.fieldId))
+    const kept = amountOf(holder, deposit.fieldId);
+    if (!kept)
       return 'Choose the amount the deposit is kept in, in cents and in the currency that is billed.';
+    const currency = lineAmountCurrency(v6, kept);
+    if (
+      (deposit.currencyFieldId ?? null) !==
+      (link && currency?.kind === 'stored' ? currency.fieldId : null)
+    )
+      return 'The deposit names the field that says its currency, where it stands on another record.';
   }
   return null;
 }

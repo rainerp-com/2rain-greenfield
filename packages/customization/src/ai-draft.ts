@@ -791,6 +791,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
+    // STAGE-BILLS-1: what the lines of a live billing button are.
+    ...(targets.billRules?.length
+      ? [
+          'Live billing buttons whose lines can say what they are (declareDocumentGeneration with kind, the listed label and lineRules: {button, rules}; rules null takes all off, or {marks?: {fieldId: a listed choice, agreed?, extra?, never?: its option IDs, waits?: [{optionId, until: {kind: back} when books, or {kind: linked, relationId and stateIds from waitsFor}}]}, difference?: {expectedFieldId, actualFieldId: two listed costs, percent, words?}, deposit?: {fieldId, relationId?: link, currencyFieldId?: currency} from deposits, upTo?: [{stateId from stages, percent}]}; agreed only where mayTotal; everything left out is taken off):',
+          ...targets.billRules.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
     ...(targets.timeBilling?.length
       ? [

@@ -1313,6 +1313,8 @@ export async function executeBill(
       };
       if (typed && [...typed.keys()].some((id) => !liveLines.has(id)))
         refused(STALE);
+      const notes: PressSentence[] = [];
+      const refusals: PressSentence[] = [];
       // STAGE-BILLS-1: a deposit of the record that follows its lines.
       const followed =
         share && rules?.deposit
@@ -1323,6 +1325,9 @@ export async function executeBill(
                 generation,
                 bill,
                 ownDrafts,
+                'code' in bill.currency
+                  ? bill.currency.code
+                  : blank(head.cells.currency),
               ),
             )
           : undefined;
@@ -1372,9 +1377,21 @@ export async function executeBill(
               : nextShare({ agreedMinor, upTo, depositMinor }, billed),
           );
         }
+      if (followed) {
+        const said = followed.otherCurrency
+          ? BILL_RULE_WORDS.depositCurrency(recordName, followed.otherCurrency)
+          : followed.left > 0n
+            ? BILL_RULE_WORDS.depositLeft(recordName, shareMoney(followed.left))
+            : followed.left < 0n
+              ? BILL_RULE_WORDS.depositOver(
+                  recordName,
+                  shareMoney(-followed.left),
+                )
+              : null;
+        if (said)
+          notes.push(ofLine(said, 'The deposit of this record needs a look.'));
+      }
       const withdraw: string[] = [];
-      const notes: PressSentence[] = [];
-      const refusals: PressSentence[] = [];
       // STAGE-BILLS-1: the lines the owner's rules leave out of this bill, why.
       const ruleScope = { client, storage, view: r.view, company };
       const thisRecord = { entityId: source.entityId, recordId: sourceId };

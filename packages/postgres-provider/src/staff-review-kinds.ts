@@ -232,6 +232,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=ready',
       // START-UNDO-1: one yes that calls off all that a press made.
       'kind=takeBack',
+      // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+      'kind=rules',
     ],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
@@ -405,6 +407,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=ready',
             // START-UNDO-1: one yes that calls off all that a press made.
             'kind=takeBack',
+            // STAGE-BILLS-1: what the lines of a bill button are.
+            'kind=rules',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

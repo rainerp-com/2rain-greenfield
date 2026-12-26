@@ -1,4 +1,10 @@
 import {
+  draftBillRules,
+  draftStageBill,
+  type BillRuleButton,
+  type StageBillTarget,
+} from '../../../packages/customization/src/bill-rules-draft.js';
+import {
   draftReadyStages,
   type ReadyButton,
 } from '../../../packages/customization/src/ready-to-bill-draft.js';
@@ -396,6 +402,8 @@ interface CustomizationTargets {
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly readyButtons?: ServiceTargets['readyButtons'];
+  readonly billRules?: ServiceTargets['billRules'];
+  readonly stageBills?: ServiceTargets['stageBills'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
   readonly taxRules?: ServiceTargets['taxRules'];
@@ -1327,6 +1335,24 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // STAGE-BILLS-1: one ordinary step for each button that bills.
+        if (
+          submission.kind === 'addLinkedStep' &&
+          submission.stageBill !== undefined
+        ) {
+          const { member, sentences } = draftStageBill(
+            (await loadTargets()).stageBills ?? [],
+            {
+              entity: submission.stageBill,
+              action: String(submission.move ?? ''),
+              ...(submission.back ? { back: submission.back } : {}),
+            },
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Prepared bill preview">${sentences.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}</section>`,
+          );
+        }
         if (submission.kind === 'addLinkedStep') {
           if (submission.remove === 'true') {
             const removals = (await loadTargets()).linkedStepRemovals ?? [];
@@ -1592,6 +1618,21 @@ export async function renderCustomizeScreen(
                 actor,
               ),
             );
+          // STAGE-BILLS-1: what the lines of a live billing button are.
+          if (submission.billRules !== undefined) {
+            const buttons = (await loadTargets()).billRules ?? [];
+            return drafted(
+              await service.draft(
+                draftBillRules(
+                  buttons,
+                  billRulesSubmission(buttons, submission),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
           // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
           if (submission.timeMapping !== undefined) {
             const targets = (await loadTargets()).timeBilling ?? [];
@@ -3078,6 +3119,8 @@ function overviewGroups(
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),
+        billRuleForms(targets.billRules ?? []),
+        stageBillForms(targets.stageBills ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
@@ -7351,6 +7394,214 @@ function readyButtonForms(buttons: readonly ReadyButton[]): string {
       (one) =>
         `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list then has a page “Ready to bill” with the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. Tick none to take the page away.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
     )
+    .join('');
+}
+
+/**
+ * STAGE-BILLS-1: what the lines of a live billing button are. Every answer is a
+ * listed value; one form for each choice of the line that can say it.
+ */
+const BILL_MEANINGS = [
+  ['', 'an ordinary line'],
+  ['agreed', 'the agreed total: it stands for everything on the record'],
+  ['extra', 'an extra on top of an agreed total'],
+  ['never', 'never billed'],
+] as const;
+const picked = (
+  entries: readonly (readonly [string, string])[],
+  now: string | undefined,
+) => options(entries, now ?? '');
+const WAIT_STAGES = 3;
+function billRuleForms(buttons: readonly BillRuleButton[]): string {
+  return buttons
+    .flatMap((one) => {
+      const { now } = one;
+      const amounts = (of: readonly { id: string; label: string }[]) => [
+        ['', 'Not charged on'] as const,
+        ...of.map(({ id, label }) => [id, label] as const),
+      ];
+      const rest = [
+        ...(one.costs.length > 1
+          ? [
+              `<fieldset><legend>A cost that comes in higher</legend><p>The difference is billed as a line of its own, once. Only where the line is billed at the expected cost plus the same percentage. The customer never reads a cost.</p><label>Expected cost <select name="differenceExpected">${picked(amounts(one.costs), now?.difference?.expectedFieldId)}</select></label><label>What it did cost <select name="differenceActual">${picked(amounts(one.costs), now?.difference?.actualFieldId)}</select></label><label>Percent on top <input name="differencePercent" inputmode="decimal" maxlength="6" value="${escapeHtml(now?.difference?.percent ?? '')}"></label><label>Words on the bill, after the line’s own <input name="differenceWords" maxlength="40" placeholder="difference" value="${escapeHtml(now?.difference?.words ?? '')}"></label></fieldset>`,
+            ]
+          : []),
+        ...(one.deposits.length
+          ? [
+              `<label>A deposit that follows these lines <select name="deposit">${picked(
+                [
+                  ['', 'None'],
+                  ...one.deposits.map(
+                    (d) => [`${d.id} ${d.link ?? ''}`, d.label] as const,
+                  ),
+                ],
+                now?.deposit &&
+                  `${now.deposit.fieldId} ${now.deposit.relationId ?? ''}`,
+              )}</select></label>`,
+            ]
+          : []),
+        ...one.stages.map(
+          (stage) =>
+            `<label>An action that leads to “${escapeHtml(stage.label)}” bills up to <input name="upTo:${escapeHtml(stage.id)}" inputmode="decimal" maxlength="6" value="${escapeHtml(now?.upTo?.find(({ stateId }) => stateId === stage.id)?.percent ?? '')}"> % of each line</label>`,
+        ),
+      ].join('');
+      const waits = [
+        ...(one.books
+          ? [['back', 'what is booked here is back'] as const]
+          : []),
+        ...one.waitsFor.flatMap((link) =>
+          link.stages.map(
+            (stage) =>
+              [
+                `${link.id} ${stage.id}`,
+                `the ${link.label} is ${stage.label}`,
+              ] as const,
+          ),
+        ),
+      ];
+      const form = (choice?: BillRuleButton['choices'][number]) => {
+        const marks =
+          choice && now?.marks?.fieldId === choice.id ? now.marks : undefined;
+        const rows = (choice?.options ?? []).map((option) => {
+          const is = (['agreed', 'extra', 'never'] as const).find((kind) =>
+            marks?.[kind]?.includes(option.id),
+          );
+          const until = marks?.waits?.find(
+            ({ optionId }) => optionId === option.id,
+          )?.until;
+          const chosen =
+            until?.kind === 'back'
+              ? ['back']
+              : until
+                ? until.stateIds.map((id) => `${until.relationId} ${id}`)
+                : [];
+          return `<fieldset><legend>${escapeHtml(option.label)}</legend><label>Such a line is <select name="is:${escapeHtml(option.id)}">${picked(
+            BILL_MEANINGS.filter(([kind]) => kind !== 'agreed' || one.mayTotal),
+            is,
+          )}</select></label>${
+            waits.length
+              ? Array.from(
+                  { length: WAIT_STAGES },
+                  (_, at) =>
+                    `<label>${at ? 'or once' : 'It is billed only once'} <select name="wait${String(at)}:${escapeHtml(option.id)}">${picked([['', at ? 'no other' : 'at any time'], ...waits], chosen[at])}</select></label>`,
+                ).join('')
+              : ''
+          }</fieldset>`;
+        });
+        return `<form method="post"><fieldset class="panel"><legend>What the lines of a bill are: ${escapeHtml(one.description)}${choice ? escapeHtml(` · ${choice.label}`) : ''}</legend><p>${choice ? `Say what each “${escapeHtml(choice.label)}” means for the bill. While a line is the agreed total, nothing else of its record is billed but the extras, by no button. ` : ''}Nothing is worked out from a name. What you leave out is taken off.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billRules" value="${escapeHtml(one.button)}">${choice ? `<input type="hidden" name="billChoice" value="${escapeHtml(choice.id)}">` : ''}${rows.join('')}${rest}<button type="submit">Preview change</button></fieldset></form>`;
+      };
+      return one.choices.length ? one.choices.map(form) : rest ? [form()] : [];
+    })
+    .join('');
+}
+/** The answers of that form as the rules it means; null when nothing is said. */
+export function billRulesSubmission(
+  buttons: readonly BillRuleButton[],
+  form: Readonly<Record<string, string>>,
+) {
+  const given = (name: string) => (form[name] ?? '').trim();
+  const button = buttons.find((one) => one.button === form.billRules);
+  const options =
+    button?.choices.find((one) => one.id === form.billChoice)?.options ?? [];
+  const kind = (is: string) => {
+    const of = options.filter((one) => given(`is:${one.id}`) === is);
+    return of.length ? { [is]: of.map((one) => one.id) } : {};
+  };
+  const waits = options.flatMap((option) => {
+    const once = Array.from({ length: WAIT_STAGES }, (_, at) =>
+      given(`wait${String(at)}:${option.id}`),
+    ).filter(Boolean);
+    if (!once.length) return [];
+    if (once.includes('back')) {
+      if (once.some((one) => one !== 'back'))
+        throw new Error(
+          `“${option.label}” waits for what is booked, or for another record: choose one of the two.`,
+        );
+      return [{ optionId: option.id, until: { kind: 'back' } }];
+    }
+    const links = new Set(once.map((one) => one.split(' ')[0]!));
+    if (links.size > 1)
+      throw new Error(
+        `“${option.label}” waits for one other record, in one of its stages: choose stages of the same record.`,
+      );
+    return [
+      {
+        optionId: option.id,
+        until: {
+          kind: 'linked',
+          relationId: [...links][0]!,
+          stateIds: [...new Set(once.map((one) => one.split(' ')[1]!))],
+        },
+      },
+    ];
+  });
+  const marks = {
+    ...kind('agreed'),
+    ...kind('extra'),
+    ...kind('never'),
+    ...(waits.length ? { waits } : {}),
+  };
+  const [expected, actual] = [
+    given('differenceExpected'),
+    given('differenceActual'),
+  ];
+  if (!expected !== !actual)
+    throw new Error(
+      'A difference needs both amounts: what a line was to cost, and what it did cost.',
+    );
+  const [fieldId, relationId] = given('deposit').split(' ');
+  const deposit = button?.deposits.find(
+    (one) => one.id === fieldId && (one.link ?? '') === (relationId ?? ''),
+  );
+  const upTo = (button?.stages ?? []).flatMap((stage) =>
+    given(`upTo:${stage.id}`)
+      ? [{ stateId: stage.id, percent: given(`upTo:${stage.id}`) }]
+      : [],
+  );
+  const rules = {
+    ...(Object.keys(marks).length
+      ? { marks: { fieldId: form.billChoice, ...marks } }
+      : {}),
+    ...(expected
+      ? {
+          difference: {
+            expectedFieldId: expected,
+            actualFieldId: actual,
+            percent: given('differencePercent') || '0',
+            ...(given('differenceWords')
+              ? { words: given('differenceWords') }
+              : {}),
+          },
+        }
+      : {}),
+    ...(deposit
+      ? {
+          deposit: {
+            fieldId: deposit.id,
+            ...(deposit.link ? { relationId: deposit.link } : {}),
+            ...(deposit.currency ? { currencyFieldId: deposit.currency } : {}),
+          },
+        }
+      : {}),
+    ...(upTo.length ? { upTo } : {}),
+  };
+  return {
+    button: form.billRules,
+    rules: Object.keys(rules).length ? rules : null,
+  };
+}
+
+/** STAGE-BILLS-1: "When this stage is reached, prepare the bill". */
+function stageBillForms(targets: readonly StageBillTarget[]): string {
+  return targets
+    .map((target) => {
+      const backs = [
+        ...new Set(
+          target.actions.flatMap((one) => one.backs.map((back) => back.action)),
+        ),
+      ];
+      return `<form method="post"><fieldset class="panel"><legend>When this stage is reached, prepare the bill: ${escapeHtml(target.label)}</legend><p>Whoever confirms the action reads on the same page what is still to bill, and the same yes makes the draft. Nothing is issued and nothing is sent. From then on only a person on the page can confirm that action; an automation that presses it is refused.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="stageBill" value="${escapeHtml(target.entity)}"><label>When a person confirms <select name="move">${options(target.actions.map((one) => [one.action, `${one.action} · ${one.from} → ${one.to}: ${one.bills.join(', ')}`]))}</select></label>${target.actions.flatMap((one) => one.leftOut.map((why) => `<p>${escapeHtml(why)}</p>`)).join('')}${backs.length ? `<label>Taken back by <select name="back">${options([['', 'no action'], ...backs.map((back) => [back, `${back}, while nobody issued the draft`] as const)])}</select></label>` : ''}<button type="submit">Preview change</button></fieldset></form>`;
+    })
     .join('');
 }
 

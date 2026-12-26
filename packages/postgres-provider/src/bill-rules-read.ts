@@ -519,7 +519,10 @@ export async function followingDeposit(
   button: Pick<DocumentGenerationDeclaration, 'rules'>,
   bill: DocumentGenerationBillTarget,
   ownDrafts: ReadonlySet<string>,
-): Promise<ReturnType<typeof depositParts> | null> {
+  currency: string | null,
+): Promise<
+  (ReturnType<typeof depositParts> & { otherCurrency?: string }) | null
+> {
   const { client, storage, view, company } = scope;
   const deposit = button.rules?.deposit;
   if (!deposit || bill.lines.kind !== 'relation') return null;
@@ -542,15 +545,17 @@ export async function followingDeposit(
       ).rows[0]?.id
     : record.recordId;
   if (!above) return null;
-  const agreed = minor(
-    (
-      await client.query<{ amount: string | null }>(
-        `SELECT ${columnOf(storage, holder, deposit.fieldId)}::text AS amount FROM ${fulfillmentTable(holder)}
-          WHERE ${HERE} AND record_id = $1`,
-        [above],
-      )
-    ).rows[0]?.amount,
-  );
+  const kept = (
+    await client.query<{ amount: string | null; currency: string | null }>(
+      `SELECT ${columnOf(storage, holder, deposit.fieldId)}::text AS amount,
+              ${deposit.currencyFieldId ? `${columnOf(storage, holder, deposit.currencyFieldId)}::text` : 'NULL::text'} AS currency
+         FROM ${fulfillmentTable(holder)} WHERE ${HERE} AND record_id = $1`,
+      [above],
+    )
+  ).rows[0];
+  if (kept?.currency && kept.currency !== currency)
+    return { parts: new Map(), left: 0n, otherCurrency: kept.currency };
+  const agreed = minor(kept?.amount);
   const stage = stageFieldOf(view, record.entityId);
   // Beside the one that is billed now, only what the design says was taken up
   // takes a part, as for the rest of an agreed price (`restOf`): a stage that a

@@ -1,3 +1,4 @@
+import { hasStageMeaning } from '../../../packages/canonical-model/src/bill-stages.js';
 import {
   BILLED_STANDS,
   type RestAsked,
@@ -110,6 +111,26 @@ export function billStopSentences(
   ];
 }
 
+/** A stage marked as a success, or one that no action leads on from. */
+const isEnd = (
+  view: RequestRuntimeView,
+  entityId: string,
+  state: string,
+): boolean =>
+  hasStageMeaning(
+    (view.projections.surface.payload as { readonly surfaces?: unknown })
+      .surfaces,
+    state,
+    'success',
+  ) ||
+  !parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    ({ lifecycle, effect }) =>
+      lifecycle === 'active' &&
+      effect.kind === 'transitionStateEffect' &&
+      effect.entity.targetId === entityId &&
+      effect.fromStateId === state,
+  );
+
 /**
  * Before a person confirms a move: everything it makes impossible to bill.
  * What no button has billed yet, when the move ends their billing for good;
@@ -144,6 +165,21 @@ export async function moveBillStopWarning(
   const buttons = billButtonsOf(view, entityId);
   for (const button of buttons) {
     const here = billStop(view, button, from);
+    // STAGE-BILLS-1: finished, with a line that still waits: it is billed later
+    // by this button, and by nobody who does not know of it.
+    if (
+      !here?.deadEnd &&
+      !billStop(view, button, to)?.deadEnd &&
+      button.rules?.marks?.waits &&
+      unbilled &&
+      recordId &&
+      company &&
+      isEnd(view, entityId, to)
+    ) {
+      const left = await unbilled.lines(view, company, button, recordId);
+      if (left.status === 'open' && left.waits)
+        said.push(`${left.waits.join(' ')} Press “${button.label}” then.`);
+    }
     if (here?.deadEnd || !billStop(view, button, to)?.deadEnd) continue;
     const target = button.target as {
       readonly lines?: { readonly kind?: string };
