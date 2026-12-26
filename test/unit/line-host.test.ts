@@ -37,6 +37,7 @@ import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/s
 import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
+  NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
@@ -298,6 +299,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    NOBODY_HAS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
