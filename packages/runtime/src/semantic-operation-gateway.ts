@@ -2713,6 +2713,13 @@ export class SemanticOperationGateway {
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
     });
+    // STEP-REQUIRED-1: only release verification asks no rule. A list whose
+    // rules said nothing comes to no yes, whatever its steps would do.
+    if (ruled && !asked) {
+      const { linkedSteps: unasked, ...told } = review;
+      void unasked;
+      return { review: told };
+    }
     // COMPANY-RULES-1: with a rule always, also when it asks for nothing: what
     // the action itself changes is compared with what the rule read.
     if (

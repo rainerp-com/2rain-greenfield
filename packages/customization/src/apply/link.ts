@@ -1,3 +1,4 @@
+import { relationLabels } from '../relation-labels.js';
 import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
 import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
@@ -479,4 +480,78 @@ export function linkableLaterTypes(authored: Json): Set<string> {
           linkableSharedBuiltIn(authored, entityId),
       ),
   );
+}
+
+/**
+ * STEP-REQUIRED-1: a required link that nobody could go live with. The check
+ * before go-live makes a record of the type, and so one for each required
+ * link, and one for each of theirs. Two that need each other can never be
+ * made, by a person neither; and a type only the system writes cannot be made
+ * by the check. Asked of the links a new change adds, on the whole result.
+ */
+export function requiredLinksProblem(
+  authored: Json,
+  members: readonly SingleCustomizationPatch[],
+): UnsupportedCustomization | null {
+  const relations = list(authored, 'relations').filter(
+    (one) => one.required === true && one.lifecycle !== 'retired',
+  );
+  const targetOf = (value: unknown) => String((value as Json).targetId);
+  const label = (entityId: string) =>
+    String(
+      list(authored, 'entities').find((one) => one.entityId === entityId)
+        ?.label ?? entityId,
+    );
+  let labels: ReturnType<typeof relationLabels> | undefined;
+  const named = (relation: Json) =>
+    (labels ??= relationLabels(authored))(String(relation.relationId));
+  const made = new Set(
+    list(authored, 'operations')
+      .filter(
+        (one) =>
+          one.lifecycle !== 'retired' &&
+          (one.effect as Json).kind === 'createRecordEffect',
+      )
+      .map((one) => targetOf((one.effect as Json).entity)),
+  );
+  for (const member of members) {
+    if (member.kind !== 'addLink' || !member.required) continue;
+    // Nothing makes a record of a type without a create, so nothing checks it.
+    if (!made.has(member.entity)) continue;
+    const seen = new Set<string>([member.entity]);
+    const walk = (
+      entityId: string,
+      path: readonly Json[],
+    ): UnsupportedCustomization | null => {
+      for (const relation of relations) {
+        if (targetOf(relation.sourceEntity) !== entityId) continue;
+        const next = targetOf(relation.targetEntity);
+        const links = [...path, relation];
+        const chain = links
+          .map(
+            (one) =>
+              `${label(targetOf(one.sourceEntity))} needs “${named(one)}” (${label(targetOf(one.targetEntity))})`,
+          )
+          .join(', ');
+        if (next === member.entity)
+          return unsupported(
+            'required links that need each other',
+            `${chain}: no first record could ever be made, by a person or by the check before go-live. Make one of these links optional.`,
+          );
+        if (!made.has(next))
+          return unsupported(
+            'a required link to records only the system writes',
+            `${chain}: only the system writes ${label(next)}, so the check before go-live cannot make one to try this with, and the change could not go live. Make the link “${named(relation)}” on ${label(entityId)} optional.`,
+          );
+        if (seen.has(next)) continue;
+        seen.add(next);
+        const problem = walk(next, links);
+        if (problem) return problem;
+      }
+      return null;
+    };
+    const problem = walk(member.entity, []);
+    if (problem) return problem;
+  }
+  return null;
 }

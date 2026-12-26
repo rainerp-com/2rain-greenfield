@@ -302,6 +302,7 @@ const suiteDefinitions = [
       'test/unit/linked-paper.test.ts',
       'test/unit/linked-step-move.test.ts',
       'test/unit/linked-step-return.test.ts',
+      'test/unit/linked-step-witness.test.ts',
       'test/unit/linked-step.test.ts',
       'test/unit/linked-view-filter.test.ts',
       'test/unit/lists-meet-holds.test.ts',

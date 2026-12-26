@@ -25,7 +25,10 @@ import {
   PostgresCurrentPolicyGateway,
   currentPolicyBindingsFromPermissions,
 } from './current-policy.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredTransitionOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import {
   civilDateText,
   civilDayNumber,
@@ -149,6 +152,14 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { runThenCleanup } from './run-then-cleanup.js';
+import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import { stepFamily } from '../../canonical-model/src/step-catalog.js';
+import {
+  linkedStepWitnessProblem,
+  type WitnessedStep,
+} from './linked-step-witness.js';
+import { stepOf } from './record-holds.js';
+import { relationLabels } from '../../customization/src/relation-labels.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
 import { stockHoldBinding } from './fulfillment.js';
@@ -1545,6 +1556,31 @@ function durableVerificationDerivations(
   );
 }
 
+/** The parts of the design a refusal names, and a new record's first stage. */
+interface DesignWords {
+  readonly entities: readonly {
+    readonly entityId: string;
+    readonly label?: string;
+  }[];
+  readonly stateMachines: readonly {
+    readonly entity: { readonly targetId: string };
+    readonly initialState: { readonly targetId: string };
+    readonly stateField: { readonly fieldId: string };
+    readonly transitions: readonly {
+      readonly transitionId: string;
+      readonly label?: string;
+    }[];
+  }[];
+}
+
+/** The right the database asks for before it tells of a record's bookings. */
+interface BookingReadRight {
+  readonly booking?: {
+    readonly ownerEntity: string;
+    readonly ownerReadPermission: string;
+  };
+}
+
 interface VerificationFieldContract {
   readonly bounds: {
     readonly maximumLength: number | null;
@@ -1953,6 +1989,8 @@ class SemanticVerificationExecutor {
   /** PUBLISH-RETRY-1: empty on a first attempt; a fresh salt on a retry. */
   #attemptSalt = '';
   readonly #storage: StorageTargetPayloadV1;
+  /** The design in its own words; null for an artifact without its source. */
+  readonly #design: DesignWords | null;
   /** Each quantity entry's subject, unit, conversion and owner entities. */
   readonly #quantityEntrySets: string[][] = [];
   #ordinal = 0;
@@ -2011,12 +2049,14 @@ class SemanticVerificationExecutor {
     this.#relations = storage.relations;
     this.#storageEntities = storage.entities;
     this.#storage = storage;
-    if (compiled.normalizedDefinitionBytes)
-      for (const entry of quantityEntries(
-        parseNormalizedApplicationPackageJson(
+    const definition = compiled.normalizedDefinitionBytes
+      ? parseNormalizedApplicationPackageJson(
           compiled.normalizedDefinitionBytes,
-        ),
-      ))
+        )
+      : null;
+    this.#design = definition as DesignWords | null;
+    if (definition)
+      for (const entry of quantityEntries(definition))
         this.#quantityEntrySets.push([
           entry.entityId,
           entry.unit.entityId,
@@ -3250,28 +3290,30 @@ class SemanticVerificationExecutor {
   /**
    * LINKED-STEP S1 (P7, A9): a move with a linked step. (1) No ordinary grant
    * can be minted for it, in process. (2) On a fresh verifier-created record
-   * (its link empty, or naming a verifier-created record that never holds a
-   * booking) the move review refuses and returns no token, so no attest is
-   * ever reached; the state read behind it shows no booking and no history
-   * in the step's role. Nothing is booked, attested or handed over.
+   * the move review answers each step exactly as it must
+   * (`linkedStepWitnessProblem`, STEP-REQUIRED-1): its link is empty, or, when
+   * it is required, names a record the verifier made, which never holds a
+   * booking. Nothing is booked, attested, moved or handed over, and a token
+   * the review comes to is never used.
    */
   async #linkedStepWitness(scenario: VerificationScenario, token: string) {
     const operation = this.#requiredOperation(scenario.subjectId);
-    // The contract type names record effects only; a move is read as data.
-    const effect = operation.effect as {
-      readonly kind: string;
-      readonly entity?: { readonly targetId: string };
-      readonly linkedSteps?: readonly unknown[];
-    };
+    const catalog = parsePinnedOperationCatalog(
+      this.view.projections.operation.payload,
+    );
+    const move = catalog.find(
+      ({ operationId }) => operationId === operation.operationId,
+    ) as RegisteredTransitionOperationDefinition | undefined;
     if (
-      effect.kind !== 'transitionStateEffect' ||
-      !effect.linkedSteps?.length ||
-      effect.entity?.targetId !== scenario.entityId
+      move?.effect.kind !== 'transitionStateEffect' ||
+      !move.effect.linkedSteps?.length ||
+      move.effect.entity.targetId !== scenario.entityId
     )
       throw failure(
         'VERIFICATION_LINKED_STEP_INVALID',
         'a linked step scenario names a move with a step on its record type',
       );
+    const steps = move.effect.linkedSteps;
     const record = await this.#create(scenario.entityId, token);
     const input = { expectedRevision: 1, recordId: record.recordId };
     let ordinary = false;
@@ -3301,6 +3343,11 @@ class SemanticVerificationExecutor {
     } catch (error) {
       if (!(error instanceof SemanticOperationPolicyDeniedError)) throw error;
     }
+    if (ordinary || otherChannel)
+      throw failure(
+        'VERIFICATION_LINKED_STEP_INVALID',
+        `${this.#stepWords(move, steps[0]!)}: a move with a linked step must refuse an ordinary grant and a review through any channel but the page`,
+      );
     const reviewed = await this.operationGateway.prepareMoveReview(
       this.view,
       this.mediation.issueInvocation(this.view, 'UI'),
@@ -3308,41 +3355,188 @@ class SemanticVerificationExecutor {
       record.recordId,
       record.legalEntityId ?? '',
     );
-    // LINKED-STEP-MOVE (note §8 Witness): a move step on a fresh record has
-    // an empty link, so its line stops; it never moves a B.
-    const moveLines = reviewed.review.moveLines ?? [];
-    // STEPS-1 (c): an engine action is not run here, so it reviews to no
-    // token: its own operation is verified by its own scenario.
-    const actionLines = reviewed.review.actionLines ?? [];
-    if (
-      ordinary ||
-      otherChannel ||
-      reviewed.grant !== undefined ||
-      reviewed.review.linkedSteps !== undefined ||
-      !(reviewed.review.lines.length + moveLines.length + actionLines.length) ||
-      actionLines.some(
-        (line) => line.outcome !== 'refused' && line.outcome !== 'linkEmpty',
-      ) ||
-      reviewed.review.lines.some(
-        (line) =>
-          !(
-            line.outcome === 'linkEmpty' ||
-            (line.outcome === 'noBooking' && line.latestState == null)
-          ),
-      ) ||
-      moveLines.some((line) => line.outcome !== 'linkEmpty')
-    )
+    const { review } = reviewed;
+    const lines = [
+      ...review.lines,
+      ...(review.moveLines ?? []),
+      ...(review.actionLines ?? []),
+    ];
+    const witnessed: WitnessedStep[] = [];
+    for (const step of steps)
+      witnessed.push(
+        await this.#witnessedStep(
+          catalog,
+          move,
+          step,
+          record,
+          lines.find(({ stepId }) => stepId === step.stepId)?.targetRecordId,
+        ),
+      );
+    const wrong = linkedStepWitnessProblem(
+      { steps: witnessed, ownApproval: move.effect.approval !== undefined },
+      reviewed,
+    );
+    if (wrong)
       throw failure(
         'VERIFICATION_LINKED_STEP_INVALID',
-        'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
+        `${this.#stepWords(move, steps.find(({ stepId }) => stepId === wrong.stepId) ?? steps[0]!)}: ${wrong.problem}. Nothing went live. Take this step off the action to go live without it, and quote this sentence to support.`,
       );
-    return {
-      positiveProbe: [
-        ...reviewed.review.lines,
-        ...moveLines,
-        ...actionLines,
-      ].map((line) => line.outcome),
+    return { positiveProbe: lines.map((line) => line.outcome) };
+  }
+
+  /** What is known of a step before its answer is judged: read here, never
+   * from the review. */
+  async #witnessedStep(
+    catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+    source: RegisteredTransitionOperationDefinition,
+    step: CompiledLinkedStep,
+    record: VerificationRecord,
+    told: string | null | undefined,
+  ): Promise<WitnessedStep> {
+    // What an earlier step makes, or the record itself has, is behind no link.
+    if (
+      step.relationId === undefined ||
+      step.madeBy !== undefined ||
+      (step.acts !== undefined && step.acts !== 'billTime')
+    )
+      return { step };
+    const made = (recordId: string | null | undefined) =>
+      this.#createdRecords.find(
+        (one) =>
+          one.recordId === recordId && one.entityId === step.targetEntityId,
+      );
+    // A link that starts from another one is stored without being entered: the
+    // record it names is then still one the check made.
+    const entered = this.#enteredLink(record, step.relationId);
+    const linked = made(entered ?? told);
+    if (!linked) {
+      if (entered)
+        throw failure(
+          'VERIFICATION_LINKED_STEP_INVALID',
+          `${this.#stepWords(source, step)}: the check did not make the record it links to`,
+        );
+      return { step, linked: null };
+    }
+    const known = {
+      step,
+      linked: {
+        recordId: linked.recordId,
+        revision: await this.#currentRevision(linked),
+      },
     };
+    const operation = catalog.find(
+      ({ operationId }) => operationId === step.operationId,
+    );
+    switch (stepFamily(step)) {
+      case 'action':
+        return known;
+      case 'booking':
+        return {
+          ...known,
+          mayReadLinked: await this.#mayReadInDatabase(
+            operation as unknown as BookingReadRight | undefined,
+            linked.legalEntityId ?? record.legalEntityId,
+          ),
+        };
+      case 'move': {
+        if (operation?.effect.kind !== 'transitionStateEffect') return known;
+        const effect = (operation as RegisteredTransitionOperationDefinition)
+          .effect;
+        return {
+          ...known,
+          move: {
+            fromStateId: effect.fromStateId,
+            toStateId: effect.toStateId,
+            newStateId:
+              this.#design?.stateMachines.find(
+                (machine) =>
+                  machine.entity.targetId === step.targetEntityId &&
+                  machine.stateField.fieldId === effect.stateFieldId,
+              )?.initialState.targetId ?? null,
+            needsApproval: effect.approval !== undefined,
+            mayMove:
+              (await this.operationGateway.previewTaskEligibility(
+                this.view,
+                [step.operationId],
+                record.legalEntityId ?? '',
+              )) === 'eligible',
+            ...stepOf(catalog, source, step.relationId, effect),
+          },
+        };
+      }
+    }
+  }
+
+  /** The record the create itself was given for this link. */
+  #enteredLink(record: VerificationRecord, relationId: string): string | null {
+    const relation = this.#relations.find(
+      (candidate) => candidate.relationId === relationId,
+    );
+    const value =
+      relation?.relationColumn.origin === 'field'
+        ? record.values[
+            this.#requiredStorageEntity(record.entityId).columns.find(
+              (column) =>
+                column.physicalName === relation.relationColumn.physicalName,
+            )?.canonicalFieldId ?? ''
+          ]
+        : record.relations[relationId];
+    return typeof value === 'string' ? value : null;
+  }
+
+  /**
+   * The question `booking_require_permission` (0050) asks before it tells of a
+   * booking, asked of the same tables: does the checking person hold the right
+   * to read the type whose bookings the step is about, in this company?
+   */
+  async #mayReadInDatabase(
+    operation: BookingReadRight | undefined,
+    company: string | null,
+  ): Promise<boolean> {
+    const right = operation?.booking;
+    if (!right) return false;
+    return withTrustedRequestTransaction(
+      this.pool,
+      this.context,
+      async (client) => {
+        const { rows } = await client.query<{ held: boolean }>(
+          `SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
+              JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+             WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+               AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+               AND (m.legal_entity_id IS NULL OR m.legal_entity_id=$4)
+               AND (g.permission_id,g.resource_id)=($5,$6)) AS held`,
+          [
+            this.context.tenantId,
+            this.context.environmentId,
+            this.context.principalId,
+            company,
+            right.ownerReadPermission,
+            right.ownerEntity,
+          ],
+        );
+        return rows[0]?.held === true;
+      },
+    );
+  }
+
+  /** “Delivered” on Delivery jobs, its step on “Hire” (Hires). */
+  #stepWords(
+    move: RegisteredTransitionOperationDefinition,
+    step: CompiledLinkedStep,
+  ): string {
+    const design = this.#design;
+    const type = (entityId: string) =>
+      design?.entities.find((one) => one.entityId === entityId)?.label ??
+      entityId;
+    const action =
+      design?.stateMachines
+        .flatMap(({ transitions }) => transitions)
+        .find((one) => one.transitionId === move.effect.transition.targetId)
+        ?.label ?? move.operationId;
+    const link = step.relationId && relationLabels(design)(step.relationId);
+    return `“${action}” on ${type(move.effect.entity.targetId)}, its step on ${link ? `the link “${link}” (${type(step.targetEntityId)})` : type(step.targetEntityId)}`;
   }
 
   async #moveApprovalRefusal(scenario: VerificationScenario, token: string) {

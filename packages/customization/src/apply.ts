@@ -68,6 +68,7 @@ import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
   checkCreateTimeLinks,
+  requiredLinksProblem,
   linkableLaterTypes,
 } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
@@ -354,6 +355,10 @@ export function applyCustomizationPatches(
         message,
         patchIndex: patches.length - 1,
       });
+    // STEP-REQUIRED-1: said when it is saved, not first at go-live.
+    const links = requiredLinksProblem(authored, members);
+    if (links)
+      return Object.freeze({ ...links, patchIndex: patches.length - 1 });
   }
   applier?.[keep](
     base,
