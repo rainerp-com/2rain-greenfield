@@ -2,36 +2,53 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). **Design only, no product change yet: it waits for the orchestrator's note.** One question, at the end.
+Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). Migration 0327. No table, role, permission, account or tax rule. Design read: ACCEPT at `d7039e69b`; built as its points and the orchestrator's notes say. No question is open.
 
-**In short:** the two limits are not what hurts. Compiling 150 types takes 0.7 s (1.7 s cold). What grows is work done again on the whole design: opening Customize takes 22 s for PROOF-3's company today and 61 s at 150 types, and it holds up everybody on that server. So the limits go up last.
+**In short.** 150 record types of its own fit (it was 55). They were never slow to compile (0.7 s, cold 1.7 s); what hurt was work done again on the whole design. Opening Customize took PROOF-3's company 24 s each time and held up everybody on that server; it takes 5 s once after a go-live; from then on only the page itself is made (1.9 s at 150 types on a busy machine). A company with 90 saved changes could save nothing any more; now it can.
 
-**Measured** (4 cores, PostgreSQL 16, Node 22.22.2; a copy with its limits lifted; one company grown by script: seven fields, a link, stages, every third type with lines; one run each, two runs side by side, so ±20 %):
-| Own types | 0 | 20 | 55 | 100 | 150 |
-|---|---|---|---|---|---|
-| Design, MB (compiled, MB; its cap is 16.8) | 1.86 (3.5) | 2.59 (4.9) | 3.87 (7.3) | 5.52 (10.4) | 7.34 (13.9) |
-| Compile, warm ms (cold) | 200 (710) | 230 (850) | 330 (1,030) | 520 (1,340) | 690 (1,710) |
-| Save one more type, nothing to replay, s | 5.5 | 5.8 | 7.7 | 9.8 | 12.1 |
-| “Send for review”: the worker prepares and checks, s | 46 | 58 | 103 | 134 | 197 |
-| Go live, s | 1.1 | 2.2 | 3.4 | 7.2 | 19.6 |
-| Home / a list, warm ms | 200 / - | 240 / 113 | 335 / - | 425 / 218 | 520 / 295 |
-| Customize, what it can offer, every opening, s | 0.7 | 2.2 | 7.8 | - | 61 |
-| PostgreSQL reads the design / biggest part once, ms | - | 24 / 34 | - | 60 / 82 | 67 / 104 |
+## Before and after
+| | before | after |
+|---|---|---|
+| What Customize can offer, PROOF-3's company (51 types) / 150 types | 24.0 / 63.6 s, at every opening | 5.4 / 9.6 s once for each release, the same offers to the byte |
+| Home page, 150 types | 0.52 s | 0.39 s; no request copies the release |
+| 90 saved changes compiled again (after a restart, or above 32 changes at every Save) | stopped at 90.1 s, nothing saved | 212 s once, on a busy machine, in parts; then none |
+| Compile steps kept in memory | 32 steps: 476 MB at 55 types, 905 MB at 150 | 90 steps: 97 MB; at most 256 MB for each company |
+| Record types of its own | 55, and 4,194,304 bytes | about 150 (7,604,752 bytes in the everyday mix; 14.4 MB compiled, the cap is 16.8) |
 
-**The 4 MiB (4.19 MB).** PROOF-3's company: 3.82 MB = 1.86 shipped (1.80 of it word for word) + 1.96 for 51 own types, 38 KB each; at 150: 7.63 MB. Biggest ten, shipped + own KB: screens 676 + 598, queries 611 + 496, operations 185 + 314, fields 184 + 144, permissions 66 + 113, stages 9 + 78, links 23 + 42, record types 18 + 32, assertions 19 + 23, storage 11 + 14.
-**Said twice:** 35 % of the text is a part that already stands elsewhere in it (field references 262 KB, the same screen content 159 KB, at 55 types); version marks 13 %; what is derived only 5 %. Stored it hardly counts: packed 14 times smaller, 0.2 to 0.4 MB for each saved design (0 to 55 types), where the check of one go-live leaves 33 to 63 MB of audit rows. In memory it counts: every request copies the whole release (160 ms of the 520), and the 32 kept compile steps are 476 MB at 55 types and 905 MB at 150.
+Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. The design's table (`d7039e69b`) has 0 to 150 types: Save 5.5 to 12 s, "Send for review" 46 to 197 s, go live 1.1 to 19.6 s.
 
-**Limits, and what stands behind each** (`constants.ts` unless named; need = 150 types in PROOF-3's mix):
-- Reached: modules 64 (need 100, or 159 without line tables; 55 = 64 less 8 shipped and the menu group; a table of lines takes none); bytes 4,194,304 twice (7.63 MB); operations 1,024 (1,157); surfaces 512 (576). Behind the counts: nothing but compile time, set in July without a measurement. Behind the bytes: the 5 s compile budget and the 16 MiB cap on compiled output, which is in every release's digest and stays.
-- Next, not reached: queries 1,024 (819); entities 256 (190), stateMachines 256 (74), storageMappings 256 (190); permissions 2,048 (1,337); relations 2,048 (290); fields 4,096 (1,058); assertions 4,096 (192); collection 4,096. In `schemas.ts`: logicalFields 512 (256), staffRoles 32, open items, buttons that make documents and taxes 64 each (18, 18, 3).
-- Elsewhere: a change 100 members / 64 KiB; the isolated compile 90 s and 1 GB; 32 kept steps; a review claim 5 minutes, a request 15 minutes.
-- **The hidden one: the number of saved changes.** After a restart, and always above 32 changes, a Save compiles every earlier change again: 21 changes at 55 types 24 s, 14 at 150 types 27 s. Reckoned from that, not run: at about 50 to 90 changes it passes the 90 s, and nothing can be saved any more.
+## What changed
+1. **Work on the whole design once per release.** `readOffers` (`targets.ts`) and `#liveOffers` (`CustomizationService`): one live design is held for each service, by its stored revision; the live pointer is read at every opening. Offers read with a gap are never kept. Trying a pair copies what it writes, not the design (`probedCopy`); boards, reports, links and steps ask the cheap question first. `admitImmutableProjections`: the loader's set is proved frozen once and shared as a whole; person, request and policy are new in each view; every other loader still gets a copy.
+2. **Any number of saved changes.** `replayInSandbox`: at most 16 changes for each isolated compile, half as many after one that ran out of time or memory, down to one. Every step's root is proved against its record, kept or new, before the next part starts; two steps are unpacked and proved again. Steps are packed beside the main thread (longest standstill 0.6 s, all in all); a full store drops what was used longest ago and never the beginning of the design in use. An upgrade replay stays one compile under one 90 s.
+3. **The worker's claim.** Renewed each minute by its own token (`staff_renew_review_claim`, the verifier's login alone); "no" stops the work before storage is staged or the check starts. One review is claimed at a time; one that was given back is set aside, so it does not hold up the next.
+4. **The limits.** Modules 192, surfaces 768, operations 1,536 and, by the owner's "Yes, raise it" of 25 December 2026, both byte limits: **7,667,712, not 7,864,320**. At the full figure the densest design the forms make would compile to 16.9 MB, above the cap that is in every release's digest; at 7,667,712 it gives 16,392,750. ADR-0070 and T10 say it.
 
-**Order of cures** (each its own push and read; none needs a role, permission, account or tax rule):
-1. **Work on the whole design once per release (first; no migration, limit or language change).** `customizationTargets` (`targets.ts`; doors `CustomizationService.targets`, `staff-customize.ts`) is kept with the parsed release by the block that exists, `oncePerRelease`; who asks and what they may do stays outside it. The first opening: `buildGeneration` stops copying the whole design for each pair it tries, `linksOf` asks the cheap questions first. Tried in the copy: 24.0 to 8.0 s for PROOF-3's company, the same offers to the byte; the scans of boards and reports are next. `constructRequestRuntimeView` copies and freezes a release once, not at each request. Controls: a go-live, a rollback and company B are seen at once; no request can change what the next one reads.
-2. **Kept compile steps packed** (905 to between 60 and 115 MB) and as many as the design has changes, bounded by bytes; a long replay goes to the isolated compile in parts, each within its 90 s. Every step is still proved against its recorded release.
-3. **“Send for review” and go live.** The worker renews its claim while it works (one migration), because 197 s here is more than 5 minutes on a machine half as fast. Then find why going live jumps to 19.6 s. The check itself costs about 1 s for each type; it is not cut here.
-4. **Then the limits, together:** modules 192, surfaces 768, operations 1,536, both byte limits 8,388,608. Output at 7.63 MB is 14.5 MB of 16.8. The compile budget is run again at the new size, ADR-0070 and T10 say it. A red test first: 150 types in PROOF-3's mix.
-- **Not proposed:** shipped parts stored once and referred to. It saves less than 0.4 MB for each design and no time, since every reader needs the whole; it changes the canonical language, a one-way door (AGENTS.md §5). It is the next step if a company needs more than 8 MiB.
+**Before a company uses the room:** the web server, the staff worker, the verifier and the isolated compile are all updated first. They take the limits from one constant; an older version cannot open a larger design, and once a real company has one the limits cannot go back.
 
-**Question (does not hold cures 1 to 3):** the byte limits were the owner's ruling (ADR-0070), and a design above 4 MiB once live cannot go back under it. May cure 4 raise them, and may “Send for review” take about 200 s at 150 types, or is a faster check wanted first?
+## What it does not cure
+- **"Send for review" still takes about 200 s at 150 types**, a second for each. The renewal does not lengthen the 15 minutes from the request, which are the real stop on a slow machine: at 400 s each, the third request in a row lapses (said openly, it can be sent again).
+- **The first opening after a go-live** still holds up the server: 5 s for PROOF-3's company, 10 s at 150 types.
+- **Going live jumps to 19.6 s at 150 types.** The cause is still being measured.
+
+## Filed
+- **What holds every Customize save of a company while a review is prepared:** `#prepareRequest` runs whole inside the release lock (`#locked`), the check of about 200 s included; after 10 s the person reads "Another change is being checked". Smallest cure: hold the lock while the request is examined and its storage staged, let it go for the check, take it again to compare pointer and fence and insert; the inserting function already asks both under its own row locks.
+- Thirty database functions read a part of the release as text for each call: 34 ms at 20 types, about 100 ms at 150.
+- Fields that stand on no page (no form makes them) cost six bytes of output for one; such a design is refused openly, as before.
+- `queries` (1,024) is the next count: 819 are needed at 150 types.
+- PROOF-2-list has no row for this gap on this base; it stands in PROOF-3's record ("One application holds 55 record types"), whose test `proof3-refusals` ("holds 55") turns over when both are joined.
+
+## Controls (`APP-SIZE-1.expected-red.json`)
+`shared-release-is-one-whole-load` (a go-live that only adds "price minus cost" withholds it at once), `every-kept-release-is-proved`, `renewal-by-its-own-token`, `renewal-is-the-workers-alone`: the first two were run red and restored; the two of the renewal are running. All 7,759 older entries still name live text. Three older tests were changed with the limits they state: 513 surfaces is now one more than the limit, the byte boundary is the new number, and 33 changes in a store for 32 compile one again, not 33.
+
+## Gates (final tree, sandbox)
+Still running: the whole suites on the final tree. PostgreSQL so far: `app-size-once` 1/1 (at cure 1), `staff-review-requests` 1/1, `customize-ready-to-draft` 1/1. The compile budget at the new size waits for a quiet machine.
+
+## Test it yourself
+1. `node --import tsx --test test/compiler/app-size-limits.test.ts`: 150 record types compile; it prints both sizes.
+2. `node --import tsx --test test/unit/app-size-replay.test.ts`: ninety changes, a wrong release refused.
+3. In Customize of a company with many record types: open the page twice; the second time it is there at once. Make a change live and open it again: the new record type is offered.
+
+## Decisions
+- The offers are kept for each company's service, not for all companies together.
+- 16 changes for each compile: starting one costs about 3 s, so fewer would be slower.
+- 256 MB of kept steps for each company's service; several services in one process add up.
