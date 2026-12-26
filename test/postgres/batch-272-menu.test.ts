@@ -1,4 +1,4 @@
-// postgres-suite: postgres-520 (estimate 130 s)
+// postgres-suite: postgres-594 (estimate 130 s)
 /**
  * BATCH-272: the menu's question about the pick list and the dates of lots is
  * carried by the statement that opens a page's read snapshot. The two links
