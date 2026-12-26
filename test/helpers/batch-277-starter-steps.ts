@@ -4,13 +4,14 @@
  * the lists, a link that starts by itself, the name behind a link on a paper,
  * and things asked for by kind. Drafts only, as the forms of Customize make them.
  */
+import assert from 'node:assert/strict';
+
 import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { JIG_STEPS } from './kind-count-steps.js';
 import { CUSTOMER_FIELD } from './link-start-fixture.js';
 import { paperTargets, via } from './paper-names-design.js';
-import { company, takeAll } from './starter-rounds.js';
+import { company } from './starter-rounds.js';
 import {
   entity,
   field,
@@ -37,13 +38,22 @@ const price = (
   day: 'today',
 });
 
+/** Every round of the starter, as its page drafts it. */
 export const wholeStarter = (): readonly Step[] => {
   const shop = company(DISTRIBUTION_STARTER);
-  takeAll(shop);
-  return shop.changes.map(({ change }, at) => ({
-    name: `The ready-made company, change ${String(at + 1)}`,
-    draft: () => change as CustomizationPatch,
-  }));
+  const rounds: Step[] = [];
+  for (let open = shop.ticked(); open.length; open = shop.ticked()) {
+    const drafted = shop.draft(
+      open.map((step) => ({ step: step.id, ...step.names })),
+    );
+    assert.ok(!('refusal' in drafted), JSON.stringify(drafted));
+    shop.put(drafted.change);
+    rounds.push({
+      name: `The ready-made company: ${open.map(({ id }) => id).join(', ')}`,
+      draft: () => drafted.change,
+    });
+  }
+  return rounds;
 };
 export const NEW_CHOICES: readonly Step[] = [
   {

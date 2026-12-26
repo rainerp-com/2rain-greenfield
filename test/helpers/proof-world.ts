@@ -27,7 +27,6 @@ import {
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome, previewPosting } from './billing-drafts-world.js';
-import { installableRelease } from './combined-business.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { N, ZONE, field, relation, type Json } from './proof-names.js';
 import { composeSteps, type Step } from './three-in-one-setup.js';
@@ -95,29 +94,19 @@ export async function openProofWorld(
   { connection, pool }: Database,
   slug: string,
   first: readonly Step[],
-  /** BATCH-277: what the company was installed with, before the first change. */
-  installed: readonly Step[] = [],
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
     tenantSlug: slug,
   };
-  const app = await startComposedApplication({
-    ...options,
-    ...(installed.length && {
-      compiledApplication: installableRelease(
-        composedAsDrafted(installed).drafts,
-      ),
-    }),
-    port: 0,
-  });
+  const app = await startComposedApplication({ ...options, port: 0 });
   const opened = await openCustomizeService(options);
   const close = async () => {
     await opened.close();
     await app.close();
   };
   try {
-    let steps = [...installed, ...first];
+    let steps = first;
     let made = composedAsDrafted(steps);
     const saveOne = async (members: readonly CustomizationPatch[]) => {
       const change = await opened.service.draft(
@@ -177,7 +166,7 @@ export async function openProofWorld(
         instant,
       ]);
     };
-    await save(made.drafts.slice(installed.length));
+    await save(made.drafts);
 
     // The test clock: bookings, and the day a charge review reads.
     await startClock(new Date());
@@ -506,17 +495,11 @@ export const withProofWorld = (
   slug: string,
   steps: readonly Step[],
   run: (world: ProofWorld) => Promise<void>,
-  installed: readonly Step[] = [],
 ) =>
   withEphemeralPostgres(
     slug,
     async (database) => {
-      const { close, ...world } = await openProofWorld(
-        database,
-        slug,
-        steps,
-        installed,
-      );
+      const { close, ...world } = await openProofWorld(database, slug, steps);
       try {
         await run(world);
       } finally {
