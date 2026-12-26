@@ -38,7 +38,7 @@
     },
     {
       "name": "le1-rule-by-a-colleague",
-      "claim": "Only the owner chooses what happens with an expired lot. The mutant lets anybody.",
+      "claim": "Only the owner chooses what happens with an expired lot. The mutant lets anybody. The rule that person left behind then refuses a yes in the later step.",
       "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "  IF NOT platform.stock_tracking_owner() THEN",
       "replacement": "  IF false THEN",
@@ -50,6 +50,11 @@
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "who may not see what items cost sees the list without it, and only the owner chooses",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a company that refuses an expired lot: no yes opens it, none given before either",
+          "expected": "ERR_ASSERTION|did not match|Expected values"
         }
       ]
     },
