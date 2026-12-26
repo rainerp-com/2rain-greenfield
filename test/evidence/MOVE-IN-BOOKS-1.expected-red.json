@@ -82,6 +82,11 @@
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "held, booked, out, its own out place, no place: refused in words",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "no unit is kept on the piece of another one that is out there",
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -176,6 +181,16 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "moved and not put right yet: the hand-over is refused, and nothing leaves the wrong yard",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "the piece of a unit that is out is not free at the place where it is out",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
           "expected": "Missing expected rejection"
         }
       ]
