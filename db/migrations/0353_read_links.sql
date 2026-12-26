@@ -251,13 +251,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND platform.contact_grant_of_days(g) AND NOT platform.contact_grant_answered(g)
       AND NOT EXISTS(SELECT FROM platform.contact_grants n WHERE (n.tenant_id,n.environment_id,n.company_id,n.record_id,n.definition_id,n.entity_id)=
         (g.tenant_id,g.environment_id,g.company_id,g.record_id,g.definition_id,g.entity_id) AND (n.issued_at,n.grant_id)>(g.issued_at,g.grant_id))
-      AND platform.document_fields(co::text,entity,'view') IS NOT NULL
-      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
 $$;
 -- How many, for the list of these records; asked at every opening of it, so it judges no record.
 CREATE FUNCTION platform.contact_links_ended_count(co uuid,entity text) RETURNS integer
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT count(*)::integer FROM platform.contact_grants_ended(co,entity,clock_timestamp())
+    WHERE platform.document_fields(co::text,entity,'view') IS NOT NULL
+      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
 $$;
 
 -- 0295's list on its own page, fifty links at a time, the newest first, after the link `after`. A row
@@ -272,15 +272,15 @@ DECLARE p platform.active_release_pointers; g platform.contact_grants; a platfor
   stands text; observed timestamptz:=platform.staff_observed_time(); BEGIN
   SELECT x.* INTO p FROM platform.document_identity() i JOIN platform.active_release_pointers x USING(tenant_id,environment_id);
   FOR g IN SELECT x.* FROM platform.contact_grants_ended(co,entity,observed) x
-    WHERE after IS NULL OR (x.issued_at,x.grant_id)<(SELECT y.issued_at,y.grant_id FROM platform.contact_grants y
-      WHERE (y.tenant_id,y.environment_id,y.company_id,y.entity_id,y.grant_id)=(p.tenant_id,p.environment_id,co,entity,after))
+    WHERE (after IS NULL OR (x.issued_at,x.grant_id)<(SELECT y.issued_at,y.grant_id FROM platform.contact_grants y
+      WHERE (y.tenant_id,y.environment_id,y.company_id,y.entity_id,y.grant_id)=(p.tenant_id,p.environment_id,co,entity,after)))
+      AND coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,x.record_id)),false)
     ORDER BY x.issued_at DESC,x.grant_id DESC LIMIT 50 LOOP
     grant_id:=g.grant_id; record_id:=NULL; record_label:=NULL; recipient:=NULL; definition_id:=NULL; label:=NULL; version_id:=NULL; lapsed:=NULL; again:=NULL;
     stands:=NULL;
     SELECT value INTO link FROM jsonb_array_elements(platform.document_app(g.tenant_id,g.environment_id,p.release_id)->'customerLinks')
       WHERE value->>'definitionId'=g.definition_id AND value->>'entityId'=entity;
-    IF link IS NOT NULL
-      AND coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,g.record_id)),false) THEN
+    IF link IS NOT NULL THEN
       zone:=platform.contact_zone(g);
       IF link #>> '{purpose,kind}'='decide' AND NOT platform.contact_grant_answers(g,observed) THEN
         lapsed:=platform.contact_day(g.answers_until,zone);

@@ -275,8 +275,8 @@
       "name": "link-days-list-asks-the-right",
       "claim": "“Links to send again” names a record only to a person who may send that link.",
       "file": "db/migrations/0353_read_links.sql",
-      "original": "\n      OR NOT coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,g.record_id)),false);",
-      "replacement": ";",
+      "original": "\n      AND coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,x.record_id)),false)\n",
+      "replacement": "\n",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"
