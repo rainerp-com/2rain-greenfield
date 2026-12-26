@@ -1,7 +1,7 @@
 # MOVE-IN-1 — A running business moves over: open bills and opening stock at the start day
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 From `origin/packet/BATCH-270` 50bda0f31. Critical: money and stock. Migration `0309_opening_stock.sql` (0304 on its branch). No new role, permission, ledger role, account or tax rule; no reader rung. No STOP.
 
 ## What a person sees

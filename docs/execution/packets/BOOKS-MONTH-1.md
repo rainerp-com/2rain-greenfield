@@ -1,7 +1,7 @@
 # BOOKS-MONTH-1 — A journal that repeats, a payment run, and a cash flow statement
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/BOOKS-MONTH-1` from `packet/BATCH-270` 50bda0f31. Critical by content: money, one migration, the posting kernel's plan. No new role, permission, ledger role, account kind or tax rule; no wider grant.
 
 ## Question for the owner (built without it)

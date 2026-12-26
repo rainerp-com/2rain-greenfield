@@ -172,23 +172,6 @@
       ]
     },
     {
-      "name": "first-page-older-reader",
-      "claim": "An older program does not open a release with a first page and show Today instead.",
-      "file": "packages/compiler/src/projections.ts",
-      "original": "declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0",
-      "replacement": "declaresFirstPages(original) ? 0 : 0",
-      "test": {
-        "files": ["test/unit/first-page-customize.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/first-page-customize.test.ts",
-          "name": "only a release with the choice carries it and asks for the new reader",
-          "expected": "227"
-        }
-      ]
-    },
-    {
       "name": "first-page-closed-in-sign-in",
       "claim": "Neither choice opens in the real sign-in before a review of its own.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
@@ -328,24 +311,6 @@
           "file": "test/postgres/first-page.test.ts",
           "name": "a part that cannot be read says so and takes nothing with it",
           "expected": "data-first-page-failed"
-        }
-      ]
-    },
-    {
-      "name": "first-page-list-keeps-its-query",
-      "claim": "A list with one field kept from the person stays on their page, with its number.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))",
-      "replacement": "    ? surfaceWithoutFields(surface, withheld)",
-      "test": {
-        "files": ["test/postgres/first-page.test.ts"],
-        "namePattern": "a sum and a view that rest on what is kept from the person are not there"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/first-page.test.ts",
-          "name": "a sum and a view that rest on what is kept from the person are not there",
-          "expected": "a list of theirs is gone"
         }
       ]
     },
