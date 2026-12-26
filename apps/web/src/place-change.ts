@@ -90,3 +90,16 @@ export function placePanel(input: {
           )}</select></label></div><button type="submit">Change ${label}</button></form>`;
   return `<section class="panel" aria-label="${label}" data-place-change><h2>${label}</h2><p>${input.now ? `Now ${escapeHtml(input.now.name)}. ` : ''}This changes what the record says and moves no stock. Move its stock with a stock transfer first.</p>${form}</section>`;
 }
+
+/** Why the place cannot change: the fixed sentences of `LINK_SET_REFUSALS`,
+ * which name no record. Only this page can meet them. */
+export function placeRefusal(error: unknown): string | null {
+  const { code, message, name } = (error ?? {}) as Partial<
+    Record<'code' | 'message' | 'name', unknown>
+  >;
+  return name === 'ModuleRuntimeInterpreterError' &&
+    typeof code === 'string' &&
+    code.startsWith('MODULE_LINK_SET_')
+    ? String(message).replace(`${code}: `, '')
+    : null;
+}

@@ -482,7 +482,12 @@ import {
   withheldSupplyQuery,
   type DeclaredListState,
 } from './list-declaration.js';
-import { placeChangeOf, placePanel, readPlaceForm } from './place-change.js';
+import {
+  placeChangeOf,
+  placePanel,
+  placeRefusal,
+  readPlaceForm,
+} from './place-change.js';
 import { NAME_NOT_SHOWN, withheldListNames } from './withheld-names.js';
 import {
   PICK,
@@ -5936,7 +5941,7 @@ async function submitPlaceChange(
       stops?.sentence ?? undefined,
     );
   } catch (error) {
-    const said = plainRefusalSentence(error);
+    const said = placeRefusal(error) ?? plainRefusalSentence(error);
     if (said)
       return {
         statusCode: 422,

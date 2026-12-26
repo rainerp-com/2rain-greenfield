@@ -124,7 +124,7 @@
       "claim": "A booked record keeps the place it would leave from.",
       "file": "db/migrations/0327_move_in_books.sql",
       "original": "    IF live.booked THEN RETURN 'booked'; END IF; END IF;",
-      "replacement": "    END IF;",
+      "replacement": "    IF false THEN RETURN 'booked'; END IF; END IF;",
       "test": {
         "files": ["test/postgres/kept-at-change.test.ts"]
       },
