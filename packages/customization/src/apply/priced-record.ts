@@ -1,3 +1,4 @@
+import { catalogPriceSource } from '../../../canonical-model/src/catalog-prices.js';
 import { pricedValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type {
   SurfaceDocumentEditor,
@@ -72,33 +73,91 @@ export function pricedRecordBinding(authored: Json, label: string) {
   };
 }
 
+/** Whether a form of the platform's own prices its lines from price lists. */
+const pricesLines = (authored: Json) =>
+  list(authored, 'surfaces').some((s) => {
+    const editor = s.documentEditor as SurfaceDocumentEditor | undefined;
+    return (
+      editor !== undefined &&
+      !isTenantId(editor.parentRelationId) &&
+      editor.lineFields.some(
+        ({ presentation, defaultFrom }) =>
+          (presentation && 'tiers' in presentation && presentation.tiers) ||
+          (defaultFrom && 'tiers' in defaultFrom && defaultFrom.tiers),
+      )
+    );
+  });
+
+/**
+ * PRICES-HOME-1: the catalog's own declaration, for a release in which no
+ * supplied document prices lines. Every list, field and link it names must be
+ * there: a part of a catalog finds no price.
+ */
+function catalogPrices(authored: Json) {
+  const source = catalogPriceSource(namespaceOf(authored));
+  const known = new Set(
+    (
+      [
+        ['queries', 'queryId'],
+        ['relations', 'relationId'],
+        ['fields', 'fieldId'],
+        ['entities', 'entityId'],
+      ] as const
+    ).flatMap(([name, key]) =>
+      list(authored, name)
+        .filter((row) => row.lifecycle !== 'retired')
+        .map((row) => String(row[key])),
+    ),
+  );
+  let whole = true;
+  JSON.stringify(source, (_key, value: unknown) => {
+    if (
+      typeof value === 'string' &&
+      /:(?:query|relation|field|entity)\./u.test(value) &&
+      !known.has(value)
+    )
+      whole = false;
+    return value;
+  });
+  if (!whole) return null;
+  const { rule, reference, schedule, pickers, amountFieldId } = source;
+  return {
+    source: rule,
+    selectionPolicy: rule.selectionPolicy,
+    customer: pickers.party('customer'),
+    item: pickers.item,
+    currency: pickers.currency,
+    currencySourceFieldId: pickers.currencyFromFieldId,
+    referenceFieldId: reference.sourceFieldId,
+    schedule: {
+      getQueryId: schedule.tiers.tables.getQueryId!,
+      labelFieldId: schedule.tiers.tables.labelFieldId!,
+    },
+    amount: list(authored, 'fields').find((f) => f.fieldId === amountFieldId)
+      ?.fieldType as Json,
+  };
+}
+
 /**
  * Reuse the one supplied dated price declaration in this release. Its
  * catalog queries, exact price type, date policy, fallback restrictions and
- * floor are platform choices. A tenant copy is never itself a source.
+ * floor are platform choices. A tenant copy is never itself a source. Where
+ * no supplied document prices lines at all, the catalog's own is used.
  */
-export function addPricedRecord(
-  authored: Json,
-  patch: RecordPatch,
-  lines: NonNullable<RecordPatch['pricedLines']>,
-): Outcome | null {
-  const unavailable = () =>
-    unsupported(
-      'catalog pricing',
-      'This release needs one supplied catalog with dated prices and customer and item pickers.',
-    );
+function priceDeclaration(authored: Json) {
   const definition = authored as unknown as V6AuthoredApplicationPackage;
-  const sources = pricedValues(definition.resolvedValues).filter(
+  const sources = pricedValues(definition.resolvedValues ?? []).filter(
     (r) => !isTenantId(r.entityId) && r.selectionPolicy?.sourceRevisionFieldId,
   );
+  if (!sources.length && !pricesLines(authored)) return catalogPrices(authored);
   const source = sources[0];
-  if (!source?.selectionPolicy || sources.length !== 1) return unavailable();
+  if (!source?.selectionPolicy || sources.length !== 1) return null;
   const editors = list(authored, 'surfaces')
     .filter((s) => s.surfaceRole === 'form')
     .map((s) => s.documentEditor as SurfaceDocumentEditor | undefined)
     .filter((e) => e?.parentRelationId === source.parentRelationId);
   const supplied = editors[0];
-  if (!supplied || editors.length !== 1) return unavailable();
+  if (!supplied || editors.length !== 1) return null;
   const { tiers, selectionPolicy, sourceByHeader } = source;
   const customer = picker(
     supplied.headerFields.find(
@@ -146,7 +205,37 @@ export function addPricedRecord(
         m.headerFieldId !== sourceByHeader.headerFieldId,
     )
   )
-    return unavailable();
+    return null;
+  return {
+    source,
+    selectionPolicy,
+    customer,
+    item,
+    currency,
+    currencySourceFieldId: currencyDefault.sourceFieldId,
+    referenceFieldId: reference.sourceFieldId,
+    schedule: {
+      getQueryId: schedule.tiers.tables.getQueryId,
+      labelFieldId: schedule.tiers.tables.labelFieldId,
+    },
+    amount,
+  };
+}
+
+export function addPricedRecord(
+  authored: Json,
+  patch: RecordPatch,
+  lines: NonNullable<RecordPatch['pricedLines']>,
+): Outcome | null {
+  const declared = priceDeclaration(authored);
+  if (!declared)
+    return unsupported(
+      'catalog pricing',
+      'This release needs one supplied catalog with dated prices and customer and item pickers.',
+    );
+  const { source, selectionPolicy, customer, item, currency, schedule } =
+    declared;
+  const { tiers, sourceByHeader } = source;
 
   const ns = namespaceOf(authored);
   // FIELD-ID-CHOICE-1 (review F4): a keyed record type builds its line
@@ -196,7 +285,7 @@ export function addPricedRecord(
         { label: 'Schedule', type: 'text' },
       ],
     },
-    new Map(rates.map((label) => [row(label), amount])),
+    new Map(rates.map((label) => [row(label), declared.amount])),
   );
   if (table) return table;
 
@@ -247,7 +336,7 @@ export function addPricedRecord(
               presentation: currency,
               defaultFrom: {
                 referenceFieldId: id('Customer'),
-                sourceFieldId: currencyDefault.sourceFieldId,
+                sourceFieldId: declared.currencySourceFieldId,
               },
             }
           : f,
@@ -269,7 +358,7 @@ export function addPricedRecord(
       presentation: {
         kind: 'derived',
         referenceFieldId,
-        sourceFieldId: reference.sourceFieldId,
+        sourceFieldId: declared.referenceFieldId,
         sourceByHeader: priceSource,
         tiers: preview,
       },
@@ -285,8 +374,8 @@ export function addPricedRecord(
           pick: 'table',
           tables: {
             ...preview.tables,
-            getQueryId: schedule.tiers.tables.getQueryId,
-            labelFieldId: schedule.tiers.tables.labelFieldId,
+            getQueryId: schedule.getQueryId,
+            labelFieldId: schedule.labelFieldId,
           },
         },
       },
@@ -342,8 +431,8 @@ export function addPricedRecord(
           ? {
               ...c,
               reference: referenceTo(
-                schedule.tiers!.tables.getQueryId!,
-                schedule.tiers!.tables.labelFieldId!,
+                schedule.getQueryId,
+                schedule.labelFieldId,
               ),
             }
           : c,
@@ -372,6 +461,8 @@ export function addPricedRecord(
       targetId: child,
     },
   });
+  // The first priced line of an application without the built-in order.
+  authored.resolvedValues ??= [];
   push(authored, 'resolvedValues', {
     ...source,
     entityId: child,

@@ -160,6 +160,7 @@ import {
   commercialReadModelWithInventoryCost,
 } from './inventory-valuation-read-model.js';
 import { FULFILLMENT_CAPABILITY_ID } from './fulfillment.js';
+import { withOwnCredit } from './own-credit-read.js';
 import { withAccountLinkState } from './account-link-read-model.js';
 import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/sales/definition.js';
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
@@ -384,7 +385,18 @@ export function composeServingGateways(
       narrowing,
       latency,
       denialRecorder,
-      readModels,
+      {
+        ...readModels,
+        // PRICES-HOME-1: the company's own types on the customer's page.
+        [COMMERCIAL_CAPABILITY_ID]: withOwnCredit(
+          runtimePool,
+          policy,
+          () =>
+            release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+              .payload as unknown as StorageTargetPayloadV1,
+          readModels[COMMERCIAL_CAPABILITY_ID],
+        ),
+      },
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],

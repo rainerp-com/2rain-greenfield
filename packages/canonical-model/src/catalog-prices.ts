@@ -1,4 +1,8 @@
 /**
+ * PRICES-HOME-1: how the item catalog and its price lists price a line. It
+ * belongs to the catalog: the built-in sales order takes it from here, and so
+ * does an owner's own line where there is no such order.
+ *
  * Internal composition over the platform item catalog and price lists.
  * The parent relation identifies the document. Party and item are scalar
  * catalog IDs, not Customize links. The compiler checks ownership and types.
@@ -91,14 +95,14 @@ export function bindCatalogPricing(
   return {
     priceDefault,
     listPrice: {
-      kind: 'derived',
+      kind: 'derived' as const,
       referenceFieldId: line.item,
       sourceFieldId: id('field', 'item_price_cad'),
       sourceByHeader: priceInCurrency,
       tiers: priceLists(),
     },
     pickedList: {
-      kind: 'derived',
+      kind: 'derived' as const,
       referenceFieldId: line.item,
       tiers: priceLists('table'),
     },
@@ -157,5 +161,101 @@ export function bindCatalogPricing(
       tableFieldId: line.priceListId,
       basis: { ranked: 'list', fallback: 'item', override: 'override' },
     }),
+  };
+}
+
+/**
+ * What a document that is priced from the catalog lets a person choose: a
+ * customer (a party with an active role of that kind), an item, a currency.
+ */
+export function catalogPickers(namespace: string) {
+  const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
+  return {
+    // Only parties with an active role of this kind. A party holding both
+    // roles is offered to both documents.
+    party: (role: 'customer' | 'supplier') => ({
+      queryId: id('query', 'party_list'),
+      getQueryId: id('query', 'party_get'),
+      labelFieldIds: [id('field', 'party_name')],
+      detailFieldIds: [id('field', 'party_number')],
+      eligibility: {
+        queryId: id('query', 'party_role_list'),
+        relationId: id('relation', 'party_role_party'),
+        filters: [
+          {
+            fieldId: id('field', 'party_role_kind'),
+            value: id('option', role),
+          },
+          {
+            fieldId: id('field', 'party_role_status'),
+            value: id('option', 'active'),
+          },
+        ],
+      },
+    }),
+    item: {
+      queryId: id('query', 'item_list'),
+      getQueryId: id('query', 'item_get'),
+      labelFieldIds: [id('field', 'item_name')],
+      detailFieldIds: [id('field', 'item_sku'), id('field', 'item_base_unit')],
+    },
+    // The stored field stays text; these are the offered codes, and CAD is
+    // the declared default.
+    currency: {
+      kind: 'choice' as const,
+      options: [
+        { value: 'CAD', label: 'CAD · Canadian dollar' },
+        { value: 'USD', label: 'USD · US dollar' },
+        { value: 'EUR', label: 'EUR · Euro' },
+      ],
+      defaultValue: 'CAD',
+    },
+    /** The customer's own currency, which a new document starts with. */
+    currencyFromFieldId: id('field', 'party_default_currency'),
+  };
+}
+
+/**
+ * The catalog's declaration for a document that does not exist yet: whoever
+ * builds one puts its own fields in place of these names, which stand for
+ * nothing in any application.
+ */
+export function catalogPriceSource(namespace: string) {
+  const own = (name: string) => `${namespace}:priced_document.${name}`;
+  const header = {
+    party: own('customer'),
+    currency: own('currency'),
+    date: own('date'),
+    frozenDate: own('frozen_date'),
+  };
+  const bound = bindCatalogPricing(namespace, {
+    header,
+    line: {
+      entityId: own('line'),
+      parentRelationId: own('line_parent'),
+      item: own('item'),
+      quantity: own('quantity'),
+      unitPrice: own('unit_price'),
+      listPrice: own('list_price'),
+      priceBasis: own('price_basis'),
+      priceSourceRowId: own('source_row'),
+      priceSourceRevision: own('source_revision'),
+      priceOverrideActor: own('override_actor'),
+      priceListId: own('price_list'),
+    },
+    overridePermissionId: own('override'),
+  });
+  return {
+    rule: bound.resolvedValue({
+      entityId: `${namespace}:entity.legal_entity`,
+      restrictFallbackFieldId: `${namespace}:field.legal_entity_lists_only`,
+    }),
+    reference: bound.listPrice,
+    schedule: bound.pickedList,
+    pickers: catalogPickers(namespace),
+    /** The stored price an owner's price has the exact type of. */
+    amountFieldId: `${namespace}:field.price_list_entry_unit_price`,
+    /** Whether an ID stands for a field of the document, not of the catalog. */
+    isOwn: (value: string) => value.startsWith(`${namespace}:priced_document.`),
   };
 }

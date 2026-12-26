@@ -1,3 +1,4 @@
+import { catalogPickers } from '../../../canonical-model/src/catalog-prices.js';
 import { salesPriceSources } from '../sales/definition.js';
 import { isWorklist, worklistPlacement } from './list-declarations.js';
 
@@ -104,28 +105,10 @@ export function orderEntrySurfaces(
     // Counterparty and product pickers search the authorized list query and can
     // create the missing master in context. A customer or vendor is a Party plus
     // an active role, so its flow chains the two existing governed creates.
+    const pickers = catalogPickers(namespace);
     const counterparty = (role: 'customer' | 'supplier') => ({
       reference: {
-        queryId: id('query', 'party_list'),
-        getQueryId: id('query', 'party_get'),
-        labelFieldIds: [id('field', 'party_name')],
-        detailFieldIds: [id('field', 'party_number')],
-        // Only parties with an active role of this kind. A party holding both
-        // roles is offered to both documents.
-        eligibility: {
-          queryId: id('query', 'party_role_list'),
-          relationId: id('relation', 'party_role_party'),
-          filters: [
-            {
-              fieldId: id('field', 'party_role_kind'),
-              value: id('option', role),
-            },
-            {
-              fieldId: id('field', 'party_role_status'),
-              value: id('option', 'active'),
-            },
-          ],
-        },
+        ...pickers.party(role),
         create: {
           label: role === 'customer' ? 'New customer' : 'New vendor',
           explanation:
@@ -169,13 +152,7 @@ export function orderEntrySurfaces(
     });
     const product = {
       reference: {
-        queryId: id('query', 'item_list'),
-        getQueryId: id('query', 'item_get'),
-        labelFieldIds: [id('field', 'item_name')],
-        detailFieldIds: [
-          id('field', 'item_sku'),
-          id('field', 'item_base_unit'),
-        ],
+        ...pickers.item,
         details: {
           listSurfaceId: id('surface', 'item_stock_list'),
           values: [
@@ -228,17 +205,7 @@ export function orderEntrySurfaces(
     };
     // Editor choice policy for the document currency. The stored field stays
     // text; these are the offered codes, and CAD is the declared default.
-    const currency = {
-      presentation: {
-        kind: 'choice',
-        options: [
-          { value: 'CAD', label: 'CAD · Canadian dollar' },
-          { value: 'USD', label: 'USD · US dollar' },
-          { value: 'EUR', label: 'EUR · Euro' },
-        ],
-        defaultValue: 'CAD',
-      },
-    };
+    const currency = { presentation: pickers.currency };
     const fromCustomer = (source: string) => ({
       defaultFrom: {
         referenceFieldId: id('field', `${local}_customer_party_id`),

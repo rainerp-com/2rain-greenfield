@@ -11,6 +11,7 @@ import {
   ITEM_BUYING_LIST,
   ITEM_STOCK_LIST,
 } from '../../packages/domain/src/app/list-declarations.js';
+import { customerCreditQueries } from '../../packages/domain/src/party/credit.js';
 import { dropDanglingReadModels } from './drop-dangling-read-models.js';
 
 type Row = Record<string, unknown>;
@@ -178,6 +179,11 @@ export function withoutBuiltInOrders(
       mended.push(String(query.queryId));
       delete query.readModel;
     }
+  // The customer's page reads as the product declares it for what is left.
+  const [credit] = customerCreditQueries(NS, rows('queries'));
+  app.queries = rows('queries').map((query) =>
+    credit && query.queryId === credit.queryId ? credit : query,
+  );
   const asked = new Set(rows('queries').map((q) => String(q.queryId)));
   dropDanglingReadModels(app);
   for (const { queryId } of rows('queries')) asked.delete(String(queryId));

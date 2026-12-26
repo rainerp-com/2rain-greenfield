@@ -1,4 +1,4 @@
-import { bindCatalogPricing } from '../catalog/price-source.js';
+import { bindCatalogPricing } from '../../../canonical-model/src/catalog-prices.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;

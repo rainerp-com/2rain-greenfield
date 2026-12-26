@@ -6,7 +6,7 @@ import {
   CustomizationPatchSchema,
 } from '../../packages/customization/src/index.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
-import { bindCatalogPricing } from '../../packages/domain/src/catalog/price-source.js';
+import { bindCatalogPricing } from '../../packages/canonical-model/src/catalog-prices.js';
 import { NS, type Authored } from './line-totals-fixture.js';
 
 export function pricedVisitPatch(label = 'Site visit') {
