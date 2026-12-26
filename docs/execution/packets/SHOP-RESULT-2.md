@@ -22,11 +22,11 @@ Branch `packet/SHOP-RESULT-2` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: 
 | Later cost, its undo | `stock_cost_plan`, `_journal`, `_add` 0261 | goods gone: by job and mark; the bill's line: its own |
 | Finished goods, their undo | `stock_finish_lines`, `_plan`, `_book` 0288 | the lines the cost stood on, each line its own goods (H1); the guard asks for the job (H2) |
 | Price difference on a supplier's credit | `open_item_post_credit_plan` 0317, `supplier_credit_void`, `supplier_credit_complete` 0251 | that of the goods when they came in, one line for each; the void claims them too (trap d) |
-| The proofs | `ledger_mark_copied`, `ledger_mark_derived` 0325; `ledger_write_entry` is not touched | |
+| The proof of a copy | `ledger_mark_copied` 0325; `ledger_mark_derived` and `ledger_write_entry` are not touched | |
 | Words only | `stock_cost_charged_on`, `stock_cost_review` 0261, `stock_finish_review` 0288 | |
 | Goods in, sent back, moved, merged, opening stock | none | none: balance accounts |
 
-- Without such a link the trigger returns after one read, and nothing else changes: `goods-marks-same` asks each plan and writer twice in one database, with today's text and the earlier one, digests included. Reader 236 (provisional) only with `ledgerDimensions[].goodsLinks`.
+- Without such a link the trigger returns after one read, and nothing else changes: `goods-marks-same` compares today's text with the earlier one in one database, digests included: the entries of a released take, a count and its undo, and the plans of a later cost, a finish and a supplier's credit. It does not book those three, nor void a credit. Reader 236 (provisional) only with `ledgerDimensions[].goodsLinks`.
 - **Company B**: release, offers, prompt, schemas and approver's text are the same; the assistant's description of the kind has new words (one pin of `company-rule-pins.json`).
 
 ## Where the code differs from the design
@@ -34,6 +34,17 @@ Branch `packet/SHOP-RESULT-2` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: 
 - The mark is kept on the obligation of the posting, by movement, not on the movement's row: that row exists for every booking, before it, and cannot change.
 - The order has one step more, the record the goods are for, because a take names its job and not a shop.
 - Two marks of one credit can cancel out (10.00 and -10.00). The check at the end of a credit refused that; it now leaves an account at 0.00 out.
+
+## The review
+REVISE at 29ce20249 (`claude/review-SHOP-RESULT-2`), one point, repaired; it waits for the second reading.
+- **B1.** After the owner rolled the kind back, a supplier's credit of 90.00 for goods of 100.00 from North's shelf was refused (`ledger.dimensionKind`): 0326 proved the difference as derived. It is a copy, so the branch now stands in `ledger_mark_copied`, bound to the credit's claim of the same transaction and to goods that went back; `ledger_mark_derived` keeps 0325's text. The test turns the kind on and rolls it back through Customize, posts the credit (North 10.00) and voids it (0.00). Red before, green after.
+- **Other copied marks after a rollback.** By reading every caller of the writer: no other one is asked of the live release. A released or partly returned take, a count, a later cost, a finish and months are proved first; whole undos copy the stored sets. Three things beside it, not changed here:
+  1. A customer's credit of invoice lines (1a, `open_item_marked_facts`) finds the marks by the live release's links. Rolled back, it is posted as "Not marked" and the invoice's income stays on North; where that invoice has marked months it is refused (`recognition.creditRecord`).
+  2. The job of a take that waited for the books is asked of the live release when it is released, as before this packet.
+  3. With the kind rolled back, a page that still names a mark in words says "a shop you may not see".
+
+## Filed
+No test with two kinds at once, or with the link on the slip or on a count's own paper. The page of a count's undo has no shop column. The proof of a later cost can walk all movements of an item.
 
 ## Limits, listed
 - What went before the link was chosen has no mark, nor has what comes back of it; the same for the price difference of goods that came in before.
@@ -43,7 +54,7 @@ Branch `packet/SHOP-RESULT-2` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: 
 - Built-in shipments (`shipment_post`) in the books use the same writer and row; no test here ships one with a mark.
 
 ## Controls
-`test/evidence/SHOP-RESULT-2.expected-red.json`, ten, all run red for their declared reason and restored: `goods-kept-as-they-went`, `goods-record-before-place`, `goods-finished-once` (it shows the 200.00), `goods-finish-asks-for-the-job`, `goods-finish-not-asked`, `goods-count-undone-whole`, `goods-credit-undone-whole`, `goods-credit-by-shop`, `goods-later-cost-follows`, `goods-copied-not-asked` (it shows 1a's refusal).
+`test/evidence/SHOP-RESULT-2.expected-red.json`, eleven, all run red for their declared reason and restored: `goods-kept-as-they-went`, `goods-record-before-place`, `goods-finished-once` (it shows the 200.00), `goods-finish-asks-for-the-job`, `goods-finish-not-asked`, `goods-count-undone-whole`, `goods-credit-undone-whole`, `goods-credit-by-shop`, `goods-credit-copied` (new with B1), `goods-later-cost-follows`, `goods-copied-not-asked` (it shows 1a's refusal).
 33 older controls follow their function to 0326; none was deleted. Three have new text and ran red and restored: `count-books-mirror`, `late-cost-closed-month`, `job-chosen-is-still-asked`. The other 30 were NOT run red here, for the orchestrator: MAKE-STOCK-1 (9), FREIGHT-COST-1 (9), SUPPLIER-CREDIT-1 (3), COST-OBJECT-SOURCES-1 (2), SALES-TAX-T7A (2), one each of BUILDER-ISSUE-BOOKS-1, COUNT-BOOKS-1, INV-BOOKS-RECEIVE, JOB-MARK-1, OWNER-REPAIR-1.
 
 ## Gates
