@@ -101,6 +101,11 @@
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "a file for one company makes nothing in another",
           "expected": "409|went into another company"
+        },
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "without the right to add there is no page; without the right to archive no way back",
+          "expected": "archived without the right|3 !== 2"
         }
       ]
     },
@@ -118,6 +123,11 @@
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "an item that a stock paper names by its stored ID stays",
           "expected": "1 record stays|IT-1|unavailable|stopped"
+        },
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "what another company uses stays, and is not told by name",
+          "expected": "Another record uses it"
         }
       ]
     },
