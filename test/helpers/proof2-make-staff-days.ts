@@ -18,7 +18,8 @@ import {
 /** Fields a person searches a record for. */
 const LINKS = ['Customer', 'Project', 'Section'];
 const BEYOND = 'a person reached what no role of theirs gives them';
-const DENIED = /Access denied|Company access required/u;
+const DENIED =
+  /Access denied|You may not open [^.]+\. Ask who gives out roles here/u;
 
 /** A step that shows this person nothing: a refusal page, or a page that says
  * that access is denied. */

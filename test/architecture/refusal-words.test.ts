@@ -174,7 +174,7 @@ test('each code stands once, is raised somewhere, and reads as a sentence', () =
     .filter(
       ([code, sentence]) =>
         !/^[A-Z“].*[.!?]”?$/su.test(sentence!) ||
-        /  | [.,]|\(\)|undefined|NaN/u.test(sentence!) ||
+        / {2}| [.,]|\(\)|undefined|NaN/u.test(sentence!) ||
         (code !== undefined &&
           !/reference/u.test(sentence!) &&
           sentence!.includes(code)),

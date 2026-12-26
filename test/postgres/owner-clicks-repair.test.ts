@@ -637,15 +637,26 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           'the slip list does not name its job',
         );
 
-        // Unwatched, because refusal pages answer: what the role forbids.
+        // Unwatched, because refusal pages answer: what the role forbids. The
+        // menu leaves it out (CLOSED-WORDS-1), so it is opened by address.
         for (const forbidden of ['Customer bill', 'Customer receipt']) {
           await w.visit(jobAddress);
-          await w.sidebar(forbidden);
+          assert.equal(
+            await w.hasSidebarEntry(forbidden),
+            false,
+            'the menu names ' + forbidden,
+          );
+          const list = new URL('/', jobAddress);
+          list.searchParams.set(
+            'surface',
+            `northstar.app:surface.custom_${forbidden.toLowerCase().replace(' ', '_')}_list`,
+          );
+          await w.visit(list.href);
           const refused = await w.text();
           t.diagnostic(forbidden + ' for the technician: ' + refused);
           assert.match(
             refused,
-            /something went wrong (?:Access denied|Company access required)/iu,
+            /Access denied|You may not open [^.]+\. Ask who gives out roles here/u,
             'the technician was shown ' + forbidden + ': ' + refused,
           );
           assert.doesNotMatch(refused, /CB-0|RC-0|165|Transfer/u);

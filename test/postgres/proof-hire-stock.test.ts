@@ -724,10 +724,10 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
       ] as const;
       for (const [when, reason] of why)
         assert.match(String(said[when]), reason);
-      // What a person reads: which kind of record is in the way.
+      // What a person reads: which kinds of record are in the way, by name.
       assert.match(
         await pressed(HIRE, one.id, 'archive'),
-        /Another record still names this one: .+\. Archive that one first\./u,
+        /This record is still used by: .+\. Archive those first\./u,
       );
       for (const [when, answer] of Object.entries(said))
         assert.notEqual(answer, 'succeeded', `removed while ${when}`);
