@@ -1,0 +1,9 @@
+{
+  "packet": "BILL-ACCOUNT-1",
+  "rationale": {
+    "unobserved": "BILL-ACCOUNT-1 adds one optional name no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. lineAccountFieldId (the text of a document's lines that holds the number of the account the line goes to) is set only by declareOpenItemPosting with lineAccounts; its execution evidence is test/postgres/line-accounts.test.ts, test/postgres/line-accounts-credited.test.ts and test/postgres/line-accounts-goods.test.ts (issue, months, void, credit, tax, the draft's page) and test/unit/said-account.test.ts (the form's member, the refusals, the reader)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemPostings[].counterRole.lineAccountFieldId.$presence"
+  ]
+}
