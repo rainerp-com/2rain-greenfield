@@ -154,6 +154,22 @@ test('no test names an older commit in short form: git cannot fetch one', async 
   );
 });
 
+test('the quick selection leaves the architecture tests to their own job', async () => {
+  const before = process.env.CI_FILES;
+  process.env.CI_FILES = JSON.stringify([
+    'test/architecture/evidence-on-demand.test.ts',
+    'test/postgres/address-connector.test.ts',
+  ]);
+  try {
+    assert.deepEqual(await suiteFiles('quick'), [
+      'test/postgres/address-connector.test.ts',
+    ]);
+  } finally {
+    if (before === undefined) delete process.env.CI_FILES;
+    else process.env.CI_FILES = before;
+  }
+});
+
 test('a test that reads an older commit asks for it first', () => {
   const readers = reachedFiles(
     reachabilityProducers

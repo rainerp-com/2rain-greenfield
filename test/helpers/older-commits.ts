@@ -88,7 +88,11 @@ interface BrowserProject {
 
 /** The test files suite `id` runs, as its producer (or `quick`) states them. */
 export async function suiteFiles(id: string): Promise<string[]> {
-  if (id === 'quick') return process.env.CI_FILES ? quickFiles().files : [];
+  // As quick-ci.ts: the architecture job runs its own, with the whole history.
+  if (id === 'quick')
+    return process.env.CI_FILES
+      ? quickFiles().files.filter((f) => !f.startsWith('test/architecture/'))
+      : [];
   const producer = getReachabilityProducer(id);
   if (producer.runner !== 'playwright') {
     const base = id === 'contracts' ? 'apps/web' : '.';
