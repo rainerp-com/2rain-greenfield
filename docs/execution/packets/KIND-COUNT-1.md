@@ -36,4 +36,32 @@ Units that are stock may not belong to a kind; a kind has no buttons; the one pi
 - Joining or leaving a kind stays a command under the kind's row (`addMember`, `removeMember`): a thing nobody added is not counted, so an omission never oversells.
 
 ## Doors and functions that change
-Migration 0345: `booking_apply_class` (0131), `booking_class_check`, `booking_check_class_confirm` (0090), `booking_unit_occupancy` (0088), `staff_member_closed_part` and `staff_part_waits` (last texts), new `platform.booking_kind_short`. Compiler: `booking.ts`, `booking-binding-schema.ts`, `document-posting.ts`. Customize: `booking-slot.ts`, new `booking-slot-kind.ts`. Doors: `booking-capability-executor.ts`, `booking-task.ts`, the record page, the assistant (same gateway). An import makes no bookings by kind (refused, as today).
+Migration 0345 states again, from their last texts: `booking_apply_class` (0131), `booking_class_check`, `booking_check_class_confirm`, `booking_class_answer` (0090), `booking_unit_occupancy` (0088), `booking_solve_eligible`, `booking_eligible_members` (0091), `booking_blocked_members` (0299), `booking_availability` (0292) and its door (0242), `booking_stock_left` (0242), `booking_stock_keep`, `reservation_stock_keep` (0259), `require_record_archivable` (0307), `staff_member_closed_part`, `staff_part_waits` (0343). New for the pages: `platform.booking_kind_short`. A class whose member is not booked by name (every one that exists today) keeps the older rules to the letter: `booking_kind_plan` decides that once per command. TypeScript: `booking.ts`, `booking-binding-schema.ts`, `booking-kind.ts`, `booking-slot-kind.ts` (new), `apply.ts`, `booking-capability-executor.ts`, `kind-short-read.ts` (new), `booking-task.ts`, the record and list pages, the assistant (same gateway). An import makes no bookings by kind (refused, as today). Reader number 253 (provisional).
+
+## What building it found
+- **An older defect, cured here:** `booking_eligible_members` could ask the must-match rule of the kind's own row, as PostgreSQL planned it, and then refused every booking by kind that must match (`booking.endpointUnavailable`). Its rule is now asked of the members alone.
+- After "ask by kind" was switched off the page could not read its bookings any more, and offered a bare button that could only be refused. Both cured, with a test.
+- A record does not leave the stages of a role while something is still asked for: "Close cannot go ahead while this record has an open booking: Pump by kind (held)", as for a booking by name.
+- A return taken back is a fact and is written down although others count on the thing; theirs is short then, and named.
+
+## Speed
+Kinds of today with 40 members and 28 bookings, same machine, median of 14 presses, before / after: Hold by kind 204 / 192 ms, Hold by name 225 / 259, Confirm 156 / 159; without kinds 193 / 192 and 170 / 179: within the spread of a busy machine. The count alone in SQL: 15 / 22 ms. New kinds: 400 things with 300 asked for: page 0.67 s, Hold 0.28 s; 40 things with 300 places in a chain of days: 0.28 s and 0.24 s. A design without kinds compiles to the same bytes (`company-rule` pins of the releases unchanged; only the assistant's list of changes grew).
+
+## Controls
+`test/evidence/KIND-COUNT-1.expected-red.json`, 14, each run red and restored here: kc1-more-than-there-is, kc1-picked-counted-twice, kc1-picked-for-another-order, kc1-pick-refused-by-order, kc1-not-here-yet, kc1-stock-sold-from-under, kc1-stock-promised-from-under, kc1-machine-without-a-piece, kc1-names-shown-without-the-right, kc1-other-company-read, kc1-more-than-one-can-take, kc1-free-seen-by-everybody, kc1-role-rules-left-behind, kc1-open-in-sign-in. Older: 55 entries point at 0345 now (texts unchanged, but four of the count: booking-class-company-eligibility, booking-class-shortfall-identity, booking-eligibility-class, booking-blocked-class-witness) and two at the new text of `surface-contract.ts` and the executor (booking-slot-no-bare-unit-buttons, ue1-cancelled-record-exchanged). RERUN_NOTE
+
+## Gates
+GATES_NOTE
+
+## Filed
+- The item page's "Free to take" does not subtract what is asked for by kind; a slip or sale beyond it is refused with the reason.
+- Forty things are added to a kind with forty presses (said on the form). A link on the thing that decides its kind would be better.
+- With asking switched off, a record may leave the role's stages while something asked for earlier is still open; it stays counted and can be cancelled.
+- Opening hours of a thing are asked at the pick, not in the count.
+
+## Test it yourself
+1. Customize, a booking role that books one thing by its name, "Ask by kind": choose the record type of the kinds and "Refuse the booking". Approve; tick "See ... availability" for your role.
+2. On a kind press "Add a ..." for three machines. Hold and confirm P-1 by name on one order line; on another line press "Hold ... by kind", 1. Asking for 2 on a third line says "only 1 is free then" and is refused.
+3. Report P-3 lost: none is free. Find it again.
+4. On the second line press "Choose the ...", P-2, then Hand over: stock goes down by one and the price runs for P-2.
+5. Change the setting to "Say so, and make it all the same": ask for more than there are. The page says so first; the list of the kinds then names who goes short.
