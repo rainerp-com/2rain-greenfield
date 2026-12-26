@@ -129,6 +129,64 @@ test(
       );
 
       await t.test(
+        'the piece of a unit that is out is not free at the place where it is out',
+        async () => {
+          // One unit is kept in the van another one is out at, each with its piece.
+          const van = async () => {
+            const y = await w.yard(1);
+            const kept = await w.equipment(
+              'P-5',
+              y.item,
+              y.out,
+              await w.location('Out 2'),
+            );
+            await w.found(y.item, y.out, '1');
+            const gone = await w.confirmedVisit(y.units[0]!);
+            const sent = await gone.handOver();
+            await y.transfer(y.out, y.second);
+            assert.deepEqual(await y.at(), [0, 1, 1]);
+            return { y, kept, back: () => gone.giveBack(sent.revision) };
+          };
+          const a = await van();
+          const v = await w.confirmedVisit(a.kept);
+          await assert.rejects(v.handOver(), /booking\.stockMovedElsewhere/u);
+          assert.deepEqual(await a.y.at(), [0, 1, 1]);
+          await a.back();
+          assert.deepEqual(await a.y.at(), [1, 1, 0]);
+
+          // Put right after the transfer, it goes out from where it stands.
+          const b = await van();
+          await change(b.kept, b.y.second);
+          await (await w.confirmedVisit(b.kept)).handOver();
+          assert.deepEqual(await b.y.at(), [0, 0, 1]);
+          await b.back();
+          assert.deepEqual(await b.y.at(), [1, 0, 0]);
+        },
+      );
+
+      await t.test(
+        'no unit is kept on the piece of another one that is out there',
+        async () => {
+          const y = await w.yard(3);
+          const van = await w.location('Out 2');
+          const other = await w.equipment('P-9', y.item, y.main, van);
+          await w.found(y.item, y.main, '1');
+          const gone = await w.confirmedVisit(other);
+          const sent = await gone.handOver();
+          await y.transfer(y.main, y.second);
+          assert.deepEqual(await y.at(), [2, 1, 0]);
+          await assert.rejects(
+            change(y.units[1]!, van),
+            /No stock of it stands free at the new place/u,
+          );
+          assert.equal(await keptAtOf(y.units[1]!), y.main);
+          await change(y.units[1]!, y.second);
+          await gone.giveBack(sent.revision);
+          assert.deepEqual(await y.at(), [3, 1, 0]);
+        },
+      );
+
+      await t.test(
         'held, booked, out, its own out place, no place: refused in words',
         async () => {
           const y = await w.yard(1);
@@ -233,6 +291,24 @@ test(
             /stock still stands at the old place/u,
           );
           assert.equal(await keptAtOf(lot.units[1]!), lot.main);
+
+          // Two of one lot: one is out at the van the other is kept in.
+          const l = await w.yard(1, 'batch');
+          const kept = await w.equipment(
+            'LOT-1',
+            l.item,
+            l.out,
+            await w.location('Out 2'),
+          );
+          await w.found(l.item, l.out, '1', 'LOT-1');
+          await (await w.confirmedVisit(l.units[0]!)).handOver();
+          await l.transfer(l.out, l.second, 'LOT-1');
+          assert.deepEqual(await l.at(), [0, 1, 1]);
+          await assert.rejects(
+            (await w.confirmedVisit(kept)).handOver(),
+            /booking\.stockMovedElsewhere/u,
+          );
+          assert.deepEqual(await l.at(), [0, 1, 1]);
         },
       );
     }),
