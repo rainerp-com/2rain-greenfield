@@ -150,6 +150,11 @@
           "file": "test/unit/parts-by-section.test.ts",
           "name": "the margin of a section holds its own parts: 600.00 less 21.75 is 578.25",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/parts-by-section.test.ts",
+          "name": "a section that takes parts itself keeps 578.25, and says both",
+          "expected": "strictly deep-equal"
         }
       ]
     },

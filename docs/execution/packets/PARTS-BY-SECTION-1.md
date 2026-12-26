@@ -4,10 +4,13 @@ Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: cost figures, one migration (0334; 0327 in the lane). "Section" is only an example: the company names its own record type (a section of a job, a machine of a repair, a place of a hire). No new role, permission, ledger role, account, tax rule or kind of change; nothing is posted.
 
-## The three stops, as ruled on 26 December (c547c6269)
-1. **Built: a button puts a saved line on another section.** A9 of `LINK-SET-LATER.md` is lifted for this one link and nothing else.
-2. **Splitting a line off to a new work order is not this packet:** filed as SPLIT-WORK-ORDER-1.
-3. **Narrowing the list of the line editor is filed.** The button's own page offers only sections of the same job.
+The three stops, as ruled on 26 December (c547c6269): a button puts a saved line on another section (built; A9 of `LINK-SET-LATER.md` is lifted for this one link and nothing else); splitting a line off is filed as SPLIT-WORK-ORDER-1; narrowing the list of the line editor is filed, the button's own page offers only sections of the same job.
+
+## Code review of 7fd659a75: REVISE, three points; cured in 420382a07, each red first on that commit
+- **C1.** Lines with stages of their own are asked for those again; only a line without stages is asked for its record's. A hire with lines Out and Back compiles to the same whole release as on 2d55460ef; before the cure the change was refused ("has no stage Back").
+- **C2.** Each rule answers for itself, in a fixed order. A site with 7.25 on its own line and 21.75 on a work order: together 29.00, no third row (before: "Not from a line" -21.75, together 7.25). A zone named by lines that takes parts itself: its 21.75 stay in its margin beside its own 14.50, and 600.00 billed less 21.75 is 578.25 (before: no column for them).
+- **C3.** Where every line must name its section the choice is made without a button (the writer refuses to change a required link), and the approver reads why and what to do: add a new line. Before: COMPILER_SET_RELATION_UNSUPPORTED.
+- **Ruling: the condition through a line carries a marker** (`throughLines`), written by the form and the assistant's draft, asked for in words where it is missing, and closed in the real sign-in by one row in `staff_member_closed_part` (0334, 0332's text otherwise).
 
 ## What a person gets
 1. **Customize, "Planned cost", "Count the parts of each line for what it names"** (`declareCostPlan`, `keeping: byLine`): the one link of the line, and by which record "of the same job" is known, chosen from a list. What it names collects costs from then on. Chosen once. Closed in the real sign-in with its kind.
@@ -36,16 +39,11 @@ Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: 
 | gate billed 600.00, on a shared work order | margin 592.75; the frame keeps 21.75 |
 
 ## How
-- `lineStock.host.costFor` and migration 0334: `line_cost_places` (where a line stood from which day, by whom, no amount) and `stock_cost_taken` (the cents of a later cost for each movement, by a trigger after all shares of that cost, from the entry's own cents by largest remainder; an undo mirrors them). `line_cost_read` works every figure out from the movements: what was booked up to a day, each line at the section it named at the end of it (B5). One earlier function is stated again: `staff_member_closed_part`, from 0332's text with one row more (`guardMove`, `throughLines`).
+- `lineStock.host.costFor` and migration 0327: `line_cost_places` (where a line stood from which day, by whom, no amount) and `stock_cost_taken` (the cents of a later cost for each movement, by a trigger after all shares of that cost, from the entry's own cents by largest remainder; an undo mirrors them). `line_cost_read` works every figure out from the movements: what was booked up to a day, each line at the section it named at the end of it (B5). One function of an earlier migration is stated again: `staff_member_closed_part`; the join writes one last text with all rows.
 - Every door writes through `line-cost-for.ts`. Release verification is left out: it arranges records that belong to nothing.
 - Who may see what items cost and may read the work orders sees it; others read "not shown to you" (R5). Reader 245 (240 in the lane), also for the condition through a line.
 - An hour (task) and a part name their section by two links of two line tables; only the part's link asks whether the job is the same.
 - **Not a mark of the books** (confirmed by the design read): three kinds at most for all companies together.
-
-## The round of the code review (accepted at 420382a07)
-- **A line type with stages of its own keeps them:** a condition approved before compiles to the same bytes; one through a line says `throughLines` and stays closed in the real sign-in (`STAFF_PARTS_CLOSED` and the database).
-- **Each rule answers for itself** (`line_cost_read`): 21.75 + 7.25 = 29.00 and no row of -21.75 that nobody booked.
-- **Where every line must name its section** the choice works, without the button; the approver reads why.
 
 ## Limits
 - A later cost booked before this migration has no cents for each movement: the work order shows it under "Not from a line", the section does not (14.50, not 14.70). No company is live (ADR-0066).
@@ -56,6 +54,8 @@ Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: 
 - The page lists up to 1,000 sections of a job, without a search.
 
 ## Filed
+- **Later costs booked before 0327** have no cents for each movement: the work order shows them under "Not from a line", the section does not. Fine while no company is live (ADR-0066); to be said to the approver before the first one.
+- The review's other remarks: how many lines name another job's section when the choice is made; three functions find a line by its id without the company; books closed in the very second of a move; who sees the posted cost but not what items cost loses the work order's margin; two moves on one work order may deadlock (no data lost).
 - **SPLIT-WORK-ORDER-1:** one task or line split off to a new work order by a press, what was done staying where it was done. It needs: the open rest of the line on the new order and the old line cut to what was taken; the hold and what was ordered for the line moved with the rest in the same transaction; hours, slips, returns and bills left on the old line; the plan of both orders; the stages and the approval in which it may be pressed; a yes that names both orders and each quantity.
 - **LINE-LIST-WITHIN-1:** the line editor's list of sections shows other jobs' too (refused in words, nothing saved); `reference.within` narrows only lists a parent owns, so the shared editor has to change.
 
