@@ -41,7 +41,7 @@
     {
       "name": "starter2-second-way-holds",
       "file": "packages/customization/src/starter-parts.ts",
-      "claim": "The action that lets one through over the credit limit holds stock as the ordinary one does. Were it to leave stock alone, the goods of that order could be promised twice.",
+      "claim": "The action that lets one through over the credit limit holds stock as the ordinary one does. Were it to leave stock alone, an order would stand open with nothing held for it; the platform refuses the step for that reason.",
       "original": "      const { does } = part;\n",
       "replacement": "      const does = 'leaves' as string;\n",
       "test": {
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/starter-complete-orders.test.ts",
           "name": "hold, change and over the limit fit together in every order they are taken",
-          "expected": "the way over the limit does not hold as Open does"
+          "expected": "the record reaches Open, where Take works, with nothing held"
         }
       ]
     },
