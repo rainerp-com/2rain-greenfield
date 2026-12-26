@@ -12103,7 +12103,7 @@ export function reportRecordsHtml(
   return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
     .map((r, at) => {
       const name = names[at];
-      const text = escapeHtml(name?.title ?? 'Not shown to you');
+      const text = escapeHtml(name?.title ?? 'Not shown');
       return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(r.values[i] ?? 'No value'))).join('')}</tr>`;
     })
     .join(
