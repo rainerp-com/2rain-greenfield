@@ -1,5 +1,30 @@
-Verdict: REVISE
-dfaa06aabf88801ae32bdf856bca8a7123ba44f9
+Verdict: ACCEPT
+543bf84ba120d39f380ce86d14bc89a0f242bccd
+
+Second read, `git diff dfaa06aab 543bf84ba` and the record. Read only: nothing was run, figures by hand from the code. Both blocking points are cured at the cause. No new defect.
+
+## The two points
+- **B1 cured** (`packages/postgres-provider/src/record-ordered-read.ts`, the credit loop in `billsFor`). A credit without a quantity in the unit lowers the amount only. 10 at 12.00, all billed at 120.00, 20.00 credited: 100.00 + 0.00 = 100.00. 5 of 10 billed at 100.00, 35.00 credited: 65.00 + 60.00 = 125.00. The page, the approver's text and the assistant's guidance say it. A credit that does say its quantity still gives it back: 39.00 + 84.00.
+- **B2 cured.** Links are asked in groups of the gateway's four and the answers put together, for bills and credits by the same function. The test names the ordered line by the third link, which lies in the second group, so it proves the joining and not only that nothing is refused.
+
+## Besides
+- **Each bill and credit header is read once** for the page, by its own ID, in the one company and the one snapshot. Measured by the lane: 25 ordered lines, 205 questions, about 2 s on a busy machine.
+- **Two bills for one line, voids, corrected bills:** unchanged and right. A bill made void and written again counts once, as the new one. A void credit takes nothing off, now tested (100.00 + 60.00). A bill line without a quantity still puts the ordered line on the amounts.
+- **Rights and company separation:** the question for every list is untouched; the further reads go through the same get with the same company.
+- **Red without the cure, by reading:** yes, both. B1 has its own control, `ordered-parts-1-price-credit`; `-credit-gives-back` was pointed at the new text. Every control on the files this packet changes finds its text exactly once.
+- **Anything else changed?** Only the words pin (this one kind) and the record.
+
+## Filed (no round)
+- Pieces sent back on a credit without a quantity, or in another unit, stay in no figure. The page says that such a credit gives no quantity back; writing the quantity on it cures it.
+- The Status says CODE FINAL while the record says "Unit and other suites: still running". Those must be green and written down before the join.
+- Points 1 (speed, now measured and cured) and 7 (record) of the first round are done; 2 to 6 stay filed.
+
+## At the join
+As written in round 1 below: the next free surface reader above BATCH-275's 242, MARKUP-1's `cheaperShop` figures, pins and shards made again, and the list of tests.
+
+---
+
+# Round 1, given at dfaa06aabf88801ae32bdf856bca8a7123ba44f9: REVISE
 
 Code review, first round, against 610cd3762. Read only: nothing was run; all figures are worked out by hand from the code. The lane's gates were still running and are not judged. Two blocking points, both small, neither needs a new design. The rest of the arithmetic, the rights and the company separation are right.
 
