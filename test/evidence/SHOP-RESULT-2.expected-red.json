@@ -26,6 +26,11 @@
           "file": "test/postgres/goods-marks-taken.test.ts",
           "name": "an open edit of the shop does not stop the goods",
           "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "the slip's own line decides before the job and the shelf",
+          "expected": "goods stand on the wrong shop"
         }
       ]
     },
@@ -161,6 +166,11 @@
           "file": "test/postgres/goods-marks-credit.test.ts",
           "name": "25.00 in all: 5.00 and 20.00",
           "expected": "a price difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "the owner rolled the kind back: goods of North are credited, and undone",
+          "expected": "ledger\\.originClaimRequired"
         }
       ]
     },
@@ -182,6 +192,11 @@
         {
           "file": "test/postgres/goods-marks-credit.test.ts",
           "name": "25.00 in all: 5.00 and 20.00",
+          "expected": "a price difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "the owner rolled the kind back: goods of North are credited, and undone",
           "expected": "a price difference stands on the wrong shop"
         }
       ]
