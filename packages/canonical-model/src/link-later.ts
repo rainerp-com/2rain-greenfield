@@ -75,6 +75,23 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
     reason: 'who signs; a request that is open stops (signature_recipient)',
     rests: ['sent', 'signed'],
   },
+  // LINK-START-1: what starts from a link follows it in the same write; a link
+  // that starts itself is then one a person chose, and stays.
+  'resolvedValues[].fieldId': emit(
+    'filled in where nobody chose; what a person sets stays (startFromPlaces)',
+  ),
+  'resolvedValues[].through': emit(
+    'read when a value starts; the lines of the record follow with it',
+  ),
+  'resolvedValues[].next[].relationId': emit(
+    'a value that came from it follows the new link when it is set',
+  ),
+  'resolvedValues[].next[].through': emit(
+    'read when a value starts; the lines of the record follow with it',
+  ),
+  'resolvedValues[].otherwise.through': emit(
+    'read when a value starts; the lines of the record follow with it',
+  ),
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
   'surfaces[].list.figures.sums[].rows.match': emit('list figure, read live'),
@@ -97,6 +114,8 @@ const RESTS_OF_OLDER: Readonly<Record<string, readonly LinkRest[]>> =
   Object.freeze({
     'customerLinks[].contactRelationId': ['sent', 'signed'],
     'documentEmails[].customerRelationId': ['sent'],
+    // PRICE-LIST-ANY-1: whose price it is, of a customer or a supplier.
+    'resolvedValues[].prices.party.relationId': ALL,
     'documentGenerations[].target.header[].from': ['made', 'billed'],
   });
 

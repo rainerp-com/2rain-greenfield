@@ -137,7 +137,10 @@ export function applyStartingValue(
     ...(through === undefined ? {} : { through }),
     fieldId,
   });
-  if (patch.places !== undefined) {
+  // PRICE-LIST-ANY-1: an amount, never a link (LINK-START-1).
+  if (!field && (patch.places !== undefined || startsFromPrice(patch.from)))
+    return fail('A price fills an amount in, never a link.');
+  if (patch.places !== undefined && field) {
     if (!startsFromPrice(patch.from))
       return fail('Only a price asks for a field that keeps more places.');
     const more = placesField(authored, patch, field, addField);
@@ -149,9 +152,10 @@ export function applyStartingValue(
       make,
     );
   }
-  const price = startsFromPrice(patch.from)
-    ? startingPrice(authored, patch, field, nameOfLink, make)
-    : null;
+  const price =
+    field && startsFromPrice(patch.from)
+      ? startingPrice(authored, patch, field, nameOfLink, make)
+      : null;
   if (typeof price === 'string') return fail(price);
   if (price && !('prices' in price)) return price;
   if (

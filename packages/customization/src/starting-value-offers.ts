@@ -370,7 +370,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       .map((rule) => String(rule.fieldId)),
   ]);
   /** The linked records of a type, and those one link further on. */
-  const placesOf = (entityId: string) =>
+  const linkedPlaces = (entityId: string) =>
     [
       ...(linksOf.get(entityId) ?? []),
       ...(parentsOf.get(entityId) ?? []),
@@ -408,7 +408,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
     (linksOf.get(entityId) ?? []).flatMap((r): StartingValueOffer[] => {
       const fieldId = String(r.relationId);
       if (!/:relation\.custom_/u.test(fieldId)) return [];
-      const sources = placesOf(entityId)
+      const sources = linkedPlaces(entityId)
         .filter(
           ({ link, type }) =>
             link !== fieldId && (!shared(entityId) || shared(type)),
@@ -460,7 +460,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
         const kind = startingKindOf(def, field);
         if (!kind) return [];
         const amount = isMoney(kind.text);
-        const linked = placesOf(entityId)
+        const linked = linkedPlaces(entityId)
           .filter(
             ({ link, value, type }) =>
               value === link ||

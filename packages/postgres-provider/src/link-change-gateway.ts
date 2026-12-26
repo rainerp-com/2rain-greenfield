@@ -399,8 +399,9 @@ export function createLinkChangeGateway(options: {
       parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
         (op) =>
           'inputContract' in op
-            ? startingValues(op.inputContract?.resolvedValues).map((rule) =>
-                auditFieldId(rule.referenceValueFieldId),
+            ? startingValues(op.inputContract?.resolvedValues).flatMap(
+                ({ referenceValueFieldId: kept }) =>
+                  kept === undefined ? [] : [auditFieldId(kept)],
               )
             : [],
       ),
