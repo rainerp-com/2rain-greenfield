@@ -33,7 +33,9 @@ Schema `plannedWork` (`anyOf`, `also`, `clockedBy`, `whole`, `startFieldId`, `en
 A shop with SHOP-PLAN-1's plan, and one with "starts together": the authored design, its compiled size and the approver's sentences are the same as on the base. The planner of before is untouched for them; over 200 made-up shops the new one gives plain work the same days. Customer B's pinned texts moved in one place, the offer of a work plan (`says`, `written`): both texts compared, the pin taken again.
 
 ## Controls (`test/evidence/SHOP-PLAN-2.expected-red.json`, 5)
-@@CONTROLS@@
+`sp2-crew-held`, `sp2-booking-holds-crew`, `sp2-further-booking-once` (bookings); `sp2-people-need-their-right`, `sp2-elsewhere-unnamed` (permissions). All red for the declared reason and restored.
+**Three older ones point at the new text,** red and restored: `shop-plan-booked-elsewhere`, `shop-plan-far-booking`, `shop-plan-nameless-said`. None deleted. The other older entries of the changed files still find their text once (validate: 7,967); they were not run again.
+Hidden work of another company, "all or none", a typed date and two people at once are ordinary tests in `shop-several`.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 @@GATES@@
@@ -56,4 +58,5 @@ A shop with SHOP-PLAN-1's plan, and one with "starts together": the authored des
 **CLOCKS-1** changes what a sum of hours says while a clock runs. This plan asks `time_seconds_for_records` itself and still takes no running clock off; it says so. If the join wants the plan to follow, it is that one read in `readWorkPlan`. The page reader (248) and the shard are given at the join.
 
 ## Filed
-@@FILED@@
+- Customer B's assistant text for a work plan grew by the new choices.
+- The page is worked out afresh at each press: a plan that takes 0.3 s is read twice for one "Use these dates".

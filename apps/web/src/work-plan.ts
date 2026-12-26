@@ -288,7 +288,7 @@ export function planDatesPage(
 ): string {
   const back = `<p><a href="${h(words.back)}">Back to the plan</a></p>`;
   const page = (body: string) =>
-    `<section class="panel"><h1>Use these dates</h1>${body}${back}</section>`;
+    `<section class="panel work-plan"><h1>Use these dates</h1>${body}${back}</section>`;
   const list = (sentences: readonly string[]) =>
     `<ul>${sentences.map((s) => `<li>${h(s)}</li>`).join('')}</ul>`;
   if (answer.status === 'tooMany')
