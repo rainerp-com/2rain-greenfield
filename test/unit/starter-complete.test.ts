@@ -169,6 +169,11 @@ test('a draft that waits is shown on its steps, and a renamed credit note is kno
     },
   ]);
   assert.ok('change' in set, refusal(set));
+  // Sent twice it is the same change, so it is recorded once.
+  assert.deepEqual(
+    shop.draft(ask(SHOP, 'papers', 'list-price')),
+    shop.draft(ask(SHOP, 'papers', 'list-price')),
+  );
   const design = shop.design();
   shop.put(set.change);
   const recorded = shop.changes.pop()!;

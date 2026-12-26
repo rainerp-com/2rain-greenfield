@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import type { Pool, PoolClient } from 'pg';
 
 import {
+  booksOnScreen,
   clickFirstLocation,
   companyTask,
   companyToday,
@@ -39,6 +40,24 @@ export interface TradeWords {
   readonly bills: string;
   readonly supplierPayments: string;
 }
+/** A repair shop with a counter (`starter-repair-shop.ts`). */
+export const REPAIRS: TradeWords = {
+  orders: 'Repairs',
+  order: 'repairs',
+  customer: 'Owner',
+  lines: 'parts and work',
+  quantity: 'needed',
+  item: 'part',
+  price: 'charge each',
+  amount: 'charge',
+  invoices: 'Counter invoices',
+  invoicePrefix: 'CI',
+  payments: 'Counter payments',
+  purchases: 'Parts orders',
+  receipts: 'Parts received',
+  bills: 'Parts bills',
+  supplierPayments: 'Parts payments',
+};
 export const DISTRIBUTOR: TradeWords = {
   orders: 'Sales orders',
   order: 'sales orders',
@@ -314,4 +333,196 @@ export async function draftOrder(
   await o.fill('Line 1 ' + w.amount, amount);
   await o.choose('Line 1 ' + w.item, 'Seal', 'Seal kit');
   await o.press('Save draft');
+}
+
+/** An action pressed and confirmed on the record that is open. */
+export async function act(o: OwnerClicks, name: string): Promise<string> {
+  await o.press(name);
+  await o.press('Confirm ' + name);
+  return o.text();
+}
+export async function openRecord(
+  o: OwnerClicks,
+  type: string,
+  name: string,
+): Promise<string> {
+  await list(o, type);
+  await o.open(name);
+  return o.text();
+}
+/** A Task on the record: pressed, reviewed, confirmed and closed. */
+export async function task(o: OwnerClicks, name: string): Promise<string> {
+  await o.press(name);
+  await o.press('Review ' + name);
+  const reviewed = await o.text();
+  await o.press('Confirm ' + name);
+  assert.match(await o.text(), new RegExp(name + ': done', 'u'));
+  await o.press('Back to order');
+  return reviewed;
+}
+
+/** What the order holds is taken from stock and confirmed. */
+export async function ship(o: OwnerClicks, w: TradeWords, order: string) {
+  await openRecord(o, w.orders, order);
+  await task(o, `Take ${w.lines} from stock`);
+  await o.press(`Open ${w.lines} slip`);
+  assert.match(await act(o, 'Take from stock'), /Take from stock complete\./u);
+}
+
+/** The order's lines on an invoice, issued and collected in full. */
+export async function invoiceAndCollect(
+  o: OwnerClicks,
+  w: TradeWords,
+  order: string,
+  customer: string,
+  amount: string,
+) {
+  const today = companyToday();
+  await openRecord(o, w.orders, order);
+  await task(o, 'Bill lines');
+  await list(o, w.invoices);
+  await o.openRow(customer, 'Draft');
+  await o.press('Edit');
+  await o.fill('Document date', today);
+  await o.press('Save draft');
+  assert.match(
+    await act(o, 'Issue'),
+    new RegExp(`Number ${w.invoicePrefix}-000001`, 'u'),
+  );
+  assert.match(await o.text(), new RegExp(`Total ${amount} CAD`, 'u'));
+  await list(o, w.payments);
+  await o.press('New');
+  await o.fill('Customer', customer);
+  await o.fill('Name', 'Transfer');
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', today);
+  await o.fill('Amount', amount);
+  await o.press('Save');
+  await o.open('Transfer');
+  await act(o, 'Issue');
+  await o.press('Show open balances');
+  await o.fill(
+    'Document',
+    `${customer} · CAD ${amount} on ${today} · ${w.invoicePrefix}-000001 · CAD ${amount}`,
+  );
+  await o.fill('Amount to apply (CAD)', amount);
+  await o.press('Review payment');
+  await o.press('Confirm payment application');
+  assert.match(await o.text(), /Balance 0\.00 CAD/u);
+}
+
+/** Some of a slip comes back for good, and the credit for it is issued. */
+export async function bringBack(
+  o: OwnerClicks,
+  w: TradeWords,
+  order: string,
+  out: string,
+  back: string,
+  credit: string,
+) {
+  await openRecord(o, w.orders, order);
+  await o.press(`Open ${w.lines} slip`);
+  await o.press('Put back');
+  await o.fill(`Line 1 · Seal kit · ${out} EA still out`, back);
+  await o.fill('Send them again?', 'No, they are no longer owed');
+  await o.press('Review Put back');
+  await o.press('Confirm Put back');
+  await o.press('Back to order');
+  await o.openRow(' return ', 'Ready');
+  assert.match(
+    await act(o, 'Put back in stock'),
+    /Put back in stock complete\./u,
+  );
+  const button = 'Draft a credit for what came back';
+  await o.press(button);
+  await o.press('Review ' + button);
+  assert.match(await o.text(), new RegExp(`CAD ${credit}`, 'u'));
+  await o.press('Confirm ' + button);
+  await list(o, 'Credit notes');
+  await o.openRow('Goods back on ' + order, 'Draft');
+  assert.match(await act(o, 'Issue'), /Number CN-000001/u);
+}
+
+/**
+ * An open order is changed: one person asks, another says yes, and the first
+ * takes it back to a draft, changes the line and opens it again.
+ */
+export async function changeWithApproval(
+  asker: OwnerClicks,
+  approver: OwnerClicks,
+  w: TradeWords,
+  order: string,
+  quantity: string,
+  amount: string,
+): Promise<{ readonly draft: string; readonly opened: string }> {
+  await openRecord(asker, w.orders, order);
+  await asker.press('Change');
+  assert.match(await asker.text(), /Change needs an approval/u);
+  await asker.press('Ask for approval');
+  await openRecord(approver, w.orders, order);
+  await approver.fill('Reason', 'Agreed by phone');
+  await approver.press('Approve');
+  assert.match(await approver.text(), /Decision recorded/u);
+  await asker.home();
+  await openRecord(asker, w.orders, order);
+  const draft = await act(asker, 'Change');
+  await asker.press('Edit');
+  await asker.fill('Line 1 ' + w.quantity, quantity);
+  await asker.fill('Line 1 ' + w.amount, amount);
+  await asker.press('Save draft');
+  return { draft, opened: await act(asker, 'Open') };
+}
+
+/** Billed goods of an arrival go back, and the supplier's credit for them. */
+export async function sendBackForCredit(
+  o: OwnerClicks,
+  receipt: string,
+  w: TradeWords,
+  quantity: string,
+  amount: string,
+) {
+  await openRecord(o, w.receipts, receipt);
+  await task(o, 'Send goods back');
+  await list(o, 'Returned to supplier');
+  await o.openRow(word(receipt), 'Draft');
+  await o.press('Edit');
+  await o.fill('Name', 'Back 1');
+  await o.fill('Line 1 quantity', quantity);
+  await o.press('Save draft');
+  await act(o, 'Mark ready');
+  assert.match(await act(o, 'Send goods back'), /Returned, credit expected/u);
+  await list(o, 'Supplier credits');
+  await o.press('New');
+  await o.fill('Name', 'Credit A');
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.choose('Supplier', 'Supplier', 'Supplier A');
+  await o.choose('Goods sent back', 'Back', 'Back 1');
+  await o.fill('Line 1 item', 'Goods back');
+  await o.fill('Line 1 quantity', quantity);
+  await o.fill('Line 1 amount', amount);
+  await o.choose('Line 1 line sent back', word(receipt), receipt + ' kits');
+  await o.press('Save draft');
+  assert.match(await act(o, 'Issue'), /Number SC-000001/u);
+}
+
+/** Stock and books as their own pages show them. */
+export async function shownBooks(o: OwnerClicks) {
+  const shown = await booksOnScreen(o, 'Seal kit');
+  const value = (name: string) =>
+    Object.entries(shown.value ?? {}).find(([key]) =>
+      key.startsWith(name),
+    )?.[1];
+  return {
+    onHand: shown.stock?.['On hand'],
+    reserved: shown.stock?.Reserved,
+    value: value('Known value'),
+    average: value('Average cost'),
+    accounts: shown.trial[0]!.rows.map(([, code, , , debit, credit]) => [
+      code,
+      debit,
+      credit,
+    ]),
+    whole: shown.trial[1]!.rows,
+  };
 }

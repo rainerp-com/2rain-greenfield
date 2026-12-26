@@ -705,553 +705,6 @@ jobs:
             39,
             42,
             45,
-            48,
-            51,
-            54,
-            57,
-            60,
-            63,
-            66,
-            69,
-            72,
-            75,
-            78,
-            81,
-            84,
-            87,
-            90,
-            93,
-            96,
-            99,
-            102,
-            105,
-            108,
-            111,
-            114,
-            117,
-            120,
-            123,
-            126,
-            129,
-            132,
-            135,
-            138,
-            141,
-            144,
-            147,
-            150,
-            155,
-            158,
-            161,
-            165,
-            168,
-            172,
-            179,
-            183,
-            190,
-            209,
-            224,
-            230,
-            235,
-            238,
-            241,
-            244,
-            247,
-            251,
-            254,
-            259,
-            262,
-            268,
-            273,
-            277,
-            281,
-            285,
-            288,
-            297,
-            300,
-            305,
-            308,
-            312,
-            315,
-            318,
-            321,
-            325,
-            328,
-            333,
-            343,
-            347,
-            350,
-            353,
-            356,
-            361,
-            368,
-            373,
-            380,
-            385,
-            393,
-            396,
-            399,
-            405,
-            408,
-            411,
-            414,
-            422,
-            425,
-            428,
-            431,
-            443,
-            450,
-            458,
-            462,
-            467,
-            470,
-            473,
-            482,
-            489,
-            492,
-            497,
-            500,
-            503,
-            507,
-            510,
-            513,
-            521,
-            525,
-            532,
-            537,
-            541,
-            544,
-            549,
-            558,
-            561,
-            568,
-            571,
-            574,
-            594,
-            164,
-            175,
-            184,
-            202,
-            227,
-            258,
-            267,
-            279,
-            290,
-            301,
-            329,
-            359,
-            374,
-            386,
-            444,
-            465,
-            495,
-            546,
-            563,
-            577,
-            188,
-            346,
-            433,
-            514,
-            580,
-            404,
-            449,
-            535,
-            589,
-            478,
-            551,
-            154,
-            364,
-            481,
-            518,
-            339,
-            417,
-            486,
-            527,
-            595,
-            529,
-            566,
-            387,
-            606,
-            192,
-            602,
-            593,
-            584,
-            193,
-            197,
-            435,
-            438,
-            200,
-            440,
-            207,
-            212,
-            215,
-            636,
-            218,
-            588,
-            452,
-            457,
-            231,
-            600,
-            609,
-            613,
-            616,
-            617,
-            651,
-            622,
-            618,
-            647,
-            633,
-            631,
-            619,
-            638,
-            627,
-            630,
-            652,
-          ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
-      - name: Set up pinned Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - name: Enable Corepack
-        run: corepack enable
-      - name: Install frozen dependencies
-        run: bash scripts/ci-install.sh
-      - name: Begin executed-file evidence run
-        run: node --import tsx test/helpers/begin-reachability-run.ts
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
-      - name: Build the compiled application for the PostgreSQL production smoke test
-        if: matrix.shard == 189
-        run: corepack pnpm build
-      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
-      # files are its producer's (the `// postgres-suite:` tags).
-      - name: Run PostgreSQL shard ${{ matrix.shard }}
-        run: corepack pnpm test:postgres:${{ matrix.shard }}
-      - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
-        run: corepack pnpm test:locale
-      - name: Retain PostgreSQL executed-file evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: test-results/reachability/postgres-${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
-  # with more, GitHub runs none of them (run 51253024542). Written whole by
-  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
-  postgres-b:
-    needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
-    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
-        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
-        # (scripts/postgres-shards.mjs): every general shard, the longest
-        # estimate first so long jobs start before short ones. The estimates
-        # are the median hosted seconds of runs 51603553722, 51626438236 and
-        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
-        shard:
-          [
-            2,
-            5,
-            8,
-            11,
-            13,
-            16,
-            19,
-            22,
-            25,
-            28,
-            31,
-            34,
-            37,
-            40,
-            43,
-            46,
-            49,
-            52,
-            55,
-            58,
-            61,
-            64,
-            67,
-            70,
-            73,
-            76,
-            79,
-            82,
-            85,
-            88,
-            91,
-            94,
-            97,
-            100,
-            103,
-            106,
-            109,
-            112,
-            115,
-            118,
-            121,
-            124,
-            127,
-            130,
-            133,
-            136,
-            139,
-            142,
-            145,
-            148,
-            151,
-            156,
-            159,
-            162,
-            166,
-            169,
-            174,
-            180,
-            185,
-            194,
-            210,
-            225,
-            232,
-            236,
-            239,
-            242,
-            245,
-            248,
-            252,
-            256,
-            260,
-            263,
-            269,
-            274,
-            278,
-            282,
-            286,
-            295,
-            298,
-            302,
-            306,
-            310,
-            313,
-            316,
-            319,
-            323,
-            326,
-            330,
-            334,
-            344,
-            348,
-            351,
-            354,
-            357,
-            362,
-            369,
-            378,
-            381,
-            389,
-            394,
-            397,
-            400,
-            406,
-            409,
-            412,
-            420,
-            423,
-            426,
-            429,
-            441,
-            446,
-            453,
-            459,
-            463,
-            468,
-            471,
-            474,
-            483,
-            490,
-            493,
-            498,
-            501,
-            505,
-            508,
-            511,
-            519,
-            522,
-            530,
-            533,
-            538,
-            542,
-            547,
-            553,
-            559,
-            562,
-            569,
-            572,
-            575,
-            599,
-            170,
-            176,
-            191,
-            222,
-            249,
-            265,
-            270,
-            284,
-            291,
-            309,
-            332,
-            370,
-            375,
-            402,
-            445,
-            484,
-            504,
-            556,
-            564,
-            152,
-            271,
-            360,
-            476,
-            578,
-            293,
-            416,
-            477,
-            536,
-            294,
-            539,
-            552,
-            187,
-            479,
-            516,
-            338,
-            366,
-            523,
-            487,
-            528,
-            341,
-            376,
-            383,
-            388,
-            391,
-            586,
-            604,
-            392,
-            418,
-            195,
-            198,
-            436,
-            439,
-            587,
-            205,
-            208,
-            213,
-            597,
-            216,
-            219,
-            221,
-            454,
-            592,
-            233,
-            603,
-            611,
-            614,
-            629,
-            643,
-            621,
-            623,
-            624,
-            650,
-            644,
-            632,
-            634,
-            640,
-            645,
-            646,
-          ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
-      - name: Set up pinned Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - name: Enable Corepack
-        run: corepack enable
-      - name: Install frozen dependencies
-        run: bash scripts/ci-install.sh
-      - name: Begin executed-file evidence run
-        run: node --import tsx test/helpers/begin-reachability-run.ts
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
-      - name: Build the compiled application for the PostgreSQL production smoke test
-        if: matrix.shard == 189
-        run: corepack pnpm build
-      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
-      # files are its producer's (the `// postgres-suite:` tags).
-      - name: Run PostgreSQL shard ${{ matrix.shard }}
-        run: corepack pnpm test:postgres:${{ matrix.shard }}
-      - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
-        run: corepack pnpm test:locale
-      - name: Retain PostgreSQL executed-file evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: test-results/reachability/postgres-${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-  postgres-c:
-    needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
-    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
-        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
-        # (scripts/postgres-shards.mjs): every general shard, the longest
-        # estimate first so long jobs start before short ones. The estimates
-        # are the median hosted seconds of runs 51603553722, 51626438236 and
-        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
-        shard:
-          [
-            3,
-            6,
-            9,
-            610,
-            14,
-            17,
-            20,
-            23,
-            26,
-            29,
-            32,
-            35,
-            38,
-            41,
-            44,
             47,
             50,
             53,
@@ -1445,6 +898,282 @@ jobs:
             596,
             635,
             641,
+            623,
+            624,
+            650,
+            644,
+            632,
+            634,
+            640,
+            645,
+            646,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build the compiled application for the PostgreSQL production smoke test
+        if: matrix.shard == 189
+        run: corepack pnpm build
+      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
+      # files are its producer's (the `// postgres-suite:` tags).
+      - name: Run PostgreSQL shard ${{ matrix.shard }}
+        run: corepack pnpm test:postgres:${{ matrix.shard }}
+      - name: Run non-C locale determinism probe
+        if: matrix.shard == 1
+        run: corepack pnpm test:locale
+      - name: Retain PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
+  # with more, GitHub runs none of them (run 51253024542). Written whole by
+  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
+  postgres-b:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
+        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
+        # (scripts/postgres-shards.mjs): every general shard, the longest
+        # estimate first so long jobs start before short ones. The estimates
+        # are the median hosted seconds of runs 51603553722, 51626438236 and
+        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
+        shard:
+          [
+            2,
+            5,
+            8,
+            11,
+            13,
+            16,
+            19,
+            22,
+            25,
+            28,
+            31,
+            34,
+            37,
+            40,
+            43,
+            653,
+            48,
+            51,
+            54,
+            57,
+            60,
+            63,
+            66,
+            69,
+            72,
+            75,
+            78,
+            81,
+            84,
+            87,
+            90,
+            93,
+            96,
+            99,
+            102,
+            105,
+            108,
+            111,
+            114,
+            117,
+            120,
+            123,
+            126,
+            129,
+            132,
+            135,
+            138,
+            141,
+            144,
+            147,
+            150,
+            155,
+            158,
+            161,
+            165,
+            168,
+            172,
+            179,
+            183,
+            190,
+            209,
+            224,
+            230,
+            235,
+            238,
+            241,
+            244,
+            247,
+            251,
+            254,
+            259,
+            262,
+            268,
+            273,
+            277,
+            281,
+            285,
+            288,
+            297,
+            300,
+            305,
+            308,
+            312,
+            315,
+            318,
+            321,
+            325,
+            328,
+            333,
+            343,
+            347,
+            350,
+            353,
+            356,
+            361,
+            368,
+            373,
+            380,
+            385,
+            393,
+            396,
+            399,
+            405,
+            408,
+            411,
+            414,
+            422,
+            425,
+            428,
+            431,
+            443,
+            450,
+            458,
+            462,
+            467,
+            470,
+            473,
+            482,
+            489,
+            492,
+            497,
+            500,
+            503,
+            507,
+            510,
+            513,
+            521,
+            525,
+            532,
+            537,
+            541,
+            544,
+            549,
+            558,
+            561,
+            568,
+            571,
+            574,
+            594,
+            164,
+            175,
+            184,
+            202,
+            227,
+            258,
+            267,
+            279,
+            290,
+            301,
+            329,
+            359,
+            374,
+            386,
+            444,
+            465,
+            495,
+            546,
+            563,
+            577,
+            188,
+            346,
+            433,
+            514,
+            580,
+            404,
+            449,
+            535,
+            589,
+            478,
+            551,
+            154,
+            364,
+            481,
+            518,
+            339,
+            417,
+            486,
+            527,
+            595,
+            529,
+            566,
+            387,
+            606,
+            192,
+            602,
+            593,
+            584,
+            193,
+            197,
+            435,
+            438,
+            200,
+            440,
+            207,
+            212,
+            215,
+            636,
+            218,
+            588,
+            452,
+            457,
+            231,
+            600,
+            609,
+            613,
+            616,
+            617,
+            651,
+            654,
             649,
             639,
             625,
@@ -1454,6 +1183,279 @@ jobs:
             626,
             620,
             648,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build the compiled application for the PostgreSQL production smoke test
+        if: matrix.shard == 189
+        run: corepack pnpm build
+      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
+      # files are its producer's (the `// postgres-suite:` tags).
+      - name: Run PostgreSQL shard ${{ matrix.shard }}
+        run: corepack pnpm test:postgres:${{ matrix.shard }}
+      - name: Run non-C locale determinism probe
+        if: matrix.shard == 1
+        run: corepack pnpm test:locale
+      - name: Retain PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-c:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
+        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
+        # (scripts/postgres-shards.mjs): every general shard, the longest
+        # estimate first so long jobs start before short ones. The estimates
+        # are the median hosted seconds of runs 51603553722, 51626438236 and
+        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
+        shard:
+          [
+            3,
+            6,
+            9,
+            610,
+            14,
+            17,
+            20,
+            23,
+            26,
+            29,
+            32,
+            35,
+            38,
+            41,
+            44,
+            46,
+            49,
+            52,
+            55,
+            58,
+            61,
+            64,
+            67,
+            70,
+            73,
+            76,
+            79,
+            82,
+            85,
+            88,
+            91,
+            94,
+            97,
+            100,
+            103,
+            106,
+            109,
+            112,
+            115,
+            118,
+            121,
+            124,
+            127,
+            130,
+            133,
+            136,
+            139,
+            142,
+            145,
+            148,
+            151,
+            156,
+            159,
+            162,
+            166,
+            169,
+            174,
+            180,
+            185,
+            194,
+            210,
+            225,
+            232,
+            236,
+            239,
+            242,
+            245,
+            248,
+            252,
+            256,
+            260,
+            263,
+            269,
+            274,
+            278,
+            282,
+            286,
+            295,
+            298,
+            302,
+            306,
+            310,
+            313,
+            316,
+            319,
+            323,
+            326,
+            330,
+            334,
+            344,
+            348,
+            351,
+            354,
+            357,
+            362,
+            369,
+            378,
+            381,
+            389,
+            394,
+            397,
+            400,
+            406,
+            409,
+            412,
+            420,
+            423,
+            426,
+            429,
+            441,
+            446,
+            453,
+            459,
+            463,
+            468,
+            471,
+            474,
+            483,
+            490,
+            493,
+            498,
+            501,
+            505,
+            508,
+            511,
+            519,
+            522,
+            530,
+            533,
+            538,
+            542,
+            547,
+            553,
+            559,
+            562,
+            569,
+            572,
+            575,
+            599,
+            170,
+            176,
+            191,
+            222,
+            249,
+            265,
+            270,
+            284,
+            291,
+            309,
+            332,
+            370,
+            375,
+            402,
+            445,
+            484,
+            504,
+            556,
+            564,
+            152,
+            271,
+            360,
+            476,
+            578,
+            293,
+            416,
+            477,
+            536,
+            294,
+            539,
+            552,
+            187,
+            479,
+            516,
+            338,
+            366,
+            523,
+            487,
+            528,
+            341,
+            376,
+            383,
+            388,
+            391,
+            586,
+            604,
+            392,
+            418,
+            195,
+            198,
+            436,
+            439,
+            587,
+            205,
+            208,
+            213,
+            597,
+            216,
+            219,
+            221,
+            454,
+            592,
+            233,
+            603,
+            611,
+            614,
+            629,
+            643,
+            621,
+            622,
+            618,
+            647,
+            633,
+            631,
+            619,
+            638,
+            627,
+            630,
+            652,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

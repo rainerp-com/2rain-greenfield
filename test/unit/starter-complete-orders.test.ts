@@ -42,7 +42,17 @@ test('hold, change and over the limit fit together in every order they are taken
     );
     assert.equal(compiled.status, 'compiled', order.join());
     const [found] = lineStockEditTargets(shop.design());
+    const approvals = (
+      shop.design().stateMachines as {
+        entity: { targetId: string };
+        transitions: { label: string; approval?: unknown }[];
+      }[]
+    )
+      .find((one) => one.entity.targetId === found!.recordType)!
+      .transitions.filter((one) => one.approval)
+      .map((one) => one.label);
     return {
+      approvals,
       moves: Object.fromEntries(
         found!.moves.map(({ label, does }) => [label, does]),
       ),
@@ -60,6 +70,7 @@ test('hold, change and over the limit fit together in every order they are taken
     assert.deepEqual(
       facts(order),
       {
+        approvals: ['Change'],
         moves: {
           Open: 'holds',
           'Open over the limit': 'holds',

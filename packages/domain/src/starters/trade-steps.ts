@@ -184,7 +184,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'approve-changes',
       kind: 'parts',
       name: 'A change after opening needs an approval',
-      about: `Adds the action “${CHANGE}”: ${sell.one} that is open goes back to a draft, and only after somebody who may approve it says yes. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. From then on its lines are taken from stock only while it is open; holding and taking wait for no approval.`,
+      about: `Adds the action “${CHANGE}”: ${sell.one} that is open goes back to a draft, and only after somebody who may approve it says yes. One whose invoice is issued stays as it is until that is void or credited. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. From then on its lines are taken from stock only while it is open; holding and taking wait for no approval.`,
       needs: [sell.step],
       parts: [
         {
@@ -255,7 +255,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'billed-and-open',
       kind: 'parts',
       name: 'What is billed and what is open',
-      about: `Each ${sell.one.replace(/^an? /u, '')} shows its total, what its issued invoices came to less credits, and what is still to bill, on its page and in the list. The currency of ${sell.one} can then no longer change after it is made.`,
+      about: `Each ${sell.one.replace(/^an? /u, '')} shows its total, what its issued invoices came to less credits, and how much of the total is not billed (what was credited counts there again), on its page and in the list. The currency of ${sell.one} can then no longer change after it is made.`,
       needs: [sell.step],
       parts: [
         currencyStays,
@@ -280,7 +280,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
           made: invoices,
           label: 'Billed so far',
           leftOf: 'Order total',
-          leftLabel: 'Still to bill',
+          leftLabel: 'Not billed',
         },
       ],
     },

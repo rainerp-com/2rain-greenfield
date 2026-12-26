@@ -4,6 +4,8 @@ import test from 'node:test';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import type { StarterDefinition } from '../../packages/customization/src/index.js';
+import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   grantPreview,
@@ -179,6 +181,23 @@ test('a starter step is refused to a non-author, before its links are live, beyo
       const unknown = await visit(builder, request(base, 'nothing', 'X'));
       assert.equal(unknown.status, 422);
       assert.match(unknown.html, /not part of the starter app/u);
+      // STARTER-2: the steps made of parts are named and closed here.
+      const parts = (DISTRIBUTION_STARTER as StarterDefinition).steps.filter(
+        (step) => step.kind === 'parts',
+      );
+      assert.match(
+        opened.html,
+        new RegExp(
+          `Not open here yet: ${String(parts.length)} more steps`,
+          'u',
+        ),
+      );
+      for (const { id, name } of parts) {
+        const page = await visit(builder, request(base, id, name));
+        assert.equal(page.status, 422, 'a closed part was previewed: ' + id);
+        assert.match(page.html, /This step is not open here yet\./u, id);
+        assert.doesNotMatch(page.html, /name="previewSave"/u);
+      }
       assert.deepEqual(await stored(), none, 'a refused step wrote a change');
 
       // Control 2: saved and sent twice (each listener once), one change and

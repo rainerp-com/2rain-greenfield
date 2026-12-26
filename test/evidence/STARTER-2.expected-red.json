@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "STARTER-2",
+  "entries": [
+    {
+      "name": "starter2-builder-closed",
+      "file": "packages/customization/src/starter.ts",
+      "claim": "The signed-in Builder takes none of the steps made of parts: they hold stock, stop at a limit and approve, and stay closed there. Were they not left out, they stand among its steps.",
+      "original": "step.kind !== 'parts'),",
+      "replacement": "step.kind !== undefined),",
+      "test": {
+        "files": ["test/postgres/starter-install-guard.test.ts"],
+        "namePattern": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starter-install-guard.test.ts",
+          "name": "a starter step is refused to a non-author, before its links are live, beyond its names, and a second time",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "starter2-change-asks",
+      "file": "packages/customization/src/starter-parts.ts",
+      "claim": "An open order goes back to a draft only with an approval. Were the approval left out of the step's change, anybody who may press it changes what was agreed.",
+      "original": "          { kind: 'requireApproval', entity, action: part.action },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/starter-complete-orders.test.ts"],
+        "namePattern": "hold, change and over the limit fit together in every order they are taken"
+      },
+      "kills": [
+        {
+          "file": "test/unit/starter-complete-orders.test.ts",
+          "name": "hold, change and over the limit fit together in every order they are taken",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "starter2-second-way-holds",
+      "file": "packages/customization/src/starter-parts.ts",
+      "claim": "The action that lets one through over the credit limit holds stock as the ordinary one does. Were it to leave stock alone, the goods of that order could be promised twice.",
+      "original": "{ moves: [{ action: part.action, does: part.does }] }",
+      "replacement": "{ moves: [{ action: part.action, does: 'leaves' as const }] }",
+      "test": {
+        "files": ["test/unit/starter-complete-orders.test.ts"],
+        "namePattern": "hold, change and over the limit fit together in every order they are taken"
+      },
+      "kills": [
+        {
+          "file": "test/unit/starter-complete-orders.test.ts",
+          "name": "hold, change and over the limit fit together in every order they are taken",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "starter2-credit-not-payment",
+      "file": "packages/customization/src/starter.ts",
+      "claim": "A credit note against the same invoices is never read as the step that takes customers' money. Were its lines not looked at, the payment step reads live as the credit note.",
+      "original": "      link(created[1]!.entityId, receipt.target) &&\n      !members.some((m) => m.kind === 'addLineTable')",
+      "replacement": "      link(created[1]!.entityId, receipt.target)",
+      "test": {
+        "files": ["test/unit/starter-complete.test.ts"],
+        "namePattern": "a draft that waits is shown on its steps, and a renamed credit note is known"
+      },
+      "kills": [
+        {
+          "file": "test/unit/starter-complete.test.ts",
+          "name": "a draft that waits is shown on its steps, and a renamed credit note is known",
+          "expected": "Customer payments"
+        }
+      ]
+    }
+  ]
+}
