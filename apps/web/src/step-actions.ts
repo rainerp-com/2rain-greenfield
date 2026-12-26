@@ -8,7 +8,8 @@ import { issuedWords } from '../../../packages/runtime/src/step-actions.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { surfaceMessage } from './message-catalog.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { plainRefusalSentence, refusalSentence } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
 import { timeClockSentence } from './time-clock.js';
 import { moveRefusalOf } from './validation-refusal.js';
 
@@ -101,7 +102,7 @@ export function stepActionRefusal(
       return `${field} cannot be set to today: this company has no calendar yet, so nobody can say which day it is there.`;
     return `${field} cannot be set now: ${
       moveRefusalOf(refusal)?.message ??
-      plainRefusalSentence(refusal) ??
+      refusalSentence(refusal) ??
       `the ${names.typeLabel.toLowerCase()} cannot be edited in the stage it is in.`
     }`;
   }
@@ -122,20 +123,25 @@ export function stepActionRefusal(
   // STEPS-2: what the list makes is undone with it: there is no record to
   // open, so each refusal says here what to do.
   if (names.inList && names.press)
-    return madeRefusal(message, plain ?? issueAccountGuidance(refusal), {
-      ...names,
-      inList: names.inList,
-      press: names.press,
-    });
+    return madeRefusal(
+      message,
+      plain ?? issueAccountGuidance(refusal),
+      refusalWords(refusal)?.sentence,
+      { ...names, inList: names.inList, press: names.press },
+    );
   if (names.press && plain && NOTHING_TO_BILL.test(plain))
     return `${plain} “${names.press.action}” also bills, so nothing of it was done: a ${names.press.record} that was already billed by hand cannot be moved by it. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “${names.press.action}” again. ${withoutIt(names.press)}`;
   if (names.press && plain && NOTHING_CHARGED.test(plain))
     return `${plain} “${names.press.action}” also bills, so nothing of it was done. If something is to be billed, give its line an amount and press “${names.press.action}” again. ${withoutIt(names.press)}`;
+  const listed = refusalWords(refusal)?.sentence;
   // LOST-UNIT-2: the record shows no button that takes back what is not done.
   if (!plain && names.kind === 'takeBack')
-    return `Nothing was taken back: a part of it was refused${codeOf(refusal)}. Give this to whoever looks after the application.`;
+    return listed
+      ? `Nothing was taken back: a part of it was refused. ${listed}`
+      : `Nothing was taken back: a part of it was refused${codeOf(refusal)}. Give this to whoever looks after the application.`;
   return (
     plain ??
+    listed ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
   );
 }
@@ -193,6 +199,7 @@ const withoutIt = ({
 function madeRefusal(
   message: string,
   plain: string | null,
+  listed: string | undefined,
   names: Pick<StepActionNames, 'step' | 'typeLabel'> &
     Required<Pick<StepActionNames, 'inList' | 'press'>>,
 ): string {
@@ -245,6 +252,7 @@ function madeRefusal(
     return /Nothing was (?:changed|taken|done)\./u.test(plain)
       ? plain
       : `${nothing} ${plain}`;
+  if (listed) return `${nothing} ${listed}`;
   return `${nothing} ${step} was refused for the ${type} this action makes. To see why, do the steps one by one: “${maker}” on this ${record}, and then “${step}” on the ${type} it makes, which says what is missing.`;
 }
 

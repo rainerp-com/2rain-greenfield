@@ -142,7 +142,8 @@ import {
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { lateStockSentence } from '../../../packages/runtime/src/refusal-sentences.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { plainRefusalSentence, refusalSentence } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
 import {
   FOLLOWS_AGAIN,
   RecordFollowsRefusal,
@@ -5048,6 +5049,15 @@ function engineRefusalSentence(failure: unknown): string | null {
 }
 
 /**
+ * CLOSED-WORDS-1: a listed refusal that the database raised by its name
+ * (P0001) undid the step that met it: that step wrote nothing.
+ */
+const raisedByName = (failure: unknown): boolean =>
+  failure instanceof Error &&
+  (failure as { code?: unknown }).code === 'P0001' &&
+  refusalWords(failure)?.certain === true;
+
+/**
  * TASKS-SURVIVE-3 (B1): an answer from the door itself that it refused, as
  * opposed to an error whose outcome is unknown (a lost connection, an
  * executor failure, anything unrecognised). BATCH-249F (R1): an allow-list
@@ -5059,7 +5069,11 @@ function engineRefusalSentence(failure: unknown): string | null {
 export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
   if (uncertainFailure(failure)) return false;
-  if (engineRefusalSentence(failure) || reversalStopsClose(failure))
+  if (
+    engineRefusalSentence(failure) ||
+    reversalStopsClose(failure) ||
+    raisedByName(failure)
+  )
     return true;
   if (failure.message === 'The operation was refused.') return true;
   if (
@@ -5099,7 +5113,7 @@ function taskRefusalSentence(
 ): string {
   const rule = validationRefusalForOperation(view, operationId, failure);
   if (rule) return rule.message;
-  const plain = plainRefusalSentence(failure);
+  const plain = refusalSentence(failure);
   if (plain) return plain;
   const ref = operationMessageRef(failure);
   const message = surfaceMessage(ref.code);
@@ -8586,9 +8600,27 @@ async function submitTaskStage(
         const rule = runningOperationId
           ? validationRefusalForOperation(view, runningOperationId, failure)
           : undefined;
+        // CLOSED-WORDS-1: why, in words, and what to do. A refusal that undid
+        // its own step never says that something may have been done.
+        const listed = refusalWords(failure);
+        const refused =
+          !rule &&
+          listed?.certain &&
+          !current.resumed &&
+          typedRefusal(failure) &&
+          !['LineStockDraftRefusal', 'ReceiptCostRefusal'].includes(
+            (failure as Error).name,
+          );
+        if (refused && current.next === 0)
+          return taskDocument(
+            () =>
+              `<div role="alert" data-plain-refusal><p>${h(listed.sentence)}</p></div>${previewInputs()}${back}`,
+          );
         // COUNT-BOOKS-1: Reverse makes and reviews its count before it posts.
         const later =
-          stockDifferenceRefusal(failure) ?? lateStockSentence(failure);
+          stockDifferenceRefusal(failure) ??
+          lateStockSentence(failure) ??
+          (refused ? listed.sentence : null);
         if (later)
           return taskDocument(
             () =>
@@ -8598,7 +8630,7 @@ async function submitTaskStage(
           'The operation could not be verified. Earlier steps may have committed. Retry uses the same inputs and request keys; inspect the order if needed.';
         return taskDocument(
           () =>
-            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2')}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
+            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2', false, listed?.sentence)}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
         );
       }
     } finally {

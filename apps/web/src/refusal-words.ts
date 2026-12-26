@@ -1,0 +1,1686 @@
+/**
+ * CLOSED-WORDS-1: the sentence of every refusal the database and the services
+ * can answer that no other table words. The tables named in `elsewhere` speak
+ * first: they know more of the record. This list is asked only where the page
+ * would have drawn the ordinary diagnostic, so nothing that was said before is
+ * said differently.
+ *
+ * `OWN` has a sentence for each code: what stopped it, and what to do. `KINDS`
+ * holds the codes that say the same thing to a person whatever their name.
+ * `test/architecture/refusal-words.test.ts` reads every code from the database
+ * picture and from the services' source: a new one without a sentence turns it
+ * red. No value of a refusal is ever shown, but the last closed day.
+ */
+import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
+import {
+  billPriceSentence,
+  stockCostSentence,
+} from '../../../packages/canonical-model/src/stock-cost.js';
+import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
+import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
+import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
+import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
+import { documentTaxRefusal } from './document-tax-refusals.js';
+import { ledgerRefusalSentence } from './ledger-refusals.js';
+import { timeClockSentence } from './time-clock.js';
+import { workLogSentence } from './work-log.js';
+
+const KEEPER = 'whoever looks after the application';
+const BOOKKEEPER = 'Ask your bookkeeper';
+const LOOK_AGAIN = 'Open it again to see how it stands, then try once more.';
+const BANK_AGAIN = 'Open the bank account again to see how it stands.';
+const CREDIT = 'Correct the credit note, then issue it again.';
+
+type Kind = 'changed' | 'right' | 'busy' | 'input' | 'design' | 'check';
+
+/** What each kind says. `certain`: the refusal alone proves that this step
+ * wrote nothing; the others may also come from the read after it. */
+const KIND_WORDS: Readonly<
+  Record<Kind, { readonly certain: boolean; say(code: string): string }>
+> = Object.freeze({
+  changed: {
+    certain: true,
+    say: () =>
+      `Something here changed after you opened it, perhaps because somebody else was faster. ${LOOK_AGAIN}`,
+  },
+  right: {
+    certain: false,
+    say: () =>
+      `You may not do this here, or what it needs is not there any more. Ask who gives out roles, or ${KEEPER}.`,
+  },
+  busy: {
+    certain: true,
+    say: () =>
+      'Somebody else is working on the same records right now. Try it again in a moment.',
+  },
+  input: {
+    certain: true,
+    say: () =>
+      'Something that was filled in is missing or cannot be read. Open the page again, fill it in afresh, and try once more.',
+  },
+  design: {
+    certain: false,
+    say: (code) =>
+      `The application is not set up for this step yet. Ask whoever may change it in Customize, and give them this reference: ${code}.`,
+  },
+  check: {
+    certain: false,
+    say: (code) =>
+      `An internal check stopped this, and trying again will probably not help. Give this reference to ${KEEPER}: ${code}.`,
+  },
+});
+
+/** `family: 'a b c'` is family.a, family.b and family.c; codes in capitals
+ * stand whole, under the name of who answers them. */
+const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
+  changed: {
+    analysis: 'imageMismatch',
+    bank: 'depositTotalChanged outstandingChanged reconciliationChanged reviewChanged',
+    billClaim:
+      'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
+    billing: 'coverageChanged',
+    booking:
+      'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
+    communication: 'recordChanged staleRelease',
+    connection: 'changed staleRevision',
+    fixedAsset: 'previewChanged reviewChanged',
+    import: 'reviewChanged',
+    inbox: 'occurrenceConflict recipientsChanged',
+    ledger:
+      'closePriorChanged documentChanged previewChanged priorChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
+    lineFill: 'claimMismatch stalePreview',
+    link: 'revisionConflict staleRevision',
+    openItem:
+      'dueDateChanged lineSourceChanged linesChanged policyChanged recordChanged staleRelease supplyTargetChanged supplyWithdrawRefused totalChanged',
+    openItemPost: 'previewChanged recordChanged sourceChanged',
+    postingRule: 'recordChanged',
+    recognition: 'amountChanged previewChanged',
+    schedule: 'conflict retryStale',
+    standing: 'otherRequest otherStep scheduleChanged',
+    stockCost: 'reviewChanged',
+    stockDifference: 'changed',
+    stockFinish: 'reviewChanged',
+    stockLot: 'changed',
+    supplierCredit: 'taxLinesDiffer',
+    template:
+      'assignmentChanged bindingChanged freshPreviewRequired predecessorChanged requestChanged sourceChanged staleRelease',
+    codes:
+      'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
+  },
+  right: {
+    address: 'configureDenied',
+    analysis: 'denied',
+    assistant: 'reviewUnavailable',
+    bank: 'depositUnavailable entryUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
+    billClaim: 'entitlementUnavailable voidUnavailable',
+    calendar: 'readUnavailable',
+    card: 'recordUnavailable unavailable',
+    communication: 'unavailable',
+    connection: 'denied notFound',
+    costPlan: 'unavailable',
+    custody: 'unavailable',
+    fixedAsset: 'permissionDenied runUnavailable unavailable',
+    import: 'grantAttemptMismatch jobRefused notFound',
+    inbox: 'channelUnavailable unavailable',
+    ledger:
+      'accountUnavailable approvalDelegation companyUnavailable readUnavailable unavailable',
+    lineFill: 'sourceUnavailable stateRefused',
+    link: 'recordOtherCompany recordUnknown',
+    linkedStep: 'unavailable',
+    openItem: 'recordMissing unavailable',
+    openItemPost: 'sourceUnavailable',
+    recordHold: 'unavailable',
+    schedule: 'unavailable',
+    standing: 'notHeld otherCompany unavailable',
+    stockAccounting: 'unavailable',
+    stockLot: 'denied',
+    tax: 'unavailable',
+    taskJournal: 'refused',
+    template:
+      'applyDenied audienceDenied createDenied revisionUnavailable seedDenied sourceUnavailable unavailable',
+    timeClock: 'endpointUnavailable readRefused',
+    workLog: 'channelRefused endpointUnavailable readRefused',
+    codes:
+      'CHARGE_SOURCE_UNAVAILABLE DOCUMENT_TOLERANCE_DENIED ENTITLEMENT_UNAVAILABLE FULFILLMENT_SHIPMENT_INVALID INVENTORY_DOCUMENT_UNAVAILABLE LINE_STOCK_FIGURES_UNAVAILABLE LINKED_FIGURES_UNAVAILABLE MATCH_DELIVERY_UNAVAILABLE MATCH_RECORD_UNAVAILABLE MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED MODULE_RECORD_NOT_FOUND MODULE_RELATION_TARGET_NOT_FOUND PROGRESS_ENDPOINT_UNAVAILABLE PROGRESS_ORIGINAL_UNAVAILABLE RECEIPT_ISSUE_UNAVAILABLE RECORD_INVOICED_UNAVAILABLE RECORD_ORDERED_UNAVAILABLE RESERVATIONS_UNAVAILABLE STAFF_REVIEW_UNAVAILABLE STAFF_UPGRADE_UNAVAILABLE STOCK_TRACKING_COMPANY_UNKNOWN STOCK_TRACKING_DENIED STRUCTURE_UNAVAILABLE',
+  },
+  busy: {
+    booking: 'lockSetLimit',
+    communication: 'lockOrder',
+    inbox: 'lockOrder',
+    ledger: 'planBusy',
+    stock: 'bookingChanging',
+    taskJournal: 'running',
+    codes:
+      'INVENTORY_POSTING_LOCK_TIMEOUT LOGIC_BLOCK_BUSY MODULE_WRITE_RETRYABLE',
+  },
+  input: {
+    booking:
+      'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
+    billClaim: 'lineInvalid',
+    daily: 'listInvalid',
+    delivery: 'invalid',
+    inbox: 'invalidAction',
+    ledger: 'instantWithoutOffset invalidOperation invalidPeriod pageSize',
+    openItem: 'invalidOperation',
+    schedule: 'invalid stepPastInvalid',
+    standing: 'listInvalid',
+    supplierCredit: 'returnMissing',
+    template:
+      'invalidAnswer invalidApplication invalidChoice invalidContent invalidContext invalidDefault invalidHelp invalidMember invalidMemberRows invalidNote invalidSelection memberKeyReused',
+    codes:
+      'DATE_TIME_MALFORMED INVENTORY_POSTING_INPUT_INVALID LIST_CURSOR_INVALID LIST_INPUT_MALFORMED LOGIC_BLOCK_INPUT_INVALID MATCH_INPUT_INVALID MODULE_CHANGE_APPROVAL_INPUT_INVALID MODULE_INPUT_MALFORMED MODULE_LIST_FIELD_INVALID MODULE_PATCH_EMPTY MODULE_VALUE_UNSUPPORTED',
+  },
+  design: {
+    billClaim: 'bindingUnavailable',
+    billing: 'generateUnbound oneBookingPerRecord',
+    booking:
+      'classMemberTypeMismatch classPlaceInvalid classPlaceOperationRequired classUnassigned eligibilityWorkRequired invalidAvailabilityBinding invalidCalendar invalidCapacity invalidLimit invalidUsageBinding operationReaderRequired ownershipCycle unsupportedBinding unsupportedForClass',
+    calendar: 'defaultStartsUnbounded',
+    costPlan: 'unbound',
+    ledger:
+      'bindingUnavailable companyRegistryUnavailable dateBasisRefused dimensionKind',
+    lineFill: 'unwritableTarget',
+    openItem:
+      'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
+    openItemCarryIn: 'undeclared',
+    openItemPost: 'bindingUnavailable directStockCounter lineRoleInvalid',
+    postingRule: 'bindingUnavailable linkedStep',
+    recognition: 'bindingUnreadable undeclared unsupported',
+    recordHold: 'notOpened',
+    template:
+      'bindingUnavailable copyIneligible requiredColumn requiredDefault',
+    timeClock: 'invalidEntriesBinding',
+    workLog: 'invalidEntriesBinding',
+    codes:
+      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
+  },
+  check: {
+    ai_employee: 'historyImmutable',
+    address: 'configureNeedsDecisionProof requiresReadCommitted',
+    analysis:
+      'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
+    assistant: 'settlementRefused spendingIsolation spendingKept',
+    bank: 'appendOnly postedLinesBound',
+    billClaim:
+      'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired postingRequired reversalMismatch voidIncomplete',
+    billing: 'chargeImmutable issuedChargesUnmatched',
+    booking:
+      'evidenceMismatch historyImmutable invalidAvailabilityAnswer invalidImport releaseNeedsReadCommitted requiresReadCommitted scopeRequired unexpectedModuleWrite',
+    boundary: 'appendOnly',
+    calendar: 'appendOnly mirrorFrozen requiresReadCommitted scopeInvalid',
+    card: 'applicationMismatch balanceMismatch fakeKeyVersion fakeOrigin invalidCaptureTime invalidDelivery invalidReason invalidSignature protectedReceipt providerKeyConflict requestConflict rolesParentRequired scope unknownCheckout wrongMerchant',
+    communication: 'invalidScope requiresReadCommitted',
+    confirmation: 'grantTooLarge sweepBatch',
+    connection: 'transitionRefused',
+    creditLimit: 'releaseNotLive startImmutable',
+    custody:
+      'immutable isolationUnsupported lineCapacity unverified unverifiedProjection',
+    daily:
+      'claimInvalid dueOutOfOrder dueWithoutCause finishInvalid itemDeadline itemFinal itemFixed otherRecord stepNotListed',
+    docgen: 'raisedImmutable raisedUnbound releaseRefused',
+    email: 'answer answerSeconds',
+    fixedAsset:
+      'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
+    import: 'rehearsalCannotCommit reservationIsolation',
+    inbox: 'requiresReadCommitted',
+    inventory: 'documentImmutable documentIncomplete returnIsolation',
+    item: 'claimLost notAttention settleRefused',
+    ledger:
+      'appendOnly closeProjectionMismatch closeUnaudited grantImmutable intercompanyImmutable invalidEntry invalidPlan invalidQualifier projectionMismatch receiptUnverified repeatImmutable requiresReadCommitted reversalOriginalRefused reversalUnscheduled',
+    lineCost: 'unbound',
+    lineFill: 'requiresReadCommitted',
+    link: 'invocationRequired recordNotInTransaction',
+    mapping: 'expressionRefused olderThanHead',
+    module: 'invalidCeiling invalidTableName trustedScopeRequired unknownTable',
+    openItem:
+      'alreadyNumbered appliedDiverged creditedImmutable emailImmutable freedImmutable grantImmutable isolationUnsupported numberImmutable numberUnbound policyUnverifiable receiptUnverified sendImmutable suppliedImmutable supplyDuplicate supplyUnbound taxUnbound voidImmutable',
+    openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
+    openItemPost:
+      'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
+    postingRule: 'unbalanced',
+    pressUndo: 'unbound',
+    recognition:
+      'creditUnrecorded entryMismatch overReduced postingOutOfOrder reductionOutOfOrder',
+    recordFollows: 'refused review',
+    recordHold: 'outsideWrite',
+    run: 'finished',
+    schedule:
+      'advanceRefused beforeArmed claimInvalid deleteRefused finishInvalid handlerDeadline identityFixed kindUnknown occurrenceFinal occurrenceFixed recurrenceInvalid recurrenceThrew',
+    secret: 'versionTaken',
+    staffActivation:
+      'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
+    standing: 'attribution',
+    stockAccounting: 'incomplete',
+    supplierCredit: 'postingRequired',
+    tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
+    template: 'parentNotCreated requiresReadCommitted seedNotCreated',
+    timeClock: 'evidenceMismatch historyImmutable requiresReadCommitted',
+    workLog: 'evidenceMismatch historyImmutable requiresReadCommitted',
+    codes:
+      'ACCEPTED_MUTATION_POLICY_NOT_ALLOWED BILLING_CHARGES_PAGE_INVALID BILLING_PAGE_FACTS_INVALID BILLING_PREPARED_INVALID BILLING_TERMS_PAGE_INVALID CLAIM_ABSENT CLAIM_MISMATCH COSTING_DECIMAL_INVALID COSTING_DIVISION_BY_ZERO COSTING_NEGATIVE_FLOOR COST_COMPANY_MISMATCH COST_DOCUMENT_EMPTY COST_LAYER_PART_CONSUMED COST_MIRROR_REPEATED COST_MIRROR_UNKNOWN COST_MOVEMENT_REPLAYED COST_POOL_INVALID COST_POOL_NOT_LOCKED COST_RELIEF_UNALLOCATABLE COST_REPLAY_INVALID DENIAL_POLICY_EVIDENCE_INVALID DISPOSITION_MISMATCH DOCUMENT_MATCH_EVALUATION_IMMUTABLE DOCUMENT_TOLERANCE_APPEND_ONLY DOCUMENT_TOLERANCE_REQUIRES_READ_COMMITTED DOCUMENT_TOLERANCE_UNREADABLE ENTITLEMENT_MISSING ENTRY_MISMATCH FULFILLMENT_PROJECTION_DIVERGED GIVE_NUMBERS_STOPPED GRANT_MISMATCH HISTORY_INVALID IDEMPOTENCY_EVIDENCE_BINDING_MISMATCH INVENTORY_COUNT_EVIDENCE_CONFLICT INVENTORY_DOCUMENT_COST_POOL_INVALID INVENTORY_DOCUMENT_FACT_INCOMPLETE INVENTORY_MERGE_LINES_INVALID INVENTORY_MOVEMENT_EFFECT_TARGET_INVALID INVENTORY_MOVEMENT_IMMUTABLE INVENTORY_MOVEMENT_RELATION_UNTRUSTED INVENTORY_PERIOD_LOCK_RELATION_UNTRUSTED INVENTORY_POSTING_CAPABILITY_MISMATCH INVENTORY_POSTING_CONFIGURATION_CONFLICT INVENTORY_POSTING_STORAGE_INVALID INVENTORY_POSTING_STORAGE_REJECTED INVENTORY_PROVISIONING_INPUT_INVALID INVENTORY_TENANT_CALENDAR_CONFLICT INVENTORY_TENANT_TIME_ZONE_UNKNOWN INVENTORY_TRACKING_HISTORY_MISMATCH INVENTORY_TRUSTED_SCOPE_MISMATCH ISSUE_MISSING ISSUE_REQUIRED JOURNAL_MISMATCH JOURNAL_UNBALANCED LIST_FIELD_NOT_AUTHORIZED LIST_RESULT_MALFORMED MATCH_DELIVERY_SET_INVALID MATCH_LOCK_REQUIRED MODULE_AGGREGATE_ANCHOR_INVALID MODULE_AGGREGATE_CONTRACT_INVALID MODULE_AGGREGATE_GENERATION_INVALID MODULE_AGGREGATE_IDENTITY_INVALID MODULE_AGGREGATE_NUMERIC_OVERFLOW MODULE_AGGREGATE_RESULT_INVALID MODULE_ARTIFACT_DIGEST_MISMATCH MODULE_ARTIFACT_NOT_CANONICAL MODULE_FOLDED_COLUMN_CONTRACT_INVALID MODULE_FOLDED_COLUMN_CONTRACT_MISSING MODULE_FOLDED_MATCH_COLUMNS_REQUIRED MODULE_LIST_PARENT_SCOPE_INVALID MODULE_LIST_PROJECTION_INVALID MODULE_LIST_RESULT_INVALID MODULE_MUTATION_READ_BACK_MISSING MODULE_PINNED_RELEASE_MISSING MODULE_PROVIDER_ERROR_MAPPING_INVALID MODULE_PROVIDER_FAILURE MODULE_QUERY_CONTRACT_INVALID MODULE_QUERY_FILTER_PLAN_INVALID MODULE_QUERY_PARAMETER_MISSING MODULE_QUERY_RESULT_INVALID MODULE_RECORD_MALFORMED MODULE_RELATION_TARGET_INVALID MODULE_REQUIRED_SYSTEM_INPUT_MISSING MODULE_RESOLVED_VALUE_ISOLATION MODULE_RESOLVED_VALUE_READ_FAILED MODULE_RESOLVE_MATCH_AUTHORITY_REQUIRED MODULE_RESOLVE_MATCH_KEY_UNSUPPORTED MODULE_ROLE_ASSUMPTION_INVALID MODULE_ROLE_ASSUMPTION_SOURCE_INVALID MODULE_ROLE_MISSING MODULE_ROLE_RESET_FAILED MODULE_ROLLUP_VALUE_MALFORMED MODULE_STORAGE_COLUMN_AUTHORITY_CONFLICT MODULE_STORAGE_IDENTIFIER_INVALID MODULE_STORAGE_PROJECTION_MALFORMED MODULE_STORAGE_PROJECTION_MISSING MODULE_STORAGE_TARGET_MALFORMED MODULE_VALUE_MALFORMED PINNED_RELEASE_EVIDENCE_MISMATCH POSTING_MISSING POSTING_REQUIRED PROGRESS_HEADER_UNPROVEN PROGRESS_IMMUTABLE PROGRESS_ISOLATION_REQUIRED RECEIPT_ISSUE_CLAIM_APPROVAL RECEIPT_ISSUE_CLAIM_MISSING RECEIPT_ISSUE_CLAIM_REASON RECEIPT_ISSUE_CLAIM_STAGED RECEIPT_ISSUE_CLAIM_TRANSACTION RECEIPT_ISSUE_STAGE_COUNT RECEIPT_ISSUE_UNBALANCED RECEIPT_PROJECTION_DIVERGED SEMANTIC_AGGREGATE_GENERATION_SCOPE_MISMATCH SETTLEMENTS_INCOMPLETE SETTLEMENTS_MISSING SETTLEMENTS_MIXED SETTLEMENT_INVALID STAFF_EVIDENCE_ALREADY_STORED STAFF_PRECHECK_SUBJECT STAFF_REVIEW_ROWS_MISMATCH STANDALONE_SUCCESS_FORBIDDEN TRUSTED_ACTOR_CONTEXT_MISMATCH',
+  },
+};
+
+const OWN: Readonly<Record<string, string>> = Object.freeze({
+  // ---- The books: opening, closing, one entry -------------------------------
+  'ledger.closeFuture':
+    'A month can be closed from the day after its last day.',
+  'ledger.closeNotForward':
+    'The books are closed through that day already. Choose a later last day.',
+  'ledger.closeBeforeBooksStart':
+    'That day is before the books of this company start. Choose a later last day.',
+  'ledger.closeNotYearEnd':
+    'That day is not the last day of a business year. Choose the last day of the year, or close it as an ordinary month.',
+  'ledger.closeCheckTooLarge':
+    'There are too many journal lines to check at once. Close an earlier month first, then go on month by month.',
+  'ledger.closeCoverageUnknown':
+    'It cannot be told whether everything of that time is in the books, so nothing was closed. Look at what still waits for the books, then close again.',
+  'ledger.closeExceptionsChanged':
+    'What is still open in that time changed after you looked. Read the list again and confirm it, then close.',
+  'ledger.closeExceptionsTooMany':
+    'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
+  'ledger.closeDepreciationUnfinished':
+    'The depreciation of a month in that time was started and is not finished. Review that month again under fixed assets and confirm it, then close.',
+  'ledger.closeRecognitionDue':
+    'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
+  'ledger.reopenNotBack':
+    'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
+  'ledger.reopenReasonRequired': 'Say why the books are reopened.',
+  'ledger.booksNotStarted':
+    'The books of this company have not started yet. Set the day they start on the company page first.',
+  'ledger.beforeBooksStart':
+    'That day is before the books of this company start. Choose a later one.',
+  'ledger.booksStartLocked':
+    'The books of this company already hold an entry, so the day they start can no longer change.',
+  'ledger.chartBeforeBooksStart':
+    'This company needs its accounts and its calendar before the books can start. Set them up on the company page first.',
+  'ledger.openingDateRefused':
+    'Opening amounts are booked on the day before the books start. Use that day.',
+  'ledger.openingNotYet':
+    'The day before the books start has not passed yet, so opening amounts cannot be posted. Post them from that day on.',
+  'ledger.calendarUnavailable':
+    'This company has no business calendar, so nobody can say which day it is there. An owner sets one up first.',
+  'ledger.accountInactive':
+    'One of the accounts is switched off. Switch it on, or choose another one.',
+  'ledger.accountKindFixed':
+    'The kind of an account cannot change. Add a new account of the right kind, and switch this one off.',
+  'ledger.unknownAccountKind': 'Choose the kind of this account from the list.',
+  'ledger.chartCodeTaken':
+    'The company already has an account with one of these codes. Add the others one by one, or give that account another code first.',
+  'ledger.unknownStarter':
+    'This list of accounts is not offered for the place of this company. Choose another one.',
+  'ledger.controlRoleRefused':
+    'What customers owe and what you owe suppliers is booked by documents only. Use an invoice, a bill or a payment, or choose another account.',
+  'ledger.costObjectRole':
+    'Only a line of income or cost can name a record that collects costs. Choose such an account, or clear the record.',
+  'ledger.dimensionRole':
+    'Only a line of income or cost can be marked this way. Choose such an account, or clear the mark.',
+  'ledger.dimensionUnavailable':
+    'A line is marked with something that is archived, that you may not read, or that this company does not have. Choose another one, or clear it.',
+  'ledger.costObjectUnavailable':
+    'A line names a record that is archived, that you may not read, or that no longer collects costs. Restore it, ask for access to it, or choose another one.',
+  'ledger.amountNotPositive': 'Every amount has to be more than 0.',
+  'ledger.amountTooLarge':
+    'An amount is larger than the books can hold. Check it for a digit too many.',
+  'ledger.unrepresentableAmount':
+    'An amount has more decimals than its currency. Shorten it.',
+  'ledger.unknownCurrency':
+    'The books do not know this currency. Use its three capital letters, for example CAD.',
+  'ledger.unbalanced':
+    'Debit and credit are not the same. Correct a line, then post again.',
+  'ledger.tooFewLines':
+    'A journal needs at least two lines, one debit and one credit.',
+  'ledger.lineCount':
+    'A journal holds from 2 to 200 lines. Add one, or split it into several journals.',
+  'ledger.notReady': 'Mark this journal ready first, then post it.',
+  'ledger.documentPosted':
+    'This is in the books already. Nothing was posted again.',
+  'ledger.oneEntryPerTransaction':
+    'This does two things that each make a journal entry, and the books take them only one at a time. Do them one after the other with their own buttons.',
+  'ledger.roleMisfit':
+    'An account chosen for this posting is not of the kind it needs. Ask your bookkeeper to choose another account for it.',
+  'ledger.unmappedRole':
+    'This company has no active account for a part of this posting. Ask your bookkeeper to add it or to switch it on.',
+  'ledger.ambiguousRole':
+    'More than one active account fits a part of this posting. Ask your bookkeeper to say which one is used.',
+  'ledger.carryInCounterRefused':
+    'Amounts brought in from before the books started stand against the account for opening balances. Choose that account.',
+  'ledger.cutoverSealed':
+    'The start of the books is closed for opening amounts.',
+  'ledger.approvalRequired':
+    'This needs your confirmation. Open the review again and confirm it.',
+  'ledger.approvalExpired':
+    'The confirmation is too old. Open the review again and confirm it.',
+  'ledger.approvalSpent':
+    'This confirmation was used already. Look whether the entry is in the books before you confirm again.',
+  'ledger.reversalBeforeOriginal':
+    'The reversal cannot be dated before the entry it reverses. Choose that day or a later one.',
+  'ledger.mirrorAccountInactive':
+    'One of the accounts to post back to is switched off. Ask your bookkeeper to switch it on, then try again.',
+  'ledger.mirrorDay':
+    'The invoice and the goods are taken back on the same day, today. Set the date of the goods coming back to now, then try again.',
+  'ledger.planMirrorMissing':
+    'The invoice and the goods are taken back together, and one of the two was not posted. Nothing was undone. Open the invoice and see what it still waits for.',
+  'ledger.planOneCompany':
+    'The documents belong to different companies. Undo each one in its own company.',
+  'ledger.rateInvalid':
+    'The exchange rate cannot be read. Enter two different currencies, a day and a rate above 0.',
+  'ledger.rateMissing':
+    'There is no exchange rate for these currencies on that day. Enter one first.',
+  'ledger.rateStale':
+    'The last exchange rate for these currencies is more than five days older than that day. Enter a newer one first.',
+  'ledger.consolidationMixedCurrency':
+    'These companies keep their books in different currencies, so they cannot be added up. Choose companies with one currency.',
+  'ledger.intercompanyAccountKind':
+    'What the partner owes needs an account for other current assets, and what you owe the partner one for other current liabilities. Choose active accounts of these kinds.',
+  'ledger.intercompanyAccountUnknown':
+    'One of the account codes is not in the chart of its company, or is switched off. Check both codes.',
+  'ledger.intercompanyDesignated':
+    'These accounts are already used for this partner or for another one. Choose accounts of their own.',
+  'ledger.intercompanyNotDesignated':
+    'Set the accounts for this partner in both companies first.',
+  'ledger.intercompanyOffsetRefused':
+    'The accounts between the two companies are booked by this step itself. Choose another account on each side.',
+  'ledger.repeatAccount':
+    'One of the accounts is not active in this company. Correct it on the journal first.',
+  'ledger.repeatAmount':
+    'An amount has more decimals than its currency, or is 0. Correct it.',
+  'ledger.repeatBeforeFirst':
+    'That month is before the journal began to repeat. Set up another one for the earlier months.',
+  'ledger.repeatInvalid':
+    'The journal to repeat is not complete. Give it its first month, its day and its lines.',
+  'ledger.repeatMonthMade':
+    'The draft of a month is made already, and what was made stays. Change that draft itself, and start from the month after it.',
+  'ledger.repeatNotDue': 'Its day has not come yet.',
+  'ledger.repeatTwice':
+    'This journal is set up to repeat already. Change the one that stands, or stop it first.',
+  'ledger.repeatUnbalanced':
+    'Debit and credit are not the same. Correct a line.',
+
+  // ---- Posting rules --------------------------------------------------------
+  'postingRule.alreadyPosted':
+    'This record is posted with other amounts. Take its reverse step first, then post again.',
+  'postingRule.amountMissing':
+    'An amount that this step posts is empty. Fill it in first.',
+  'postingRule.currencyChanged':
+    'This record is posted in another currency. Take its reverse step first, then post again.',
+  'postingRule.dateChanged':
+    'This record is posted on another day. Take its reverse step first, then post again.',
+  'postingRule.dateMissing':
+    'The date it is booked on is empty. Fill it in first.',
+  'postingRule.forwardDate':
+    'Its date is after today, and the books take no future day. Correct the date, or wait for that day.',
+  'postingRule.fractionalMinorUnit':
+    'An amount has more decimals than its currency. Shorten it.',
+  'postingRule.leftPosted':
+    'This record is posted. Only its reverse step takes it out of that stage; take that step first.',
+  'postingRule.negativeAmount':
+    'An amount that this step posts is below 0. Correct it first.',
+  'postingRule.recordPosted':
+    'This record is posted. Take its reverse step before you change it.',
+  'postingRule.roleUnmapped':
+    'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
+
+  // ---- Invoices, bills, payments and credits --------------------------------
+  'openItem.approvalRequired':
+    'This needs your confirmation. Open the review again and confirm it.',
+  'openItem.approvalExpired':
+    'The confirmation is too old. Open the review again and confirm it.',
+  'openItem.approvalSpent':
+    'This confirmation was used already. Open the document to see how it stands before you confirm again.',
+  'openItem.alreadyUnapplied':
+    'This payment was already taken off the document.',
+  'openItem.amountInvalid':
+    'An amount cannot be read, or has more decimals than its currency. Correct it.',
+  'openItem.amountMissing': 'The amount is empty. Fill it in first.',
+  'openItem.amountNegative': 'The amount is below 0. Correct it first.',
+  'openItem.applicationMismatch':
+    'This payment and this document do not belong together. Open the payment again and choose the document there.',
+  'openItem.applied':
+    'A payment or credit is applied to this. Take that off first.',
+  'openItem.companyMismatch':
+    'The two documents belong to different companies. Choose one of the same company.',
+  'openItem.counterpartyMismatch':
+    'The two documents are for different customers or suppliers. Choose one for the same.',
+  'openItem.creditAgainOpen':
+    'Say first whether the work this credit takes back is billed again.',
+  'openItem.creditVoidCrossed':
+    'Something else was billed or credited in the place of this credit. Void the later document first.',
+  'openItem.currencyMismatch':
+    'The two documents are in different currencies. Choose one in the same currency.',
+  'openItem.currencyMissing': 'The document has no currency. Fill it in first.',
+  'openItem.directionMismatch':
+    'Money that came in goes on what is owed to you, and money that went out on what you owe. Choose another document.',
+  'openItem.dueDateUnknown':
+    'It cannot be told when this is due. Fill in the document date and the days to pay, or type the due date.',
+  'openItem.duplicateLine':
+    'One document is named twice. Name each one once, with the whole amount.',
+  'openItem.exceedsBalance':
+    'That is more than is still open. Lower the amount to what is left.',
+  'openItem.figureMissing':
+    'An amount this document needs is empty. Fill it in first.',
+  'openItem.holdAboveWorth':
+    'The deposit is more than its record is worth. Lower the deposit.',
+  'openItem.lineAmountMissing':
+    'A line has no amount. Fill it in, or take the line off.',
+  'openItem.lineTaxAnswer':
+    'The tax rules have no answer for a line. Open the document: it says which line and what is missing.',
+  'openItem.lineTaxCodeMissing':
+    'A line has no tax code. Choose one on the line first.',
+  'openItem.noLines': 'The document has no lines. Add one first.',
+  'openItem.notApplied':
+    'This payment is not applied to that document, so there is nothing to take off.',
+  'openItem.notDraft':
+    'This is not a draft any more, so it cannot be issued or changed here. Open it to see how it stands.',
+  'openItem.notOpen':
+    'This document is not open any more, or something is applied to it. Open it to see how it stands.',
+  'openItem.postingRequired':
+    'This has to be posted in the books in the same step, and it was not. Open it again and use its own button.',
+  'openItem.sourceNotOpen':
+    'The payment or credit has nothing left to use, or was made void. Choose another one.',
+  'openItem.supplyTaxCodeMissing':
+    'Something that is billed here has no tax code. Choose one where it is kept, then bill again.',
+  'openItem.targetNotOpen':
+    'The document to pay is not open any more. Choose another one.',
+  'openItem.taxExemptionInvalid':
+    'A line says it is not taxed but not why, or for which tax. Fill in both, or neither.',
+  'openItemPost.allocationMissing':
+    'The tax of a line has not been worked out. Look at the document again, then issue it.',
+  'openItemPost.carryInRequired':
+    'That document is from before the books started and was never brought in. Bring it in with the open bills first.',
+  'openItemPost.costObjectRole':
+    'Only a line of income or cost can name a record that collects costs. Choose such an account for the line, or clear its record.',
+  'openItemPost.creditAccountRetired': `An account that the invoice was booked on is switched off, and its credit has to go back there. ${BOOKKEEPER} to switch it on.`,
+  'openItemPost.creditAmountMissing': `Every line of a credit note needs an amount above 0. ${CREDIT}`,
+  'openItemPost.creditAssetLine':
+    'A line of that bill bought a fixed asset, and the list of assets keeps its cost. Take the asset out of service first if it never was one; otherwise ask your bookkeeper.',
+  'openItemPost.creditBeforeInvoice': `A credit note cannot be dated before its invoice. ${CREDIT}`,
+  'openItemPost.creditCurrencyDiffers': `A credit note has the currency of its invoice. ${CREDIT}`,
+  'openItemPost.creditInvoiceAccounts': `It cannot be read any more which accounts that invoice was booked on, so its lines cannot be credited. ${BOOKKEEPER}.`,
+  'openItemPost.creditInvoiceNotPosted':
+    'That invoice is not in the books, so it cannot be credited there. Void it, or bring it into the books first.',
+  'openItemPost.creditInvoiceTaxed':
+    'That invoice has sales tax and this credit note has none, or the other way round. Use a credit note of the same kind.',
+  'openItemPost.creditInvoiceUnavailable': `The invoice is still a draft, was made void, or cannot be found. Choose an issued one. ${CREDIT}`,
+  'openItemPost.creditLineOfAnotherInvoice': `A line credits something of another invoice. Give each invoice a credit note of its own. ${CREDIT}`,
+  'openItemPost.creditMarkUnknown': `It cannot be read which record a line of that invoice was booked for. ${BOOKKEEPER}.`,
+  'openItemPost.creditOtherPrice':
+    'That bill had another price than its goods came in at, so its lines cannot be credited one by one. Enter what the supplier gives back as an ordinary credit note.',
+  'openItemPost.creditOverInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
+  'openItemPost.creditOverLine': `Together the credits of a line would be more than was billed on it. ${CREDIT}`,
+  'openItemPost.creditOverQuantity': `A line credits a larger quantity than was billed on it. ${CREDIT}`,
+  'openItemPost.creditPartyDiffers': `The credit note and its invoice are for different customers or suppliers. ${CREDIT}`,
+  'openItemPost.creditQuantityInvalid': `A quantity on the credit note has to be more than 0, or empty. ${CREDIT}`,
+  'openItemPost.creditUnavailable':
+    'That credit has nothing left to use, or was made void. Choose another one.',
+  'openItemPost.creditUseOverInvoice':
+    'Together the credits used on this invoice would be more than it billed. Use less.',
+  'openItemPost.dimensionRole':
+    'Only a line of income or cost can be marked this way. Choose such an account for the line, or clear the mark.',
+  'openItemPost.documentDateMissing':
+    'The document date is empty. Fill it in, then issue again.',
+  'openItemPost.forwardDate':
+    'The document date is after today. Correct it, or issue on that day.',
+  'openItemPost.scaleExceedsCurrency':
+    'An amount of this document can have more decimals than its currency. Ask whoever may change the application to correct the field.',
+  'openItemPost.stockLineExpense':
+    'A line for goods kept in stock is booked on stock, not on a cost. Clear the account of that line, or bill something that is no stock.',
+  'openItemPost.targetEndsDiffer':
+    'The payment and the document do not have the same customer or supplier, company and currency. Choose another one.',
+  'openItemPost.targetNotPosted':
+    'The document to pay is not in the books, or was made void. Issue it first, or choose another one.',
+  'openItemPost.unearnedSuppliedLine':
+    'A line bills time that is not over on the document date. Date it later, or bill less time.',
+  'openItemPost.voidBeforeBooks':
+    'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
+  'openItemCarryIn.adoptMismatch':
+    'What is left to pay is not what stands on the document. Type the amount that is still open there.',
+  'openItemCarryIn.amountMismatch':
+    'The amounts of this open bill do not fit together. Check its total and what is left to pay.',
+  'openItemCarryIn.alreadyCarried': 'This open bill was brought in already.',
+  'openItemCarryIn.alreadyPosted': 'This document is in the books already.',
+  'openItemCarryIn.cutoverNotReached':
+    'Open bills are booked on the day before your books start, and that day has not come yet.',
+  'openItemCarryIn.exceedsGross':
+    'More is left to pay than the bill was for. Check both amounts.',
+  'openItemCarryIn.linesRefused':
+    'An open bill is brought in as one amount, without lines. Take the lines off.',
+  'openItemCarryIn.notEntered':
+    'The open bill was not entered. Check its number, its date and what is left to pay.',
+  'openItemCarryIn.numberInSeriesRange':
+    'Your own numbering will give out this number later. Let your numbering start above it, or enter the old number with something in front, such as OLD-.',
+  'openItemCarryIn.numberMissing': 'Type the number of the old bill.',
+  'openItemCarryIn.sourceKeyTaken': 'This open bill was brought in already.',
+
+  // ---- Bills for goods, and credits from a supplier -------------------------
+  'billClaim.alreadyVoided': 'This bill was made void already.',
+  'billClaim.amountInvalid':
+    'An amount of this bill cannot be read, or is below 0. Correct it.',
+  'billClaim.entitlementExhausted':
+    'These goods are billed in full already. Open the arrival to see on which bill.',
+  'billClaim.exactCostRequired':
+    'What these goods came in at is not known to the cent, so they cannot be billed here. Ask your bookkeeper to check the arrival.',
+  'billClaim.goodsReturned':
+    'Goods of this bill went back to the supplier. The bill stays, and the supplier’s credit note corrects it. It can be voided only when all of them are taken in again.',
+  'billClaim.linesRequired':
+    'The bill has no line for goods that arrived. Add one, or use an ordinary bill.',
+  'billClaim.liveSettlement':
+    'A bill stands for these goods. Void that bill first.',
+  'billClaim.quantityExceedsRemaining':
+    'A line bills more than arrived and is not billed yet. Lower its quantity.',
+  'billClaim.quantityInvalid': 'A line needs a quantity above 0.',
+  'billClaim.reliefExceeded':
+    'A line bills more than arrived and is not billed yet. Lower its quantity.',
+  'billClaim.taxNotClaimed':
+    'A tax on this bill is not claimed back in full, and the bill is for goods that were received. What such tax does to the cost of the goods is a question for your accountant, so this bill waits.',
+  'supplierCredit.accountInactive': `The account for goods received and not yet billed is switched off. ${BOOKKEEPER} to switch it on.`,
+  'supplierCredit.accountMissing': `This company has no active account for a difference in price. ${BOOKKEEPER} to add one.`,
+  'supplierCredit.amountMissing':
+    'Every line of the credit needs an amount above 0.',
+  'supplierCredit.beforeReturn':
+    'The credit is dated before the goods went back. Date it that day or later.',
+  'supplierCredit.currencyDiffers':
+    'The credit has another currency than the goods came in at. Correct the currency.',
+  'supplierCredit.exceedsDue':
+    'More is credited than went back and is not credited yet. Lower it.',
+  'supplierCredit.lineOfAnotherReturn':
+    'A line is for goods of another return. Give each return a credit of its own.',
+  'supplierCredit.lineTwice':
+    'The same goods stand on two lines. Put them on one line.',
+  'supplierCredit.moreThanReturned':
+    'A line credits more than went back. Lower its quantity.',
+  'supplierCredit.nothingWaits':
+    'No credit is waiting for these goods: they went back before they were billed, or are credited already.',
+  'supplierCredit.notInBooks':
+    'This credit has to be booked, and its date is outside the books. Correct the date.',
+  'supplierCredit.quantityMissing':
+    'Every line of the credit needs a quantity above 0.',
+  'supplierCredit.stockNotInBooks':
+    'This company does not keep its stock in the books, so a credit for goods sent back has nothing to correct. Use an ordinary credit note.',
+  'supplierCredit.supplierDiffers':
+    'The goods came from another supplier than this credit names. Choose that supplier.',
+  'supplierCredit.taxAccount': `It cannot be told which account the tax of that bill was booked on. ${BOOKKEEPER}.`,
+  'supplierCredit.taxAccountRetired': `The account the tax of that bill was booked on is switched off. ${BOOKKEEPER} to switch it on.`,
+  'supplierCredit.taxTwoBills':
+    'These goods were billed on two bills with sales tax. Enter one credit for each bill.',
+  'supplierCredit.taxed':
+    'The bill of these goods has sales tax and this credit has none. Use a credit with tax lines.',
+  'supplierCredit.voidUnavailable':
+    'This credit cannot be made void: it was made void already, or it was never booked for goods.',
+
+  // ---- Costs and revenue over months ----------------------------------------
+  'recognition.alreadyRecognized': 'That month is booked already.',
+  'recognition.alreadyReversed': 'This was taken back already.',
+  'recognition.costsBooked':
+    'Months of the cost of this bill are in the books. Take them back first on the company page, the latest first, then void the bill.',
+  'recognition.creditCurrency': `The credit note has another currency than its invoice. ${CREDIT}`,
+  'recognition.creditExceedsInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
+  'recognition.creditInvoiceNotIssued': `That invoice is not issued yet. Choose an issued one. ${CREDIT}`,
+  'recognition.creditInvoiceVoided': `That invoice was made void. Choose another one. ${CREDIT}`,
+  'recognition.creditOtherCompany': `That invoice belongs to another company. ${CREDIT}`,
+  'recognition.creditOtherCustomer': `That invoice is for another customer. ${CREDIT}`,
+  'recognition.creditStands':
+    'A credit note shortened the months of this invoice. Void that credit note first.',
+  'recognition.dateUnavailable':
+    'This company has no business calendar for that day. An owner sets one up first.',
+  'recognition.earlierPeriodOpen':
+    'An earlier month is not booked yet. Book the months in their order.',
+  'recognition.earlyMonth':
+    'A month can be booked from its last day. Wait for that day.',
+  'recognition.endBeforeStart':
+    'The last day of a line is not after its first day. Correct the days.',
+  'recognition.futureDate':
+    'That day is after today. Choose today or an earlier day.',
+  'recognition.lineIncomplete':
+    'A line that runs over several months needs its first day and its last day or number of months. Fill them in, or clear them all.',
+  'recognition.lineRoleDeferred':
+    'A line is booked straight on the account for money earned later. Choose the income it is for: the months take care of the rest.',
+  'recognition.lineRoleNotIncome':
+    'Only income can be spread over months here. Choose an income account for the line, or clear its days.',
+  'recognition.notRecognized':
+    'That month is not booked, so there is nothing to take back.',
+  'recognition.periodsInvalid':
+    'The number of months of a line must be a whole number from 1 to 120.',
+  'recognition.reversalPeriodClosed':
+    'The books are closed for the day that was booked on. Ask who may reopen them.',
+  'recognition.reverseLaterRunFirst':
+    'Later months are booked too. Take the latest back first.',
+  'recognition.roleNotIncome':
+    'Only an account for income or for costs can be spread over months. Choose another one.',
+  'recognition.runUnavailable':
+    'There is nothing booked month by month that could be taken back here.',
+
+  // ---- The bank -------------------------------------------------------------
+  'bank.accountNotBank': 'That account is no bank account. Choose one that is.',
+  'bank.accountRetired': `One of the accounts of this deposit is switched off. ${BOOKKEEPER} to switch it on.`,
+  'bank.accountUnknown':
+    'There is no account with that code in this company. Check the code.',
+  'bank.amountInvalid':
+    'An amount cannot be read, or has more decimals than its currency. Write it like 1200.50.',
+  'bank.amountMismatch':
+    'The entries and the line of the statement are not the same amount. Choose entries that add up to it.',
+  'bank.currencyMismatch':
+    'The entry is in another currency than this bank account. Choose another one.',
+  'bank.depositBeforeReceipt':
+    'The deposit is dated before some of its money came in. Date it that day or later.',
+  'bank.depositExists': 'This deposit was recorded already.',
+  'bank.depositReconciled':
+    'This deposit is matched with a bank statement. Reopen that month of the bank first.',
+  'bank.depositVoided': 'This deposit was made void already.',
+  'bank.differenceNotZero':
+    'The bank and the books still differ. Match the remaining lines, or book what is missing, until the difference is 0.00.',
+  'bank.entryAfterPeriod':
+    'That entry is later than the statement. Match it with a later one.',
+  'bank.entryAlreadyMatched':
+    'That entry is matched already. Choose another one.',
+  'bank.entryReversed':
+    'That entry was taken back, so it matches nothing. Choose another one.',
+  'bank.entryUnknown': 'That is no entry of this company. Check its number.',
+  'bank.feeAccountRefused':
+    'A bank fee is booked on an account for bank fees or other expenses. Choose such an account.',
+  'bank.interestAccountRefused':
+    'Interest is booked on an account for other income. Choose such an account.',
+  'bank.laterReconciliationExists':
+    'A later month of this bank account is started or completed. Reopen or discard that one first.',
+  'bank.mixedCurrencies':
+    'One deposit holds one currency. Make a deposit for each currency.',
+  'bank.notMatched':
+    'That line is not matched, so there is nothing to take off.',
+  'bank.notUndepositedReceipt':
+    'Some of this money does not wait for the bank any more. Read the list again and choose what is still there.',
+  'bank.onePostedLinePerStep': 'Take back one booked line at a time.',
+  'bank.openingMismatch':
+    'The statement does not begin with the balance the last one ended with. Check its first balance, or enter the statement between them first.',
+  'bank.outstandingConfirmationRequired':
+    'Read what is still outstanding and confirm it, then complete the month.',
+  'bank.outstandingRefused':
+    'One of these entries is no older item that is still outstanding. Check the entry numbers.',
+  'bank.periodInvalid':
+    'The first and the last day of the statement cannot be read, or the last is before the first.',
+  'bank.periodOverlaps':
+    'These days are partly on an earlier statement. Begin the day after that one ended.',
+  'bank.reasonRequired': 'Say why, in a few words.',
+  'bank.receiptAlreadyDeposited':
+    'Some of this money is in another deposit already. Read the list again.',
+  'bank.receiptDeposited':
+    'This money is in a bank deposit. Void the deposit first.',
+  'bank.reconciliationAmbiguous':
+    'More than one month of this bank account fits. Open the one you mean.',
+  'bank.reconciliationExists': `This statement was entered already. ${BANK_AGAIN}`,
+  'bank.reconciliationLocked': `This month of the bank is completed or was discarded. ${BANK_AGAIN}`,
+  'bank.reconciliationNotCompleted': `This month of the bank is not completed. ${BANK_AGAIN}`,
+  'bank.reconciliationNotOpen': `This month of the bank is not in progress. ${BANK_AGAIN}`,
+  'bank.reconciliationOpen':
+    'Another month of this bank account is still in progress. Complete or discard it first.',
+  'bank.statementCsv':
+    'The file of the statement cannot be read. It needs a day, a text and an amount on each line.',
+  'bank.statementDoesNotAddUp':
+    'The first balance and the lines do not add up to the last balance. Check whether a line is missing.',
+  'bank.statementLineInvalid':
+    'A line of the statement has no day within the statement, no text or no amount. Correct it.',
+  'bank.statementLineMatched':
+    'That line of the statement is matched already. Take the match off first.',
+  'bank.statementLinesUnmatched':
+    'Lines of the statement are not matched yet. Match them, or book what is missing.',
+  'bank.voidBeforeDeposit':
+    'The void is dated before the deposit. Date it that day or later.',
+
+  // ---- Fixed assets ---------------------------------------------------------
+  'fixedAsset.accountRefused':
+    'That account cannot be used here. Check its kind, that it is active, and that it is no stock account and none for what customers or suppliers owe.',
+  'fixedAsset.accountUnknown':
+    'There is no account with that code in this company. Check the code.',
+  'fixedAsset.accountsNotSet': 'Set the fixed asset accounts first.',
+  'fixedAsset.alreadyRegistered': 'This asset is in the list already.',
+  'fixedAsset.amountInvalid':
+    'An amount cannot be read, or has more decimals than its currency.',
+  'fixedAsset.assetUnknown':
+    'There is no asset with that number in this company. Check the number.',
+  'fixedAsset.costLineRefused':
+    'No such line: type the number of the journal entry and of a debit line on a fixed asset account.',
+  'fixedAsset.costLineRegistered':
+    'That line is in service as another asset already.',
+  'fixedAsset.costReversalDue':
+    'The purchase of this asset is to be reversed. Ask your bookkeeper to clear that reversal first.',
+  'fixedAsset.depreciationLive':
+    'This asset has depreciation in the books. Take its months back first, the latest first.',
+  'fixedAsset.disposalDate':
+    'Type a day from the day it went into service up to today.',
+  'fixedAsset.disposed': 'This asset was sold or scrapped already.',
+  'fixedAsset.fullyDepreciated': 'This asset is depreciated in full already.',
+  'fixedAsset.futurePeriod':
+    'That month has not begun yet. Choose an earlier one.',
+  'fixedAsset.inServiceBeforeCost':
+    'It went into service before it was bought. Choose the day it was bought or a later one.',
+  'fixedAsset.inServiceClosed':
+    'That month is closed, or before the books start. Choose a day in an open month, or ask who may reopen the books.',
+  'fixedAsset.invalidDate': 'A day cannot be read. Write it as YYYY-MM-DD.',
+  'fixedAsset.invalidDisposal':
+    'Check the day, what was received, and the account it was received on.',
+  'fixedAsset.invalidMonth': 'Type the month as YYYY-MM.',
+  'fixedAsset.invalidTerms':
+    'Fill in the name, the entry and line it was bought with, the day it went into service (YYYY-MM-DD) and its life in months.',
+  'fixedAsset.journalReadDenied':
+    'You need the right to read the journal to see what it was bought with. Ask who gives out roles.',
+  'fixedAsset.laterPeriodPosted':
+    'This asset is depreciated for that month or a later one. Take those months back first.',
+  'fixedAsset.methodUnsupported':
+    'This way of depreciation is not offered. Choose equal months.',
+  'fixedAsset.notInService': 'This asset was not in service yet in that month.',
+  'fixedAsset.notPosted':
+    'That month is not booked for this asset, so there is nothing to take back.',
+  'fixedAsset.nothingDue': 'No asset has depreciation to book for that month.',
+  'fixedAsset.periodSkipped':
+    'An earlier month of this asset is not booked yet. Book the months in their order.',
+  'fixedAsset.proceedsAccount':
+    'Type the account the money was received on when there is money, and leave it empty when there is none.',
+  'fixedAsset.recordRegistered':
+    'This record stands for another asset already.',
+  'fixedAsset.sourceCapitalized':
+    'A fixed asset in service was bought with this. Take that asset out of service first.',
+  'fixedAsset.sourceDisposed':
+    'A fixed asset was bought with this and has since been sold or scrapped, so its cost has left the books. Ask your bookkeeper to correct the rest.',
+  'fixedAsset.withdrawn': 'This asset was taken out of service already.',
+
+  // ---- Stock ----------------------------------------------------------------
+  'stock.arrivalsHeld':
+    'Goods on order are kept for other records, and this change would forget for whom. Settle those orders first, or leave that part in.',
+  'stock.askedByKind':
+    'A booking asks for things of this kind without saying which ones, and without this stock there would not be enough. Take less, or lower that booking first.',
+  'stock.creditsWaiting':
+    'Goods that went back still wait for a credit from the supplier, and this change would forget them. Enter those credits first.',
+  'stock.heldByBooking':
+    'This stock is booked, or is out with somebody on a booking. Return it or cancel its booking first.',
+  'stock.heldByBookingAndOrders':
+    'What would be left of this stock is booked or kept for an order. Take less, or let a booking or an order go first.',
+  'stock.numberHeldByBooking':
+    'This lot or serial number is booked, or is out on a booking. Take another one, or cancel that booking first.',
+  'stock.partReturnsUsed':
+    'Goods were put back in part, and this change could no longer read that. Leave that part in the application.',
+  'stockAccounting.approvalRequired':
+    'This needs your confirmation. Open the review again and confirm it.',
+  'stockAccounting.beforeBooks':
+    'That is before the day the books of this company start. Choose that day or a later one.',
+  'stockAccounting.beforeFunding':
+    'Earlier stock of these items was booked on a later day. Choose that day or a later one.',
+  'stockAccounting.costChanged':
+    'What the goods cost changed after it was confirmed. Look at the arrival again and confirm it again.',
+  'stockAccounting.costHoldRefused':
+    'Every line needs what one unit cost, all in one currency, before the goods come into the books.',
+  'stockAccounting.costOrder':
+    'A later movement of this item is in the books already. Choose a later day.',
+  'stockAccounting.damagedReceipt':
+    'What this arrival cost cannot be read any more, so it cannot be booked. Ask your bookkeeper to check it.',
+  'stockAccounting.deliveredCost':
+    'Goods that go straight to the customer leave at exactly what they came at. Read the arrival again and confirm it again.',
+  'stockAccounting.heldReversal':
+    'This arrival still waits for the books. Release it first, then take it back.',
+  'stockAccounting.liveEntry':
+    'The journal holds entries on the stock account that no document made. Ask your bookkeeper to clear them before stock is kept in the books.',
+  'stockAccounting.negativePolicy':
+    'A company that keeps its stock in the books cannot go below nothing on hand. Leave that switched on.',
+  'stockAccounting.nonEmpty':
+    'This company has stock movements already, so stock can no longer be set up this way. Ask your bookkeeper how to begin.',
+  'stockAccounting.notHeld':
+    'This arrival does not wait for the books, or was released already.',
+  'stockAccounting.partialReversal':
+    'An arrival is taken back whole, every line with its full quantity.',
+  'stockAccounting.receiptInUse':
+    'Some of these goods have left, or an entry of theirs still waits. Take those goods back or release that entry first.',
+  'stockAccounting.releaseBeforeReceipt':
+    'That is before the goods came in. Choose that day or a later one.',
+  'stockAccounting.returnAccount': `An account this arrival was booked on is switched off. ${BOOKKEEPER} to switch it on.`,
+  'stockAccounting.returnBeforeBooks':
+    'These goods came in before stock was kept in the books, so they cannot go back here. Enter a count instead.',
+  'stockAccounting.returnBilled':
+    'The supplier has billed these goods already. Only goods that are received and not yet billed can go back here.',
+  'stockAccounting.returnClosed':
+    'The books are closed for that day. Choose a later day, or ask who may reopen them.',
+  'stockAccounting.returnExceeds':
+    'More goes back than this arrival still holds. Lower the quantity.',
+  'stockAccounting.returnHeld':
+    'This arrival still waits for the books. Release it before its goods go back.',
+  'stockAccounting.returnOrderLine':
+    'A line names another order line than its goods arrived for. Choose the order line of the arrival.',
+  'stockAccounting.returnReview':
+    'Something about these goods changed since you looked, for example the supplier billed them. Look at the document again.',
+  'stockAccounting.returnValue':
+    'Without these goods, what is left of an item would be worth less than nothing. Send back fewer, or ask your bookkeeper.',
+  'stockAccounting.takeBackExceeds':
+    'More is taken in again than still waits for a credit from the supplier. Lower the quantity.',
+  'stockAccounting.takeBackUnbilled':
+    'These goods went back before they were billed, so no credit waits for them. Enter them as a new arrival.',
+  'stockAccounting.valuedRefused':
+    'This company keeps its stock in the books, and this step does not book it. Use the button that takes or receives the goods.',
+  'stockAccounting.voidValue':
+    'Without this arrival, what is left of an item would be worth less than nothing. Take back the goods that left first.',
+  'stockDifference.closed':
+    'The books are closed for that day. Choose a later day, or ask who may reopen them.',
+  'stockDifference.costInvalid':
+    'What one unit costs cannot be read. Write it like 12.50.',
+  'stockDifference.costKnown':
+    'The books know what this item costs, so no cost is typed for it. Clear it.',
+  'stockDifference.costNeeded':
+    'Nobody knows yet what this item costs. Type what one unit costs.',
+  'stockDifference.costRight':
+    'A cost has to be typed here, and you may not see costs. Ask somebody who may.',
+  'stockDifference.costUnknown':
+    'What this item costs is not known, so the difference cannot be booked. Release the entries that still wait for it first.',
+  'stockDifference.currencies':
+    'These items are kept in different currencies. Count them on separate documents.',
+  'stockDifference.leftSince':
+    'Some of this stock left after it was counted. Count it again.',
+  'stockDifference.manyAccounts': `More than one active account fits a stock difference. ${BOOKKEEPER} to leave only one switched on.`,
+  'stockDifference.noAccount': `This company has no active account for stock differences. ${BOOKKEEPER} to add one.`,
+  'stockDifference.notOpen':
+    'Counting stock that is kept in the books is not switched on here. Ask whoever looks after the application.',
+  'stockDifference.otherCurrency':
+    'The cost is in another currency than this item is kept in. Type it in that currency.',
+  'stockDifference.previewed':
+    'This was only a look ahead. Nothing was booked.',
+  'stockDifference.unread':
+    'The figures of this difference were not shown before the yes. Look at them again, then confirm.',
+  'stockLot.companyUnknown': 'Choose a company you may work in.',
+  'stockLot.correctionReason': 'Say why the day of this lot changes.',
+  'stockLot.dateInvalid': 'That is no day that exists. Write it as YYYY-MM-DD.',
+  'stockLot.daysInvalid': 'Type the number of days as a whole number.',
+  'stockLot.expired':
+    'A lot is past its last day. Take another one, or say why it still goes out.',
+  'stockLot.itemOff':
+    'This item does not keep a last day for its lots. Switch that on for the item first.',
+  'stockLot.kept':
+    'What was recorded of a lot stays. Enter a correction instead.',
+  'stockLot.notOpen':
+    'Last days of lots are not switched on here. Ask whoever looks after the application.',
+  'stockLot.ownerOnly': 'Only an owner can do this.',
+  'stockLot.quantityInvalid': 'The quantity has to be more than 0.',
+  'stockLot.reasonRequired': 'Say why this lot still goes out.',
+  'stockLot.refused':
+    'A lot is past its last day, and this company does not let it go out. Take another one.',
+  'stockLot.refusedHere':
+    'This company does not let a lot go out after its last day. Take another one.',
+  'stockOpening.costNeeded': 'Type what one unit of each item cost.',
+  'stockOpening.day':
+    'Opening stock is booked on the day before the books start. Use that day.',
+  'stockOpening.followed':
+    'An item moved after its opening stock was brought in, so that cannot be taken back. Count it again instead.',
+  'stockOpening.manyAccounts': `More than one active account fits opening balances. ${BOOKKEEPER} to leave only one switched on.`,
+  'stockOpening.moved':
+    'An item has moved already, so it can no longer be brought in as opening stock. Count it with an ordinary count.',
+  'stockOpening.noAccount': `This company has no active account for opening balances. ${BOOKKEEPER} to add one.`,
+  'stockOpening.notOpen':
+    'Bringing in opening stock is not switched on here. Ask whoever looks after the application.',
+  'stockOpening.notReached':
+    'Opening stock is booked on the day before your books start, and that day is not over yet.',
+  'stockOpening.onlyAdds':
+    'Opening stock can only add. Leave out what is not there.',
+  'stockOpening.previewed': 'This was only a look ahead. Nothing was booked.',
+  'stockOpening.sealed': 'The start of the books is closed for opening stock.',
+  'stockSetup.accountChanged':
+    'An account you confirmed was renamed or changed since. Look at the accounts again, then confirm.',
+  'stockSetup.accountKind':
+    'One of these accounts is switched off or of another kind than it is needed for. Choose another one.',
+  'stockSetup.alreadyChosen':
+    'The stock accounts of this company are chosen and stay. Only what is missing can be added.',
+  'stockSetup.alreadySetUp':
+    'Stock is set up for this company already. There is nothing to add.',
+  'stockSetup.costNotUsed':
+    'The application has no step that takes goods out of stock, so no account for their cost is needed. Leave it empty.',
+  'stockSetup.notConfirmed': 'Look at the accounts and confirm them first.',
+  'stockSetup.notNeeded': 'There is nothing to set up here.',
+  'stockSetup.permanenceNotConfirmed':
+    'This cannot be undone later. Confirm that you know that first.',
+  'stockSetup.personOnly': 'Only a person can set up stock in the books.',
+  'stockSetup.reviewRefused':
+    'The accounts could not be looked at. Check that each one is there and active, then try again.',
+  'stockTransfer.closed':
+    'The books are closed for that day. Choose a later day, or ask who may reopen them.',
+  'stockTransfer.notOpen':
+    'Moving stock that is kept in the books between places is not switched on here. Ask whoever looks after the application.',
+  'stockFinish.oneLine':
+    'Finished goods go into stock as one item on one line. Take the other lines off.',
+  'custody.beforeIssue':
+    'That is before these goods left. Choose that time or a later one.',
+  'custody.exceedsIssue': 'More comes back than is out. Lower the quantity.',
+  'custody.invalidQuantity': 'The quantity has to be a number above 0.',
+  'inventory.documentApprovalRequired':
+    'This needs your confirmation. Open the review again and confirm it.',
+  'inventory.documentCostOrder':
+    'Stock of an item on it moved at a later time already, and its cost is fixed. Give a later day and time.',
+  'inventory.returnExceedsIssue':
+    'More is put back than went out. Lower the quantity.',
+  'inventory.returnMismatch':
+    'What is put back is not what went out: another item, place or unit. Put it back from the slip it left with.',
+  'pickList.notAdded': 'The pick list is not part of this application yet.',
+
+  // ---- Bookings -------------------------------------------------------------
+  'booking.activeAllocation':
+    'Something is still booked by this record, or it is booked itself. Finish or cancel the booking first.',
+  'booking.approvalSpent':
+    'This confirmation was used already. Open the record to see its booking before you confirm again.',
+  'booking.availabilityLimit':
+    'There are too many bookings in that time to show them all. Choose fewer days.',
+  'booking.beforeBooksStart':
+    'That is before the day the books of this company start, so its stock cannot move then. Choose a later time.',
+  'booking.classMemberActive':
+    'It belongs to a kind that is booked by number. Take it out of that kind first.',
+  'booking.classMemberAssigned':
+    'It is booked or out right now. Return it or cancel that booking first.',
+  'booking.classPartialReturn':
+    'What was asked for by kind comes back all together. Return the full number.',
+  'booking.classPlacesAssigned':
+    'More are given out by name already than you ask for now. Take some of them off first.',
+  'booking.classUnitNotAssigned':
+    'That one is not given to this booking. Read the record again.',
+  'booking.closed':
+    'This booking was closed already, or its hold ran out. Hold it again.',
+  'booking.invalidQuantity': 'The number has to be a whole number above 0.',
+  'booking.kindHasThings':
+    'Things still belong to this kind. Move them to another kind first.',
+  'booking.reasonRequired': 'Say why, in a few words.',
+  'booking.stockUnitsOut':
+    'Units that left as stock are still out, and this change would forget their stock. Return them first.',
+  'booking.unitOutage':
+    'It is out, booked, or marked as not usable for part of that time. Choose another time, or another one.',
+  'booking.usageLimit':
+    'There are too many bookings on this record to show them all. Open them from their own list.',
+
+  // ---- Billing what was used ------------------------------------------------
+  'billing.checkpointRequiresCutoverEvidence':
+    'It is not recorded up to when this was billed before it came into this application. Enter that first.',
+  'billing.coverageUnknown':
+    'An earlier draft or invoice was made with a price rule that is gone, so it cannot be told what is billed already. Issue or remove that draft, or put the earlier price rule back.',
+  'billing.customerChanged':
+    'This was billed to another customer before. Void those invoices first, or put the customer back.',
+  'billing.endNotAgreed':
+    'The record has no agreed end. Fill it in, then bill again.',
+  'billing.startNotAgreed':
+    'What was booked was lost before the agreed start, so there is nothing to bill.',
+  'billing.agreedEndDiffersFromBooking':
+    'The agreed end of the record and of its booking are not the same. Correct one of them first.',
+  'billing.invalidServicePeriod':
+    'The start and the end to bill do not fit together. Check both on the record.',
+  'billing.lineTaxCodeMissing':
+    'The price rule has no tax code for a line. Choose one where the prices are kept.',
+  'billing.movedAcrossPrices':
+    'With the new start, days that were billed at different prices fall into one period. Void the invoices of those days first, or bill the difference by hand.',
+  'billing.movedBeforePrices':
+    'The new start is before the first price. Add a price for those days, or choose a later start.',
+  'billing.negativeDifference':
+    'A meter shows less than the last time it was billed. Correct the reading.',
+  'billing.neverHandedOver':
+    'It was never handed over, so there is nothing to bill.',
+  'billing.pauseNeedsReadings':
+    'There is no meter reading for the time it was down. Enter one from the start and the end of that time.',
+  'billing.pendingReadings':
+    'A meter reading is missing. Enter it, then bill again.',
+  'billing.possessionBeforeStart':
+    'It was handed over before the record starts. Put the start of the record right first.',
+  'billing.pricedItemMissing':
+    'The record has nothing booked that has a price. Book it, or bill by hand.',
+  'billing.quantityAdded':
+    'Units were added under a price that counts from the first day. Bill the added ones on a record of their own.',
+  'billing.returnedBeforeStart':
+    'It came back before the record starts. Put the dates right first.',
+  'billing.rhythmUnclear':
+    'The record does not say clearly how often it is billed. Fill that in.',
+  'billing.sourceChanged':
+    'What is to be billed changed at this moment. Bill again.',
+  BILLING_PRICE_ALREADY_BILLED:
+    'Days from that date on are billed already, so a new price cannot begin there. Choose a later day.',
+  BILLING_PRICED_ITEM_INVALID:
+    'What the price is chosen by cannot be read on the record. Fill it in.',
+  BILLING_RHYTHM_UNREADABLE:
+    'The record that says how often it is billed is archived, or cannot be read. Choose another one.',
+  BILLING_TERMS_INVALID:
+    'The price that was confirmed is not the one that is stored. Look at it again, then publish it.',
+  BILLING_TERMS_PRICED_BY:
+    'This price is chosen by what is booked. Open the price on that record.',
+  BILLING_UNITS_INVALID:
+    'There are too many records to work out at once. Choose fewer.',
+  RECEIPT_ISSUE_BOOKS_UNAVAILABLE:
+    'The books of this company have not started, or are closed for that day. Choose another date.',
+  RECEIPT_ISSUE_EXACT_REQUIRED:
+    'What the goods came in at is not known to the cent. Ask your bookkeeper to check the arrival.',
+  RECEIPT_ISSUE_HELD:
+    'The arrival of these goods still waits for the books. Release it first, then issue the bill.',
+  RECEIPT_ISSUE_REVIEW_REQUIRED:
+    'Look at the bill again and confirm it, then it is issued.',
+  ALREADY_REVERSED: 'This was taken back already.',
+  EXACT_REQUIRED:
+    'What the goods came in at is not known to the cent. Ask your bookkeeper to check the arrival.',
+  MATCH_ACCOUNT_MISMATCH:
+    'A line of the bill is on another account than its goods. Clear the account of that line.',
+  MATCH_AMOUNT_MISMATCH:
+    'The amount of a line is not its quantity times its price. Correct it.',
+  MATCH_CURRENCY_MISMATCH:
+    'The bill, the order and the arrival are not all in one currency. Correct the currency.',
+  MATCH_DRAFT_REQUIRED:
+    'Only a draft can be compared. This bill is no draft any more.',
+  MATCH_PRODUCT_MISMATCH:
+    'A line bills another item than arrived. Choose the right arrival or item.',
+  MATCH_QUANTITY_OVER_CAP:
+    'A line bills more than arrived and is not billed yet. Lower its quantity.',
+  MATCH_RECEIPT_SOURCE_MISMATCH:
+    'A line names an arrival of another order. Choose the right one.',
+  MATCH_REFERENCE_REQUIRED:
+    'A line does not say which order or arrival it bills. Choose it.',
+  MATCH_SOURCE_REQUIRED:
+    'A line does not say which order or arrival it bills. Choose it.',
+  MATCH_UNIT_MISMATCH:
+    'A line has another unit than its order or arrival. Use the same unit.',
+
+  // ---- Records --------------------------------------------------------------
+  MODULE_ARCHIVE_RESTRICTED:
+    'Other records still name this one. Archive those first, or leave this one as it is.',
+  MODULE_CHANGE_APPROVAL_ALREADY_PENDING:
+    'A change of this record already waits for a decision. Decide that one first.',
+  MODULE_CHANGE_APPROVAL_APPLY_REQUIRED:
+    'A proposed change is approved by applying it. Use the button that applies it.',
+  MODULE_CHANGE_APPROVAL_NOT_NEEDED:
+    'This change needs no approval now. Make it directly.',
+  MODULE_DERIVED_PRICING_INVALID:
+    'The price of a line cannot be worked out. Check its quantity, its price and its discount.',
+  MODULE_DERIVED_VALUE_OVERFLOW:
+    'A worked out amount is too large for its field. Check the numbers for a digit too many.',
+  MODULE_DERIVED_VALUE_ZONE_MISMATCH:
+    'Two times were taken in different time zones, so the days between them cannot be counted. Enter both again.',
+  MODULE_DOCUMENT_SEQUENCE_EXHAUSTED:
+    'The next number no longer fits its field. Ask whoever may change the application to make the numbers longer.',
+  MODULE_FIELD_VALUE_INVALID:
+    'A field has a value it cannot take. Check what you typed or chose.',
+  MODULE_FIELD_VALUE_NOT_ALLOWED:
+    'A field has a value it cannot take. Choose one of those that are offered.',
+  MODULE_LEGAL_ENTITY_CREATE_INACTIVE:
+    'This company is not active, so nothing new can be entered in it. Choose another company.',
+  MODULE_LINE_MAXIMUM_EXCEEDED:
+    'The record has more lines than it can hold. Put the rest on another record.',
+  MODULE_LOGIC_GUARD_REFUSED:
+    'A rule of this application does not allow this now. Look at the record again, or ask who set the rule.',
+  MODULE_MERGE_REFUSED:
+    'These two records cannot be merged as they are. Open the preview again: it says why.',
+  MODULE_MOVE_APPROVAL_ALREADY_REQUESTED:
+    'This version of the record already waits for a decision, or is approved.',
+  MODULE_MOVE_APPROVAL_NOT_DECLARED:
+    'This action needs no approval. Do it directly.',
+  MODULE_OPERATION_PRECONDITION_REFUSED:
+    'This cannot be done at the stage the record is in now. Open it again to see how it stands.',
+  MODULE_POSTED_AMOUNT_FROZEN:
+    'This document is issued or posted, so its amounts stay. Void it or reverse it first.',
+  MODULE_RELATION_VIOLATION:
+    'A record that is named here is archived, or cannot be used here. Choose another one.',
+  MODULE_REQUIRED_FIELD_CLEAR_FORBIDDEN:
+    'A field that has to be filled was emptied. Fill it in.',
+  MODULE_REQUIRED_FIELD_MISSING:
+    'A field that has to be filled is empty. Fill it in, then save again.',
+  MODULE_REQUIRED_RELATION_MISSING:
+    'A record that has to be chosen is missing. Choose it, then save again.',
+  MODULE_RESOLUTION_HEADER_LOCKED:
+    'This field is fixed while the document has lines. Take the lines off first.',
+  MODULE_RESOLVED_OVERRIDE_DENIED:
+    'You may not change a value that is filled in by itself. Clear what you typed, or ask who gives out roles.',
+  MODULE_RESOLVED_VALUE_UNAVAILABLE:
+    'A value that is filled in by itself was not found. Choose another customer or item, or type the value.',
+  MODULE_ROLLUP_VALUE_OVERFLOW:
+    'A total is too large for its field. Check the lines for a digit too many.',
+  MODULE_TRANSITION_GUARD_REFUSED:
+    'A rule of this application does not allow this now. Look at the record again, or ask who set the rule.',
+  MODULE_UNIQUE_VIOLATION:
+    'Another record already has this value, and it can be used only once. Type another one, or open that record.',
+  MODULE_VALIDATION_OPERAND_UNREADABLE:
+    'A rule of this record reads something you may not see. Ask somebody who may see it.',
+  DATE_TIME_CALENDAR_REQUIRED:
+    'This company has no business calendar, and this time needs one. An owner sets one up first.',
+  DATE_TIME_COMPANY_REQUIRED: 'Choose the company first, then the time.',
+  DATE_TIME_ZONE_INVALID:
+    'A time was sent in another time zone than this company’s. Enter it again.',
+  UNIT_CODE_RESERVED: 'This name of a unit is taken. Choose another one.',
+  UNIT_CONVERSION_AMBIGUOUS:
+    'Two rules say differently how these units convert. Ask whoever keeps the units to leave one.',
+  UNIT_CONVERSION_UNAVAILABLE:
+    'Nobody has said how this unit converts to the unit of the item. Use the unit of the item, or add the conversion.',
+  UNIT_ENTRY_GROUP_INVALID: 'Fill in both the quantity and its unit.',
+  'docgen.alreadyRaised':
+    'A record was made from this already. Open it instead of making a second one.',
+  'lineFill.missingOperand':
+    'A quantity needed to fill in the lines is missing.',
+  'lineFill.nonpositiveBatch':
+    'The number the template is made for has to be more than 0.',
+  'lineFill.roundsToZero':
+    'A quantity would round to 0. Make more, or add the line by hand.',
+  'lineFill.targetNotEmpty':
+    'The record has lines already. Take them off first, or add the others by hand.',
+  'link.duplicateExternal':
+    'This record is linked with another one of the connected system. Take that link off first.',
+  'merge.agreedPrices': 'Agreed prices stand on it. End or move them first.',
+  'merge.connection':
+    'A connected system keeps this record up to date. Disconnect it there first.',
+  'merge.contactAccount':
+    'This contact has a customer sign-in, and a sign-in cannot move to another contact.',
+  'merge.fixedAsset':
+    'A fixed asset stands for it. Take that asset out of service first.',
+  'merge.held': 'It is held for another record. Let it go there first.',
+  'merge.namedLive':
+    'Something that is still open names it. Finish or cancel that first.',
+  'merge.runningClock': 'Somebody is clocked in on it. Clock out first.',
+  'merge.staffLink':
+    'The sign-in of a colleague is linked to it. Take that link off on the Staff page first.',
+  'recordHold.noExchange':
+    'What was exchanged here cannot be exchanged back any more, because more was done since. Return it and book the other one.',
+  'template.answerRequired': 'Answer every question first.',
+  'template.assignmentRequired': 'Choose the template first.',
+  STRUCTURE_BATCH: 'The number to make has to be more than 0.',
+  STRUCTURE_CYCLE:
+    'Something in this list of parts contains itself. Take that line off.',
+  STRUCTURE_QUANTITY: 'A line of the list of parts needs a quantity above 0.',
+  STRUCTURE_TOO_DEEP:
+    'This list of parts has too many levels. Make a part of it on its own.',
+  STRUCTURE_TOO_LARGE:
+    'This list of parts has too many lines. Make a part of it on its own.',
+  LOGIC_BLOCK_LIMIT_EXCEEDED:
+    'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
+  WORKFLOW_APPROVAL_LAPSED:
+    'The approval of this step no longer stands. Ask for it again.',
+
+  // ---- Orders, arrivals, deliveries -----------------------------------------
+  FULFILLMENT_CUSTOMER_INELIGIBLE:
+    'The customer of this order is archived or not active. Restore it first, or choose another one.',
+  FULFILLMENT_ORDER_NOT_RELEASED:
+    'This order is not released, so nothing can leave for it. Release it first.',
+  FULFILLMENT_QUANTITY_OUT_OF_BOUNDS:
+    'That is more than the order line still has open, or another item or unit. Correct the quantity.',
+  FULFILLMENT_RESERVATION_SHORTAGE:
+    'There is not enough free stock at this place. Take less, or choose another place.',
+  FULFILLMENT_RESERVATION_STATE_CONFLICT:
+    'What was kept for this order changed meanwhile. Open the order again.',
+  INVENTORY_BACKDATE_LIMIT_EXCEEDED:
+    'That is longer ago than stock may still be entered. Choose a later day.',
+  INVENTORY_BASE_UNIT_IMMUTABLE:
+    'Stock of this item has moved, so its unit can no longer change. Make a new item with the other unit.',
+  INVENTORY_COUNT_COMPENSATION_CONFLICT:
+    'A correction belongs to one posted count at the same place. Choose that count.',
+  INVENTORY_COUNT_EXPECTED_STALE:
+    'Stock moved here since it was counted. Count again.',
+  INVENTORY_COUNT_REASON_REQUIRED: 'Say why the count differs.',
+  INVENTORY_DOCUMENT_APPROVAL_REQUIRED:
+    'This needs the yes of a person. Open the review and confirm it.',
+  INVENTORY_DOCUMENT_COST_CURRENCY:
+    'The currency of the cost is not known. Use its three capital letters, for example CAD.',
+  INVENTORY_DOCUMENT_REVIEW_CHANGED:
+    'The document changed after you looked at it. Look at it again, then confirm.',
+  INVENTORY_FORWARD_DATE_REFUSED:
+    'That day has not come yet. Choose today or an earlier day.',
+  INVENTORY_ITEM_INACTIVE:
+    'An item is archived. Restore it first, or choose another one.',
+  INVENTORY_ITEM_UNIT_MISMATCH:
+    'A line is not in the unit its item is kept in. Use that unit.',
+  INVENTORY_LEGAL_ENTITY_INACTIVE:
+    'This company is not active, so its stock cannot move. Choose another company.',
+  INVENTORY_LOCATION_INACTIVE:
+    'A place is archived. Restore it first, or choose another one.',
+  INVENTORY_MERGE_COST_UNKNOWN:
+    'What this stock is worth is not known exactly, so it cannot move to the other item. Release the entries that still wait for it first.',
+  INVENTORY_MERGE_CURRENCY:
+    'The stock of these two items was bought in different currencies, so they cannot become one.',
+  INVENTORY_PERIOD_CLOSED:
+    'Stock is closed for that day. Choose a later one, or ask whoever closes stock periods to open it.',
+  INVENTORY_POSTING_CONFIGURATION_INVALID:
+    'Stock is not set up completely for this company. Ask whoever looks after the application.',
+  INVENTORY_POSTING_CONFIGURATION_UNDECLARED:
+    'Stock is not set up for this company yet. Ask whoever looks after the application.',
+  INVENTORY_RECORDED_AT_REGRESSION:
+    'Stock moved here at almost the same moment. Try it again.',
+  INVENTORY_STOCK_ACCOUNTING_REFUSED:
+    'The books do not take this stock movement. Check that the books are open for that day and that every item has a cost.',
+  INVENTORY_STOCK_NEGATIVE:
+    'There would be less than nothing left in stock. Take less, or enter what arrived first.',
+  INVENTORY_TRACKING_NUMBER_INVALID:
+    'A lot or serial number has 1 to 80 characters that can be seen. Correct it.',
+  INVENTORY_TRACKING_NUMBER_NOT_THE_SAME:
+    'Another lot or serial number is kept for this line. Take that one, or change what is kept first.',
+  INVENTORY_TRACKING_NUMBER_NOT_TRACKED:
+    'This item is not followed by lot or serial number. Clear the number.',
+  INVENTORY_TRACKING_NUMBER_REQUIRED:
+    'This item is followed by lot or serial number. Fill it in.',
+  INVENTORY_TRACKING_SWITCH_OFF:
+    'Lot and serial numbers are switched off for this company. Clear the number, or switch them on first.',
+  INVENTORY_TRACKING_UNIT_DUPLICATE:
+    'That serial number is in stock already. Check the number.',
+  INVENTORY_TRACKING_UNIT_QUANTITY:
+    'A serial number stands for exactly one. Give every one its own line.',
+  PAYABLES_ORDER_BILLED:
+    'A bill stands for this order, so it cannot be cancelled. Void the bill first.',
+  PROGRESS_FLOOR_BELOW_CONSUMED:
+    'More of this line is delivered or billed already than would be left. Keep at least that quantity.',
+  PROGRESS_LINES_REQUIRED:
+    'Nothing on it names the line it comes from. Choose that line first.',
+  PROGRESS_QUANTITY_INVALID: 'The quantity has to be more than 0.',
+  PROGRESS_SOURCE_FLOOR:
+    'Something was delivered or billed for this line already, so it cannot be taken away or be made smaller than that.',
+  PROGRESS_UNIT_MISMATCH:
+    'A line has another unit than the one it comes from. Use the same unit.',
+  RECEIPT_CORRECTION_INVALID:
+    'A correction belongs to a posted arrival of this order. Choose that arrival.',
+  RECEIPT_COST_REQUIRED:
+    'Type what one unit cost and the currency, or say that the cost is not known.',
+  RECEIPT_FORWARD_DATE_REFUSED:
+    'Goods cannot arrive after today. Choose today or an earlier day.',
+  RECEIPT_ORDER_NOT_RELEASED:
+    'This order is not open for arrivals. Release it, or reopen it, first.',
+  RECEIPT_QUANTITY_OUT_OF_BOUNDS:
+    'Then more would have arrived than was ordered, or less than nothing. Correct the quantity.',
+  SUPPLIER_RETURN_ALREADY_BILLED:
+    'The supplier has billed these goods already. Only goods that are received and not yet billed can go back here.',
+  SUPPLIER_RETURN_INVALID:
+    'What goes back needs its quantity and the arrival it came with. Fill in both.',
+  COST_CURRENCY_UNKNOWN:
+    'The currency of the cost is not known. Use its three capital letters, for example CAD.',
+  COST_POOL_INSUFFICIENT:
+    'There is less of an item in the books than leaves. Take less, or enter what arrived first.',
+  COST_QUANTITY_INVALID: 'The quantity has to be more than 0.',
+  COST_UNIT_COST_NEGATIVE: 'What one unit costs cannot be below 0. Correct it.',
+  DOCUMENT_TOLERANCE_INVALID:
+    'The limits cannot be read. Type each one as a number of 0 or more.',
+  STOCK_TRACKING_CONFIRMATION_REQUIRED:
+    'Lot and serial numbers cannot be switched off again. Confirm that you know that first.',
+  STOCK_TRACKING_SWITCH_ONE_WAY:
+    'Lot and serial numbers cannot be switched off once they are on.',
+
+  // ---- Cards ----------------------------------------------------------------
+  'card.authorityChanged':
+    'Who may collect by card changed since this was started. Start a new collection.',
+  'card.captureExpired':
+    'The payment came after this collection ended. Look at it with the payment service, then record it by hand.',
+  'card.captureMismatch':
+    'The payment service reports another amount or payment than was asked for. Look at it there, then record it by hand.',
+  'card.checkoutExpired': 'The time to pay ran out. Start a new collection.',
+  'card.collectionPending':
+    'A collection for this invoice is running already. Open that one.',
+  'card.debtChanged':
+    'The invoice changed since this was started. Open it again and start a new collection.',
+  'card.incompatibleBooks':
+    'The books of this company do not take card payments as they are set up. Ask your bookkeeper.',
+  'card.invalidAmount':
+    'The amount cannot be collected by card. Check it and its currency.',
+  'card.merchantChanged':
+    'The account with the payment service changed since. Start a new collection.',
+  'card.merchantUnavailable':
+    'This company has no account with a payment service that is ready. An owner sets it up first.',
+  'card.needsReview':
+    'This collection waits for somebody to look at it, or is booked already. Open it to see.',
+  'card.postingChanged':
+    'The accounts this would be booked on changed since. Look at the collection again.',
+  'card.postingDayChanged':
+    'The payment came on another day than it was to be booked on. Look at the collection again.',
+  'card.providerReferenceChanged':
+    'The payment service names another payment than before. Look at it there before you go on.',
+  'card.providerUnavailable':
+    'The payment service does not answer. Try again in a few minutes.',
+  'card.reconciliationRequired':
+    'It is not known yet whether the customer paid. Look at the collection again in a few minutes, and do not start a second one.',
+  'card.releaseChanged':
+    'The application changed since this was started. Start a new collection.',
+  'card.revisionChanged':
+    'The invoice or its payment changed since. Open it again and look how it stands.',
+  'card.staleDelivery':
+    'A newer message of the payment service was taken already. Look at the collection again.',
+  'card.uncertainDelivery':
+    'It is not known whether the customer was asked to pay. Look at it with the payment service before you start again.',
+  'card.unconfirmed':
+    'This collection was not confirmed. Open it again and confirm it.',
+
+  // ---- Settings, sign-in, connections, scheduled work ------------------------
+  'calendar.changeNotFutureDayStart':
+    'A change of the calendar begins at the start of a day that is still to come. Choose tomorrow or later.',
+  'calendar.defaultVersionClosed':
+    'The calendar for all companies stays as it is. Give a company one of its own instead.',
+  'calendar.overrideBackdated':
+    'This company has stock or other work in that time already, so its calendar cannot begin there. Choose a later day.',
+  'calendar.timeZoneUnknown':
+    'This time zone is not known. Choose one from the list.',
+  'calendar.undeclared':
+    'This company has no business calendar. An owner sets one up in Settings first.',
+  'calendar.versionOutOfOrder':
+    'A later change of this calendar stands already. Choose a day after it.',
+  'confirmation.grantCapReached':
+    'Too many confirmations of yours are open at once. Wait a few minutes, then review again.',
+  'confirmation.grantInvalid':
+    'This confirmation is not valid any more. Open the review again and confirm it.',
+  'confirmation.sessionExpired':
+    'Your sign-in has ended. Sign in again, then review once more.',
+  'connection.accountTaken':
+    'This account of the other system is connected to a company already. Disconnect it there first.',
+  'connection.activationNeedsProof':
+    'A connection is switched on by an owner who confirms it with their passkey. Ask an owner.',
+  'connection.companyUnknown': 'Choose an active company you may work in.',
+  'connection.notActive':
+    'This connection is not switched on. Switch it on first.',
+  'webhook.subscriptionLimit':
+    'A company can have 20 of these at once. Take one off first.',
+  'analysis.queueFull':
+    'Too many analyses are waiting. Try again in a few minutes.',
+  'analysis.stopped':
+    'Analyses are switched off at the moment. Ask whoever looks after the application.',
+  'assistant.sessionRequired':
+    'Sign in again, then ask the assistant once more.',
+  'import.alreadyCommitted':
+    'These rows were brought in already. Nothing was added a second time.',
+  'import.humanDecisionRequired':
+    'A person has to look at the rows and say yes. Open the file’s page and confirm it.',
+  'import.rateLimited':
+    'Too many files were brought in within a short time. Wait a few minutes, then try again.',
+  'inbox.recipientLimit': 'Name at most ten people in one message.',
+  'daily.notOpen':
+    'This daily work is not running any more: it was stopped, or whoever signed for it may no longer do it.',
+  'schedule.backlogTooLong':
+    'Too many days were missed to catch up. Start it again from today.',
+  'schedule.notActive':
+    'This is stopped, so it does nothing now. Start it again first.',
+  'schedule.paused': 'This is paused. Start it again before you change it.',
+  'schedule.resumeRefused':
+    'Only something that is paused can be started again.',
+  'schedule.retryExhausted':
+    'This was tried three times already. Look at why it fails before you go on.',
+  'schedule.retryRefused': 'Only what failed can be tried again.',
+  'schedule.stepPastRefused':
+    'This day cannot be skipped: it is not the next one, or the work is not running.',
+  'standing.needsAPerson':
+    'This needs a person. Do it yourself on its own page.',
+  'standing.notAPerson': 'Only a person can sign for this.',
+  'standing.notListed':
+    'What was signed for does not include this. An owner signs for it again with this step in it.',
+  'standing.notOpen':
+    'The signature for this work has ended. An owner signs for it again.',
+  'standing.onlyEnds':
+    'What was signed for can only be ended, not changed. End it and sign again.',
+  'standing.ownerOnly': 'Only an owner can sign for this.',
+  'standing.proofRequired': 'Confirm it with your passkey first.',
+  'standing.requesterUnknown':
+    'The person this was signed by is not here any more. An owner signs for it again.',
+  'staffActivation.ownerOnly': 'Only an owner can do this.',
+  'tax.personRequired': 'Only a person can change the tax settings.',
+  'tax.printedAmbiguous':
+    'Two taxes on this document have the same name, so a printed figure cannot be told apart. Leave that tax out of “Tax as printed”.',
+  'tax.printedNotBorne':
+    '“Tax as printed” has an amount for a tax that no line bears. Correct the tax code of a line, or the figure.',
+  'tax.printedOverLimit':
+    'A printed tax differs too much from the one worked out here. Check the figure, the amounts and the tax codes.',
+  'tax.printedTwice':
+    '“Tax as printed” names a tax twice. Write each tax once.',
+  'tax.printedUnknown':
+    '“Tax as printed” names a tax that is not on this document. Write each tax by its name on the list of taxes.',
+  'tax.unknownJurisdiction':
+    'This place is not known here. Choose one from the list.',
+  'taskJournal.limit':
+    'You have too many tasks open at once. Finish or close some of them first.',
+  'taskJournal.started':
+    'This task was begun already. Open the record to see what is done, then start a new one if something is missing.',
+  'taskJournal.tooLarge':
+    'This task holds more than can be kept. Do it in smaller parts.',
+  STAFF_KIND_STAYS_CLOSED:
+    'This kind of change cannot be made here. Ask whoever looks after the application.',
+  STAFF_REVIEW_ALREADY_SUBMITTED: 'This change waits for its approval already.',
+  STAFF_REVIEW_AUTHOR_LIMIT:
+    'You have too many changes waiting for approval. Wait until one is decided, or take one back.',
+  STAFF_REVIEW_AUTHOR_REQUIRED:
+    'Only the person who made this change can send it for approval.',
+  STAFF_REVIEW_SESSION_REQUIRED: 'Sign in again, then send it once more.',
+  STAFF_REVIEW_TENANT_LIMIT:
+    'Too many changes of this business wait for approval. Decide some of them first.',
+  REPORT_DEADLINE:
+    'This report took too long and was stopped. Choose a shorter time or fewer rows.',
+
+  // ---- Refusals that bring their own sentence: these stand in for it when it
+  // ---- cannot be shown (plain-refusals.ts) ----------------------------------
+  CUSTOMIZE_DRAFT_STALE:
+    'Somebody changed this draft meanwhile. Open it again, then make your change.',
+  DOCGEN_LINE_INVOICED:
+    'This is on an invoice already, so it cannot change. Void that invoice first, or take the line off its draft.',
+  INVENTORY_DELIVERY_REFUSED:
+    'Goods that go straight to the customer are received and taken back only with their own buttons. Open the arrival and use those.',
+  INVENTORY_DOCUMENT_COST_ORDER:
+    'Stock of an item on it moved at a later time already, and its cost is fixed. Give a later day and time.',
+  INVENTORY_DOCUMENT_RETURN_PLACE:
+    'Stock in this place is offered again. Choose a place where it is not.',
+  INVENTORY_DOCUMENT_RETURN_QUANTITY:
+    'More is put back than is out. Lower the quantity.',
+  INVENTORY_ITEM_MERGED:
+    'An item on it was merged into another one. Choose the item that stayed.',
+  INVENTORY_LOT_EXPIRED: 'A lot is past its last day. Take another one.',
+  INVENTORY_RETURN_NOT_CARRIED:
+    'These goods went out as an item that was merged into another one, and they cannot come back as that one. Enter a count instead.',
+  INVENTORY_STOCK_ACCOUNTING_INCOMPLETE:
+    'Something the books need for this stock movement is missing. Look at the document again, then confirm it.',
+  INVENTORY_STOCK_ACTION_NOT_ENABLED:
+    'This company does not do this step with stock that is kept in the books. Ask whoever looks after the application.',
+  INVENTORY_STOCK_BOOKED:
+    'This stock is booked, or is out on a booking. Return it or cancel its booking first.',
+  INVENTORY_UNIT_RESERVED:
+    'It is kept for an order. Let that order go first, or choose another one.',
+  LINE_COST_OTHER_RECORD:
+    'The cost of this line stands on another record. Move it with its own button first.',
+  LINE_STOCK_PARTS_OUT:
+    'Parts of this line are out of stock already. Put them back first, then change the line.',
+  LINE_STOCK_DRAFT_REFUSED:
+    'No slip was prepared. Check that every line has an item, a place and a quantity that is still to take.',
+  LINE_STOCK_SLIP_WAITING:
+    'A slip of these lines still waits. Take it from stock or discard it first.',
+  MODULE_ARCHIVE_BOOKED:
+    'Something is still booked by this record. Finish or cancel the booking first.',
+  MODULE_BOOKED_DATE_KEPT:
+    'This date is also the date of a booking. Change it with the button for the dates of the booking.',
+  MODULE_DIRECT_ORDER_REFUSED:
+    'An order that goes straight to a customer has one address for all its lines. Make an order of its own for the others.',
+  MODULE_MERGE_STOCK_MOVED:
+    'This record was merged and its stock moved to the one that stayed, so it cannot be restored. Use the one that stayed.',
+  MODULE_METER_READING_REFUSED:
+    'The reading is lower than the one before it. Correct it.',
+  MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN:
+    'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
+  MODULE_MOVE_APPROVAL_NOT_NEEDED:
+    'This amount needs no approval. Do it directly.',
+  MODULE_NAMED_RECORD_MERGED:
+    'A record that is named here was merged into another one. Choose the one that stayed.',
+  MODULE_PIECE_STAYS:
+    'What was finished here is used or booked already, so this cannot be taken back. Free it first.',
+  MODULE_POSTED_VALUE_FROZEN:
+    'This was issued or posted, so it stays as it is. Void it or reverse it first.',
+  MODULE_POSTING_RULE_REFUSED:
+    'The books do not take this step as the record stands. Check its date and its amounts.',
+  MODULE_RECORD_KEPT:
+    'This record stays as it was agreed. Make a new one for what changed.',
+  MODULE_STARTING_VALUE_REFUSED:
+    'A field that fills itself in found nothing, or two answers. Type the value yourself.',
+  MODULE_VALIDATION_REFUSED:
+    'A rule of this record does not allow this. Check what you typed.',
+  NO_SPARE_CONNECTION:
+    'Too many people are working at this moment. Try it again.',
+  ORDERED_FOR_EXTRA:
+    'More is ordered than the record needs. Say what the rest is for, or order less.',
+  PROGRESS_QUANTITY_EXCEEDED:
+    'A line has a larger quantity than its source line still has left. Lower it to what is left.',
+  STAFF_SESSION_HELD:
+    'This could not be saved because one of its own checks was waiting for it. Try it again.',
+  'ai_employee.attribution':
+    'An assistant cannot do this in the name of nobody. Ask it again from your own sign-in.',
+  'ai_employee.issuanceRefused':
+    'This assistant may not begin work now. An owner looks at its settings.',
+  'ai_employee.notADecider':
+    'An assistant cannot decide this. A person has to.',
+  'ai_employee.notAPerson':
+    'This sign-in belongs to a person, so it cannot become an assistant. Make a new one.',
+  'ai_employee.ownPolicy':
+    'An assistant cannot change who may do what. An owner has to.',
+  'ai_employee.ownerOnly': 'Only an owner can do this.',
+  'ai_employee.requesterUnknown':
+    'It is not known who asked the assistant for this. Ask it again from your own sign-in.',
+  'ai_employee.settingsInvalid':
+    'The settings of the assistant cannot be read. Check each of them.',
+  'ai_employee.settingsMissing':
+    'The assistant has no settings yet. An owner fills them in first.',
+  'ai_employee.stopped':
+    'The assistant is switched off. An owner can switch it on again.',
+  'ai_employee.unknown':
+    'There is no such assistant any more. Read the list again.',
+  'ai_employee.unknownRole':
+    'There is no such role any more. Choose another one.',
+  'ai_employee.unknownState':
+    'Choose whether the assistant works or is stopped.',
+
+  // ---- Said better with the record at hand; here without it -----------------
+  'billPrice.beforeGoods':
+    'This bill is dated before its goods came in. Date it that day or later.',
+  'billPrice.beforeBill':
+    'The price on the bill of these goods counts from a later day. Date this that day or later.',
+  'billPrice.beforeVoid':
+    'The bill of these goods was made void on a later day. Date this that day or later.',
+  'billPrice.belowZero':
+    'This bill is cheaper than its goods came in at, and the stock of one of its items was worth less than the difference. Date the bill later, or bill the goods at the price they came in at and enter the difference as a credit note.',
+  'booking.invalidState':
+    'This booking cannot be changed that way at the stage it is in now. Read the record again.',
+  'booking.ownerStateNotAllowed':
+    'Nothing can be booked while the record is at the stage it is in now.',
+
+  'stockCost.beforeCost':
+    'A cost was added to these goods on a later day. Date this that day or later, or undo that cost first.',
+  'stockCost.closed':
+    'The books are closed for the day this would be posted on. Ask who may reopen them, or leave the cost as it is.',
+  'stockCost.moreThanLeft':
+    'That is more than is left of this charge. Lower the amount.',
+  'stockCost.otherCurrency':
+    'The bill and a chosen line are in different currencies. Choose lines in the currency of the bill.',
+  'stockCost.typedTotal':
+    'The typed amounts do not add up to the amount to add. Make them equal.',
+  'stockFinish.allDone':
+    'All of this record is finished already. If more were made, raise the number on the record first.',
+  'stockFinish.beforeCost':
+    'A cost of this record has a later date. Date the finish that day or later.',
+  'stockFinish.closed':
+    'The books are closed for the day this would be posted on. Ask who may reopen them.',
+  'stockFinish.currencies':
+    'The cost of this record stands in more than one currency, so it cannot be put on one item. Ask your bookkeeper.',
+  'stockFinish.tooMany':
+    'That is more than is still to finish on this record. Finish fewer, or raise the number on the record first.',
+  'stockFinish.undoEarlier':
+    'These goods cannot be taken out on so early a day. Choose a later one.',
+  'stockFinish.undoWhole':
+    'Take all of this finish out again, not a part of it.',
+  'stockFinish.usedFor':
+    'Say how many the cost so far was for: at least what you finish now, and at most what is still to finish. Leave it empty for all of them.',
+});
+
+const KIND_OF: ReadonlyMap<string, Kind> = new Map(
+  (Object.entries(KINDS) as [Kind, Readonly<Record<string, string>>][]).flatMap(
+    ([kind, families]) =>
+      Object.entries(families).flatMap(([family, names]) =>
+        names
+          .split(' ')
+          .map((name): [string, Kind] => [
+            family === 'codes' ? name : `${family}.${name}`,
+            kind,
+          ]),
+      ),
+  ),
+);
+/** For the architecture test: every code this list words itself. */
+export const LISTED_REFUSAL_CODES: readonly string[] = Object.freeze([
+  ...Object.keys(OWN),
+  ...KIND_OF.keys(),
+]);
+
+const CODE =
+  /^((?:[a-z][A-Za-z_]*(?:\.[A-Za-z]+)+)|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+))(?=$|[: ])/u;
+const MONTHS =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
+const dayInWords = (day: string): string => {
+  const [year = '', month = '', date = ''] = day.split('-');
+  return `${String(Number(date))} ${MONTHS[Number(month) - 1] ?? month} ${year}`;
+};
+
+/** The books are closed: through which day, when the ledger names it. */
+export function closedBooksSentence(message: string): string | null {
+  const closed = /\bledger\.closedBooks(?:: (\d{4}-\d{2}-\d{2}))?/u.exec(
+    message,
+  );
+  return closed
+    ? `The books are closed${closed[1] ? ` through ${dayInWords(closed[1])}` : ' for that day'}. Use a later date, or ask who may reopen them.`
+    : null;
+}
+
+/** What the tables that were there before say of a code, when nobody asked
+ * them with the record at hand. */
+function elsewhere(error: Error): string | null {
+  const { message } = error;
+  const family = message.split('.', 1)[0];
+  const known = (words: string, unknown: string) =>
+    words === unknown ? null : words;
+  switch (family) {
+    case 'timeClock':
+    case 'worker':
+      return known(
+        timeClockSentence(message, { name: null }),
+        timeClockSentence('timeClock.', { name: null }),
+      );
+    case 'workLog':
+      return known(workLogSentence(message), workLogSentence('workLog.'));
+    case 'tax':
+      return (
+        documentTaxRefusal(error) ??
+        known(taxRefusalSentence(message), taxRefusalSentence('tax.'))
+      );
+    default:
+      return (
+        ledgerRefusalSentence(error) ??
+        costSpreadSentence(message) ??
+        personFacingRefusal(error)?.sentence ??
+        billPriceSentence(message) ??
+        stockCostSentence(message) ??
+        stockFinishSentence(message) ??
+        openingBillSentence(message)
+      );
+  }
+}
+
+export interface RefusalWords {
+  readonly code: string;
+  readonly sentence: string;
+  /** The refusal alone proves that its step wrote nothing. */
+  readonly certain: boolean;
+}
+
+const DEPTH = 4;
+/**
+ * What a listed refusal says, or null for one nobody listed: the page then
+ * keeps its cautious words. A code that a refusal carries under another one
+ * (its cause) speaks only when the outer one is not listed.
+ */
+export function refusalWords(error: unknown): RefusalWords | null {
+  for (
+    let at: unknown = error, depth = 0;
+    at instanceof Error && depth < DEPTH;
+    at = at.cause, depth += 1
+  ) {
+    const carried = (at as { readonly code?: unknown }).code;
+    const codes = [
+      CODE.exec(at.message)?.[1],
+      typeof carried === 'string' ? carried : undefined,
+    ];
+    for (const code of codes) {
+      if (code === undefined) continue;
+      const closed = code === 'ledger.closedBooks';
+      const own = closed
+        ? closedBooksSentence(at.message)
+        : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
+          (code.includes('.') ? elsewhere(new Error(code)) : null));
+      if (own) return { code, sentence: own, certain: true };
+      const kind = KIND_OF.get(code);
+      if (kind) {
+        const { certain, say } = KIND_WORDS[kind];
+        return { code, sentence: say(code), certain };
+      }
+    }
+  }
+  return null;
+}

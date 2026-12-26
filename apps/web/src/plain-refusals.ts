@@ -9,6 +9,7 @@ import {
 import { followsRefusalSentence } from '../../../packages/runtime/src/record-follows.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
+import { refusalWords } from './refusal-words.js';
 
 /**
  * UI-GAPS-1: the one place the page turns a provider refusal that already
@@ -65,8 +66,9 @@ import { documentTaxRefusal } from './document-tax-refusals.js';
  *   cannot be worked out. Two fixed sentences.
  *
  * Anything else -- a refusal named only by a key, a database message, a
- * failure with no refusal identity -- returns null and keeps the page's
- * ordinary diagnostic, so no other message text reaches the page.
+ * failure with no refusal identity -- returns null, so no other message text
+ * reaches the page. Where the page then has nothing better to say it asks
+ * `refusalSentence` below, which knows every key (refusal-words.ts).
  */
 export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_STOCK_ACCOUNTING_REFUSED',
@@ -312,6 +314,14 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   return null;
 }
+
+/**
+ * CLOSED-WORDS-1: the same, and for a refusal named only by a key the sentence
+ * of that key. Only for a place that would otherwise say nothing of the reason:
+ * a page that has words of its own for a missing right asks for those first.
+ */
+export const refusalSentence = (error: unknown): string | null =>
+  plainRefusalSentence(error) ?? refusalWords(error)?.sentence ?? null;
 
 const dependentOf = (error: unknown) =>
   error instanceof Error &&

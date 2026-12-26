@@ -665,7 +665,9 @@ import {
   dependentsSentence,
   COSTS_NOT_SEEN,
   plainRefusalSentence,
+  refusalSentence,
 } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
 import type {
   HousekeepingShown,
   JournalReversalsGateway,
@@ -6048,6 +6050,7 @@ async function submitPlaceChange(
     return operationDiagnostic(
       code === 'OPERATION_CONFIRMATION_STALE' ? code : 'OPERATION_UNAVAILABLE',
       422,
+      error,
     );
   }
 }
@@ -6258,7 +6261,7 @@ async function submitDocumentSend(
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
     if (submission.sendAction !== 'confirm') return invalid();
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -6453,7 +6456,7 @@ async function submitBillAgain(
         code,
         code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       );
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -6997,7 +7000,7 @@ async function submitDocumentEmail(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -9408,6 +9411,7 @@ async function orderFromList(
       ((error as { code?: unknown }).code === 'MODULE_FIELD_VALUE_INVALID'
         ? 'Something you typed does not fit its field on the order, for example a price with too many decimal places.'
         : undefined) ??
+      refusalWords(error)?.sentence ??
       'One of the orders was refused. Look at what you typed, or make this order on its own form to see why.';
     return reviewed([`Nothing was made. ${said}`]);
   }
@@ -10689,7 +10693,7 @@ function issueRefusalWords(error: unknown): string {
     return 'The review is too old or was used already. Tick it again.';
   return (
     issueAccountGuidance(error) ??
-    plainRefusalSentence(error) ??
+    refusalSentence(error) ??
     'It could not be issued. Open it to see why.'
   );
 }
@@ -12558,7 +12562,7 @@ async function submitSurfaceRuntimeIntentInContext(
       (await changedMeanwhile(undefined)) ??
       (withoutRight
         ? operationDiagnostic('OPERATION_PERMISSION_DENIED', 403)
-        : renderApplicationDiagnostic(422, ref))
+        : renderApplicationDiagnostic(422, ref, error))
     );
   };
   // LOT-EXPIRY-1: the lots this document brings in, where the company gives
@@ -12873,7 +12877,7 @@ async function submitSurfaceRuntimeIntentInContext(
         const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(plainRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(refusalSentence(error) ?? 'It was refused, and nothing was issued. Open the document again to see how it stands.')}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
       }
       // UI-GAPS-1: a review the provider refused in words says those words.
@@ -12994,6 +12998,7 @@ async function submitSurfaceRuntimeIntentInContext(
         return renderApplicationDiagnostic(
           ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
           ref,
+          error,
         );
       if (operation.confirmation === 'humanRequired') return 'confirm';
       step = 'unusable';
@@ -14400,6 +14405,7 @@ async function submitSurfaceRuntimeIntentInContext(
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
+      error,
     );
   }
   if (result.outcome !== 'succeeded') {
@@ -16533,8 +16539,9 @@ function operationDiagnostic(
     | 'OPERATION_TRACKING_NUMBER'
   >,
   statusCode: number,
+  refusal?: unknown,
 ): SurfaceRuntimeResponse {
-  return renderApplicationDiagnostic(statusCode, { code });
+  return renderApplicationDiagnostic(statusCode, { code }, refusal);
 }
 
 /** OPEN-ITEM-TARGET-CHOICE-1: the posted field naming the chosen credit. */
@@ -17886,7 +17893,7 @@ async function submitPayment(
         statusCode: 422,
         html: `<main role="alert" data-plain-refusal><h1>Payment not applied</h1><p>${escapeHtml(refusedBecause)}</p></main>`,
       };
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -18782,7 +18789,7 @@ async function submitRatePrice(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     // The price may have been published before its readback failed; the
     // record's price list says so.
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -18967,7 +18974,7 @@ async function submitUnapply(
     // suggest another review for an unknown outcome.
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -19473,7 +19480,7 @@ async function submitHeldUse(
         statusCode: 422,
         html: `<main role="alert" data-plain-refusal><h1>Held money not used</h1><p>${escapeHtml(because)}</p></main>`,
       };
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -19990,9 +19997,16 @@ function plainRefusalPage(
 export function renderApplicationDiagnostic(
   statusCode: number,
   ref: SurfaceMessageRef,
+  /** CLOSED-WORDS-1: the refusal itself, where there is one: a listed one says
+   * its own sentence instead of the general words. */
+  refusal?: unknown,
 ): SurfaceRuntimeResponse {
+  const said =
+    ref.code === 'OPERATION_REFUSED' || ref.code === 'OPERATION_UNAVAILABLE'
+      ? refusalWords(refusal)?.sentence
+      : undefined;
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? 'Not done' : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
     statusCode,
   });
 }
