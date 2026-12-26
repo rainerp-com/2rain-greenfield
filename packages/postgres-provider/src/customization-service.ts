@@ -3170,10 +3170,7 @@ export class PostgresCustomizationService {
             one.active ? [[one.id, one.label] as const] : [],
           ),
         ),
-        [
-          ...(await read(drafts, false)),
-          ...(await read(active.chain, true)),
-        ],
+        [...(await read(drafts, false)), ...(await read(active.chain, true))],
         design,
       ),
     };
@@ -3201,7 +3198,10 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
   ): Promise<{
     readonly outcome: DraftOutcome;
-    readonly steps: readonly { readonly name: string; readonly about: string }[];
+    readonly steps: readonly {
+      readonly name: string;
+      readonly about: string;
+    }[];
   }> {
     const refused = (message: string) => ({
       outcome: Object.freeze({

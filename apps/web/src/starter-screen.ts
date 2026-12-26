@@ -28,7 +28,10 @@ export interface StarterScreen {
     readonly reason?: string;
   }[];
   /** STARTER-2: steps that are not open in the signed-in Builder. */
-  readonly closed?: readonly { readonly name: string; readonly about: string }[];
+  readonly closed?: readonly {
+    readonly name: string;
+    readonly about: string;
+  }[];
 }
 
 /** The step a request asks for, with the names the person gave it. */

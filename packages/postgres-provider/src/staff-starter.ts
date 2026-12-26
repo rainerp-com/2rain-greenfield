@@ -246,13 +246,15 @@ export async function staffStarter(
       others.some((step) => step.id === request.step)
         ? { refusal: STARTER_STEP_CLOSED }
         : requestedStarterStep(
-        namespace,
-        starter,
-        progress,
-        // A retired record type still holds its identity and its records.
-        new Set(definition.entities.map((entity) => entity.entityId as string)),
-        request,
-      ),
+            namespace,
+            starter,
+            progress,
+            // A retired record type still holds its identity and its records.
+            new Set(
+              definition.entities.map((entity) => entity.entityId as string),
+            ),
+            request,
+          ),
   };
 }
 
