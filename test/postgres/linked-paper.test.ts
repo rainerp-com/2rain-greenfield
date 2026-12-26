@@ -434,10 +434,27 @@ test(
               });
               assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
             };
-            for (const line of await world.list(JOB.lineList, {
+            const under = await world.list(JOB.lineList, {
               parentScope: { recordId: posts, relationId: JOB.lines },
-            }))
-              await archive(`${job.part}_lines`, line.recordId);
+            });
+            const what = ({ values }: (typeof under)[number]) =>
+              Object.values(values)
+                .map(String)
+                .find((value) => value.startsWith('Posts part '))!;
+            // BATCH-274: one line removed, the section and its other line stay.
+            const [gone, kept] = under as [
+              (typeof under)[number],
+              (typeof under)[number],
+            ];
+            await archive(`${job.part}_lines`, gone.recordId);
+            const without = documentPdfText(
+              await (
+                await made(job.type, job.record, papers.job.templateId)
+              ).bytes(),
+            );
+            assert.ok(!without.includes(what(gone)), without);
+            inOrder(without, ['Posts', '2,400.00', what(kept)]);
+            await archive(`${job.part}_lines`, kept.recordId);
             await archive(job.part, posts);
             assert.ok((await first.bytes()).equals(original));
             const third = documentPdfText(

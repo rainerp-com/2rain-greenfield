@@ -15,6 +15,7 @@ import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/modu
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { COLLECTION, collectionSteps } from '../helpers/line-follower-steps.js';
+import { voided } from '../helpers/let-go.js';
 import { pressFollowed } from '../helpers/press-followed.js';
 import { later } from '../helpers/proof-hire-price.js';
 import { field } from '../helpers/proof-names.js';
@@ -177,6 +178,33 @@ test('a unit leaves its order', { timeout: 1_200_000 }, (t) =>
             [await s.cents(a), await stageOf(a)],
             [['27000'], ['under_way']],
           );
+        },
+      );
+      await t.test(
+        'an invoice that was void: the unit comes off the draft made after it, and the void one keeps its line',
+        async () => {
+          const { id, a, b } = await drafted('2027-07-20T09:00');
+          const [first] = await s.invoicesOf(a, b);
+          assert.equal(
+            await w.issue(INVOICE, first!, '2027-07-25'),
+            'succeeded',
+          );
+          await voided(w.world, INVOICE, first!);
+          assert.equal(await s.generate(id), 'succeeded');
+          const [second] = await s.invoicesOf(a, b);
+          assert.notEqual(second, first);
+          const { said, yes } = await remove(a);
+          assert.match(said, /CAD 270\.00\. That charge is taken off/u);
+          const done = await yes();
+          assert.ok(done.status < 400, plain(done.html).slice(0, 900));
+          const amounts = async (invoice: string) =>
+            (await s.said(invoice)).map((line) => line.split(' = ')[1]);
+          assert.deepEqual(await amounts(second!), ['450.00']);
+          assert.deepEqual((await amounts(first!)).sort(), [
+            '270.00',
+            '450.00',
+          ]);
+          assert.deepEqual(await stageOf(a), ['not_needed']);
         },
       );
       /** A removal that waits for what `held` takes on a connection of its own;

@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  followerKind,\n] as const);',
+      anchor: '  resultMarkKind,\n] as const);',
       text: null,
-      replace: `  followerKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  resultMarkKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  FollowerPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  ResultMarkPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  FollowerPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  ResultMarkPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',
