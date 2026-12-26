@@ -18,7 +18,7 @@ import {
  * serves a department of an office or the depot of a hire firm. No database: a
  * unit test may use it (`result-marks-world.ts` starts one).
  */
-const NS = 'northstar.app:';
+export const NS = 'northstar.app:';
 export const SHOP = `${NS}entity.custom_shop`;
 export const JOURNAL = `${NS}entity.bookkeeping_draft`;
 export const POST_JOURNAL = `${NS}operation.bookkeeping_draft_post`;
@@ -40,6 +40,20 @@ export const JOURNAL_LINE_SHOP = link('bookkeeping_draft_line_shop');
  * takes back their lines. `plain` leaves the kind out: nothing else differs.
  */
 export type Papers = 'bill' | 'months' | 'lines';
+
+/** “Result by: Shop”, as its form drafts it. */
+export const resultByShop = (papers: Papers) => ({
+  kind: 'declareResultMark',
+  entity: SHOP,
+  name: 'Shop',
+  sources: [
+    BILL_SHOP,
+    LINE_SHOP,
+    // A credit of invoice lines follows its invoice and has no link.
+    ...(papers === 'lines' ? [] : [CREDIT_SHOP]),
+    JOURNAL,
+  ],
+});
 
 export function markedDesign(papers: Papers, plain = false) {
   const made = openItemAuthored({
@@ -143,18 +157,7 @@ export function markedDesign(papers: Papers, plain = false) {
     } as never;
   if (plain) return made;
   const applied = applyCustomizationPatches(authored, [
-    CustomizationPatchSchema.parse({
-      kind: 'declareResultMark',
-      entity: SHOP,
-      name: 'Shop',
-      sources: [
-        BILL_SHOP,
-        LINE_SHOP,
-        // A credit of invoice lines follows its invoice and has no link.
-        ...(papers === 'lines' ? [] : [CREDIT_SHOP]),
-        JOURNAL,
-      ],
-    }),
+    CustomizationPatchSchema.parse(resultByShop(papers)),
     ...(papers === 'bill'
       ? [
           CustomizationPatchSchema.parse({

@@ -29,6 +29,7 @@ import {
   isAdvanceTime,
   PriceNotReached,
   quoteBillingCycle,
+  statesMinimum,
 } from './quote.js';
 import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
@@ -181,7 +182,7 @@ export function dueAdvanceCycles(
   plan: BillingPlan,
   evidence: Pick<
     BillingQuoteEvidence,
-    'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+    'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'noMinimum'
   >,
 ) {
   const calendar = new BillingCalendar(instant(evidence.anchor), evidence.zone);
@@ -202,13 +203,13 @@ export function dueAdvanceCycles(
         ? owedAdvanceOccurrences(
             calendar,
             c.occurrence.cadence,
-            c.minimumTerm,
+            evidence.noMinimum ? undefined : c.minimumTerm,
             instant(evidence.asOf),
             end,
           ).owed.map((o) => ({
             componentId: c.id,
             start: iso(o.start),
-            end: iso(o.term ? o.end : o.fullEnd),
+            end: iso(o.term || evidence.noMinimum ? o.end : o.fullEnd),
           }))
         : [],
   );
@@ -391,8 +392,12 @@ export function reviewArrearsCharges(
      * of those counts as billed is left here. Without `whole` nothing else is
      * reviewed. */
     waived?: WaivedAsk | undefined;
+    /** LOST-UNIT-1B: it was lost before a minimum of the rule was reached. */
+    minimumDropped?: true | undefined;
   },
 ) {
+  if (options && !options.whole && droppedMinimum(plan, evidence, input))
+    options.minimumDropped = true;
   // The protocol shape is enforced where it is consumed, so any provider's
   // decoder is held to it (northstar.service-use/v1).
   const use = input && {
@@ -400,8 +405,9 @@ export function reviewArrearsCharges(
     snapshot: ServiceUseSnapshotSchema.parse(input.snapshot),
   };
   // Early return is a rule key: it is rated under calculation v4 only, so a
-  // plan that does not declare it cannot be handed one.
-  if (use?.earlyReturn && !hasBillingRules(plan))
+  // plan that does not declare it cannot be handed one. LOST-UNIT-1B: a use that
+  // ended with a loss is no early return, whatever the plan declares.
+  if (use?.earlyReturn && !evidence.noMinimum && !hasBillingRules(plan))
     throw new Error('Early return requires calculation v4');
   // Advance fees are rated on the agreed interval, so its end is kept before
   // actual use moves the service end.
@@ -411,7 +417,7 @@ export function reviewArrearsCharges(
     startService(evidence, use, options);
     // Before the service end moves: the agreed end compared is the record's.
     serviceUseRefusal(use, evidence);
-    const term = use.earlyReturn?.minimumTerm;
+    const term = evidence.noMinimum ? undefined : use.earlyReturn?.minimumTerm;
     evidence.serviceEnd = serviceUseEnd(
       use.snapshot,
       use.subjectId,
@@ -419,6 +425,16 @@ export function reviewArrearsCharges(
       use.earlyReturn,
       term && minimumTermEnd(evidence, term),
     );
+    // LOST-UNIT-1B: what is billed in advance is billed for the agreed time, and
+    // no time is agreed after a loss: a period it cuts short is a part of one.
+    if (
+      evidence.noMinimum &&
+      evidence.agreedEnd !== undefined &&
+      evidence.serviceEnd !== null &&
+      (evidence.agreedEnd === null ||
+        instant(evidence.agreedEnd) > instant(evidence.serviceEnd))
+    )
+      evidence.agreedEnd = evidence.serviceEnd;
     refuseReturnedBeforeStart(use, evidence);
     // A rule that also bills once its price is reached has periods of its own,
     // and finds one not billed yet by itself (`unbilledPeriod`): its checkpoint
@@ -469,6 +485,41 @@ export function reviewArrearsCharges(
   return paused && review.status === 'due'
     ? { ...review, waits: true as const }
     : review;
+}
+
+/**
+ * LOST-UNIT-1B: whether a minimum of the rule would have charged more than the
+ * time until the loss costs. Both amounts are worked out by the calculation
+ * that bills; a rule without a minimum is not asked.
+ */
+function droppedMinimum(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+): boolean {
+  if (
+    !evidence.noMinimum ||
+    !(statesMinimum(plan) || use?.earlyReturn?.minimumTerm)
+  )
+    return false;
+  // Its use is over, so what is recorded of it holds for all time to come, also
+  // until a minimum term ends.
+  const over = use && {
+    ...use,
+    snapshot: { ...use.snapshot, asOf: '9999-01-01T00:00:00.000Z' },
+  };
+  const price = (of: BillingQuoteEvidence) => {
+    const whole: { until: string; cents?: string } = { until: evidence.asOf };
+    reviewArrearsCharges(plan, of, structuredClone(over), { whole });
+    return BigInt(whole.cents ?? '0');
+  };
+  const lost = structuredClone(evidence);
+  const charged = price(lost);
+  const bound = structuredClone(evidence);
+  delete bound.noMinimum;
+  // Only the minimums differ: both end the agreed time with the loss.
+  if (lost.agreedEnd !== undefined) bound.agreedEnd = lost.agreedEnd;
+  return price(bound) > charged;
 }
 
 /** Null when it cannot be told: a figure is then left out, never guessed. */
@@ -738,21 +789,37 @@ function reviewCharges(
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
+  const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
+  // BATCH-275: the same where bills for later time stand and the periods are
+  // others now (another rhythm): an ended period costs less than those bills.
+  // Nothing is too much while all the time until now costs at least what is
+  // billed: the later periods bill the rest. Once the service has ended, only
+  // its last period can say how much is too much; while it runs, the first says.
+  if (cycle && !early && takesBack(quote) && !addsToBills(quote)) {
+    const over = overBilledOf(plan, structuredClone(evidence), use, said);
+    const ended =
+      evidence.serviceEnd !== null &&
+      instant(evidence.serviceEnd) <= instant(evidence.asOf);
+    while ((!over || ended) && !addsToBills(quote)) {
+      const later = laterPeriod(cycle.end);
+      if (!later) {
+        if (!over) return { status: 'notDue' as const, ...next };
+        break;
+      }
+      cycle = later;
+      evidence.periodStart = cycle.start;
+      quote = rate(cycle.end);
+    }
+  }
   // PAUSE-RENT-1: the same for down time entered after a bill: later periods
   // take off what the earlier ones cost less. One whose time costs nothing more
   // is passed too, or it would read as if nothing after it were due. A period
   // that still has another charge to make is billed first.
-  const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
   while (cycle && isPaused(use) && !addsToBills(quote)) {
     // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when;
     // time that costs nothing more is passed there too.
     if (hasBillingUnusedTimeCredit(plan) && takesBack(quote)) break;
-    const from = instant(cycle.end);
-    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
-    const later = periodsOf(
-      Math.min(instant(evidence.asOf), end || Infinity),
-      end || null,
-    ).find((o) => o.closed && o.start >= from);
+    const later = laterPeriod(cycle.end);
     if (!later) {
       // Nor may it hide the period now running, once its price is reached.
       const ahead = early?.ahead();
@@ -762,7 +829,7 @@ function reviewCharges(
       }
       break;
     }
-    cycle = { start: iso(later.start), end: iso(later.end) };
+    cycle = later;
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
@@ -777,6 +844,15 @@ function reviewCharges(
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
 
+  /** The first period that has ended and begins at this moment or later. */
+  function laterPeriod(from: string) {
+    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
+    const later = periodsOf(
+      Math.min(instant(evidence.asOf), end || Infinity),
+      end || null,
+    ).find((o) => o.closed && o.start >= instant(from));
+    return later && { start: iso(later.start), end: iso(later.end) };
+  }
   function rate(end: string, of = evidence) {
     try {
       return quoteBillingCycle(plan, of, end);

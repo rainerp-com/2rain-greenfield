@@ -37,6 +37,7 @@ import {
   STOCK_ACTION_NOT_ENABLED_SENTENCE,
 } from './inventory-posting-error.js';
 import {
+  costsNotSeen,
   unavailable,
   type DocumentStockBinding,
   type DocumentStockLine,
@@ -157,7 +158,8 @@ async function readCostBook(
       'SELECT north_star_internal.stock_action_not_enabled($1,$2,$3) AS off',
       [dependencies.operationId, company, releaseId],
     );
-    if (off?.off !== true) return unavailable();
+    // LOST-UNIT-2: that costs are the reason, and nothing of them.
+    if (off?.off !== true) throw costsNotSeen();
     throw new InventoryPostingError(
       'INVENTORY_STOCK_ACTION_NOT_ENABLED',
       STOCK_ACTION_NOT_ENABLED_SENTENCE,

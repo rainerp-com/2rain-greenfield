@@ -12,7 +12,94 @@ import { uniqueScope } from './unique-scope.js';
  */
 export const OWN_NUMBERING_OPERATION_READER = 210;
 
-/** A field's create-time number of an owner's own type, or undefined. */
+/**
+ * SMALL-GAPS-275: a number that an action gives. A lower runtime would give
+ * none, or one at the create. Provisional: renumbered at merge.
+ */
+export const MOVE_NUMBERING_OPERATION_READER = 244;
+
+/** Whether a design gives a number at an action. */
+export function declaresMoveNumbering(revision: unknown): boolean {
+  const fields = (revision as { readonly fields?: readonly unknown[] } | null)
+    ?.fields;
+  return (fields ?? []).some((field) => ownNumberingOf(field)?.onMoves);
+}
+
+type Row = Readonly<Record<string, unknown>>;
+const rowsOf = (source: unknown, key: string): readonly Row[] => {
+  const value = (source as Row | null | undefined)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const targetOf = (value: unknown) =>
+  String((value as { readonly targetId?: unknown } | undefined)?.targetId);
+
+/** The actions of a record type that can give a number: those only a person's
+ * own press makes. What the database moves itself, and what a customer's answer
+ * on a link moves, would leave the number out. `guardable` is the compiler's
+ * census of machines only the generic move moves. */
+export function numberingMoves(
+  revision: unknown,
+  entityId: string,
+  guardable: ReadonlySet<string>,
+): readonly {
+  readonly transitionId: string;
+  /** The operations a person presses to make this move. */
+  readonly operationIds: readonly string[];
+  readonly label: string;
+}[] {
+  const answered = new Set(
+    rowsOf(revision, 'customerLinks').flatMap((link) => {
+      const purpose = link.purpose as Row | undefined;
+      return link.lifecycle !== 'retired' && purpose?.kind === 'decide'
+        ? [purpose.approveOperationId, purpose.declineOperationId]
+        : [];
+    }),
+  );
+  const pressed = rowsOf(revision, 'operations').flatMap((op) => {
+    const effect = op.effect as Row | undefined;
+    return op.lifecycle !== 'retired' &&
+      effect?.kind === 'transitionStateEffect' &&
+      !answered.has(op.operationId)
+      ? [{ move: targetOf(effect.transition), id: String(op.operationId) }]
+      : [];
+  });
+  return rowsOf(revision, 'stateMachines')
+    .filter(
+      (machine) =>
+        machine.lifecycle !== 'retired' &&
+        targetOf(machine.entity) === entityId &&
+        guardable.has(String(machine.machineId)),
+    )
+    .flatMap((machine) => rowsOf(machine, 'transitions'))
+    .map((move) => ({
+      transitionId: String(move.transitionId),
+      operationIds: pressed
+        .filter((one) => one.move === move.transitionId)
+        .map(({ id }) => id),
+      label: String(move.label),
+    }))
+    .filter(({ operationIds }) => operationIds.length > 0);
+}
+
+/** Why a declared number at an action cannot be given each time, or null. */
+export function moveNumberingProblem(
+  revision: unknown,
+  guardable: ReadonlySet<string>,
+): { readonly subject: string; readonly rule: string } | null {
+  for (const field of rowsOf(revision, 'fields')) {
+    const moves = ownNumberingOf(field)?.onMoves;
+    if (!moves || field.lifecycle === 'retired') continue;
+    const able = numberingMoves(revision, targetOf(field.entity), guardable);
+    if (moves.some((id) => !able.some((one) => one.transitionId === id)))
+      return {
+        subject: String(field.fieldId),
+        rule: `“${String(field.label)}” is given by an action that the system or a customer’s answer on a link also makes, or that is not there. Such a move would give no number. Name another action, or take the number off first.`,
+      };
+  }
+  return null;
+}
+
+/** A field's own number of an owner's own type, or undefined. */
 export function ownNumberingOf(field: unknown): FieldNumbering | undefined {
   const { numbering } = field as { readonly numbering?: FieldNumbering };
   return numbering?.scope !== undefined && numbering.assignOn === undefined
@@ -86,6 +173,31 @@ export function validateFieldNumbering(
       fail(id, 'a document number cannot declare a scoped unique key');
     if ((numbering.earlier || numbering.notCounted) && !own)
       fail(id, 'only an owner’s own number says what earlier records get');
+    const moves = numbering.onMoves;
+    if (moves) {
+      if (!own) fail(id, 'only an owner’s own number is given by an action');
+      if (numbering.earlier)
+        fail(id, 'a number an action gives is never given to earlier records');
+      if (field.presence === 'required')
+        fail(id, 'a number an action gives is absent until then');
+      // Release verification tries a unique key by creating records, and a
+      // create never writes this field; the series' lock is what keeps two
+      // records apart.
+      if (field.businessKey && field.businessKey !== 'none')
+        fail(id, 'a number an action gives carries no unique key');
+      if (
+        new Set(moves).size !== moves.length ||
+        !model.stateMachines.some(
+          (machine) =>
+            machine.lifecycle !== 'retired' &&
+            machine.entity.targetId === field.entity.targetId &&
+            moves.every((move) =>
+              machine.transitions.some((t) => t.transitionId === move),
+            ),
+        )
+      )
+        fail(id, 'the actions that give a number are its own record type’s');
+    }
     if (own) {
       const owned = model.entities.some(
         (e) =>

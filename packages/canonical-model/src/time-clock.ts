@@ -61,6 +61,8 @@ const clockStageRule = z.strictObject({
 });
 export type ClockStageRule = z.infer<typeof clockStageRule>;
 
+export type ClockOpenWork = NonNullable<TimeClockClockBinding['openWork']>;
+
 /**
  * CLOCK-FIX-1: the block clocks a person's whole day, beside the clock on a
  * job. A day and a job may run at the same time, two of one sort never; a day
@@ -80,6 +82,11 @@ const clockBinding = z.strictObject({
   /** CLOCK-FIX-1: only on Clock in; absent, a clock starts at every stage
    * at which the work is not over (`overStagesOf`). */
   stages: z.array(clockStageRule).min(1).max(2).optional(),
+  /** OPENED-FILLS-1: only on Clock in: the records that belong to this one by
+   * `relationId` (its lines, or a type that links to it) and have a clock of
+   * their own, and the stages in which one is open. While one is, a clock
+   * starts on it and not on the record. */
+  openWork: clockStageRule.extend({ relationId: id }).optional(),
   day: dayMark,
 });
 /**

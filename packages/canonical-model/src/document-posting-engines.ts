@@ -1,9 +1,16 @@
+import { waitsThroughLines } from './record-fact.js';
+import {
+  declaresLinkedRecordFacts,
+  LINKED_RECORD_OPERATION_READER,
+} from './linked-record-facts.js';
 import {
   declaresMonthlyBooks,
   MONTHLY_BOOKS_OPERATION_READER,
 } from './monthly-books.js';
 import {
+  declaresMarkedUpValues,
   declaresStartingValues,
+  MARKED_UP_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from './starting-value-schema.js';
 import {
@@ -22,11 +29,19 @@ import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
   declaresRecordFollowers,
+  declaresRecordsApart,
 } from './record-follower.js';
 import {
+  declaresExchangeAsks,
+  EXCHANGE_ASKS_OPERATION_READER,
+} from './exchange-asks.js';
+import {
   OWN_NUMBERING_OPERATION_READER,
+  declaresMoveNumbering,
   declaresOwnNumbering,
+  MOVE_NUMBERING_OPERATION_READER,
 } from './field-numbering.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
@@ -44,10 +59,14 @@ import {
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  declaresHasLine,
   GIVEN_TEXT_OPERATION_READER,
+  HAS_LINE_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
+  declaresNobodyHas,
   declaresPartsSettled,
+  NOBODY_HAS_OPERATION_READER,
   PARTS_SETTLED_OPERATION_READER,
 } from './move-condition.js';
 import {
@@ -67,8 +86,16 @@ import {
   SUPPLIER_TAX_OPERATION_READER,
   declaresSupplierTax,
 } from './document-tax.js';
-import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
-import { declaresOpenedRecords } from './opened-record.js';
+import {
+  FINISHED_PIECE_OPERATION_READER,
+  OPENED_RECORD_OPERATION_READER,
+  OPENING_CONFIRM_OPERATION_READER,
+} from './opened-record-schema.js';
+import {
+  declaresFinishedPieces,
+  declaresOpenedRecords,
+  declaresOpeningConfirms,
+} from './opened-record.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
@@ -121,6 +148,7 @@ import {
   hasLineStockHoldHistory,
   hasLineStockDirect,
   hasCostPlan,
+  hasLineCostFor,
   hasLineStockOrderedOn,
   hasLineStockWaits,
   hasLineStockReturnChoices,
@@ -131,6 +159,7 @@ import {
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
   LINE_STOCK_DIRECT_OPERATION_READER,
   COST_PLAN_OPERATION_READER,
+  LINE_COST_OPERATION_READER,
   LINE_STOCK_ORDERED_ON_OPERATION_READER,
   LINE_STOCK_WAITS_OPERATION_READER,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
@@ -165,7 +194,9 @@ import {
   TIME_CLOCK_OPERATION_READER,
 } from './time-clock.js';
 import {
+  CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
+  hasClockOpenWork,
   hasClockStages,
 } from './clock-stages.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
@@ -188,11 +219,13 @@ import {
   BOOKING_CORRECTION_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
+  BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
   hasStockedCorrection,
+  hasBookingLosses,
   hasBookingPauses,
   hasLaterBookings,
   hasStockedExchange,
@@ -224,6 +257,8 @@ import {
   declaresLinkedSteps,
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
+  declaresPressStep,
+  LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
   LINKED_STEP_APPROVAL_OPERATION_READER,
@@ -234,7 +269,9 @@ import {
   declaresLinkedReturn,
 } from './linked-step.js';
 import {
+  declaresLineFillAmounts,
   declaresLineFillOptions,
+  LINE_FILL_AMOUNT_OPERATION_READER,
   LINE_FILL_APPEND_OPERATION_READER,
 } from './line-fill.js';
 import {
@@ -245,7 +282,9 @@ import {
 } from './progress.js';
 import {
   declaresSetRelation,
+  declaresStockPlaceSet,
   SET_RELATION_OPERATION_READER,
+  SET_STOCK_PLACE_OPERATION_READER,
 } from './link-set.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
@@ -282,7 +321,11 @@ import {
   declaresRoleChoices,
 } from './role-choices.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
-import { LEDGER_DIMENSION_OPERATION_READER } from './ledger-dimension.js';
+import {
+  declaresGoodsMarks,
+  GOODS_MARK_OPERATION_READER,
+  LEDGER_DIMENSION_OPERATION_READER,
+} from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 
 /**
@@ -417,16 +460,26 @@ export function postingOperationReaderFloors(
     declared.push(RECORD_FACT_OPERATION_READER);
   // EVERY-LINKED-1: a lower runtime would let an open one onto a finished one.
   if (declaresStays(revision)) declared.push(STAYS_FINISHED_OPERATION_READER);
+  // SMALL-GAPS-275: a lower runtime would agree a record whose links differ.
+  if (declaresLinkedRecordFacts(revision))
+    declared.push(LINKED_RECORD_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))
     declared.push(STARTING_VALUE_OPERATION_READER);
+  // MARKUP-1: a lower runtime reads no source on the record itself, leaves a
+  // percentage out, and compares no currencies.
+  if (declaresMarkedUpValues(revision))
+    declared.push(MARKED_UP_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
     declared.push(PARTS_SETTLED_OPERATION_READER);
+  // SELL-HOME-1: a lower runtime would sell what somebody has.
+  if (declaresNobodyHas(revision)) declared.push(NOBODY_HAS_OPERATION_READER);
   // CREDIT-LIMIT-2: a lower runtime would agree a record over the limit.
   if (declaresCreditLimit(revision))
     declared.push(CREDIT_LIMIT_OPERATION_READER);
@@ -434,6 +487,10 @@ export function postingOperationReaderFloors(
     declared.push(KEPT_RECORDS_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
+  if (declaresFinishedPieces(revision))
+    declared.push(FINISHED_PIECE_OPERATION_READER);
+  if (declaresOpeningConfirms(revision))
+    declared.push(OPENING_CONFIRM_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
   // leave the record's bookings open.
   if (declaresCancellingMoves(revision))
@@ -450,10 +507,14 @@ export function postingOperationReaderFloors(
   if (hasLineStockWaits(revision))
     declared.push(LINE_STOCK_WAITS_OPERATION_READER);
   if (hasCostPlan(revision)) declared.push(COST_PLAN_OPERATION_READER);
+  if (hasLineCostFor(revision) || waitsThroughLines(revision))
+    declared.push(LINE_COST_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // CLOCK-FIX-1: a runtime below rung 209 does not know where a clock may start.
   if (hasClockStages(revision)) declared.push(CLOCK_STAGE_OPERATION_READER);
+  if (hasClockOpenWork(revision))
+    declared.push(CLOCK_OPEN_WORK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
@@ -483,12 +544,18 @@ export function postingOperationReaderFloors(
   // its stock.
   if (declaresStockStep(design))
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
+  if (declaresPressStep(design))
+    declared.push(LINKED_STEP_PRESS_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
+  // MOVE-IN-BOOKS-1: a runtime below that rung would change where a unit sits
+  // and not ask about its stock.
+  if (declaresStockPlaceSet(revision))
+    declared.push(SET_STOCK_PLACE_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
   // G16-LINKED-READS-S2: a runtime below rung 114 would write a header
@@ -514,6 +581,9 @@ export function postingOperationReaderFloors(
   // BOM-2: a runtime below rung 116 would ignore append and round up.
   if (declaresLineFillOptions(revision))
     declared.push(LINE_FILL_APPEND_OPERATION_READER);
+  // JOB-GAPS-276: a runtime below rung 241 cannot compare two currencies.
+  if (declaresLineFillAmounts(revision))
+    declared.push(LINE_FILL_AMOUNT_OPERATION_READER);
   if (declaresOrderActions(revision))
     declared.push(ORDER_ACTION_OPERATION_READER);
   if (declaresOrderStockLines(revision))
@@ -541,6 +611,7 @@ export function postingOperationReaderFloors(
   if (hasStockedCorrection(revision))
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
+  if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
@@ -608,6 +679,8 @@ export function postingOperationReaderFloors(
   // SHOP-RESULT-1A: nor which shop an income or a cost belongs to.
   if (declaresResultMarks(revision))
     declared.push(RESULT_MARK_OPERATION_READER);
+  // SHOP-RESULT-2: nor that goods name one.
+  if (declaresGoodsMarks(revision)) declared.push(GOODS_MARK_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
@@ -615,6 +688,12 @@ export function postingOperationReaderFloors(
   // and leave its follower as it was, without a word.
   if (declaresRecordFollowers(revision))
     declared.push(RECORD_FOLLOWER_OPERATION_READER);
+  // RECORD-FOLLOWS-2: nor would it tell what two buttons make apart.
+  if (declaresRecordsApart(revision))
+    declared.push(RECORDS_APART_OPERATION_READER);
+  // EXCHANGE-ASKS-1: nor ask what an exchange has to say, or write it down.
+  if (declaresExchangeAsks(revision))
+    declared.push(EXCHANGE_ASKS_OPERATION_READER);
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);
@@ -624,6 +703,9 @@ export function postingOperationReaderFloors(
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
+  // SMALL-GAPS-275: a lower runtime would give the number at the create.
+  if (declaresMoveNumbering(revision))
+    declared.push(MOVE_NUMBERING_OPERATION_READER);
   if (declaresOwnNumbering(revision))
     declared.push(OWN_NUMBERING_OPERATION_READER);
   // SEND-MAIL-1: a runtime below this rung does not know the catalog key.

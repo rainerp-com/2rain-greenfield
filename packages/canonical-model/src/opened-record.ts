@@ -46,6 +46,27 @@ export function returnedUnitBooking(
     : null;
 }
 
+/** MADE-UNIT-1: finished goods whose pieces get a record of their own. */
+export const declaresFinishedPieces = (revision: unknown): boolean =>
+  rows(revision, 'operations').some(
+    (op) =>
+      active(op) &&
+      opensOf(op) !== null &&
+      finishedPiece(revision, op) !== null,
+  );
+
+/** MADE-UNIT-1: a paper that moves stock or money is no record of a piece. */
+export const isPostedPaper = (revision: unknown, entityId: string): boolean =>
+  rows(revision, 'operations').some((op) => {
+    const block = op.documentPosting as Json | undefined;
+    return (
+      active(op) &&
+      block !== undefined &&
+      block.custody === undefined &&
+      (block.header as Json).entity === entityId
+    );
+  });
+
 /** What brings a booked unit back: its Return, or an exchange, by which the
  * one that was out comes back while the booking goes on with another. */
 export function comesBackBy(
@@ -60,15 +81,94 @@ export function comesBackBy(
   );
 }
 
+/** MADE-UNIT-1: what one line of finished goods names, for the record made of
+ * that piece. */
+export interface FinishedPiece {
+  /** The line's own type, and the type of the record it was made on. */
+  readonly line: string;
+  readonly madeOn: string;
+  /** The line's links to the item and the place, and its number. */
+  readonly item: string;
+  readonly place: string;
+  readonly number: string | null;
+}
+
+/** "Put into stock" of finished goods, or null for any other operation. */
+export function finishedPiece(
+  revision: unknown,
+  operation: unknown,
+): (FinishedPiece & { readonly record: string }) | null {
+  const block = (operation as Json | undefined)?.documentPosting as
+    Json | undefined;
+  if (block?.effect !== 'receive' || block.gathers === undefined) return null;
+  const roles = block.roles as Record<string, string>;
+  const record = String((block.header as Json).entity);
+  const line = lineTableOf(
+    revision,
+    String((block.lines as Json).relation),
+    record,
+  );
+  const madeOn = relationOf(revision, String(roles.costObject));
+  return line && madeOn
+    ? {
+        record,
+        line,
+        madeOn: target(madeOn.targetEntity),
+        item: String(roles.item),
+        place: String(roles.location),
+        number: roles.trackingNumber ?? null,
+      }
+    : null;
+}
+/**
+ * OPENED-FILLS-1: the Confirm of a booking of one tracked unit. What it opens
+ * names the unit booked, which no earlier step knows. Only where the same role
+ * has a Return: that one's state read answers for the booking.
+ */
+export function confirmedUnitBooking(
+  revision: unknown,
+  operation: unknown,
+): { readonly owner: string; readonly booked: string } | null {
+  const b = (operation as Json | undefined)?.booking as Json | undefined;
+  return b?.bindingVersion === 'booking.commitment/v1' &&
+    b.operation === 'confirm' &&
+    b.kind === 'unit' &&
+    rows(revision, 'operations').some(
+      (one) =>
+        active(one) &&
+        one.confirmation === 'humanRequired' &&
+        returnedUnitBooking(one) !== null &&
+        (one.booking as Json).slotId === b.slotId,
+    )
+    ? { owner: String(b.ownerEntity), booked: String(b.resourceEntity) }
+    : null;
+}
+/** Does any Confirm open a record? */
+export const declaresOpeningConfirms = (revision: unknown): boolean =>
+  rows(revision, 'operations').some(
+    (op) =>
+      active(op) &&
+      opensOf(op) !== null &&
+      confirmedUnitBooking(revision, op) !== null,
+  );
+
 /** The step a record may be opened by: its record type, and what it books. */
 export function openingStep(
   revision: unknown,
   operation: Json,
-): { readonly record: string; readonly booked: string | null } | null {
+): {
+  readonly record: string;
+  readonly booked: string | null;
+  /** MADE-UNIT-1: the step puts a finished piece into stock. */
+  readonly piece?: FinishedPiece;
+} | null {
   if (!active(operation) || operation.confirmation !== 'humanRequired')
     return null;
-  const returned = comesBackBy(operation);
-  if (returned) return { record: returned.owner, booked: returned.booked };
+  const piece = finishedPiece(revision, operation);
+  if (piece) return { record: piece.record, booked: null, piece };
+  const unit =
+    comesBackBy(operation) ?? confirmedUnitBooking(revision, operation);
+  if (unit) return { record: unit.owner, booked: unit.booked };
   const effect = operation.effect as Json | undefined;
   if (effect?.kind !== 'transitionStateEffect') return null;
   const transitionId = target(effect.transition);
@@ -87,6 +187,9 @@ export function openingStep(
     : { record: target(machine.entity), booked: null };
 }
 
+/** Why a Confirm that a booking set presses for its members opens nothing. */
+export const SET_AND_OPENED_RECORD =
+  'This booking is confirmed together with others as one set, and the set would open no record. Take it out of the set, or open the record from another action.';
 const isEngineStep = (step: MergedStep) => step.operationKind === 'action';
 /** STEPS-1: why an action does not do both, for the form and the compiler. */
 export const LIST_AND_OPENED_RECORD =
@@ -163,6 +266,15 @@ export function lineTableOf(
     : null;
 }
 
+/** The types whose fields and links a step's record may be filled from. */
+export const openingSources = (
+  step: NonNullable<ReturnType<typeof openingStep>>,
+): readonly string[] => [
+  step.record,
+  ...(step.booked ? [step.booked] : []),
+  ...(step.piece ? [step.piece.line, step.piece.madeOn] : []),
+];
+
 /** The one of `sources` a field or link belongs to; the first when none. */
 export function ownerOf(
   revision: unknown,
@@ -216,16 +328,85 @@ function copiesProblem(
     : null;
 }
 
+/**
+ * MADE-UNIT-1: a record made of a finished piece carries that piece's number.
+ * Where a unit of its type moves stock when it is booked, it is the piece in
+ * stock: the same item, the place it was put and the same number.
+ */
+function pieceProblem(
+  revision: VersionedNormalizedApplicationPackage,
+  piece: FinishedPiece,
+  opens: OpenedRecordDefinition,
+): string | null {
+  const label = holder(revision, opens.entityId).label;
+  // Its own lines would keep it from being archived with the piece.
+  if (opens.lines)
+    return `A ${label} record made of a finished piece starts without lines.`;
+  if (piece.number === null)
+    return `These finished goods have no place for a serial number, so a piece cannot become a ${label} record of its own.`;
+  const filled = (to: string, from: string | null) =>
+    opens.header?.some((pair) => pair.to === to && pair.from === from) === true;
+  if (!opens.header?.some((pair) => pair.from === piece.number))
+    return `Say which field of ${label} the lot or serial number of the finished piece is copied into.`;
+  const named = (id: string) =>
+    String(
+      rows(revision, 'fields').find((f) => f.fieldId === id)?.label ??
+        `link to ${holder(revision, target(relationOf(revision, id)?.targetEntity)).label}`,
+    );
+  for (const operation of rows(revision, 'operations')) {
+    const block = operation.documentPosting as Json | undefined;
+    if (
+      !active(operation) ||
+      block?.custody === undefined ||
+      (block.header as Json).entity !== opens.entityId
+    )
+      continue;
+    const roles = block.roles as Record<string, string>;
+    const wrong = (
+      [
+        [roles.item, piece.item, 'the item'],
+        [roles.location, piece.place, 'the stock location'],
+        [roles.trackingNumber, piece.number, 'the lot or serial number'],
+      ] as const
+    ).find(([to, from]) => to !== undefined && !filled(to, from));
+    if (wrong)
+      return `Stock moves when a ${label} record is booked, so its ${named(wrong[0]!)} is ${wrong[2]} of the finished line. Copy that into it.`;
+  }
+  return null;
+}
+
+/** MADE-UNIT-1: the day of a date-time of the finish, on the company's own
+ * calendar, copied into a date of the new record. */
+export function copiesDay(
+  revision: unknown,
+  pair: { readonly to: string; readonly from: string },
+  sources: readonly string[],
+  to: string,
+): boolean {
+  const kind = (id: string, owners: readonly string[]) => {
+    const field = rows(revision, 'fields').find(
+      (f) => f.fieldId === id && active(f) && owners.includes(target(f.entity)),
+    );
+    return (field?.fieldType as Json | undefined)?.kind;
+  };
+  return (
+    kind(pair.from, sources) === 'dateTimeFieldType' &&
+    kind(pair.to, [to]) === 'dateFieldType'
+  );
+}
+
 /** Why one declaration cannot be run whole, in a sentence, or null. */
 export function openedRecordProblem(
   revision: VersionedNormalizedApplicationPackage,
   operation: Json,
+  /** What something else fills: it is neither copied nor missing. */
+  filled: ReadonlySet<string> = new Set(),
 ): string | null {
   const opens = opensOf(operation);
   if (!opens) return null;
   const step = openingStep(revision, operation);
   if (!step)
-    return 'Only a move a person confirms, without an approval or values of its own, or the Return or Exchange of a booked unit can open another record.';
+    return 'Only a move a person confirms, without an approval or values of its own, the Confirm, Return or Exchange of a booked unit, or finished goods that go into stock can open another record.';
   const created = rows(revision, 'entities').find(
     (e) => e.entityId === opens.entityId,
   );
@@ -249,6 +430,9 @@ export function openedRecordProblem(
     !/:entity\.custom_/u.test(opens.entityId) ||
     opens.entityId === step.record ||
     opens.entityId === step.booked ||
+    (step.piece &&
+      (opens.entityId === step.piece.madeOn ||
+        isPostedPaper(revision, opens.entityId))) ||
     isLine ||
     !create ||
     !owned(opens.entityId) ||
@@ -272,14 +456,23 @@ export function openedRecordProblem(
   }
   if (!opens.links.some((link) => link.to === 'record'))
     return `${String(created.label)} links to the record that opened it.`;
+  const sources = openingSources(step);
+  const days = (opens.header ?? []).filter(
+    (pair) => step.piece && copiesDay(revision, pair, sources, opens.entityId),
+  );
+  const dated = new Set(days.map((pair) => pair.to));
   const header = copiesProblem(
     revision,
-    opens.header ?? [],
-    step.booked ? [step.record, step.booked] : [step.record],
+    (opens.header ?? []).filter((pair) => !days.includes(pair)),
+    sources,
     opens.entityId,
-    links,
+    new Set([...links, ...dated, ...filled]),
   );
+  if (dated.size !== days.length)
+    return `${String(created.label)} has two values for one field.`;
   if (header) return header;
+  const piece = step.piece && pieceProblem(revision, step.piece, opens);
+  if (piece) return piece;
   if (opens.lines) {
     const { of, through, toRelationId, fromRelationId, map, where } =
       opens.lines;
@@ -372,6 +565,18 @@ export function openedRecordsProblem(
     if (problem) return { subject, rule: problem };
     if (hasEngineStep(revision, operation))
       return { subject, rule: LIST_AND_OPENED_RECORD };
+    // OPENED-FILLS-1: bookings confirmed as one set do not press each Confirm.
+    if (
+      rows(revision, 'operations').some(
+        (one) =>
+          active(one) &&
+          (
+            ((one.booking as Json | undefined)?.memberOperations ??
+              []) as readonly unknown[]
+          ).includes(subject),
+      )
+    )
+      return { subject, rule: SET_AND_OPENED_RECORD };
     opening.add(subject);
   }
   if (!opening.size) return null;

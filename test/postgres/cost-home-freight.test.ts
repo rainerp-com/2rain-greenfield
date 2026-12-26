@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 100 s)
+// postgres-suite: postgres-646 (estimate 100 s)
 /**
  * COST-HOME-1, slice 3: a company whose stock is in its books, without the
  * built-in purchase and sales orders. Arrivals at cost, a take, the supplier's

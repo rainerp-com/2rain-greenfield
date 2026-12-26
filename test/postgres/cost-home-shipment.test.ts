@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 90 s)
+// postgres-suite: postgres-648 (estimate 90 s)
 /**
  * COST-HOME-1, slice 2: purchasing is out and the built-in sales stay. Goods
  * came by an owner's own arrivals; what a built-in shipment, its order and its

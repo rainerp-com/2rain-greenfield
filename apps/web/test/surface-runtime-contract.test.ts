@@ -899,6 +899,17 @@ test('WRITE-FENCE-1: a write refused because the live release moved maps to the 
   assert.equal(new BusinessWriteFenceError().retryable, true);
 });
 
+test('LOST-UNIT-2: a record that moved on is said as such, never as a refusal without a reason', () => {
+  for (const code of [
+    'MODULE_REVISION_CONFLICT',
+    'MODULE_OPERATION_PRECONDITION_REFUSED',
+  ] as const)
+    assert.deepEqual(
+      operationMessageRef(new ModuleRuntimeInterpreterError(code, 'moved')),
+      { code: 'OPERATION_RECORD_CHANGED', subject: code },
+    );
+});
+
 test('HELD-SESSION-2: a wait PostgreSQL ended says other work was in the way', () => {
   const metadata = {
     columnName: null,
@@ -2998,7 +3009,7 @@ test('the message catalog honours the vocabulary it declares', () => {
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
   // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
   // HELD-SESSION-2 adds the wait for another change that was ended.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 72);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 73);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

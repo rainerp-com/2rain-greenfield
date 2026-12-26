@@ -170,8 +170,10 @@ export function startingValueOf(
   if (!source) return atLeast ? least() : otherwise();
   let value = source;
   let basis = names.source;
-  if (rule.bands) {
-    const row = markUpRowFor(read.bands ?? [], String(read.source), names);
+  if (rule.bands || rule.percent !== undefined) {
+    const row = rule.bands
+      ? markUpRowFor(read.bands ?? [], String(read.source), names)
+      : { upTo: null, percent: rule.percent! };
     // A gap in the owner's table is never bridged with another amount.
     if (!row)
       return {
@@ -194,14 +196,116 @@ export function startingValueOf(
     : { value: fitted(rule, value), basis };
 }
 
+/** The most a field of one line of text holds (`record-field.ts`). */
+const NOTE_LENGTH = 240;
+/** `text` with these names no longer than `most`, also one cut before. */
+function withShortNames(
+  text: string,
+  names: readonly string[],
+  most: number,
+): string {
+  for (const name of names) {
+    if (name.length <= most) continue;
+    const short = `${name.slice(0, most - 1).trimEnd()}…`;
+    text = text.replaceAll(name, short);
+    for (let at = name.length - 1; at >= most; at -= 1)
+      text = text.replaceAll(`${name.slice(0, at).trimEnd()}…`, short);
+  }
+  return text;
+}
+/**
+ * The first of these that fits the field, each with shorter names before the
+ * next is tried. An amount is never cut: the last one names none.
+ */
+function fitting(texts: readonly string[], names: readonly string[]): string {
+  for (const text of texts)
+    for (const most of [NOTE_LENGTH, 60, 40, 28, 20, 14]) {
+      const short = withShortNames(text, names, most);
+      if (short.length <= NOTE_LENGTH) return short;
+    }
+  return texts.at(-1)!;
+}
+
+/** What a rule calls its fields, for a note that is too long. */
+export const namesOf = (
+  rule: Pick<CompiledStartingValue, 'names'>,
+): readonly string[] =>
+  Object.values(rule.names).filter((name) => name !== undefined);
+
 /** The evidence of a value somebody typed, beside what would have been. */
-export const typedOver = (found: StartingValue): string =>
-  found.basis === null ? TYPED_ONLY : `${TYPED_OVER}: ${found.basis}`;
+export const typedOver = (
+  found: StartingValue,
+  names: readonly string[] = [],
+): string =>
+  found.basis === null
+    ? TYPED_ONLY
+    : fitting([`${TYPED_OVER}: ${found.basis}`, TYPED_ONLY], names);
 
 /** The words again once the looked-up value is typed back in. */
-export const notTypedOver = (basis: unknown): string | null =>
-  typeof basis !== 'string'
-    ? null
-    : basis.startsWith(`${TYPED_OVER}: `)
-      ? basis.slice(TYPED_OVER.length + 2)
-      : basis;
+export const notTypedOver = (basis: unknown): string | null => {
+  if (typeof basis !== 'string') return null;
+  const [first] = basis.split(SINCE) as [string];
+  return first.startsWith(`${TYPED_OVER}: `)
+    ? first.slice(TYPED_OVER.length + 2)
+    : first;
+};
+
+/**
+ * MARKUP-1: the cost on the record changed after its price was looked up. The
+ * price stays as it was told; what it would be now is said beside it.
+ */
+const SINCE = '. Since then: ';
+export type StartingValueHeld = 'issued' | 'agreed' | null;
+export const sinceThen = (
+  basis: string | null,
+  now: StartingValue,
+  /** What the field holds, which stays. */
+  current: Value,
+  /** Why nobody can empty it to take the new one; null: a person can. */
+  held: StartingValueHeld = null,
+  /** What the rule calls its fields: shortened first where it is too long. */
+  names: readonly string[] = [],
+): string | null => {
+  if (now.basis === null) return basis;
+  const first = basis ?? TYPED_ONLY;
+  const said = `${first}${SINCE}${now.basis}`;
+  const bare = `${TYPED_ONLY}${SINCE}what it is made of changed`;
+  const fit = (...texts: readonly string[]) =>
+    fitting(
+      [...texts, `${first}${SINCE}what it is made of changed`, bare],
+      names,
+    );
+  const [was, is] = [exact(current), exact(now.value)];
+  if (!is) return fit(said);
+  const makes = `${said}, which makes ${money(now.value)}`;
+  if (!was) return fit(`${makes}. Save this record to take that`, makes);
+  const scale = Math.max(was.scale, is.scale);
+  const at = (value: Exact) =>
+    value.coefficient * 10n ** BigInt(scale - value.scale);
+  const more = at(is) - at(was);
+  const by = `${money(canonicalDecimalText(more < 0n ? -more : more, scale))} ${more < 0n ? 'less' : 'more'}`;
+  if (!held)
+    return fit(
+      `${makes}, ${by} than here. Empty this field and save to take that, as long as it is on no issued bill and not agreed`,
+      `${makes}, ${by} than here`,
+    );
+  const stays = `${said}. It is ${held === 'issued' ? 'on an issued bill' : 'agreed'}, so it stays at ${money(current)}. Now it would be ${money(now.value)}, ${by}`;
+  return fit(
+    `${stays}: ${
+      more < 0n
+        ? 'give the difference back with a credit if you want to'
+        : 'put the difference on a line of its own if you want to charge it'
+    }`,
+    stays,
+    `${makes}, ${by} than here`,
+  );
+};
+/** Whether something was said since, over these words. */
+export const saysSince = (before: unknown): before is string =>
+  typeof before === 'string' && before.includes(SINCE);
+
+/** Two currencies that are not known to be one: nothing is converted. */
+export const inAnotherCurrency = (name: string): StartingValue => ({
+  value: null,
+  basis: `“${name}” is not in the currency of this record`,
+});

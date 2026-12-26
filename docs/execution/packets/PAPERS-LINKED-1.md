@@ -1,7 +1,7 @@
 # PAPERS-LINKED-1 — a paper shows what stands on linked records
 
 Status: BUILT (finished by the joining lane of BATCH-273; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51888075373
 Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0324_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 235. Review: ACCEPT, round 3, at `4b9bcf4d1`. PROOF-2 list, MAKE 10 and 17.
 
 ## Start

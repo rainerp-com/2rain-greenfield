@@ -1,5 +1,6 @@
 import {
   hasBillingPriceReached,
+  hasBillingStartedDays,
   reachedPercentages,
   type BillingPlan,
 } from './billing.js';
@@ -83,6 +84,11 @@ export interface BillingSourceFence {
    * price is reached. Its periods are shorter than those of the same rule
    * without that. Kept with the line, never compared. */
   readonly reached?: true | undefined;
+  /** PRICE-DAYS-1: on a drafted time line of a rule that counts a share of a
+   * price in started days, or a month by the calendar. The same time costs
+   * another amount under a rule that does not. Kept with the line, never
+   * compared. */
+  readonly startedDays?: true | undefined;
   /** PRICE-KIND-1: the price last agreed on the record, or taken back, when it
    * was worked out (`newestOnRecord`). A draft from before a later one is
    * stale: it was made at another price. Absent without any. */
@@ -1038,7 +1044,8 @@ export function chargedBefore<Charge extends RecordCharge>(
  * price is reached is another form too. It has price lists of its own, and
  * the periods it billed can be shorter than those of the rule without it.
  * FEE-28-1: so is one that charged other percentages on that time: a fee would
- * be worked out on time that was invoiced without it.
+ * be worked out on time that was invoiced without it. PRICE-DAYS-1: and one
+ * that counts days another way: what is billed never gets a difference by it.
  */
 export function otherFormLines<
   L extends Pick<BillingCoverageLine, 'componentId' | 'released' | 'fence'>,
@@ -1058,15 +1065,18 @@ export function otherFormLines<
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
   const reached = hasBillingPriceReached(plan);
+  const startedDays = hasBillingStartedDays(plan);
   return lines.filter(
     (line) =>
       !line.released &&
-      (plan.pricingWindow === 'serviceTerm'
-        ? time.has(line.componentId) &&
-          (!line.fence.pricedAt ||
-            !!line.fence.reached !== reached ||
-            (line.fence.percentages ?? []).join() !== percentages)
-        : !!line.fence.pricedAt),
+      ((time.has(line.componentId) &&
+        !!line.fence.startedDays !== startedDays) ||
+        (plan.pricingWindow === 'serviceTerm'
+          ? time.has(line.componentId) &&
+            (!line.fence.pricedAt ||
+              !!line.fence.reached !== reached ||
+              (line.fence.percentages ?? []).join() !== percentages)
+          : !!line.fence.pricedAt)),
   );
 }
 

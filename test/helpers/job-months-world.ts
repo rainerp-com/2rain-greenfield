@@ -107,15 +107,20 @@ export async function withJobMonths(
   printedTax?: number,
   /** SHOP-RESULT-1A: another design with the same papers. */
   compiled = application(side, printedTax),
+  options?: Parameters<typeof withEphemeralPostgres>[2],
 ) {
-  await withEphemeralPostgres(tenantSlug, async ({ connection: c, pool }) => {
-    const { app, steps } = await build(tenantSlug, side, c, pool, compiled);
-    try {
-      await body(steps);
-    } finally {
-      await app.close();
-    }
-  });
+  await withEphemeralPostgres(
+    tenantSlug,
+    async ({ connection: c, pool }) => {
+      const { app, steps } = await build(tenantSlug, side, c, pool, compiled);
+      try {
+        await body(steps);
+      } finally {
+        await app.close();
+      }
+    },
+    options,
+  );
 }
 
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
@@ -443,6 +448,7 @@ async function build(
     app,
     steps: {
       app,
+      databaseUrl,
       world,
       pool,
       scope,

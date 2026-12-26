@@ -1,7 +1,7 @@
 # LOOSE-ENDS-271 — four loose ends: time corrected on a closed job, an unseen mark-up, a clock on a finished job, shorter controls
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/LOOSE-ENDS-271` from `packet/BATCH-270` `50bda0f31`. Critical: migration 0307 (0304 on its branch; the merge guard, the clock's stage check). No new permission, role, ledger role, account, tax rule, setting or reader. Nothing posts or sends by itself.
 
 ## What it does

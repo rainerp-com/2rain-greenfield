@@ -4,7 +4,7 @@
  * application; the holds stay. Then the steps of the three-in-one company are
  * tried on what is left. EVERY list below MAY ONLY BECOME SHORTER: a packet
  * that cuts a wire takes its line off, and nothing may be added. The modules
- * can be removed when all three are empty.
+ * can be removed when all are empty.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,10 +22,7 @@ import { withoutBuiltInOrders } from '../helpers/without-built-in-orders.js';
 const NS = 'northstar.app:';
 
 /** Pages and reads of other modules that go with the orders. */
-const GOES_WITH_THEM = [
-  // The customer's page reads what the customer owes (CREDIT-LIMIT-1).
-  'query.party_credit_get',
-];
+const GOES_WITH_THEM: readonly string[] = [];
 
 /** Parts of the holds themselves that name orders, mended by the experiment. */
 const HOLDS_NAME_ORDERS = [
@@ -39,21 +36,16 @@ const HOLDS_NAME_ORDERS = [
   'surface.reservation_list',
 ];
 
-/** What an owner asks for that no step above uses, with the platform's words. */
-const CHANGES_THAT_FAIL: Readonly<
-  Record<string, { readonly change: unknown; readonly says: RegExp }>
-> = {
-  // The only price finder and its pickers are the sales order's
-  // (PRICES-HOME-1).
+/** What an owner asks for that no step above uses. Each of them once failed
+ * without the orders and works now, so none may come to lean on them again. */
+const CHANGES_THAT_WORK: Readonly<Record<string, unknown>> = {
+  // PRICES-HOME-1: the finder and its pickers are the catalog's.
   'Lines priced from the price lists': {
-    change: {
-      kind: 'addRecordType',
-      label: 'Priced sheets',
-      companyOwnership: 'entityOwned',
-      fields: [{ label: 'Name', type: 'text', required: true }],
-      pricedLines: { label: 'Entries', quantityLabel: 'Count' },
-    },
-    says: /one supplied catalog with dated prices/u,
+    kind: 'addRecordType',
+    label: 'Priced sheets',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+    pricedLines: { label: 'Entries', quantityLabel: 'Count' },
   },
 };
 
@@ -104,24 +96,19 @@ test('HOLDS-HOME-1: every step of a company works without the built-in orders, a
   );
 });
 
-test('HOLDS-HOME-1: a change on the list works on the shipped application and fails without the orders', () => {
-  const tried = (app: Record<string, unknown>, change: unknown) =>
-    applyCustomizationPatches(
-      app,
-      [CustomizationPatchSchema.parse(change)],
-      undefined,
-      true,
+test('HOLDS-HOME-1: a change that no longer needs the orders works with and without them', () => {
+  const change = Object.values(CHANGES_THAT_WORK).map((one) =>
+    CustomizationPatchSchema.parse(one),
+  );
+  for (const app of [shipped, without.authored]) {
+    const tried = applyCustomizationPatches(app, change, undefined, true);
+    assert.equal(tried.status, 'applied', JSON.stringify(tried));
+    const { authored } = tried as unknown as { authored: typeof shipped };
+    assert.equal(
+      compileRental(authored as never, customPermissionBindings(authored))
+        .status,
+      'compiled',
     );
-  for (const [name, { change, says }] of Object.entries(CHANGES_THAT_FAIL)) {
-    const whole = tried(shipped, change);
-    assert.equal(whole.status, 'applied', JSON.stringify(whole));
-    const left = tried(without.authored, change);
-    assert.notEqual(
-      left.status,
-      'applied',
-      `"${name}" no longer leans on the built-in orders: take it off the list`,
-    );
-    assert.match(JSON.stringify(left), says, name);
   }
 });
 

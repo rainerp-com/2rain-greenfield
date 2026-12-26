@@ -40,6 +40,11 @@ export function unavailable(): never {
     'Unavailable',
   );
 }
+/** LOST-UNIT-2: a person who may take goods and may not see what they cost. */
+export const costsNotSeen = () =>
+  new InventoryPostingError('INVENTORY_DOCUMENT_UNAVAILABLE', 'Unavailable', {
+    missing: 'stockCost',
+  });
 /** A target changed between the authorized get and the locked read. The
  * executor can repeat discovery once under current policy after rollback. */
 export class DocumentReferenceChanged extends InventoryPostingError {

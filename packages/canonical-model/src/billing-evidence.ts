@@ -29,7 +29,8 @@ export class BillingReviewRefusal extends Error {
       | 'billing.pauseNeedsReadings'
       | 'billing.periodTooLong'
       | 'billing.pricesReplaced'
-      | 'billing.pricedItemMissing',
+      | 'billing.pricedItemMissing'
+      | 'billing.rhythmUnclear',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more
@@ -82,6 +83,9 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // whole period costs, which the calculation proves again on every replay.
   owed: z.literal('priceReached').optional(),
   serviceEnd: time.nullable(),
+  // LOST-UNIT-1B: the service ended because what was out is lost. What it cost
+  // until then is charged: no minimum term, time or amount of the rule binds.
+  noMinimum: z.literal(true).optional(),
   // The agreed end before actual use moves the service end (calculation v5).
   // Advance fees are rated on agreed coverage; absent on earlier plans.
   agreedEnd: time.nullable().optional(),

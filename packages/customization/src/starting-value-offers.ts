@@ -14,6 +14,7 @@ import {
   startingValues,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { roleSees } from '../../canonical-model/src/role-reads.js';
 import { relationLabels } from './relation-labels.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -26,12 +27,15 @@ export interface StartingValueOffer {
   readonly entityId: string;
   readonly fieldId: string;
   readonly label: string;
-  /** "link field": a field of the record that link points to. */
+  /** "link field": a field of the record that link points to; `this` in place
+   * of a link: an amount on the record itself, which owes a mark-up. */
   readonly sources: readonly StartingValueChoice[];
   /** "record type, its up to, its percentage", separated by spaces. */
   readonly markUps: readonly StartingValueChoice[];
   /** Whether it holds an amount, so a set amount or a lowest value fits. */
   readonly amount: boolean;
+  /** Its record names the currency, so no set amount fits. */
+  readonly currencyNamed?: true;
   /** What it starts as now. */
   readonly now?: string;
 }
@@ -41,6 +45,9 @@ const rows = (def: Row, key: string) =>
 const ref = (value: unknown) => String((value as Row | undefined)?.targetId);
 const active = (row: Row) => row.lifecycle !== 'retired';
 const own = (id: string) => /:(?:entity|field)\.custom_/u.test(id);
+
+/** In place of a link: the record itself. */
+export const THIS_RECORD = 'this';
 
 export interface StartingKind {
   /** Two fields with one of these texts hold the same kind of value. */
@@ -68,7 +75,16 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
     const amount = rows(source ?? {}, 'amounts').find(
       (one) => one.fieldId === fieldId,
     )?.currency as Row | undefined;
-    return amount?.kind === 'fixed' ? money(amount.currencyCode) : null;
+    if (amount?.kind !== 'stored')
+      return amount?.kind === 'fixed' ? money(amount.currencyCode) : null;
+    // MARKUP-1: the currency is the one its record names.
+    return {
+      text: `money of ${String(amount.fieldId)}`,
+      added: {
+        type: 'money',
+        currency: { kind: 'stored', fieldId: amount.fieldId },
+      },
+    };
   }
   if (logical?.logicalType === 'quantity')
     return {
@@ -88,10 +104,38 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
     case 'dateFieldType':
       return { text: 'date', added: { type: 'date' } };
     case 'booleanFieldType':
-      return { text: 'yes/no', added: { type: 'boolean' } };
+      return { text: 'yes/no', added: { type: 'yesNo' } };
     default:
       return null;
   }
+}
+
+const isMoney = (text: string) => text.startsWith('money ');
+const named = (text: string) => text.startsWith('money of ');
+/** One kind of value, or money whose currencies are compared at each save. */
+const fits = (target: string, source: string | undefined): boolean =>
+  source === target ||
+  (source !== undefined &&
+    isMoney(target) &&
+    isMoney(source) &&
+    (named(target) || named(source)));
+
+/** Invoices and their lines are written from what is billed. */
+function invoicedTypes(def: Row): ReadonlySet<string> {
+  const lines = new Map(
+    rows(def, 'relations').map((r) => [
+      String(r.relationId),
+      ref(r.sourceEntity),
+    ]),
+  );
+  return new Set(
+    ['openItems', 'openItemApplications']
+      .flatMap((key) => rows(def, key))
+      .flatMap((item) => [
+        String(item.entityId),
+        lines.get(String((item.lines as Row | undefined)?.relationId)) ?? '',
+      ]),
+  );
 }
 
 /** Every field something other than a person writes. */
@@ -138,9 +182,10 @@ function markUpTables(def: Row, amount: string): StartingValueChoice[] {
           own(String(f.fieldId)) &&
           f.presence !== 'required',
       );
-      const upTo = fields.filter(
-        (f) => startingKindOf(def, f)?.text === amount,
-      );
+      const upTo = fields.filter((f) => {
+        const text = startingKindOf(def, f)?.text;
+        return !!text && !named(text) && fits(amount, text);
+      });
       const rate = rows(def, 'fields').filter(
         (f) =>
           active(f) &&
@@ -173,9 +218,9 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       entities.has(ref(r.sourceEntity)) &&
       entities.has(ref(r.targetEntity)),
   );
-  if (!links.length) return [];
   const written = writtenFields(def);
-  const named = relationLabels(def);
+  const nameOfLink = relationLabels(def);
+  const invoiced = invoicedTypes(def);
   const byType = Map.groupBy(rows(def, 'fields').filter(active), (f) =>
     ref(f.entity),
   );
@@ -189,7 +234,17 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       startingValueFields(rule).filter((id) => id !== rule.fieldId),
     ),
   );
-  return [...new Set(links.map((r) => ref(r.sourceEntity)))]
+  /** Added up by the system or looked up in a price list: no start. */
+  const noStart = new Set([
+    ...['derivedTotals', 'rollups', 'calculatedDisplayFields'].flatMap((key) =>
+      rows(def, key).map((d) => String(d.fieldId)),
+    ),
+    ...rows(def, 'resolvedValues')
+      .filter((rule) => rule.relationId === undefined)
+      .map((rule) => String(rule.fieldId)),
+  ]);
+  return [...entities.keys()]
+    .filter((id) => own(id) && !invoiced.has(id))
     .flatMap((entityId) =>
       (byType.get(entityId) ?? []).flatMap((field) => {
         const fieldId = String(field.fieldId);
@@ -203,7 +258,8 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
         // One line of text is mostly a name; copying a name is what the link
         // itself is for.
         if (!kind || kind.text === 'text') return [];
-        const sources = links
+        const amount = isMoney(kind.text);
+        const linked = links
           .filter((r) => ref(r.sourceEntity) === entityId)
           .flatMap((r) =>
             (byType.get(ref(r.targetEntity)) ?? [])
@@ -211,15 +267,31 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
                 (f) =>
                   !evidence.has(String(f.fieldId)) &&
                   f.classification !== 'restricted' &&
-                  startingKindOf(def, f)?.text === kind.text,
+                  fits(kind.text, startingKindOf(def, f)?.text),
               )
               .map((f) => ({
                 value: `${String(r.relationId)} ${String(f.fieldId)}`,
-                label: `${String(f.label)} of the ${named(String(r.relationId))}`,
+                label: `${String(f.label)} of the ${nameOfLink(String(r.relationId))}`,
               })),
           );
+        // MARKUP-1: an amount beside it, for a price made of a cost.
+        const beside = !amount
+          ? []
+          : (byType.get(entityId) ?? [])
+              .filter(
+                (f) =>
+                  f.fieldId !== fieldId &&
+                  !evidence.has(String(f.fieldId)) &&
+                  !noStart.has(String(f.fieldId)) &&
+                  f.classification !== 'restricted' &&
+                  fits(kind.text, startingKindOf(def, f)?.text),
+              )
+              .map((f) => ({
+                value: `${THIS_RECORD} ${String(f.fieldId)}`,
+                label: `${String(f.label)} of the same record, with a mark-up`,
+              }));
+        const sources = [...linked, ...beside];
         if (!sources.length) return [];
-        const amount = kind.text.startsWith('money ');
         const rule = now.get(fieldId);
         return [
           {
@@ -229,6 +301,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
             sources,
             markUps: amount ? markUpTables(def, kind.text) : [],
             amount: /^(?:money|quantity|decimal)/u.test(kind.text),
+            ...(named(kind.text) ? { currencyNamed: true as const } : {}),
             ...(rule ? { now: startsAs(rule) } : {}),
           },
         ];
@@ -236,6 +309,10 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
     )
     .sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** "plus 25 %", "less 10 %". */
+const percentWords = (percent: string) =>
+  `${percent.startsWith('-') ? 'less' : 'plus'} ${percent.replace('-', '')} %`;
 
 /** "“Hourly price of Customer”, otherwise 95". */
 export function startsAs(rule: StartingValueDeclaration): string {
@@ -247,6 +324,7 @@ export function startsAs(rule: StartingValueDeclaration): string {
           ` with the mark-up of “${names.bands ?? ''}” (the record with the lowest “${names.upTo ?? ''}” that covers it; one without an “${names.upTo ?? ''}” covers everything above)`,
         ]
       : []),
+    ...(rule.percent === undefined ? [] : [` ${percentWords(rule.percent)}`]),
     ...(rule.atLeastFieldId ? [`, or “${names.atLeast ?? ''}” if higher`] : []),
     ...(rule.otherwise
       ? [
@@ -282,6 +360,33 @@ function staysHidden(def: Row, rule: StartingValueDeclaration): string {
     : 'What shows where a saved value came from stays hidden from a person who may not read the records it was looked up in. The value itself is shown to whoever reads this field.';
 }
 
+/** The roles that read a field of its own record type, by name. */
+function seenBy(def: Row, fieldId: string): readonly string[] {
+  const reads = rows(def, 'queries')
+    .filter(
+      (query) =>
+        active(query) &&
+        rows(query, 'selections').some((one) => ref(one.field) === fieldId),
+    )
+    .map((query) => ref(query.permission));
+  return rows(def, 'staffRoles')
+    .filter(({ applicationPermissions: granted, roleKey }) =>
+      granted === 'all'
+        ? true
+        : Array.isArray(granted) &&
+          reads.some((id) => granted.includes(id)) &&
+          !roleSees(def, String(roleKey)).hidden.has(fieldId),
+    )
+    .map(({ label, roleKey }) => `“${String(label ?? roleKey)}”`);
+}
+
+/** Whether a currency is compared at each save. */
+const currencyNamed = (def: Row, rule: StartingValueDeclaration): boolean =>
+  [rule.fieldId, rule.sourceFieldId].some((id) => {
+    const field = rows(def, 'fields').find((row) => row.fieldId === id);
+    return !!field && named(startingKindOf(def, field)?.text ?? '');
+  });
+
 /** Every starting value added, changed or taken off, in plain words. */
 export function startingValueChangeSentences(from: Row, to: Row): string[] {
   const rulesOf = (def: Row) =>
@@ -303,9 +408,24 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     if (old && JSON.stringify(old) === JSON.stringify(rule)) continue;
     const field = label(to, 'fields', fieldId);
     const type = label(to, 'entities', rule.entityId);
+    const readers = seenBy(to, rule.sourceFieldId);
     lines.push(
       `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is filled in when a record is saved with the field empty, also a record saved before this change. A person may type over it, and what they typed stays.`,
-      `  A later change of the linked record${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} changes no saved record. When a record gets another link, a value nobody typed over follows it.`,
+      rule.relationId === undefined
+        ? [
+            `  ${rule.percent === undefined ? '' : `The ${rule.percent} % counts for every record of ${type}. `}A later change of “${rule.names.source}”${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} does not change it on a saved record. When “${rule.names.source}” is changed there, the page says beside “${field}” what it would be now, and a person who empties “${field}” and saves takes that, as long as it is on no issued bill and not agreed.`,
+            ...(readers.length
+              ? [
+                  `“${rule.names.source}” is read by ${readers.join(', ')}. Hidden from a role (“What a role does not see”), it takes “${field}”, the note and every total made of them with it.`,
+                ]
+              : []),
+          ].join(' ')
+        : `  A later change of the linked record${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} changes no saved record. When a record gets another link, a value nobody typed over follows it.`,
+      ...(currencyNamed(to, rule)
+        ? [
+            `  Nothing is converted: where the two amounts${rule.bands ? ` or “${rule.names.bands ?? ''}”` : ''} are not in one currency it stays empty and says so.`,
+          ]
+        : []),
       `  “${label(to, 'fields', rule.referenceValueFieldId)}” and “${label(to, 'fields', rule.basisFieldId)}” show what was looked up and where; only the system writes them. A person who may not see ${rule.bands || rule.atLeastFieldId || rule.otherwise?.kind === 'linked' ? 'one of the values it is made from' : `“${rule.names.source}”`} sees none of the three, nor a total or a calculation made of them.${old ? ` ${staysHidden(from, old)}` : ''}`,
     );
   }

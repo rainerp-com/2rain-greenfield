@@ -830,6 +830,20 @@ export const countsAsCredit = (source: OpenItemTypeBinding) =>
     (role) => !RECEIVED_MONEY_ROLES.has(role),
   );
 
+/** CREDIT-LINE-ACCOUNT-1: words about a credit of invoice lines, said of a
+ * supplier's bill. Only for fixed words, never for a name somebody typed. */
+export const ofDirection = (
+  direction: OpenItemTypeBinding['direction'],
+  words: string,
+): string =>
+  direction === 'receivable'
+    ? words
+    : words
+        .replaceAll('the customer who was billed', 'the supplier who billed')
+        .replace(/\b([Aa])n invoice/gu, '$1 bill')
+        .replaceAll('invoice', 'bill')
+        .replaceAll('customer', 'supplier');
+
 /** EVERY-LINKED-1: a document that says money came in: posted to money alone or,
  * in an application without books, one that carries an amount and no lines. */
 export const isMoneyReceived = (source: OpenItemTypeBinding) =>
@@ -1802,11 +1816,10 @@ export function bindOpenItems(
       requiredLink(invoiceRelationId, item.entityId) ?? '',
     );
     if (
-      own.direction !== 'receivable' ||
       own.side !== 'credit' ||
       !own.lines ||
       !invoice?.lines ||
-      invoice.direction !== 'receivable' ||
+      invoice.direction !== own.direction ||
       invoice.side !== 'debit' ||
       invoice.scale !== own.scale ||
       requiredLink(lineRelationId, own.lines.entityId) !==
@@ -1815,7 +1828,7 @@ export function bindOpenItems(
         relations.get(own.counterpartyRelationId)?.targetEntity.targetId
     )
       return reject(
-        'A credit that takes back invoice lines is a customer credit with lines, a required link to one invoice type of the same customers, and a required link from its lines to that invoice’s lines.',
+        'A credit that takes back invoice lines is a credit with lines, a required link to one invoice or bill type of the same customers or suppliers, and a required link from its lines to that document’s lines.',
       );
     if (quantityFieldId !== undefined) {
       const quantity = fieldOf(own.lines.entityId, quantityFieldId);
@@ -1829,11 +1842,14 @@ export function bindOpenItems(
           'The quantity a credit line takes back is an optional stored number of the credit’s own lines, beside its amount.',
         );
     }
-    const plainRole = (binding: OpenItemTypeBinding) => {
+    // CREDIT-LINE-ACCOUNT-1: the lines of the invoice may choose their account;
+    // the credit declares one, and each of its lines posts where the invoice
+    // line it names was booked.
+    const plainRole = (binding: OpenItemTypeBinding, choosing = false) => {
       const role = binding.posting?.counterRole;
       return role &&
-        role.allowedRoleIds.length === 1 &&
-        !role.lineRoleFieldId &&
+        (choosing ||
+          (role.allowedRoleIds.length === 1 && !role.lineRoleFieldId)) &&
         !role.stockLineFieldId &&
         !role.stockLines &&
         !role.costObjectLink &&
@@ -1841,7 +1857,7 @@ export function bindOpenItems(
         ? role.defaultRoleId
         : undefined;
     };
-    const role = plainRole(invoice);
+    const role = plainRole(invoice, true);
     if (
       !role ||
       plainRole(own) !== role ||
@@ -1849,7 +1865,7 @@ export function bindOpenItems(
       postingFloor < MAPPED_POSTING_OPERATION_READER
     )
       return reject(
-        'A credit takes back invoice lines on the one account the invoice’s lines go to. Lines that choose their account, name a job, or are recognized over time cannot be credited this way.',
+        'A credit takes back invoice lines on the accounts the invoice’s lines went to. Lines that take from stock, name a job, or are recognized over time cannot be credited this way.',
       );
     if (
       [invoice, own].filter((type) =>

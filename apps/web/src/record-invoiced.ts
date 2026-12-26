@@ -129,7 +129,12 @@ export interface MarginParts {
   readonly posted: Posted;
   readonly labour: SemanticRecordDto['labourCost'];
   readonly invoiced: RecordInvoiced | undefined;
+  /** PARTS-BY-SECTION-1: only on a record that lines name. */
+  readonly partsFor?: SemanticRecordDto['partsFor'];
 }
+/** The parts that count for this record though they are posted elsewhere. */
+const ownParts = (partsFor: MarginParts['partsFor']) =>
+  partsFor?.status === 'available' && partsFor.own ? partsFor : undefined;
 /**
  * SECTIONS-ONE-BILL-1: a record that is billed, or whose time has pay rates,
  * has one margin (`marginWords`) and its posted figures stand without one of
@@ -138,8 +143,11 @@ export interface MarginParts {
 export const hasOneMargin = ({
   labour,
   invoiced,
-}: Pick<MarginParts, 'labour' | 'invoiced'>): boolean =>
-  labour !== undefined || invoiced !== undefined;
+  partsFor,
+}: Pick<MarginParts, 'labour' | 'invoiced' | 'partsFor'>): boolean =>
+  labour !== undefined ||
+  invoiced !== undefined ||
+  ownParts(partsFor) !== undefined;
 
 /**
  * What was billed: the invoices of the record less what credit notes took back
@@ -189,7 +197,12 @@ function billedIn(
  * A part the person may not see, or an hour without a rate, leaves no margin
  * at all: a figure without it would be wrong, and would tell the part.
  */
-export function marginWords({ posted, labour, invoiced }: MarginParts): {
+export function marginWords({
+  posted,
+  labour,
+  invoiced,
+  partsFor,
+}: MarginParts): {
   readonly rows: readonly (readonly string[])[];
   readonly notes: readonly string[];
 } {
@@ -205,6 +218,13 @@ export function marginWords({ posted, labour, invoiced }: MarginParts): {
     return none('what was invoiced is not shown to you');
   if (invoiced?.totals.some(({ credited }) => credited === null))
     return none('what was credited is not shown to you');
+  if (partsFor?.status === 'withheld')
+    return none('the cost of the parts is not shown to you');
+  const parts = ownParts(partsFor);
+  if (parts?.waiting)
+    return none(
+      `the cost of ${parts.waiting === 1 ? '1 part' : `${String(parts.waiting)} parts`} for this record waits to be posted`,
+    );
   if (posted.partsNotIncluded)
     return none(
       `${posted.partsNotIncluded === 1 ? '1 part line' : `${String(posted.partsNotIncluded)} part lines`} taken from stock for this record ${posted.partsNotIncluded === 1 ? 'has' : 'have'} no cost here`,
@@ -216,25 +236,34 @@ export function marginWords({ posted, labour, invoiced }: MarginParts): {
   const { totals } = posted;
   const currencies = [
     ...new Set(
-      [totals, labour?.totals ?? [], invoiced?.totals ?? []].flatMap((part) =>
-        part.map(({ currency }) => currency),
-      ),
+      [
+        totals,
+        labour?.totals ?? [],
+        invoiced?.totals ?? [],
+        parts?.totals ?? [],
+      ].flatMap((part) => part.map(({ currency }) => currency)),
     ),
   ].sort();
   const rows = currencies.map((currency) => {
     const spent = totals.find((one) => one.currency === currency)?.cost ?? '0';
     const time =
       labour?.totals.find((one) => one.currency === currency)?.amount ?? '0';
+    const taken =
+      parts?.totals.find((one) => one.currency === currency)?.amount ?? '0';
     const billed = billedIn(currency, posted, invoiced);
     // Every cell at the decimals of the currency, as its known figures have.
-    const zero = combined([billed, spent, time], [billed, spent, time]);
+    const zero = combined(
+      [billed, spent, time, taken],
+      [billed, spent, time, taken],
+    );
     return [
       currency,
       combined([billed, zero]),
       combined([spent, zero]),
+      ...(parts ? [combined([taken, zero])] : []),
       ...(labour ? [combined([time, zero])] : []),
-      combined([spent, time, zero]),
-      combined([billed, zero], [spent, time]),
+      combined([spent, taken, time, zero]),
+      combined([billed, zero], [spent, taken, time]),
     ];
   });
   return {
@@ -256,10 +285,14 @@ export function marginWords({ posted, labour, invoiced }: MarginParts): {
       : [],
   };
 }
-export const marginColumns = ({ labour }: Pick<MarginParts, 'labour'>) => [
+export const marginColumns = ({
+  labour,
+  partsFor,
+}: Pick<MarginParts, 'labour' | 'partsFor'>) => [
   'Currency',
   'Billed',
   'Posted cost',
+  ...(ownParts(partsFor) ? ['Parts of its lines'] : []),
   ...(labour ? ['Labour (not posted)'] : []),
   'All cost',
   'Margin',
@@ -471,5 +504,102 @@ export function linkedFiguresWords(
           ]
         : []),
     ],
+  };
+}
+
+export interface PartsForWords {
+  readonly heads: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly notes: readonly string[];
+}
+/**
+ * PARTS-BY-SECTION-1: what parts cost by what their lines name. On the record
+ * they were taken on the rows add up to its cost in the books; on a record that
+ * lines name, its own parts by month, and when a line came or went.
+ */
+export function partsForWords(
+  partsFor: SemanticRecordDto['partsFor'],
+): PartsForWords | null {
+  if (!partsFor) return null;
+  if (partsFor.status === 'withheld')
+    return {
+      heads: [],
+      rows: [],
+      notes: ['The cost of the parts is not shown to you.'],
+    };
+  if (partsFor.own)
+    return {
+      heads: ['Month', 'Currency', 'Parts'],
+      rows: partsFor.months.length
+        ? [
+            ...partsFor.months.map((one) => [
+              one.month,
+              one.currency,
+              one.amount,
+            ]),
+            ...partsFor.totals.map((one) => [
+              TOGETHER,
+              one.currency,
+              one.amount,
+            ]),
+          ]
+        : [],
+      notes: [
+        partsFor.months.length
+          ? 'Parts whose lines name this record. Their cost is posted where they were taken, so it is not posted here a second time.'
+          : 'No parts were taken for this record yet.',
+        ...partsFor.moves.map(({ day, currency, amount }) =>
+          amount.startsWith('-')
+            ? `On ${day} a line went to another record and took ${currency} ${amount.slice(1)} along. What was billed before does not change.`
+            : `On ${day} a line came from another record with ${currency} ${amount}. What was billed before does not change.`,
+        ),
+        'Time clocked on lines that name this record has no cost here, so it is not in it.',
+        ...waitsWords(partsFor.waiting),
+      ],
+    };
+  return takenForWords(partsFor);
+}
+const waitsWords = (waiting: number) =>
+  waiting
+    ? [
+        `${waiting === 1 ? '1 movement is' : `${String(waiting)} movements are`} not posted yet and not in it.`,
+      ]
+    : [];
+
+/** What lines took on a record or below it, by what they name; beside its own
+ * parts where the record is named by lines too. */
+export function takenForWords(
+  partsFor: SemanticRecordDto['partsFor'],
+): PartsForWords | null {
+  if (partsFor?.status !== 'available') return null;
+  const rows = [
+    ...partsFor.parts.map((one) => [
+      one.record === null
+        ? `No ${partsFor.kind} named`
+        : (one.name ?? NOT_SHOWN),
+      one.currency,
+      one.amount,
+    ]),
+    ...partsFor.beside.map((one) => [
+      one.what === 'finished'
+        ? 'Gone into finished goods'
+        : 'Not from a line: bills, journals and the rest',
+      one.currency,
+      one.amount,
+    ]),
+  ];
+  if (!rows.length && !partsFor.partsWaiting) return null;
+  const currencies = [...new Set(rows.map((row) => row[1]!))].sort();
+  return {
+    heads: [partsFor.kind, 'Currency', 'Cost'],
+    rows: [
+      ...rows,
+      ...currencies.map((currency) => [
+        TOGETHER,
+        currency,
+        combined(rows.filter((row) => row[1] === currency).map((r) => r[2]!)),
+      ]),
+    ],
+    notes: waitsWords(partsFor.partsWaiting),
   };
 }

@@ -20,6 +20,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { answersBeforeAndNow } from '../helpers/stock-speed-answers.js';
 import {
   seatStaffAccount,
   switchStockTracking,
@@ -31,6 +32,8 @@ const MANY = 130;
 const serial = (index: number) => `T-${String(index).padStart(3, '0')}`;
 
 test('LOT-SERIAL-2 take', { timeout: 600_000 }, async (t) => {
+  // STOCK-SPEED-1: the stock functions as they stood say the same of numbers.
+  const twins = answersBeforeAndNow(false);
   await withEphemeralPostgres(
     'stock-tracking-take',
     async ({ connection, pool }) => {
@@ -39,6 +42,7 @@ test('LOT-SERIAL-2 take', { timeout: 600_000 }, async (t) => {
         pool,
         'stock-tracking-take',
       );
+      twins.begin();
       try {
         const scope = {
           tenantId: w.app.runtime.identity.tenantId,
@@ -163,6 +167,38 @@ test('LOT-SERIAL-2 take', { timeout: 600_000 }, async (t) => {
                 .toSorted(),
               ['T-001', 't-129'],
             );
+            // Confirmed, both serials leave. Of a lot of 5 two slips of 4 are
+            // prepared: the first leaves, the second is refused.
+            const sent = await w.post(await w.review(slip.id));
+            assert.equal(sent.outcome, 'succeeded', JSON.stringify(sent));
+            const lot = await make('batch', 'GLUE');
+            await comesIn(w.world, lot, w.van, [
+              ['L-1', '5'],
+              ['L-2', '3'],
+            ]);
+            const prepared: string[] = [];
+            for (const name of ['RP-L', 'RP-K']) {
+              const glue = await w.order(name, [
+                { description: 'Glue', qty: '4', item: lot },
+              ]);
+              w.succeeded(
+                await w.world.invoke(TAKE, {
+                  recordId: glue.recordId,
+                  quantities: [
+                    {
+                      lineId: glue.lineIds[0]!,
+                      quantity: '4',
+                      trackingNumber: 'L-1',
+                    },
+                  ],
+                }),
+              );
+              prepared.push((await w.slips(glue.recordId))[0]!.id);
+            }
+            const confirmed = (id: string) =>
+              refused(w.review(id).then((read) => w.post(read)));
+            assert.equal(await confirmed(prepared[0]!), 'not refused');
+            assert.notEqual(await confirmed(prepared[1]!), 'not refused');
             // The assistant sends the same names and gets the same words.
             const second = await w.order('RP-N', [
               { description: 'Meters', qty: '2', item },
@@ -184,10 +220,11 @@ test('LOT-SERIAL-2 take', { timeout: 600_000 }, async (t) => {
             );
           },
         );
+        twins.same({ check: 2, finish: 2 });
       } finally {
         await w.close();
       }
     },
     LINEAGE_INSTALL_VOLUME,
-  );
+  ).finally(() => twins.stop());
 });

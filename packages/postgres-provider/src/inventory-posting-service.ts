@@ -1,5 +1,6 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
+import { stockTransferSentence } from './stock-transfer-books.js';
 import {
   RETURN_VALUE_SENTENCE,
   VOID_VALUE_SENTENCE,
@@ -29,6 +30,7 @@ import {
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
+  costsNotSeen,
   landed,
   readDocumentStock,
   stale,
@@ -1118,6 +1120,9 @@ export interface DocumentStockRequest extends PostingAdmission {
  * own connection; the transfer commits with it or not at all.
  */
 export interface UnitTransferRequest extends PostingAdmission {
+  /** EXCHANGE-ASKS-1: a review's rehearsal, which nobody has approved yet: the
+   * movement whose approval the trial writes and takes back itself (0281). */
+  readonly trial?: string;
   readonly image: CustodyImage;
   readonly subject: CustodySubject;
   readonly booking: CustodyBookingCommand;
@@ -2271,6 +2276,12 @@ export class PostgresInventoryPostingService {
       }
       if (isUnitTransfer(posting)) {
         const u = posting.unit;
+        const trial = (movement: string) =>
+          client.query(
+            "SELECT set_config('north_star.tried_unit_stock',$1,true)",
+            [movement],
+          );
+        if (u.trial && !receipt) await trial(u.trial);
         if (!receipt)
           await client.query(
             'SELECT platform.inventory_lock_document_grant($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
@@ -2288,6 +2299,7 @@ export class PostgresInventoryPostingService {
               u.humanId,
             ],
           );
+        if (u.trial && !receipt) await trial('');
         // Ruling K1, amendment A: the booking engine runs BEFORE the kernel
         // takes the policy epoch or any module row, so its own order (diary,
         // then owner and unit rows) is the only order anyone takes them in.
@@ -3875,7 +3887,7 @@ function withTick(
   };
 }
 
-async function requireDocumentReads(
+export async function requireDocumentReads(
   client: PoolClient,
   context: TrustedRequestContext,
   company: string,
@@ -3888,8 +3900,8 @@ async function requireDocumentReads(
   effect: string | null,
 ) {
   // ROLE-CHOICES-1: 0301's `stock_read_held` asks the same of the database.
-  const missing = await client.query(
-    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
+  const missing = await client.query<{ resource: string | null }>(
+    `SELECT need."resourceId" AS resource FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
            WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
              JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
@@ -3897,7 +3909,7 @@ async function requireDocumentReads(
                AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
                AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
                AND ((g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")
-                 OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn"))) LIMIT 1`,
+                 OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn")))`,
     [
       context.tenantId,
       context.environmentId,
@@ -3906,7 +3918,15 @@ async function requireDocumentReads(
       JSON.stringify(reads.map((read) => withTick(read, effect))),
     ],
   );
-  if (missing.rowCount) return unavailable();
+  if (!missing.rowCount) return;
+  // LOST-UNIT-2: that costs are the reason, where nothing else is missing.
+  if (
+    missing.rows.every(
+      ({ resource }) => resource !== null && isStockCostSource(resource),
+    )
+  )
+    throw costsNotSeen();
+  return unavailable();
 }
 
 /**
@@ -5321,7 +5341,10 @@ function validateTransferCommand(
 }
 
 export function documentStockCompanionId(
-  binding: DocumentStockBinding,
+  binding: {
+    readonly block: Pick<DocumentStockBinding['block'], 'engine'>;
+    readonly header: { readonly entityId: string };
+  },
   entity: string,
   source: string,
 ) {
@@ -13880,6 +13903,7 @@ export function translateInventoryPostingError(error: unknown): unknown {
           ? billPriceSentence(named)
           : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
             (stockFinishSentence(named) ??
+            stockTransferSentence(named) ??
             stockDifferenceSentence(named) ??
             STOCK_BOOKS_REFUSALS[named])
       : undefined;

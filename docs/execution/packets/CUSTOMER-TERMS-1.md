@@ -1,7 +1,7 @@
 # CUSTOMER-TERMS-1 — Days to pay that follow the order, the customer, then the company
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960
 Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by content: money (when a bill is late). No migration, permission, role, ledger role, account or tax rule. Operation reader 237 (235 in the lane). Review: ACCEPT at 0013535c8; joined in BATCH-274.
 
 ## Look first: what could be set up before

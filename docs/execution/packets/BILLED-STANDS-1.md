@@ -1,7 +1,7 @@
 # BILLED-STANDS-1: work that is billed is not cancelled, turned back or billed past its price
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51870310147
 Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Critical. No migration, permission, role, grant, ledger account, tax rule, option, change kind or dependency.
 
 **For the orchestrator:** REPAIR S13 types "Agreed price" as a line of the list *Other costs*. The same list holds costs that ARE billed beside the hours (S14: 395.16 on one bill), and nothing stored tells the two apart, so that set-up still bills 214.00 beside 150.00. The cure holds where the agreed price is a line billed **in shares** (EVERY-LINKED-1), the block that means "agreed amount".

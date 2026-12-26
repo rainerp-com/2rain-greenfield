@@ -1,4 +1,4 @@
-// postgres-suite: postgres-597 (estimate 170 s)
+// postgres-suite: postgres-644 (estimate 170 s)
 /**
  * COST-HOME-1, code review B1: stock is in the books and the built-in orders
  * are gone. A record type that brought goods in at a cost is taken out by a

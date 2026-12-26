@@ -312,7 +312,13 @@ export async function prepare(
   const buy = async (
     supplierId: string,
     itemId: string,
-    lines: readonly { quantity: string; cost: string; number?: string }[],
+    lines: readonly {
+      quantity: string;
+      cost: string;
+      number?: string;
+      /** SHOP-RESULT-2: another place than the usual one. */
+      place?: string;
+    }[],
     at = new Date(Date.now() - 86_400_000),
   ) => {
     const order = await create(
@@ -358,7 +364,7 @@ export async function prepare(
           {
             parent: receipt,
             product: itemId,
-            stock_location: location,
+            stock_location: line.place ?? location,
             origin: orderLines[i]!,
           },
         ),
@@ -615,6 +621,7 @@ export async function prepare(
   };
   return {
     pool,
+    databaseUrl,
     keys,
     scope,
     runtime,

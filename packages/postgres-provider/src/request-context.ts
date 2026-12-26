@@ -469,6 +469,20 @@ export function readsOnHeldConnection<T>(
     return lent.turn;
   });
 }
+/** LOST-UNIT-1B: whether such a read has `client` to run on. */
+export function readsOnLent(
+  pool: Pool,
+  context: TrustedRequestContext,
+  client: PoolClient,
+): boolean {
+  const lent = lentConnections.getStore();
+  return (
+    !!lent?.open &&
+    lent.pool === pool &&
+    lent.context === context &&
+    connectionOf(lent.client) === connectionOf(client)
+  );
+}
 interface LentConnection {
   readonly pool: Pool;
   readonly context: TrustedRequestContext;

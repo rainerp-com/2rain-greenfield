@@ -1110,6 +1110,58 @@ export async function issueRecordWriterChildView(
   return child;
 }
 
+/**
+ * APP-SIZE-1: the projection sets proved immutable when they were loaded. A
+ * release is megabytes, and copying it for every request was the largest part
+ * of a page. The payloads of such a set are shared by the requests of its
+ * loaded release: always the whole set of one load, never one payload by its
+ * digest, because what is remembered under one payload is worked out from its
+ * siblings too. The view itself (person, request, policy) is new each time.
+ */
+const immutableProjections = new WeakSet<object>();
+
+/** Proves, once per load, that nothing of this set can ever change. */
+export function admitImmutableProjections(
+  projections: LoadedRequestRuntimeDefinition['projections'],
+): void {
+  assertImmutableJson(
+    Object.values(projections).map(({ payload }) => payload as unknown),
+    '$.projections',
+    false,
+  );
+  if (
+    !Object.isFrozen(projections) ||
+    !Object.values(projections).every(Object.isFrozen)
+  )
+    throw new RequestRuntimeViewIntegrityError(
+      '$.projections must be frozen to be shared',
+    );
+  immutableProjections.add(projections);
+}
+
+function assertImmutableJson(
+  value: unknown,
+  path: string,
+  frozen = true,
+): void {
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  )
+    return;
+  if (
+    !(Array.isArray(value) || isRecord(value)) ||
+    (frozen && !Object.isFrozen(value))
+  )
+    throw new RequestRuntimeViewIntegrityError(
+      `${path} must contain only immutable JSON values`,
+    );
+  for (const [key, entry] of Object.entries(value))
+    assertImmutableJson(entry, `${path}.${key}`);
+}
+
 function constructRequestRuntimeView(
   context: TrustedRequestContext,
   definition: LoadedRequestRuntimeDefinition,
@@ -1117,14 +1169,17 @@ function constructRequestRuntimeView(
 ): RequestRuntimeView {
   assertDefinitionIdentity(context, definition);
   assertNonBlank(policyEvidence.policyVersion, 'policyVersion');
+  const shared = immutableProjections.has(definition.projections);
   const projections = Object.freeze({
     agent: cloneProjection(
       definition.projections.agent,
       REQUEST_RUNTIME_PROJECTION_FAMILIES.agent,
+      shared,
     ),
     catalog: cloneProjection(
       definition.projections.catalog,
       REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog,
+      shared,
     ),
     ...(definition.projections.formulaRule === undefined
       ? {}
@@ -1132,17 +1187,20 @@ function constructRequestRuntimeView(
           formulaRule: cloneProjection(
             definition.projections.formulaRule,
             REQUEST_RUNTIME_FORMULA_RULE_FAMILY,
+            shared,
           ),
         }),
     operation: cloneProjection(
       definition.projections.operation,
       REQUEST_RUNTIME_PROJECTION_FAMILIES.operation,
+      shared,
     ),
     ...(definition.projections.connector
       ? {
           connector: cloneProjection(
             definition.projections.connector,
             CONNECTOR_FAMILY,
+            shared,
           ),
         }
       : {}),
@@ -1151,16 +1209,19 @@ function constructRequestRuntimeView(
           documents: cloneProjection(
             definition.projections.documents,
             DOCUMENTS_PROJECTION_FAMILY,
+            shared,
           ),
         }
       : {}),
     query: cloneProjection(
       definition.projections.query,
       REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+      shared,
     ),
     surface: cloneProjection(
       definition.projections.surface,
       REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
+      shared,
     ),
   });
   const view: RequestRuntimeView = Object.freeze({
@@ -1218,6 +1279,7 @@ function assertDefinitionIdentity(
 function cloneProjection<TFamily extends RequestRuntimeProjectionFamily>(
   projection: RuntimeProjection<TFamily>,
   expectedFamily: TFamily,
+  shared: boolean,
 ): RuntimeProjection<TFamily> {
   if (projection.familyId !== expectedFamily) {
     throw new RequestRuntimeViewIntegrityError(
@@ -1244,7 +1306,9 @@ function cloneProjection<TFamily extends RequestRuntimeProjectionFamily>(
     artifactRoot: projection.artifactRoot,
     familyId: expectedFamily,
     instanceId: projection.instanceId,
-    payload: cloneImmutableJson(projection.payload, '$.projection.payload'),
+    payload: shared
+      ? projection.payload
+      : cloneImmutableJson(projection.payload, '$.projection.payload'),
     payloadSchemaVersion: projection.payloadSchemaVersion,
     // Carried through the clone, not re-derived. This function is the copy that
     // strips everything not named here, so omitting the requirement would

@@ -152,9 +152,13 @@ test('the live answer pins its shape and is selected by usage:{live:true}', asyn
 /** The full-mode functions and the migration that last created each. */
 const FULL_MODE_SOURCES = {
   'platform.booking_owner_usage(uuid,bigint,text,uuid,timestamp with time zone,timestamp with time zone,bigint,bigint,integer)':
-    'db/migrations/0062_booking_recovery.sql',
+    'db/migrations/0336_booking_owner_page.sql',
+  // CHARGE-FAST-1: the answer itself, 0062's, for one record and for a page;
+  // charge-fast.test.ts compares both with the texts before.
+  'north_star_internal.booking_usage_answer(platform.booking_owner_cursors,timestamp with time zone,timestamp with time zone,bigint,bigint,integer,timestamp with time zone)':
+    'db/migrations/0336_booking_owner_page.sql',
   'north_star_internal.booking_usage_terms(jsonb)':
-    'db/migrations/0126_booking_exact_sets.sql',
+    'db/migrations/0336_booking_owner_page.sql',
 } as const;
 
 test('the windowed read and its refusals are byte-identical to before', async () => {

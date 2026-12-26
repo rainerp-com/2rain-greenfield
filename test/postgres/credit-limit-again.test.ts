@@ -38,6 +38,7 @@ import {
   WHY,
   withGivenSmallJobs,
 } from '../helpers/credit-limit-projects.js';
+import { customerCreditPage } from '../helpers/credit-limit-world.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
@@ -622,6 +623,16 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             assert.match(await asBuyer('action_book', over), figures);
             assert.match((await review())!, figures);
             assert.match(await raise(), figures);
+            // PRICES-HOME-1: the customer's page tells the same, to the same.
+            const page = async () => {
+              const { open, agreed, available } = await customerCreditPage(
+                runtime,
+                buyer,
+                account,
+              );
+              return [open, agreed, available];
+            };
+            assert.deepEqual(await page(), ['0.00', '10.00', '90.00']);
             await give({ company: null, without: ['price_list_read'] });
             for (const said of [
               await asBuyer('action_book', over),
@@ -634,6 +645,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
               );
               assert.doesNotMatch(said, /CAD|100/u);
             }
+            assert.deepEqual(await page(), [null, null, null]);
           },
         );
       } finally {

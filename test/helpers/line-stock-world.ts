@@ -55,6 +55,8 @@ interface LineStockConnection {
 interface LineStockOptions {
   port?: number;
   lineStock?: boolean;
+  /** LOT-EXPIRY-1: papers can be made; the database is marked for the demo. */
+  documents?: true;
   /** CUSTOM-RESERVATION-SOURCE-1: hold stock on these moves. */
   hold?: { on: string[]; releaseOn?: string[] };
   /** APPROVAL-COMPOSES-1: changes shipped after the host, before line stock. */
@@ -72,10 +74,15 @@ export async function prepareLineStockWorld(
   options: LineStockOptions = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+  if (options.documents)
+    await pool.query(
+      "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+    );
   const app = await startComposedApplication({
     databaseUrl,
     tenantSlug: slug,
     port: options.port ?? 0,
+    ...(options.documents && { documentDemoScanner: true }),
   });
   return closingOnFailure(
     () => app.close(),

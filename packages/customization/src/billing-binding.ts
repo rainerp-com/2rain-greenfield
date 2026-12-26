@@ -123,6 +123,11 @@ export const BindRatePlanSchema = z.strictObject({
       gaps: z.literal('fromList').optional(),
     })
     .optional(),
+  /** RHYTHM-CUSTOMER-1: how often it is billed is asked of the billed record,
+   * the one it belongs to and the customer before the plan's own schedule; the
+   * fields it is said in are made where missing. `ahead`: each of them may also
+   * ask to be billed ahead. Absent: the plan's own schedule for everybody. */
+  rhythm: z.strictObject({ ahead: z.literal(true).optional() }).optional(),
   /** Component timing, only while the plan version is unbound. */
   timing: z
     .record(

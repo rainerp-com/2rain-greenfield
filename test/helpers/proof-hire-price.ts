@@ -85,6 +85,13 @@ export function hires(w: ProofWorld) {
         await w.clock(civil);
         await step('return', { ...now(), reason: null });
       },
+      /** Back at a moment that has passed, written down now. */
+      lateBack: (civil: string) =>
+        step('return', {
+          ...now(),
+          effectiveAt: new Date(at(civil)).toISOString(),
+          reason: 'Written down later',
+        }),
       exchange: async (civil: string, other: string) => {
         await w.clock(civil);
         await step('exchange', {

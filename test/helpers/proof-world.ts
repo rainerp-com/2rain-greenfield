@@ -65,7 +65,11 @@ function composedAsDrafted(steps: readonly Step[]) {
       name: step.name,
       draft: (authored: Json) => {
         const draft = step.draft(authored);
-        drafts.push(draft as CustomizationPatch);
+        // A second button for the same document names its IDs where a design is
+        // compiled; saved, the service gives them, and refuses them from a form.
+        const asSent = { ...(draft as Json) };
+        delete asSent.ids;
+        drafts.push(asSent as unknown as CustomizationPatch);
         return draft;
       },
     })),
@@ -80,6 +84,7 @@ const CLOCKED = [
   'billing_quote_terms_for',
   'booking_owner_live',
   'booking_owner_usage',
+  'booking_owner_page',
 ];
 
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
@@ -127,23 +132,29 @@ export async function openProofWorld(
         if (['addValidation', 'guardMove'].includes(patch.kind)) {
           await flush();
           await saveOne([patch]);
-        } else
-          together.push(
-            ...(patch.kind === 'changeSet' ? patch.patches : [patch]),
-          );
+        } else {
+          const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+          // One change takes at most 100 members; the next one takes the rest.
+          if (together.length + members.length > 100) await flush();
+          together.push(...members);
+        }
       }
       await flush();
     };
-    /** More changes, drafted on what is live. */
-    const ship = async (more: readonly Step[]) => {
-      const before = steps.length;
-      steps = [...steps, ...more];
+    /** More changes, drafted on what is live; `instead` of the last one, which
+     * is rolled back first. */
+    const ship = async (more: readonly Step[], instead?: 'instead') => {
+      const kept = instead ? steps.slice(0, -1) : steps;
+      const before = kept.length;
+      steps = [...kept, ...more];
       made = composedAsDrafted(steps);
       // The clock is no table of a release, so it is put away meanwhile.
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
+      if (instead)
+        assert.equal((await opened.service.rollback()).status, 'rolledBack');
       await save(made.drafts.slice(before));
       await startClock(rows[0]!.instant);
     };
@@ -327,11 +338,14 @@ export async function openProofWorld(
         from = '2020-01-01T00:00:00.000Z',
         until,
         customer,
+        own,
         version = randomUUID().slice(0, 8),
       }: {
         readonly from?: string;
         readonly until?: string;
         readonly customer?: string;
+        /** A price agreed for this record alone. */
+        readonly own?: true;
         readonly version?: string;
       } = {},
     ) => {
@@ -341,10 +355,12 @@ export async function openProofWorld(
         ).find((p) => p.id === planId && p.bindings),
       );
       // The binding names its own actions, and the field a proposal is typed in.
-      const own = String(
-        plan.bindings![customer ? 'overrideOperationId' : 'publishOperationId'],
+      const action = String(
+        plan.bindings![
+          customer || own ? 'overrideOperationId' : 'publishOperationId'
+        ],
       ).split(':operation.')[1]!;
-      const proposal = own
+      const proposal = action
         .slice(type.length + 1)
         .replace(/_(?:publish|override)$/u, '_proposal');
       await edit(type, holder, {
@@ -354,14 +370,16 @@ export async function openProofWorld(
           currency: 'CAD',
           selector: customer
             ? { kind: 'customer', customerId: customer }
-            : { kind: 'base' },
+            : own
+              ? { kind: 'record', recordId: holder }
+              : { kind: 'base' },
           planDigest: compileRatePlan(plan).digest,
           effectiveFrom: from,
           ...(until && { effectiveEnd: until }),
           values,
         }),
       });
-      await press(own, await onRecord(type, holder));
+      await press(action, await onRecord(type, holder));
     };
 
     const generate = async (type: string, recordId: string) =>

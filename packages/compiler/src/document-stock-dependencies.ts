@@ -137,7 +137,7 @@ function hasBuiltInCosts(revision: VersionedNormalizedApplicationPackage) {
 
 /** One read a stock action asks for. `costSource`: it is asked only because
  * those records say what goods cost (a tick may stand in for it). */
-interface StockRead {
+export interface StockRead {
   entityId: string | null;
   queryId: string | null;
   permissionId: string | null;

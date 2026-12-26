@@ -7,6 +7,7 @@ import {
   shippingOf,
   stockHoldBinding,
 } from '../../packages/postgres-provider/src/fulfillment.js';
+import { lineStockHoldIdentities } from '../../packages/postgres-provider/src/line-stock-hold.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 
@@ -127,4 +128,45 @@ test('HOLDS-HOME-1: half a hold, or two of one, is refused and never read as no 
     () => stockHoldBinding(without(target, ['reservation'])),
     invalid,
   );
+});
+
+test('TAKEN-LINE-1: a save asks nothing of holds that name no record, where no line holds', async () => {
+  const target = await governedStorageTarget();
+  const bare: StorageTargetPayloadV1 = {
+    ...target,
+    entities: target.entities.map((e) =>
+      e.entityId === app('entity', 'reservation')
+        ? {
+            ...e,
+            columns: e.columns.filter(
+              (c) => !c.canonicalFieldId.includes('reservation_held_for'),
+            ),
+          }
+        : e,
+    ),
+  };
+  assert.ok(stockHoldBinding(bare));
+  const asked: unknown[] = [];
+  const client = {
+    query: (...input: unknown[]) => {
+      asked.push(input);
+      return Promise.resolve({ rows: [] });
+    },
+  } as unknown as Parameters<typeof lineStockHoldIdentities>[0];
+  for (const effectKind of ['createRecordEffect', 'transitionStateEffect'])
+    await lineStockHoldIdentities(
+      client,
+      bare,
+      { operations: [] },
+      [
+        {
+          operationId: app('operation', 'receipt_action_post'),
+          effectKind,
+          entityId: app('entity', 'receipt'),
+          recordId: 'one',
+        },
+      ],
+      { tenantId: 't', environmentId: 'e' },
+    );
+  assert.deepEqual(asked, []);
 });

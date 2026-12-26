@@ -7,28 +7,48 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
-import { OWN_NUMBERING_OPERATION_READER } from '../../packages/canonical-model/src/field-numbering.js';
+import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import {
+  FINISHED_PIECE_OPERATION_READER,
+  OPENING_CONFIRM_OPERATION_READER,
+} from '../../packages/canonical-model/src/opened-record-schema.js';
+import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
+import {
+  MOVE_NUMBERING_OPERATION_READER,
+  OWN_NUMBERING_OPERATION_READER,
+} from '../../packages/canonical-model/src/field-numbering.js';
+import {
+  CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
+import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
+import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
+import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
   HELD_PRICE_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
 import { BILL_PRICE_OPERATION_READER } from '../../packages/canonical-model/src/stock-cost.js';
-import { RECORD_FOLLOWER_OPERATION_READER } from '../../packages/canonical-model/src/record-follower.js';
+import {
+  RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
+} from '../../packages/canonical-model/src/record-follower.js';
+import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
+import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+  BILLING_STARTED_DAYS_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
   BOOKING_LATER_OPERATION_READER,
+  BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
@@ -38,7 +58,10 @@ import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/s
 import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
+  HAS_LINE_OPERATION_READER,
+  NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
+import { LINE_FILL_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/line-fill.js';
 import {
   blockHost,
   lineParent,
@@ -54,13 +77,21 @@ import {
   bindLineTotals,
   parseCompiledRollups,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
+  DOCGEN_READY_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
-import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-model/src/linked-step.js';
+import {
+  LINKED_STEP_PRESS_OPERATION_READER,
+  LINKED_STEP_STOCK_OPERATION_READER,
+} from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
-import { STARTING_VALUE_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  MARKED_UP_OPERATION_READER,
+  STARTING_VALUE_OPERATION_READER,
+} from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
 import {
   OPERATION_READER_RUNGS,
@@ -223,7 +254,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1, MADE-PLAN-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1) stands above it, and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
   const joined = [
@@ -299,6 +330,39 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    RECORDS_APART_OPERATION_READER,
+    // RHYTHM-CUSTOMER-1.
+    BILLING_RHYTHM_SURFACE_READER,
+    // SHOP-RESULT-2, in the family of operations.
+    GOODS_MARK_OPERATION_READER,
+    // PRICE-DAYS-1, in the family of pages.
+    BILLING_STARTED_DAYS_SURFACE_READER,
+    // MARKUP-1, in the family of operations.
+    MARKED_UP_OPERATION_READER,
+    // SMALL-GAPS-275: one in the family of pages, two of operations.
+    DOCGEN_READY_SURFACE_READER,
+    LINKED_RECORD_OPERATION_READER,
+    MOVE_NUMBERING_OPERATION_READER,
+    // PARTS-BY-SECTION-1.
+    LINE_COST_OPERATION_READER,
+    // ORDERED-PARTS-1, in the family of pages; the next two of operations.
+    ORDERED_PARTS_SURFACE_READER,
+    HAS_LINE_OPERATION_READER,
+    LINE_FILL_AMOUNT_OPERATION_READER,
+    // START-UNDO-1, in the family of pages.
+    TAKE_BACK_SURFACE_READER,
+    FINISHED_PIECE_OPERATION_READER,
+    // OPENED-FILLS-1.
+    OPENING_CONFIRM_OPERATION_READER,
+    CLOCK_OPEN_WORK_OPERATION_READER,
+    // SELL-HOME-1.
+    NOBODY_HAS_OPERATION_READER,
+    EXCHANGE_ASKS_OPERATION_READER,
+    SET_STOCK_PLACE_OPERATION_READER,
+    // LOST-UNIT-1B, both in the family of operations.
+    BOOKING_LOSS_OPERATION_READER,
+    LINKED_STEP_PRESS_OPERATION_READER,
+    // BILL-PRICE-1, in the family of operations.
     BILL_PRICE_OPERATION_READER,
   ];
   const highest = [

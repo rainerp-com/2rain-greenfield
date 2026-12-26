@@ -4,7 +4,10 @@
  * text one action asks for, such as a reason.
  */
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
+import { agreeKey } from '../../../packages/canonical-model/src/linked-record-facts.js';
 import {
+  agreeWords,
+  NUMBER_GIVEN_WORDS,
   TEXT_GIVEN_WORDS,
   type RecordFactRequirement,
 } from '../../../packages/customization/src/record-fact-draft.js';
@@ -22,6 +25,51 @@ export function recordFactSubmission(
     const text = target.texts?.find((one) => one.fieldId === form.text);
     return text ? { kind: 'textGiven', field: text.fieldId } : null;
   }
+  // SMALL-GAPS-275: the linked record is still there; two links agree.
+  if (form.requires === 'linkedActive') {
+    const link = target.activeLinks?.find(
+      (one) => one.relationId === form.activeLink,
+    );
+    if (!link) return null;
+    const asked = link.lines.flatMap((table) => {
+      const answers = table.choices.flatMap((choice) => {
+        const answer = choice.options.find(
+          (option) => option.id === form[`line:${choice.fieldId}`],
+        );
+        return answer ? [{ field: choice.fieldId, answer: answer.label }] : [];
+      });
+      return answers.length ? [{ lines: table.relationId, answers }] : [];
+    });
+    // One line answers for the record; two tables are two rules.
+    if (asked.length > 1) return null;
+    return {
+      kind: 'linkedActive',
+      link: link.relationId,
+      ...(asked[0] ? { line: asked[0] } : {}),
+    };
+  }
+  if (form.requires === 'linksAgree') {
+    const links = target.agreeing?.find(
+      (one) => agreeKey(one) === form.compare,
+    );
+    return links
+      ? {
+          kind: 'linksAgree',
+          link: links.through.relationId,
+          theirs: links.theirs.relationId,
+          own: links.own.relationId,
+          ...(form.saves === 'yes' ? { saves: true as const } : {}),
+        }
+      : null;
+  }
+  if (form.requires === 'numberGiven') {
+    const number = target.numbers?.find((one) => one.fieldId === form.number);
+    return number ? { kind: 'numberGiven', field: number.fieldId } : null;
+  }
+  if (form.requires === 'hasLine') {
+    const list = target.lists?.find((one) => one.relationId === form.list);
+    return list ? { kind: 'hasLine', lines: list.relationId } : null;
+  }
   const from =
     form.requires === 'linkedHereIn'
       ? target.linkedHere?.find((one) => one.relationId === form.linkedHere)
@@ -33,6 +81,7 @@ export function recordFactSubmission(
     ? {
         kind: 'linkedHereIn',
         link: from.relationId,
+        ...(from.throughLines && { throughLines: true as const }),
         states: states.map((state) => state.label),
         ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
         ...(from.stays && form.stays === 'yes' ? { stays: true as const } : {}),
@@ -55,6 +104,18 @@ export interface RecordFactForm {
   /** Asked by its one action, never by the others into the same stage, and
    * never as a warning. */
   readonly alone?: true;
+  /** SMALL-GAPS-275: answers of a line of the linked record. */
+  readonly choices?: readonly {
+    readonly ask: string;
+    readonly selects: readonly {
+      readonly name: string;
+      readonly label: string;
+      readonly options: readonly {
+        readonly id: string;
+        readonly label: string;
+      }[];
+    }[];
+  }[];
   readonly boxes: readonly {
     readonly name: string;
     readonly value?: string;
@@ -97,12 +158,55 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       given: ['count', count.measureId],
       boxes: [],
     })),
+    ...(target.activeLinks ?? []).map((link): RecordFactForm => ({
+      legend: `${target.label}: its ${link.label} is still active`,
+      about: `Before an action on ${target.label}, it is looked at whether what its ${link.label} leads to was archived or merged into another record. A ${target.label} that links to none is not affected.`,
+      requires: 'linkedActive',
+      given: ['activeLink', link.relationId],
+      choices: link.lines.map((table) => ({
+        ask: `It must also have a line of ${table.label} with these answers (choose none to leave that out):`,
+        selects: table.choices.map((choice) => ({
+          name: `line:${choice.fieldId}`,
+          label: choice.label,
+          options: choice.options,
+        })),
+      })),
+      boxes: [],
+    })),
+    ...(target.agreeing ?? []).map((links): RecordFactForm => ({
+      legend: `${target.label}: ${agreeWords('', links)}`,
+      about: `Two links are compared: the ${links.theirs.label} of its ${links.through.label}, and its own ${links.own.label}. A ${target.label} without a ${links.own.label} (work for yourselves), or without a ${links.through.label}, is not affected. One whose ${links.through.label} has no ${links.theirs.label} is.`,
+      requires: 'linksAgree',
+      given: ['compare', agreeKey(links)],
+      boxes: [
+        {
+          name: 'saves',
+          value: 'yes',
+          label: `Also refuse to save a ${target.label} where the two differ (only when the action is refused, not when it warns)`,
+        },
+      ],
+    })),
     ...(target.texts ?? []).map((text): RecordFactForm => ({
       legend: `an action on ${target.label} needs “${text.label}”`,
       about: `The action is refused while “${text.label}” on the record is empty. Use it for a reason. ${TEXT_GIVEN_WORDS}`,
       requires: 'textGiven',
       given: ['text', text.fieldId],
       alone: true,
+      boxes: [],
+    })),
+    ...(target.numbers ?? []).map((number): RecordFactForm => ({
+      legend: `an action on ${target.label} needs “${number.label}”`,
+      about: `The action is refused while “${number.label}” on the record is empty. ${NUMBER_GIVEN_WORDS}`,
+      requires: 'numberGiven',
+      given: ['number', number.fieldId],
+      alone: true,
+      boxes: [],
+    })),
+    ...(target.lists ?? []).map((list): RecordFactForm => ({
+      legend: `an action on ${target.label} needs a line under “${list.label}”`,
+      about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,
+      requires: 'hasLine',
+      given: ['list', list.relationId],
       boxes: [],
     })),
   ];

@@ -10,19 +10,12 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { moveInDesign, NS } from './move-in-design.js';
 import { initialOf } from './three-in-one-setup.js';
+import { pageText } from './visible-text.js';
 
 export { BILL, INVOICE, NS } from './move-in-design.js';
 export const START = '2026-01-15';
 export const DAY_BEFORE = '2026-01-14';
 
-const plain = (html: string) =>
-  html
-    .replace(/<(?:style|script)[\s\S]*?<\/(?:style|script)>/gu, ' ')
-    .replace(/<[^>]+>/gu, ' ')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replace(/\s+/gu, ' ');
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u')
     .exec(tag)?.[1]
@@ -134,7 +127,7 @@ export async function moveInWorld(
     });
     const html = await response.text();
     const main = /<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html;
-    return { status: response.status, html: main, text: plain(main) };
+    return { status: response.status, html: main, text: pageText(main) };
   };
   /** One account's debits less credits, in cents. */
   const net = async (company: string = COMPANY) =>

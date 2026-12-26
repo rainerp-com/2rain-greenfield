@@ -1,3 +1,4 @@
+import { goodsMarkColumns } from './result-marks.js';
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
@@ -44,6 +45,8 @@ export interface DifferenceDocument {
   readonly company: string;
   readonly effect: DifferenceEffect;
   readonly entityId: string;
+  /** The document itself, where a page shows it before the yes. */
+  readonly recordId?: string;
   /** The instant the movements are effective at; null: when it is posted. */
   readonly effectiveAt: string | null;
   readonly countedAt?: string;
@@ -498,6 +501,25 @@ export async function previewDifference(
         ]
           .filter(Boolean)
           .join(' ');
+  // SHOP-RESULT-2: whose cost it will be; opening stock is no cost.
+  const marked = opens
+    ? undefined
+    : await goodsMarkColumns(
+        context.pool,
+        request.context,
+        request.view,
+        document.company,
+        different.map((l) => ({
+          movement: l.id,
+          lineEntity: '',
+          line: l.id,
+          entity: document.entityId,
+          ...(document.recordId !== undefined && {
+            record: document.recordId,
+          }),
+          location: l.locationId,
+        })),
+      );
   const input: StockDifferenceInput = {
     ...(Object.keys(foundCosts).length && { foundCosts }),
     ...(preview.digest && { digest: preview.digest }),
@@ -510,8 +532,9 @@ export async function previewDifference(
       'Product',
       'Difference',
       ...(preview.withheld ? [] : ['Inventory changes by']),
+      ...(marked?.columns ?? []),
     ],
-    rows: different.map((l) => {
+    rows: different.map((l, at) => {
       const amount = amounts[l.id];
       return [
         l.number,
@@ -524,6 +547,7 @@ export async function previewDifference(
                 ? money(BigInt(amount.minor), amount.scale, amount.currency)
                 : '—',
             ]),
+        ...(marked?.cells[at] ?? []),
       ];
     }),
     ...(Object.keys(input).length && {
@@ -546,29 +570,36 @@ export const stockHolders =
       await reservedFor(context.queryGateway, view, company, error),
     );
 
-/** A product's name as this person's own reads show it. */
-export const productNames =
+type NameReads = Pick<
+  PostgresCapabilityOperationExecutorContext,
+  'queryGateway'
+>;
+const namesOf =
+  (local: string, words: string) =>
   (
-    context: Pick<PostgresCapabilityOperationExecutorContext, 'queryGateway'>,
+    context: NameReads,
     view: TaskStepPreviewRequest['view'],
     entityId: string,
   ) =>
-  async (itemId: string): Promise<string> => {
+  async (recordId: string): Promise<string> => {
     const ns = entityId.split(':')[0]!;
     try {
       const read = await context.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: getOf(`${ns}:entity.item`),
-        arguments: { recordId: itemId, includeArchived: true },
+        queryId: getOf(`${ns}:entity.${local}`),
+        arguments: { recordId, includeArchived: true },
       });
-      const name = read.records[0]?.values[`${ns}:field.item_name`];
-      return typeof name === 'string' && name ? name : 'a product';
+      const name = read.records[0]?.values[`${ns}:field.${local}_name`];
+      return typeof name === 'string' && name ? name : `a ${words}`;
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError)
-        return 'a product you may not open';
+        return `a ${words} you may not open`;
       throw error;
     }
   };
+/** A product's, or a place's, name as this person's own reads show it. */
+export const productNames = namesOf('item', 'product');
+export const placeNames = namesOf('location', 'place');
 
 /**
  * What a posted count or stock document booked, for its own page: sentences,

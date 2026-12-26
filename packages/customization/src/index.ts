@@ -16,6 +16,7 @@ export * from './rate-price-words.js';
 export * from './early-start-words.js';
 export * from './price-source-words.js';
 export * from './priced-by-words.js';
+export * from './rhythm-words.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,
@@ -133,6 +134,14 @@ export {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
+export {
+  draftSlotLosses,
+  slotLossesIds,
+  slotLossesMember,
+  slotLossesSentence,
+  slotLossesTargets,
+  type SlotLossesTarget,
+} from './booking-slot-losses.js';
 export {
   SLOT_CORRECTIONS_SENTENCES,
   draftSlotCorrections,

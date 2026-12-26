@@ -175,7 +175,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // (0199 bank_apply_line_post), never a fixed-asset-role account.
     'bank.postReversal',
     // BILL-PRICE-1: the words that refuse a take dated before a void, never the
-    // reason of an entry: the void's own is `openItem.void` below (0328).
+    // reason of an entry: the void's own is `openItem.void` below (0348).
     'billPrice.beforeVoid',
     // SUPPLIER-CREDIT-1: the reason of a credit's claim, never of an entry: the
     // void's own entry is `openItem.void` below (0251 supplier_credit_void).
@@ -250,29 +250,34 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
       ),
     'fixed_asset_entry_stands does not know the rule mirror',
   );
+  // ASSET-VOID-GUARD-1 stated the guard again.
+  const guard = readFileSync('db/migrations/0344_asset_void_guard.sql', 'utf8');
   assert.ok(
-    ruled.includes('OR x.entry_id = ruled\n') &&
-      ruled.includes("'postingRule.reverse', 'intercompany.reversal') THEN"),
+    guard.includes('OR x.entry_id = ruled\n') &&
+      guard.includes("'postingRule.reverse', 'intercompany.reversal') THEN"),
     'fixed_asset_source_guard does not know the rule mirror',
   );
   assert.ok(
     ruled.includes('OR north_star_internal.intercompany_entry_undone(x)') &&
-      ruled.includes('OR x.entry_id = stepped)'),
+      guard.includes('OR x.entry_id = stepped)'),
     'the register functions do not know the intercompany reversal',
   );
   // No later migration re-creates either function without these clauses.
   for (const file of readdirSync('db/migrations').filter(
     (name) =>
-      name.endsWith('.sql') && name > '0212_intercompany_reversal_asset.sql',
+      name.endsWith('.sql') &&
+      name > '0212_intercompany_reversal_asset.sql' &&
+      name !== '0344_asset_void_guard.sql',
   )) {
     const later = readFileSync(join('db/migrations', file), 'utf8');
     assert.ok(
       !/FUNCTION north_star_internal\.fixed_asset_(entry_stands|source_guard)\b/u.test(
         later,
       ),
-      `${file} re-creates a register function after 0212`,
+      `${file} re-creates a register function after 0212 and 0344`,
     );
   }
+  assert.ok(!guard.includes('fixed_asset_entry_stands(company uuid, entry'));
   assert.ok(
     stands.includes("ARRAY['northstar.ledger:role.fixed_asset']"),
     'a cost line must be on a fixed-asset-role account',

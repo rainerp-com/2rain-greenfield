@@ -34,10 +34,16 @@ test('SHOP-STOCK-1 late: the page and the assistant say the last day possible an
     plainRefusalSentence(late('0')) ?? '',
     /does not take stock entries for an earlier day.*Date it today \(2027-03-03\)/u,
   );
-  // Another refusal keeps its own words.
-  assert.equal(
+  // A closed time has words of its own (LOST-UNIT-2); another refusal has none.
+  assert.match(
     plainRefusalSentence(
       new InventoryPostingError('INVENTORY_PERIOD_CLOSED', 'closed', {}),
+    ) ?? '',
+    /^Stock is closed for that day, .* Nothing was changed\./u,
+  );
+  assert.equal(
+    plainRefusalSentence(
+      new InventoryPostingError('INVENTORY_ITEM_INACTIVE', 'inactive', {}),
     ),
     null,
   );

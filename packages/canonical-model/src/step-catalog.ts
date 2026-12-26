@@ -9,8 +9,10 @@
  *
  * Admission rule: an entry moves a record, sets a field, makes a DRAFT, or
  * (STEPS-2) posts through the call of its own button what an earlier step of
- * the same list made: the slip is taken, the invoice issued. Nothing here pays,
- * refunds, banks or sends anything to a customer.
+ * the same list made: the slip is taken, the invoice issued. LOST-UNIT-1B: or
+ * it takes back whole what an earlier press of this record posted and did, by
+ * the buttons that undo each. Nothing here pays, refunds, banks or sends
+ * anything to a customer.
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 
@@ -29,6 +31,11 @@ export type StepActionKind =
   | 'billLines'
   | 'clockIn'
   | 'clockOut'
+  | 'billTime'
+  | 'endLost'
+  | 'moveBooked'
+  | 'addLine'
+  | 'takeBack'
   | StepPostingKind;
 /** STEPS-2: the entries that post, each on what an earlier step made. */
 export type StepPostingKind = 'takeStock' | 'issueBill';
@@ -40,7 +47,7 @@ export interface StepCatalogEntry {
    * The record it acts on: the one a stored link of the record names, or
    * also the record itself.
    */
-  readonly on: 'linked' | 'ownOrLinked' | 'madeByStep';
+  readonly on: 'linked' | 'own' | 'booked' | 'ownOrLinked' | 'madeByStep';
   /** What is on the page before the yes; without it there is no yes. */
   readonly shows: readonly (
     | 'record'
@@ -169,6 +176,30 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ...action('billLines', ['record', 'draft']),
     takesRevision: true,
   },
+  // LOST-UNIT-1B. Its button: Generate charges, for every period that is due.
+  // Like `billLines` it drafts only.
+  billTime: {
+    ...action('billTime', ['record', 'draft']),
+    takesRevision: true,
+  },
+  // The booking of the record itself ends because the booked one is lost.
+  // Before the action itself, which may not leave the record with a booking.
+  endLost: {
+    ...action('endLost', ['record', 'unit', 'hours']),
+    on: 'own',
+    takesRevision: true,
+    first: true,
+  },
+  // A move of the one the record has booked, by its own button.
+  moveBooked: {
+    ...action('moveBooked', ['record', 'state']),
+    on: 'booked',
+    takesRevision: true,
+  },
+  // Its button: Add line, with what the owner said each column is filled from.
+  addLine: { ...action('addLine', ['record', 'draft']), on: 'own' },
+  // The buttons that undo what an earlier press did, all of them or none.
+  takeBack: { ...action('takeBack', ['record', 'figures']), on: 'own' },
   // Its button: Confirm on the slip.
   takeStock: posting('takeStock'),
   // Its button: Issue on the invoice, with its own separate right.

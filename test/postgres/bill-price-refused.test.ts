@@ -1,4 +1,4 @@
-// postgres-suite: postgres-598 (estimate 200 s)
+// postgres-suite: postgres-618 (estimate 200 s)
 /**
  * BILL-PRICE-1: who may issue a bill at another price, what such a bill refuses
  * and in which words, and that nothing else takes its difference apart. Whoever

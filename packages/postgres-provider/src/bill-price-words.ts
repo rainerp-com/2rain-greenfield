@@ -3,7 +3,7 @@ import { bankDecimal } from './bank-completion-review.js';
 
 /**
  * BILL-PRICE-1: the difference of a bill's prices as the ledger planned it
- * (0328, `bill_price_plan`). Only a person who may read what these goods cost
+ * (0348, `bill_price_plan`). Only a person who may read what these goods cost
  * ever gets one; the digest of the confirmation covers every figure in it.
  */
 export interface PriceDifference {

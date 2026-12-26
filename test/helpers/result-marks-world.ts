@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withJobMonths } from './job-months-world.js';
 import { applicationFromFixture } from './open-item-fixture.js';
 import {
-  SHOP,
-  POST_JOURNAL,
   BILL_SHOP,
-  type Papers,
   markedDesign,
+  NS,
+  type Papers,
+  POST_JOURNAL,
+  SHOP,
+  resultByShop,
 } from './result-marks-design.js';
 
 export * from './result-marks-design.js';
-
-const NS = 'northstar.app:';
 
 type World = Parameters<Parameters<typeof withJobMonths>[2]>[0];
 export type MarksWorld = World & Awaited<ReturnType<typeof marks>>;
@@ -23,6 +24,7 @@ export async function withResultMarks(
   papers: Papers,
   body: (world: MarksWorld) => Promise<void>,
   plain = false,
+  options?: Parameters<typeof withJobMonths>[5],
 ) {
   await withJobMonths(
     tenantSlug,
@@ -30,6 +32,60 @@ export async function withResultMarks(
     async (world) => body({ ...world, ...(await marks(world)) }),
     undefined,
     applicationFromFixture(markedDesign(papers, plain) as never),
+    options,
+  );
+}
+
+/** A company where “Result by: Shop” is no part of the design it began with:
+ * the owner turns it on, takes it back and turns it on again in Customize. */
+export async function withShopSwitched(
+  tenantSlug: string,
+  papers: Papers,
+  body: (
+    world: MarksWorld,
+    shop: {
+      readonly on: () => Promise<void>;
+      readonly back: () => Promise<void>;
+    },
+  ) => Promise<void>,
+) {
+  const compiled = applicationFromFixture(markedDesign(papers, true) as never);
+  await withJobMonths(
+    tenantSlug,
+    papers === 'bill' ? 'bill' : 'invoice',
+    async (world) => {
+      const customize = await openCustomizeService({
+        databaseUrl: world.databaseUrl,
+        tenantSlug,
+        compiledApplication: compiled,
+      });
+      const { service } = customize;
+      try {
+        await body(
+          { ...world, ...(await marks(world)) },
+          {
+            on: async () => {
+              const drafted = await service.draft(
+                resultByShop(papers),
+                'visualBuilder',
+              );
+              assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+              await service.approve(drafted.patchId);
+              const live = await service.activate(drafted.patchId);
+              assert.equal(live.status, 'activated', JSON.stringify(live));
+            },
+            back: async () => {
+              const { status } = await service.rollback();
+              assert.equal(status, 'rolledBack');
+            },
+          },
+        );
+      } finally {
+        await customize.close();
+      }
+    },
+    undefined,
+    compiled,
   );
 }
 

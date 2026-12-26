@@ -5,7 +5,10 @@
  */
 import type { PoolClient } from 'pg';
 
-import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
+import {
+  documentGenerationSchemas,
+  raisedTable,
+} from '../../canonical-model/src/document-generation.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import { raisedAgainst } from './docgen-per-linked.js';
@@ -47,9 +50,10 @@ export async function raisedStanding(
   );
   const target = button?.target;
   if (!button || target?.kind !== 'create') return null;
-  const sourceTable = target.lines?.fromRelationId ?? '';
+  const sourceTable = raisedTable(button);
   if (
     !asked &&
+    !target.mark &&
     buttons.some(
       ({ operationId, sourceEntityId, target: other }) =>
         operationId !== button.operationId &&

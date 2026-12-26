@@ -1,3 +1,4 @@
+import { goodsMarkColumns } from './result-marks.js';
 import { createHash } from 'node:crypto';
 import {
   finishMoney,
@@ -51,9 +52,12 @@ import {
   documentStockCompanionId,
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
+  requireDocumentReads,
 } from './inventory-posting-service.js';
 import {
+  insidePress,
   recordWriterAttempt,
+  withPressWrite,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -188,10 +192,36 @@ export class DocumentStockExecutor {
     const image = await withRecordWrite(
       this.service.pool,
       request.context,
-      (client) =>
-        withModuleRuntimeRole(client, () =>
-          readDocumentStock(client, request.context, b, company, record, false),
-        ),
+      async (client) => {
+        const read = await withModuleRuntimeRole(client, () =>
+          readDocumentStock(
+            client,
+            request.context,
+            b,
+            company,
+            record,
+            false,
+          ).catch((error: unknown) => {
+            if (
+              b.original &&
+              error instanceof InventoryPostingError &&
+              error.code === 'INVENTORY_DOCUMENT_UNAVAILABLE'
+            )
+              return error;
+            throw error;
+          }),
+        );
+        if (!(read instanceof InventoryPostingError)) return read;
+        // LOST-UNIT-2: goods that come back are read with their cost.
+        await requireDocumentReads(
+          client,
+          request.context,
+          company,
+          b.dependencies.reads,
+          b.block.effect,
+        );
+        throw read;
+      },
     );
     if (visible.revision !== image.revision) {
       visible = await get(header, record);
@@ -590,6 +620,26 @@ export class DocumentStockExecutor {
         .join('');
     };
     const giving = await this.#givingWay(request, binding, image);
+    // SHOP-RESULT-2: whose cost these goods will be, where the company says so.
+    const marked =
+      binding.block.effect === 'issue' && (unseen || valued?.stockJournal)
+        ? await goodsMarkColumns(
+            this.service.pool,
+            request.context,
+            request.view,
+            request.company,
+            image.lines.map((line) => ({
+              movement: line.id,
+              lineEntity: binding.line.entityId,
+              line: line.id,
+              entity: binding.header.entityId,
+              record: request.recordId,
+              costEntity: binding.cost.target.entityId,
+              cost: line.costId,
+              location: line.locationId,
+            })),
+          )
+        : undefined;
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -672,8 +722,9 @@ export class DocumentStockExecutor {
             : unseen
               ? ['Cost']
               : []),
+        ...(marked?.columns ?? []),
       ],
-      rows: image.lines.map((l) => [
+      rows: image.lines.map((l, at) => [
         items.get(l.itemId)!,
         locations.get(l.locationId)!,
         ...(numbers ? [l.trackingNumber ?? 'Not tracked'] : []),
@@ -711,6 +762,7 @@ export class DocumentStockExecutor {
             : unseen
               ? ['Recorded, not shown to you']
               : []),
+        ...(marked?.cells[at] ?? []),
       ]),
     };
   }
@@ -953,7 +1005,8 @@ export class DocumentStockExecutor {
     );
     // STEPS-2 (b): a step of a confirmed list posts in the list's transaction,
     // on its connection; the list commits it, or undoes it with the rest.
-    const listed = recordWriterAttempt(this.service.pool, context)?.whole;
+    // MADE-UNIT-1: so does a finish beside the record of the piece it makes.
+    const listed = insidePress(this.service.pool, context);
     const post = (image: DocumentStockImage) => {
       const command = {
         image,
@@ -975,7 +1028,7 @@ export class DocumentStockExecutor {
         },
       } as const;
       return listed
-        ? withRecordWrite(this.service.pool, context, (client) =>
+        ? withPressWrite(this.service.pool, context, (client) =>
             kernel.postDocumentIssue(context, actor, command, client),
           )
         : kernel.postDocumentIssue(context, actor, command);

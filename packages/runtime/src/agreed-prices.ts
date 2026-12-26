@@ -302,9 +302,16 @@ export function workedOut(
   ];
 }
 
+/** JOB-GAPS-276: the amounts a fill copies onto the lines it adds. */
+const filledOf = ({ lineFill }: Readonly<Record<string, unknown>>) =>
+  lineFill && {
+    entityId: (lineFill as { targetLineEntity?: unknown }).targetLineEntity,
+    lines: { map: rowsAt(lineFill, 'amounts') },
+  };
+
 /**
- * What a button that makes a record, or a step that opens one, copies from
- * one owner's field into another. A copy on an invoice or on a built-in
+ * What a button that makes a record, a step that opens one, or a fill copies
+ * from one owner's field into another. A copy on an invoice or on a built-in
  * record is not followed: whoever reads an invoice or an order reads its
  * prices. What an owner's own calculation writes cannot be told from the
  * release's projections; the approver and the form say so.
@@ -326,6 +333,7 @@ function copiesOf(
       (generation) => generation.target,
     ),
     ...operations.map(opensOf),
+    ...operations.map(filledOf),
   ].flatMap((made) => {
     if (typeof made !== 'object' || made === null) return [];
     const { entityId, header, lines } = made as {

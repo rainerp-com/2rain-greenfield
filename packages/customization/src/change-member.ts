@@ -371,6 +371,16 @@ function slotCorrectionsPhrase(member: {
     : 'Lets a recorded hand-over or return be corrected';
 }
 
+/** LOST-UNIT-1B: whether what a role books can be reported lost; or null. */
+function slotLossesPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('losses' in choices)) return null;
+  return choices.losses === null
+    ? 'Stops the report that a booked record is lost'
+    : 'Lets a booked record be reported lost';
+}
+
 /** HIRE-CORRECT-1: a booking role's change of dates; or null. */
 function slotDatesPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addBookingSlotTasks') return null;
@@ -422,8 +432,15 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
   const { target } = member as {
     readonly target?: { readonly kind?: unknown; readonly words?: unknown };
   };
-  if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
-    return null;
+  if (member.kind !== 'declareDocumentGeneration') return null;
+  // SMALL-GAPS-275: nor does the page of what is ready to bill.
+  if (target?.kind === 'ready')
+    return (target as { readonly states?: readonly unknown[] }).states?.length
+      ? 'Says what is ready to bill with'
+      : 'Takes off the page “Ready to bill” of';
+  if (target?.kind === 'takeBack')
+    return 'Adds a button that undoes a press on';
+  if (target?.kind !== 'words') return null;
   return target.words === null
     ? 'Takes the words off the invoice lines of'
     : 'Changes the words on the invoice lines of';
@@ -438,6 +455,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotExchangePhrase(member) ??
     slotDatesPhrase(member) ??
     slotCorrectionsPhrase(member) ??
+    slotLossesPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
     linkedStepPhrase(member) ??
@@ -478,7 +496,8 @@ export function changeMemberKindEffects(member: {
   if (
     slotStockPhrase(member) !== null ||
     slotExchangePhrase(member) !== null ||
-    slotCorrectionsPhrase(member) !== null
+    slotCorrectionsPhrase(member) !== null ||
+    slotLossesPhrase(member) !== null
   )
     return ['permission', 'stock'];
   const carriesStock =

@@ -20,7 +20,6 @@ import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/modu
 import { RECEIVABLES_CAPABILITY_ID } from '../../packages/postgres-provider/src/receivables-capability-executor.js';
 import { factCatalogs } from '../../packages/postgres-provider/src/record-facts.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { creditRule, letThroughParts } from '../helpers/credit-limit-design.js';
@@ -571,27 +570,51 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
       );
 
       await t.test(
-        'the page of a customer states the limit and no figure that leaves work out',
+        'the page of a customer states what the rule adds up, own and built-in',
         async () => {
           const customer = await buyer('100');
           const agreed = await draft('Page 1', customer, ['90']);
           assert.equal(await move(agreed.id), 'accepted');
-          const values = await company.runtime.entry.run(
-            MANAGER,
-            async (view) =>
-              (
-                await company.runtime.queryGateway.invoke(view, {
-                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-                  queryId: `${NS}query.party_credit_get`,
-                  arguments: { recordId: customer, includeArchived: false },
-                })
-              ).records[0]!.values,
+          assert.equal(await release(await sale(customer, '5')), 'accepted');
+          assert.deepEqual(await company.customerPage(customer), {
+            limit: '100.00',
+            open: '0.00',
+            agreed: '95.00',
+            available: '5.00',
+            status: 'Within limit',
+          });
+          // What a built-in order is worth is worked out from its lines: who
+          // may not read those is not told it in a sum.
+          const lines = async (revoked: string) => {
+            const { rowCount } = await company.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${revoked}
+                WHERE permission_id=$1`,
+              [`${NS}permission.sales_order_line_read`],
+            );
+            assert.ok(rowCount);
+          };
+          await lines('transaction_timestamp()');
+          const unseen = await company.customerPage(customer);
+          // Nor in the sentence that stops an action.
+          const over = await draft('Page 2', customer, ['6']);
+          const stopped = await move(over.id);
+          await lines('NULL');
+          assert.match(
+            stopped,
+            /goes over the credit limit of its customer\. You cannot see the figures\./u,
           );
-          const told = (name: string) =>
-            values[`${NS}metric.customer_${name}`] ?? null;
-          assert.equal(told('credit_limit'), '100.00');
-          for (const name of ['open_balance', 'on_order', 'available_credit'])
-            assert.equal(told(name), null, name);
+          assert.doesNotMatch(stopped, /CAD/u);
+          assert.match(
+            await move(over.id),
+            /agreed and not billed CAD 95\.00/u,
+          );
+          assert.deepEqual(unseen, {
+            limit: '100.00',
+            open: null,
+            agreed: null,
+            available: null,
+            status: null,
+          });
         },
       );
 

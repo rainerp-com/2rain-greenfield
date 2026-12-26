@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "packet": "PRICE-DAYS-1",
+  "entries": [
+    {
+      "name": "pd1-share-by-time-used",
+      "claim": "A share of a longer price counts started days (silent harm: 27 days and 12 hours billed 1,400.00 instead of 980.00).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "    component.partialBy && component.rates.hour === undefined\n      ? startedDays(used)\n      : used;",
+      "replacement": "    component.partialBy && component.rates.hour === ''\n      ? startedDays(used)\n      : used;",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "S10: a share of a week goes by started days, never by the time used",
+          "expected": "140000 !== 98000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "S10: 8 days and 12 hours cost what 9 days cost, whichever way prices add up",
+          "expected": "140000 !== 98000"
+        }
+      ]
+    },
+    {
+      "name": "pd1-month-by-its-own-days",
+      "claim": "A month that is not whole costs its days out of the days of the calendar month (silent harm: June billed whole, or by the days it was out).",
+      "file": "packages/domain/src/billing/occurrences.ts",
+      "original": "      monthDays: Math.round((to - from) / (24 * hourMs)),",
+      "replacement": "      monthDays: Math.round((to - Math.max(from, calendar.wallAnchor)) / (24 * hourMs)),",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "S11: 930.00 a month by the calendar: June 620.00, July 930.00",
+          "expected": "strictly deep-equal|62000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "a month voided and billed again names its own days",
+          "expected": "1 of 30 days"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "nothing twice and nothing left out: any hire, any rhythm, a late hand-over",
+          "expected": "167025 !== 149247"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "a stop corrected from 14 to 12 July takes back two days of July",
+          "expected": "132000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "stopped days are not charged, and each month still counts its own",
+          "expected": "171000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "income by day: each day of July is 930.00 / 31, and the days add up to the bill",
+          "expected": "186000 !== 155000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "two units with their own days, and new prices from the next month on",
+          "expected": "186000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "the hours of a charged day count in the month whose rent holds that day",
+          "expected": "perBilledPeriod|strictly"
+        }
+      ]
+    },
+    {
+      "name": "pd1-days-from-the-agreed-start",
+      "claim": "Days are counted from the first charged moment of each unit, so a late hand-over counts no day twice at the turn of a month (silent harm: a day too much on every such bill).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    const from = active[0]?.start ?? anchor;",
+      "replacement": "    const from = active.length ? anchor : 0;",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "nothing twice and nothing left out: any hire, any rhythm, a late hand-over",
+          "expected": "345161 !== 341935"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "two units with their own days, and new prices from the next month on",
+          "expected": "127000"
+        }
+      ]
+    },
+    {
+      "name": "pd1-old-rule-by-days",
+      "claim": "A rule approved before counts the time used, to the bytes it was billed with (silent harm: a difference on a bill that was right).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  const part = component.partialBy ? used.times(size).ceil().over(size) : used;",
+      "replacement": "  const part = component ? used.times(size).ceil().over(size) : used;",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "an earlier rule replays by bytes and to the cent",
+          "expected": "Billing replay digest mismatch"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "what is not said is refused in words, and only a new plan is asked",
+          "expected": "12000 !== 10000"
+        }
+      ]
+    },
+    {
+      "name": "pd1-other-form-billed-anew",
+      "claim": "Time issued under a rule that counted days another way is refused, never priced anew (silent harm: a bill of the difference between two rules).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "        !!line.fence.startedDays !== startedDays) ||",
+      "replacement": "        !!line.fence.startedDays === !line) ||",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "the new values are declared: reader, digest, and what is billed keeps its form",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "pd1-hours-cut-at-midnight",
+      "claim": "The use of a charged day counts in the month whose rent holds that day (silent harm: 40.00 for 8 hours on 1 July that June's rent had paid for).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      if (!w.month) return [{ ...w, window: w }];",
+      "replacement": "      if (!w.month || w) return [{ ...w, window: w }];",
+      "test": {
+        "files": ["test/unit/price-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "the hours of a charged day count in the month whose rent holds that day",
+          "expected": "perBilledPeriod"
+        }
+      ]
+    }
+  ]
+}

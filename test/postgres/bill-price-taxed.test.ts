@@ -1,4 +1,4 @@
-// postgres-suite: postgres-603 (estimate 150 s)
+// postgres-suite: postgres-621 (estimate 150 s)
 /**
  * BILL-PRICE-1 on a bill type with sales tax: tax that is claimed back in full
  * stands apart from the goods, and the difference before tax follows them. Tax

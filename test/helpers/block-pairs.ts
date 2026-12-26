@@ -250,10 +250,6 @@ const GUARD_KINDS = [
   CU + 'guard-move.ts',
   "GUARD_MOVE_REQUIREMENT_KINDS = ['linkedIn', 'signed']",
 ] as const;
-const STEP_ONLY = [
-  CM + 'linked-step.ts',
-  'does Hand over or Return on a unit or pool booking',
-] as const;
 const CREATE_ONLY = [
   PG + 'workflow-gateway.ts',
   "operation.effect.kind !== 'createRecordEffect'",
@@ -455,7 +451,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'An action waits for the stage of the record it links to, or of every record that links here. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
+      'An action waits for the stage of the record it links to, or of every record that links here; it can ask that the linked record is not archived, and that two links lead to one record, also at every save. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
       'packages/canonical-model/src/record-fact.ts',
       'export const MAX_LINKED_HERE = 500;',
     ],
@@ -469,9 +465,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'Limit: up to six steps, each along one single link or on the record itself; an empty link stops the action.',
+      'Limit: up to ten steps, each along one single link, on the record itself or on what it has booked; an empty link stops the action.',
       CM + 'linked-step.ts',
-      'export const LINKED_STEP_LIMIT = 6;',
+      'export const LINKED_STEP_LIMIT = 10;',
     ],
     [
       'booking',
@@ -1078,14 +1074,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'booking',
       'together',
-      'An action hands over or takes back a linked booking; a unit two records took out of service is free when both let it go; after an exchange an action moves the unit the record has now. Limit: a step never exchanges one.',
+      'An action hands over or takes back a linked booking; a unit two records took out of service is free when both let it go; after an exchange an action moves the unit the record has now. What it has booked can be reported lost: the booking ends that day and nothing comes back. Limit: a step never exchanges one.',
       T + 'three-in-one-one-unit.test.ts',
       'two jobs had the unit; booked once both let it go',
     ],
     [
       'stock',
       'together',
-      'An action prepares the slip for what is still to be taken, and may take it in the same press, after the person read its lines. Limit: only the slip the same action makes, whole; receiving and putting back are no steps; and no step hands over a unit whose stock moves with it.',
+      'An action prepares the slip for what is still to be taken, and may take it in the same press, after the person read its lines. Limit: only the slip the same action makes, whole; receiving is no step, and putting back only as part of an action that takes back all another one did; and no step hands over a unit whose stock moves with it.',
       T + 'step-posting.test.ts',
       'the parts are gone although the invoice was refused',
     ],
@@ -1103,7 +1099,13 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       T + 'step-actions.test.ts',
       'bills its lines onto one draft; the amounts are read first, and nothing is issued',
     ],
-    ['price', 'refused', 'A step cannot generate charges.', ...STEP_ONLY],
+    [
+      'price',
+      'together',
+      'An action drafts every charge that is due, on the invoice it bills lines on, and issues it in the same press. What was billed too much before is named, never taken off by itself. Limit: only the record’s own time.',
+      'test/helpers/lost-unit-cases.ts',
+      'rent billed past the loss is named with its invoice and amount, never netted',
+    ],
     [
       'owed',
       'together',
@@ -1512,7 +1514,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'A list of what is ready to bill.',
+      'A list of what is ready to bill: by a price rule, or what a button has not billed of the records in the stages the owner calls done.',
       T + 'ready-to-bill.test.ts',
       'ready to bill lists what is due and bills the picked records once each',
     ],
@@ -1866,7 +1868,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page and in the list, at most 25 rows a page: no filter, sorting, card or document has it.',
+      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page and in the list, at most 25 rows a page: no filter, sorting, card or document has it; a colour rule of the list may read one.',
       'apps/web/src/surface-composition.ts',
       "read && read.queryType === 'get' ? (read.rollups ?? []) : []",
     ],
@@ -2092,7 +2094,6 @@ export const CAUSES = {
       'approval+booking',
       'approval+raise',
       'approval+owed',
-      'step+price',
       'raise+auto',
       'price+auto',
       'books+auto',
@@ -2197,6 +2198,11 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    linkedActive: ['link+rule', 'line+rule'],
+    linksAgree: ['link+rule'],
+    numberGiven: ['record+rule', 'stage+rule'],
+    hasLine: ['line+rule', 'stage+rule'],
+    filesGiven: ['rule+paper', 'stage+paper'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
@@ -2218,6 +2224,9 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    linkedActive: ['link+rule', 'line+rule'],
+    linksAgree: ['link+rule'],
+    hasLine: ['line+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What a linked step does to the linked record or its booking. */
@@ -2258,8 +2267,12 @@ export const CHOICES = {
     credit: ['stock+raise', 'raise+owed'],
     // Time billed ahead and not used, by the price rule that promises it back.
     unusedTime: ['raise+price', 'raise+owed'],
+    // START-UNDO-1: calls off what a press made, while nothing stands on it.
+    takeBack: ['record+raise', 'stage+raise', 'raise+owed', 'stock+raise'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
+    // The page of what a button has not billed yet.
+    ready: ['stage+raise', 'raise+view'],
   },
   /** What a total reads. */
   'total reads': {

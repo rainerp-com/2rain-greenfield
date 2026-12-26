@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 330 s)
+// postgres-suite: postgres-619 (estimate 330 s)
 /**
  * BILL-PRICE-1: arrivals, takes, goods put back, bills at the same, a dearer or
  * a cheaper price for all or a part of an arrival, bills made void, and goods

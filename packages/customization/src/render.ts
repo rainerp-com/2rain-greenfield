@@ -37,6 +37,7 @@ import {
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -69,7 +70,7 @@ import {
   takenAmountWords,
   takenLineTotals,
 } from './priced-bill-copies.js';
-import { emptyStockLinks } from './booking-slot-stock.js';
+import { emptyStockLinks, placeChange } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
 import {
   goesOnSentence,
@@ -78,12 +79,19 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
+import { lifecycleActionSentence } from './lifecycle-action.js';
+import {
+  slotLossesSentence,
+  slotLossesStopped,
+  slotLossesTargets,
+} from './booking-slot-losses.js';
 import {
   slotCorrectionsSentence,
   slotCorrectionsTargets,
 } from './booking-slot-corrections.js';
 import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
+  slotExchangeAsksSentence,
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
@@ -187,6 +195,7 @@ import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
+import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
@@ -198,6 +207,7 @@ import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
+import { readySentence } from './ready-to-bill-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -233,9 +243,11 @@ import type {
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { pricedBySentences } from './priced-by-words.js';
+import { rhythmSentences } from './rhythm-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
+  closingDayWords,
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
@@ -269,6 +281,8 @@ export interface DiffDefinition extends LayoutDefinition {
           readonly partiallySettled: string;
           readonly settled: string;
         };
+        readonly direction?: string | undefined;
+        readonly credits?: { readonly invoiceRelationId: string } | undefined;
         readonly returned?:
           | {
               readonly returnRelationId: string;
@@ -772,7 +786,7 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
-        const added = combinationWords(c);
+        const added = combinationWords(c, plan.pricingWindow);
         terms =
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
@@ -780,7 +794,7 @@ export function renderReleaseDiff(input: {
           [...calendarMonthWords(plan, c), ...monthCountWords(plan, c)]
             .map((sentence) => `${sentence} `)
             .join('') +
-          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow === 'calendarMonth' ? 'calendar month' : plan.pricingWindow}`} window. ${added.tail}` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
             (plan.pricingWindow === 'month' ||
@@ -789,7 +803,7 @@ export function renderReleaseDiff(input: {
             : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
-            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
+            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}${plan.pricingWindow === 'calendarMonth' && c.minimumScope === 'perPricingWindow' ? ', for each calendar month, also one that is only touched' : ''}.`
             : '') +
           (c.minimumDuration
             ? ` Minimum duration ${c.minimumDuration.count} ${c.minimumDuration.period} ${c.minimumScope}.`
@@ -876,6 +890,8 @@ export function renderReleaseDiff(input: {
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
   for (const sentence of slotCorrectionsSentences(from, to))
     lines.push(sentence);
+  for (const sentence of slotLossesSentences(from, to)) lines.push(sentence);
+  for (const sentence of askingActionSentences(from, to)) lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
@@ -1199,6 +1215,31 @@ export function renderReleaseDiff(input: {
       );
       continue;
     }
+    // CREDIT-LINE-ACCOUNT-1: said where its lines may go to several accounts,
+    // or take back a supplier's bill; any other text stays as it was approved.
+    const taken = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    );
+    const billed =
+      taken?.credits &&
+      (
+        to.relations?.find(
+          (r) => r.relationId === taken.credits!.invoiceRelationId,
+        )?.targetEntity as { readonly targetId: string } | undefined
+      )?.targetId;
+    if (
+      billed &&
+      (taken.direction === 'payable' ||
+        to.openItemPostings?.some(
+          (one) =>
+            one.openItemEntityId === billed && one.counterRole.lineRoleFieldId,
+        ))
+    ) {
+      lines.push(
+        `Each line of ${entityLabel(to, rule.openItemEntityId)} lowers the account that the ${entityLabel(to, billed)} line it takes back was billed to, as the books hold it, never more than was billed.`,
+      );
+      continue;
+    }
     const other = roles.allowedRoleIds
       .filter((r) => r !== roles.defaultRoleId)
       .map(postingRoleLabel);
@@ -1453,7 +1494,14 @@ export function renderReleaseDiff(input: {
       lines.push(
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
+        ...changedReadySentences(to, before, generation),
       );
+      // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
+      const now = buttonMarkWords(to, generation);
+      if (now && now !== buttonMarkWords(from, before))
+        lines.push(
+          `“${generation.label}”: ${now} Records it made before keep what they have. Where a record follows by this button, only what the button made follows from now on, not one typed by hand.`,
+        );
       continue;
     }
     lines.push(documentGenerationSentence(to, generation));
@@ -3229,6 +3277,15 @@ function billingBindingSentence(
       ),
     );
   }
+  if (b.rhythm)
+    parts.push(
+      ...rhythmSentences(
+        b.rhythm,
+        label(to.entities, 'entityId', billed),
+        possession !== undefined,
+        plan.schedule,
+      ),
+    );
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
     String(
@@ -3447,6 +3504,8 @@ function billingScheduleText(schedule: BillingSchedule): string {
     case 'fixedDays':
       return `every ${schedule.days} local day(s)`;
     case 'calendarMonth':
+      if (schedule.closingDay !== undefined)
+        return closingDayWords(schedule.closingDay);
       return `at ${String(Math.floor(schedule.boundaryMinutes / 60)).padStart(2, '0')}:${String(schedule.boundaryMinutes % 60).padStart(2, '0')} on the first local day of the month`;
   }
 }
@@ -4413,6 +4472,7 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
             def.relations?.find((r) => r.relationId === id)?.required !== true,
         )
         .map(label),
+      placeChange(def, roles.location!) ? label(roles.location!) : undefined,
     );
     return {
       role,
@@ -4429,6 +4489,29 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
     };
   };
   const out: string[] = [];
+  // MOVE-IN-BOOKS-1: said once for each link, whatever roles read it.
+  const places = (def: DiffDefinition, blocks: typeof after) =>
+    new Map(
+      [...blocks.values()].flatMap((block) => {
+        const { location } = block.roles as Record<string, string>;
+        return placeChange(def, location!) ? [[location!, block] as const] : [];
+      }),
+    );
+  const [fixed, open] = [places(from, before), places(to, after)];
+  for (const [link, block] of open)
+    if (!fixed.has(link)) {
+      const s = said(to, block);
+      out.push(
+        `Whoever may edit a ${s.unit} may change its ${s.link('location')} after it was saved, each time with a yes and a line in its history. It is refused while the ${s.unit} is booked or out, while its stock still stands at the old place, and while none stands free at the new one. It moves no stock by itself.`,
+      );
+    }
+  for (const [link, block] of fixed)
+    if (!open.has(link)) {
+      const s = said(from, block);
+      out.push(
+        `The ${s.link('location')} of a saved ${s.unit} can no longer be changed.`,
+      );
+    }
   for (const [id, block] of after) {
     const old = before.get(id);
     if (old && JSON.stringify(old.roles) === JSON.stringify(block.roles))
@@ -4472,6 +4555,84 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
   ];
 }
 
+/** LOST-UNIT-1B: an added action that asks for fields, or that shares a right
+ * instead of getting its own: who may press it is named authority. An action
+ * with neither reads as it always did. */
+function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
+  const known = new Set(
+    (from.stateMachines ?? []).flatMap((machine) =>
+      (machine.transitions as Json[]).map((t) => String(t.transitionId)),
+    ),
+  );
+  return (to.stateMachines ?? []).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entity = String((machine.entity as Json).targetId);
+    const stateLabel = (ref: unknown) =>
+      String(
+        (machine.states as Json[]).find(
+          (state) => state.stateId === (ref as Json | undefined)?.targetId,
+        )?.label,
+      );
+    return (machine.transitions as Json[]).flatMap((t) => {
+      const id = String(t.transitionId);
+      if (known.has(id) || t.approval) return [];
+      const right = String((t.permission as Json | undefined)?.targetId);
+      const shares = (to.operations ?? []).some(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          (op.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
+          ((op.effect as Json).entity as Json | undefined)?.targetId ===
+            entity &&
+          (op.permission as Json | undefined)?.targetId === right,
+      );
+      if (!t.argumentFields && !shares) return [];
+      return [
+        lifecycleActionSentence(
+          {
+            label: String(
+              to.entities.find((one) => one.entityId === entity)?.label ??
+                entity,
+            ),
+            fields: to.fields.map((field) => ({
+              id: String(field.fieldId),
+              label: String(field.label),
+            })),
+          },
+          {
+            label: String(t.label),
+            from: stateLabel(t.fromState),
+            to: stateLabel(t.toState),
+            asks: ((t.argumentFields ?? []) as Json[]).map((field) =>
+              String(field.targetId),
+            ),
+            ...(shares ? { right } : {}),
+          },
+        ),
+      ];
+    });
+  });
+}
+
+/** LOST-UNIT-1B: what a role books can now be reported lost, or no longer; the
+ * approver reads the form's own sentence. */
+function slotLossesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotLossesTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotLossesSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId) ? [] : [slotLossesStopped(t)],
+    ),
+  ];
+}
+
 /** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
  * no longer; the approver reads the form's own sentence. */
 function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
@@ -4486,6 +4647,13 @@ function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
     ...[...after]
       .filter(([slotId]) => !before.has(slotId))
       .map(([, t]) => slotExchangeSentence(t)),
+    // EXCHANGE-ASKS-1: one that is there asks something else from now on.
+    ...[...after].flatMap(([slotId, t]) => {
+      const was = before.get(slotId);
+      return was && JSON.stringify(was.asked) !== JSON.stringify(t.asked)
+        ? [slotExchangeAsksSentence(t)]
+        : [];
+    }),
     ...[...before]
       .filter(([slotId]) => !after.has(slotId))
       .map(
@@ -4919,6 +5087,31 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** SMALL-GAPS-275: what the page "Ready to bill" of a live button shows now. */
+function changedReadySentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = after.readyStateIds ?? [];
+  if (JSON.stringify(before.readyStateIds ?? []) === JSON.stringify(now))
+    return [];
+  const labels = new Map(
+    (to.stateMachines ?? [])
+      .flatMap((machine) => (machine.states as Json[] | undefined) ?? [])
+      .map((state) => [state.stateId, String(state.label)] as const),
+  );
+  return [
+    readySentence(
+      String(
+        to.entities.find((e) => e.entityId === after.sourceEntityId)?.label,
+      ),
+      after.label,
+      now.map((id) => `“${labels.get(id) ?? id}”`),
+    ),
+  ];
+}
+
 /** INVOICE-WORDS-1: what a new draft of this button is called. */
 function draftNameWords(
   def: DiffDefinition,
@@ -4986,6 +5179,20 @@ function changedWordsSentences(
   });
 }
 
+/** RECORD-FOLLOWS-2: the choice a button writes into what it makes. */
+function buttonMarkWords(
+  def: DiffDefinition,
+  { target }: DocumentGenerationDeclaration,
+): string {
+  const mark = target.kind === 'create' ? target.mark : undefined;
+  if (!mark) return '';
+  const field = def.fields.find((f) => f.fieldId === mark.fieldId);
+  const option = (
+    ((field?.fieldType as Json | undefined)?.options ?? []) as Json[]
+  ).find((o) => o.optionId === mark.optionId);
+  return `Each one it makes gets “${String(option?.label ?? mark.optionId)}” in “${String(field?.label ?? mark.fieldId)}”.`;
+}
+
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,
@@ -5031,6 +5238,9 @@ function documentGenerationSentence(
       `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
+  // START-UNDO-1: what it takes back, by which actions and whose right.
+  if (target.kind === 'takeBack')
+    return takeBackSentence(to, { ...generation, target });
   // CREDIT-AHEAD-1: the same, for time billed ahead.
   if (givesTimeBack(target))
     return (
@@ -5403,6 +5613,9 @@ function documentGenerationSentence(
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
+    (target.mark
+      ? ` ${buttonMarkWords(to, generation)} Another button may make the same type from the same record with another choice; each makes its own, once.`
+      : '') +
     // Fix round 1 (n7): the button has its own permission; holding the new
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
@@ -5436,6 +5649,8 @@ function lineFillChangeSentences(
     );
     const scale = fill.scale as Json;
     const map = fill.map as readonly Json[];
+    const amounts = (fill.amounts ?? []) as readonly Json[];
+    const costs = costsOf(to);
     out.push(
       ...lineFillSentences({
         recordLabel: label(to.entities, 'entityId', target),
@@ -5451,6 +5666,10 @@ function lineFillChangeSentences(
             : null,
         multiplied: map.filter((p) => p.scaled).map((p) => named(String(p.to))),
         copied: map.filter((p) => !p.scaled).map((p) => named(String(p.to))),
+        amounts: amounts.map((p) => named(String(p.to))),
+        costs: amounts
+          .filter((p) => costs.has(String(p.from)))
+          .map((p) => named(String(p.to))),
         stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
           label(machine?.states as Json[] | undefined, 'stateId', s),
         ),

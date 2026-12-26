@@ -1,0 +1,10 @@
+{
+  "packet": "MARKUP-1",
+  "rationale": {
+    "unobserved": "MARKUP-1 adds two optional members to a value that starts from a record: `percent`, a mark-up without a table, and a rule without `relationId`, whose cost stands on the record itself. Both are written only by declareStartingValue for a record type an owner built; no coverage sample binds one. test/unit/mark-up.test.ts covers the member, its refusals, the binder and the exact arithmetic in two trades; test/postgres/mark-up.test.ts and test/postgres/proof2-repair-stock.test.ts run them on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues[].percent.$presence",
+    "authoredLanguage:$.resolvedValues[].relationId.$presence"
+  ]
+}

@@ -27,7 +27,7 @@ import {
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
-const FORMS_MIGRATION = 'db/migrations/0328_bill_price.sql';
+const FORMS_MIGRATION = 'db/migrations/0348_bill_price.sql';
 /** The last text of the list of kinds that are never opened. */
 const NEVER_MIGRATION = 'db/migrations/0326_result_marks.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
@@ -154,7 +154,25 @@ test('prices that differ wait for a name of their own in a price rule set, and w
   // SEVERAL-UNITS-1: a line billed with its record, whatever else is open.
   assert.equal(waits(rule({ within: { record: 'r' } }), ...all), true);
   assert.equal(waits(rule({}, { drafts: { within: {} } }), ...all), true);
+  // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says.
+  assert.equal(waits(rule({ rhythm: {} }), ...all), true);
+  assert.equal(waits(rule({}, { bindings: { rhythm: {} } }), ...all), true);
+  assert.equal(waits(rule({}, { schedule: { closingDay: 5 } }), ...all), true);
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
+  // START-UNDO-1: one yes that calls off all that a press made.
+  for (const kind of ['correctedTime', 'takeBack'])
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [{ kind: 'declareDocumentGeneration', target: { kind } }],
+        },
+        ...all,
+      ),
+      true,
+      `a button of the kind ${kind} is taken`,
+    );
+  // SMALL-GAPS-275: what is still to bill of many records, on one list.
   assert.equal(
     waits(
       {
@@ -162,16 +180,44 @@ test('prices that differ wait for a name of their own in a price rule set, and w
         patches: [
           {
             kind: 'declareDocumentGeneration',
-            target: { kind: 'correctedTime' },
+            target: { kind: 'ready', button: 'b', states: ['s'] },
           },
         ],
       },
       ...all,
     ),
     true,
-    'a credit for corrected time is taken',
+    'the list of what is ready to bill is taken',
   );
-  for (const choice of ['corrections', 'dates'])
+  // BATCH-276: a credit that lowers the account each of its lines was billed
+  // to; line by line on one account it goes on as before.
+  for (const [eachAccount, held] of [
+    [{ eachAccount: true }, true],
+    [{}, false],
+  ] as const)
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'declareOpenItem',
+              creditsLines: { invoice: 'i', line: 'l', ...eachAccount },
+            },
+          ],
+        },
+        ...all,
+      ),
+      held,
+      'a credit on the accounts of its lines',
+    );
+  for (const choice of [
+    'corrections',
+    'dates',
+    'asks',
+    'placeChanges',
+    'losses',
+  ])
     assert.equal(
       waits(
         {

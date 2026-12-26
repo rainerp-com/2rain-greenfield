@@ -1081,7 +1081,18 @@ test('PostgreSQL image fallback preserves the digest and command only for a thro
   const publicPull = await run(denied(missing + manifest));
   await publicPull.pending;
   assert.deepEqual(publicPull.attempts, [primary, fallback]);
+  for (const unreached of [
+    'docker: Error response from daemon: Get "https://registry-1.docker.io/v2/": net/http: TLS handshake timeout',
+    'docker: Error response from daemon: received unexpected HTTP status: 503 Service Unavailable',
+    'docker: Error response from daemon: Head "https://registry-1.docker.io/v2/": read tcp: connection reset by peer',
+  ]) {
+    const away = await run(denied(missing + unreached));
+    await away.pending;
+    assert.deepEqual(away.attempts, [primary, fallback]);
+  }
   for (const reason of [
+    missing +
+      'Status: Downloaded newer image\ndocker: Error response from daemon: dial tcp: i/o timeout',
     missing + manifest.replace('library/postgres', 'other/image'),
     missing + 'docker: Error response from daemon: manifest unknown',
     throttled,

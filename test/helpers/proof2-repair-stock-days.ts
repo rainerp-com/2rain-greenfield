@@ -6,12 +6,19 @@
 import assert from 'node:assert/strict';
 
 import type { Workshop } from './proof2-repair-shop.js';
-import { CHECK, COST, OUTSIDE, TASK } from './proof2-repair-stock-steps.js';
+import {
+  CHECK,
+  COST,
+  OUTSIDE,
+  TASK,
+  WORK,
+} from './proof2-repair-stock-steps.js';
 import { BILL, JOB, PART_LINE } from './proof-jobs.js';
 import { N, field } from './proof-names.js';
 
 type W = Workshop;
 const COSTS = `${JOB}_job_invoice_from_jobs_other_costs_generate`;
+const WORKS = `${JOB}_job_invoice_from_jobs_outside_work_generate`;
 /** How many are held for a line. */
 const held = async (w: W, line: string) =>
   (await w.all('reservation'))
@@ -35,6 +42,20 @@ const margin = async (w: W, id: string) =>
     .exec(await w.recordPage(JOB, id))
     ?.slice(1) ?? ['0.00', '0.00', '0.00'];
 
+const soldAt = async (w: W, list: string, line: string) => {
+  const { values } = await w.world.read(list, line);
+  const value = values[field(`${list}_sold_at`)];
+  return value === null || value === undefined
+    ? null
+    : Number(value).toFixed(2);
+};
+const noteOf = async (w: W, line: string) =>
+  String(
+    (await w.world.read(WORK, line)).values[
+      field(`${WORK}_sold_at_comes_from`)
+    ],
+  );
+
 /** S14 */
 export async function fiveOnOne(w: W) {
   const filter = await w.item('Filter S14');
@@ -45,19 +66,29 @@ export async function fiveOnOne(w: W) {
   await w.setRates(id, '64', '30');
   await w.take(id);
   await w.clocked(id, 120);
-  for (const [k, [cost, paid, sold]] of (
+  // Nobody types a price but the 0.00 of what is not billed.
+  const prices: unknown[] = [];
+  for (const [k, [list, what, paid, sold]] of (
     [
-      ['Travel', '31.2', '40.56'],
-      ['Freight', '22', '28.6'],
-      ['Grinding', '120', '144'],
-      ['Not billed', '10', '0'],
+      [COST, 'Travel', '31.2'],
+      [COST, 'Freight', '22'],
+      [COST, 'Not billed', '10', '0'],
+      [WORK, 'Grinding', '120'],
     ] as const
-  ).entries())
-    await w.create(
-      COST,
-      { line_number: String(k + 1), cost, paid, sold_at: sold },
+  ).entries()) {
+    const line = await w.create(
+      list,
+      {
+        line_number: String(k + 1),
+        [list === COST ? 'cost' : 'work']: what,
+        paid,
+        ...(sold !== undefined && { sold_at: sold }),
+      },
       { parent: id },
     );
+    prices.push(await soldAt(w, list, line));
+  }
+  assert.deepEqual(prices, ['40.56', '28.60', '0.00', '144.00']);
   await complete(w, id);
   const FIVE = ['128.00', '144.00', '28.60', '40.56', '54.00'];
   const press = async () => {
@@ -68,6 +99,8 @@ export async function fiveOnOne(w: W) {
       costs.notes!.join(' '),
       /Not billed on S14 is 0\.00 and was not billed\./u,
     );
+    const work = await w.button(id, WORKS);
+    assert.equal(work.documentId, draft, 'one draft');
     assert.deepEqual(await lines(w, draft!), FIVE);
     assert.equal(await w.totalOf(BILL, draft!), '395.16');
     return draft!;
@@ -77,7 +110,8 @@ export async function fiveOnOne(w: W) {
   await w.issue(BILL, first);
   assert.equal((Number(await w.owed()) - owed).toFixed(2), '395.16');
   assert.equal((await w.bill(id)).draft, null, 'billed twice');
-  assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
+  for (const button of [COSTS, WORKS])
+    assert.match(await w.said(w.button(id, button)), /Nothing new to bill/u);
   // Undo: void, and all five can be billed again, once.
   assert.equal(await w.voided(BILL, first), 'done');
   assert.equal((Number(await w.owed()) - owed).toFixed(2), '0.00');
@@ -163,47 +197,169 @@ export async function notOurs(w: W) {
   assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
 }
 
-/** S33; returned is what the job costs before the other shop has billed. */
-export async function anotherShop(w: W) {
-  const { id } = await w.job('S33', []);
-  const line = (n: string, cost: string, sold: string) =>
-    w.create(
-      COST,
-      { line_number: n, cost, paid: '120', sold_at: sold },
-      { parent: id },
-    );
-  await line('1', 'Grinding', '144');
-  // The 120.00 is only written on the list.
-  const [, before] = await margin(w, id);
-  const first = (await w.button(id, COSTS)).documentId!;
-  assert.equal(await w.issue(BILL, first), '144.00');
-  const bill = await w.outside(id, '135');
-  assert.deepEqual(await margin(w, id), ['0.00', '135.00', '135.00']);
-  // The difference is typed by hand, and billed once.
-  await line('2', 'Grinding, the rest', '18');
-  const second = (await w.button(id, COSTS)).documentId!;
-  assert.equal(await w.issue(BILL, second), '18.00');
-  assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
-  assert.equal(await w.voided(OUTSIDE, bill), 'done');
-  assert.equal((await margin(w, id))[1], before);
-  return before;
+/** S33: grinding ordered at 120.00 for a job; it is on the job at once. */
+async function orderedOut(w: W, name: string) {
+  const { id } = await w.job(name, []);
+  const work = await w.item('Grinding', {
+    inventory_policy: `${N}option.item_inventory_policy_non_stocked`,
+  });
+  const order = await w.order([
+    { item: work, count: '1', cost: '120', forJob: id },
+  ]);
+  const [ordered] = order.lines as [string];
+  const line = await w.create(
+    WORK,
+    { line_number: '1', work: 'Grinding' },
+    { parent: id, ordered_as: ordered },
+  );
+  assert.equal(await soldAt(w, WORK, line), '144.00');
+  return { id, ordered, line };
 }
-/** S33: billed at 110.00, cheaper than the 120.00 ordered. */
-export async function cheaperShop(w: W) {
-  const { id } = await w.job('S33 cheaper', []);
+/** Posted, ordered and not billed, and both together, on the job's page. */
+const together = async (w: W, id: string) =>
+  /Posted and ordered together CAD (\S+) (\S+) (\S+)/u
+    .exec(await w.recordPage(JOB, id))
+    ?.slice(1) ?? null;
+/** What the job cost so far beside its plan. */
+const compared = async (w: W, id: string) =>
+  /Total CAD CAD \S+ CAD (\S+)/u.exec(await w.recordPage(JOB, id))?.[1] ?? null;
+/** S33 */
+export async function anotherShop(w: W) {
+  const { id, ordered, line } = await orderedOut(w, 'S33');
+  assert.deepEqual(await together(w, id), ['0.00', '120.00', '120.00']);
+  // Ordered, in no margin and in no comparison with the plan; and it is said.
+  assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
+  assert.match(
+    await w.recordPage(JOB, id),
+    /What is ordered is not posted and is in no margin on this page\./u,
+  );
+  assert.equal(await compared(w, id), null);
+  const first = (await w.button(id, WORKS)).documentId!;
+  assert.equal(await w.issue(BILL, first), '144.00');
+  const bill = await w.outside(id, '135', ordered);
+  // Never 255.00.
+  assert.deepEqual(await together(w, id), ['135.00', '0.00', '135.00']);
+  assert.deepEqual(await margin(w, id), ['0.00', '135.00', '135.00']);
+  assert.equal(await compared(w, id), '135.00');
+  assert.match(
+    await w.recordPage(JOB, id),
+    /ordered 120\.00, billed 135\.00 CAD, 15\.00 more\./u,
+  );
+  // What the customer was told and billed did not move by itself, and nobody
+  // changed the line: it says nothing.
+  assert.equal(await noteOf(w, line), 'Paid 120.00 plus 20 %');
+  assert.equal(await soldAt(w, WORK, line), '144.00');
+  assert.equal(await w.totalOf(BILL, first), '144.00');
+  assert.match(await w.said(w.button(id, WORKS)), /Nothing new to bill/u);
+  // A person decides about the difference; it is billed once.
   await w.create(
-    COST,
-    { line_number: '1', cost: 'Grinding', paid: '120', sold_at: '144' },
+    WORK,
+    { line_number: '2', work: 'Grinding, the rest', paid: '15', sold_at: '18' },
     { parent: id },
   );
-  const first = (await w.button(id, COSTS)).documentId!;
+  const second = (await w.button(id, WORKS)).documentId!;
+  assert.equal(await w.issue(BILL, second), '18.00');
+  assert.match(await w.said(w.button(id, WORKS)), /Nothing new to bill/u);
+  assert.equal(await w.voided(OUTSIDE, bill), 'done');
+  assert.deepEqual(await together(w, id), ['0.00', '120.00', '120.00']);
+  assert.equal((await margin(w, id))[2], '0.00');
+}
+/** S33: billed at 110.00, cheaper than the 120.00 ordered. The bill names no
+ * quantity, so the other 10.00 is still to come (ORDERED-PARTS-1). */
+export async function cheaperShop(w: W) {
+  const { id, ordered, line } = await orderedOut(w, 'S33 cheaper');
+  await w.outside(id, '110', ordered);
+  assert.deepEqual(await together(w, id), ['110.00', '10.00', '120.00']);
+  assert.match(
+    await w.recordPage(JOB, id),
+    /ordered 120\.00, billed 110\.00 CAD\. The other 10\.00 still counts as ordered\./u,
+  );
+  // Not billed to the customer yet: the cost is put right, the price stays,
+  // and the line says what it would be.
+  await w.edit(WORK, line, { paid: '110' });
+  assert.equal(await soldAt(w, WORK, line), '144.00');
+  assert.match(
+    await noteOf(w, line),
+    /Since then: Paid 110\.00 plus 20 %, which makes 132\.00, 12\.00 less than here/u,
+  );
+  const first = (await w.button(id, WORKS)).documentId!;
   assert.equal(await w.issue(BILL, first), '144.00');
-  await w.outside(id, '110');
-  assert.deepEqual(await margin(w, id), ['0.00', '110.00', '110.00']);
   // Nothing is credited by itself.
-  assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
+  assert.match(await w.said(w.button(id, WORKS)), /Nothing new to bill/u);
   assert.equal(await w.totalOf(BILL, first), '144.00');
-  return w.recordPage(JOB, id);
+}
+
+/** MARKUP-1: a cost that changes while its line stands on a bill. */
+export async function changedCost(w: W) {
+  const { id } = await w.job('Changed cost', []);
+  const line = await w.create(
+    WORK,
+    { line_number: '1', work: 'Grinding', paid: '120' },
+    { parent: id },
+  );
+  const press = async () => (await w.button(id, WORKS)).documentId!;
+  const draft = await press();
+  assert.equal(await w.totalOf(BILL, draft), '144.00');
+  // On a draft: the price stays until a person empties it, up and down; it is
+  // worked out again then, and never comes off the bill.
+  for (const [paid, said, price] of [
+    [
+      '135',
+      /makes 162\.00, 18\.00 more than here\. Empty this field/u,
+      '162.00',
+    ],
+    [
+      '110',
+      /makes 132\.00, 30\.00 less than here\. Empty this field/u,
+      '132.00',
+    ],
+  ] as const) {
+    const before = await soldAt(w, WORK, line);
+    await w.edit(WORK, line, { paid });
+    assert.equal(await soldAt(w, WORK, line), before);
+    assert.match(await noteOf(w, line), said);
+    await w.edit(WORK, line, { sold_at: null });
+    assert.equal(await soldAt(w, WORK, line), price, 'it came off the bill');
+    assert.equal(await press(), draft);
+    assert.equal(await w.totalOf(BILL, draft), price);
+  }
+  assert.equal(await w.issue(BILL, draft), '132.00');
+  // Issued: nobody can take it, so nobody is told to.
+  for (const [paid, said] of [
+    [
+      '135',
+      /It is on an issued bill, so it stays at 132\.00\. Now it would be 162\.00, 30\.00 more: put the difference on a line of its own/u,
+    ],
+    [
+      '100',
+      /It is on an issued bill, so it stays at 132\.00\. Now it would be 120\.00, 12\.00 less: give the difference back with a credit/u,
+    ],
+  ] as const) {
+    await w.edit(WORK, line, { paid });
+    assert.match(await noteOf(w, line), said);
+    assert.match(
+      await w.said(w.edit(WORK, line, { sold_at: null })),
+      /issued/u,
+    );
+    assert.equal(await soldAt(w, WORK, line), '132.00');
+    assert.equal(await w.totalOf(BILL, draft), '132.00');
+  }
+}
+/** MARKUP-1 (R8): the bill and the books take the price as it was rounded. */
+export async function roundedOnce(w: W) {
+  const { id } = await w.job('Rounded once', []);
+  const line = await w.create(
+    WORK,
+    { line_number: '1', work: 'Hole', paid: '0.34' },
+    { parent: id },
+  );
+  // 0.408: 0.41, and never worked out again from the cost.
+  assert.equal(await soldAt(w, WORK, line), '0.41');
+  const owed = Number(await w.owed());
+  const bill = (await w.button(id, WORKS)).documentId!;
+  assert.deepEqual(await lines(w, bill), ['0.41']);
+  assert.equal(await w.issue(BILL, bill), '0.41');
+  assert.equal((Number(await w.owed()) - owed).toFixed(2), '0.41');
 }
 
 /** S34 */

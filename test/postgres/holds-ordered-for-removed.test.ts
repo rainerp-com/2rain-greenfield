@@ -21,6 +21,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { withoutTags } from '../helpers/visible-text.js';
 
 const NS = 'northstar.app';
 const said = (error: unknown) =>
@@ -49,7 +50,7 @@ async function stockByItem(origin: string) {
           ...row[2]!.matchAll(
             /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
           ),
-        ].map((cell) => [cell[1]!, cell[2]!.replace(/<[^>]+>/gu, '').trim()]),
+        ].map((cell) => [cell[1]!, withoutTags(cell[2]!).trim()]),
       ),
     ]),
   );

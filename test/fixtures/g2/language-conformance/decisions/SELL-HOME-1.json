@@ -1,0 +1,12 @@
+{
+  "packet": "SELL-HOME-1",
+  "rationale": {
+    "unobserved": "SELL-HOME-1 adds two optional keys to one kind of a transition's conditions (notBooked) that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. Both are set only by the guardMove member. test/postgres/sell-home.test.ts and sell-home-doors.test.ts execute them (who has it, every booking, the slip named before the yes, each door), and test/unit/sell-home.test.ts proves that form and assistant draft the same member and that what cannot run is refused before publish."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].nobodyHas",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].nobodyHas.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].stockLeaves",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].stockLeaves.$presence"
+  ]
+}

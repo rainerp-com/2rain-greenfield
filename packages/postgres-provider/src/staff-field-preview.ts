@@ -13,6 +13,7 @@ import {
   distinctStaffReferences,
   type StaffLineReference,
   type StaffInvoiceReceipt,
+  CREDIT_INVOICE_LINES,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { AssistantSpendingStop } from './assistant-spending.js';
@@ -81,7 +82,10 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
-import { STAFF_PART_CLOSED } from './staff-review-kinds.js';
+import {
+  STAFF_PART_CLOSED,
+  STAFF_PRICE_PART_CLOSED,
+} from './staff-review-kinds.js';
 import { servingPointersSql } from './verified-release-generation.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
 import { starterChanges, staffStarter } from './staff-starter.js';
@@ -806,6 +810,7 @@ export function staffFieldPreview(
           stock,
           recognized,
           goods,
+          lineCredit,
         }) => ({
           target,
           label,
@@ -814,6 +819,13 @@ export function staffFieldPreview(
           stock,
           ...(recognized && { recognized: true as const }),
           ...(goods && { goods: true as const }),
+          ...(lineCredit?.chosen && { choosesAccount: true as const }),
+          // BATCH-276: money parts of their own, until a ruling names them.
+          ...(lineCredit &&
+            (direction === 'payable' || lineCredit.chosen) && {
+              lineCreditClosed: `Line by line, ${label} cannot be credited here. ${STAFF_PRICE_PART_CLOSED}`,
+            }),
+          ...(lineCredit?.taxed && { taxed: true as const }),
         }),
       );
       const chargeChoices: {
@@ -1120,7 +1132,10 @@ export function staffFieldPreview(
             target.document !== undefined ||
             fieldType !== 'text' ||
             !receiptChoices.some(
-              (c) => c.target === target.receipt?.target,
+              (c) =>
+                c.target === target.receipt?.target &&
+                (target.receipt?.creditRole !== CREDIT_INVOICE_LINES ||
+                  !c.lineCreditClosed),
             ))) ||
         (!target.document && !isStaffFieldType(fieldType)) ||
         (headerReference !== undefined &&

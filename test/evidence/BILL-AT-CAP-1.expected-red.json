@@ -270,8 +270,8 @@
       "name": "bc13-touched-under-lock",
       "claim": "Generate itself leaves a draft a person changed alone on a list’s press (silent harm: a correction by hand written over).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "if (fact.touched) refused(fact.touched);",
-      "replacement": "if (fact.touched && !press) refused(fact.touched);",
+      "original": "if (fact.touched && !step) refused(fact.touched);",
+      "replacement": "if (fact.touched && !step && !press) refused(fact.touched);",
       "test": {
         "files": ["test/postgres/ready-to-bill-refusals.test.ts"]
       },
@@ -404,8 +404,8 @@
       "name": "bc20-reached-form-billed-on",
       "claim": "A rule made again under its own name without billing at the reached price (or with it) never prices time its earlier form billed.",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "          (!line.fence.pricedAt ||\n            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() !== percentages)",
-      "replacement": "          (!line.fence.pricedAt || (reached && !line && !percentages))",
+      "original": "            (!line.fence.pricedAt ||\n              !!line.fence.reached !== reached ||\n              (line.fence.percentages ?? []).join() !== percentages)",
+      "replacement": "            (!line.fence.pricedAt || (reached && !line && !percentages))",
       "test": {
         "files": ["test/unit/rate-other-form.test.ts"]
       },

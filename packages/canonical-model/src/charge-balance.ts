@@ -52,6 +52,14 @@ export interface ChargeBalance {
     readonly cents: string;
     readonly lines: readonly Pick<LetGoLine, 'on' | 'by'>[];
   };
+  /** LOST-UNIT-2: of a sum that is too much, the invoices it stands on, each
+   * with the days and the amount: the latest days first, because what is billed
+   * too far lies at the end. Absent where that cannot be told line by line. */
+  readonly over?: readonly {
+    readonly number: string;
+    readonly days: string;
+    readonly cents: string;
+  }[];
   /** What the charges still bill by themselves. */
   readonly next: string;
   /** Under a rule that gives time back itself: what of a sum that is too much the
@@ -124,7 +132,8 @@ export function creditWords(
     loose,
     drafted = [],
     taxed,
-  }: Pick<ChargeBalance, 'invoices' | 'loose' | 'drafted' | 'taxed'>,
+    over,
+  }: Pick<ChargeBalance, 'invoices' | 'loose' | 'drafted' | 'taxed' | 'over'>,
   currency: string,
 ): string {
   const { money, listed } = wordsIn(currency);
@@ -143,7 +152,13 @@ export function creditWords(
         : '')
     );
   }
-  const on = standingOn(invoices);
+  // LOST-UNIT-2: never "one or the other" where each has an amount of its own.
+  const each = new Map<string, bigint>();
+  for (const one of over ?? [])
+    each.set(one.number, (each.get(one.number) ?? 0n) + BigInt(one.cents));
+  if (!loose.length && each.size > 1)
+    return `give a credit for ${[...each].map(([number, part]) => `${money(part)} on ${number}`).join(' and ')}${taxed ? ', before sales tax' : ''}.`;
+  const on = each.size ? [...each.keys()].join(' and ') : standingOn(invoices);
   if (!loose.length)
     return `give a credit for ${money(cents)}${taxed ? ' before sales tax' : ''} on ${on}.`;
   const rest = cents - sum(loose);
@@ -194,7 +209,17 @@ export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
     const draft = 'this record drafts the credit for it';
     return {
       kind: 'tooMuch',
-      words: `${invoiced} ${costs}${later} That is ${money(-byHand)} too much: ${b.goesOn ? 'time still to come may use it up; once it is back, for what is left ' : ''}${
+      words: `${invoiced} ${costs}${later} That is ${money(-byHand)} too much${
+        b.over?.length
+          ? `: ${b.over
+              .slice(0, LISTED)
+              .map(
+                (one) =>
+                  `${one.number}, ${one.days}, ${amount(BigInt(one.cents))} too much`,
+              )
+              .join('; ')}. For it, `
+          : ': '
+      }${b.goesOn ? 'time still to come may use it up; once it is back, for what is left ' : ''}${
         !drafts
           ? creditWords(-byHand, b, b.currency)
           : rest <= 0n

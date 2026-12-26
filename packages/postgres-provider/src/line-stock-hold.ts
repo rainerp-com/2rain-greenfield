@@ -1046,19 +1046,23 @@ async function savedLineIdentities(
   },
   scope: Scope,
 ): Promise<ScopedStockIdentityV1[]> {
-  if (write.effectKind === 'archiveRecordEffect' || !holdColumns(target))
+  // The lines first: a release whose holds name no record has none that hold.
+  const holding = holdingBindings(catalog).filter(
+    ({ binding: { host } }) =>
+      host.lineEntity === write.entityId && host.hold.holdingStates?.length,
+  );
+  if (
+    write.effectKind === 'archiveRecordEffect' ||
+    !holding.length ||
+    !holdColumns(target)
+  )
     return [];
   const storage = new LineStockStorage(target);
   const found: ScopedStockIdentityV1[] = [];
-  for (const { binding } of holdingBindings(catalog)) {
+  for (const { binding } of holding) {
     const { host } = binding;
     const field = recordStateField(catalog, binding);
-    if (
-      host.lineEntity !== write.entityId ||
-      !host.hold.holdingStates?.length ||
-      field === undefined
-    )
-      continue;
+    if (field === undefined) continue;
     const header = storage.entity(host.entity);
     const line = storage.entity(host.lineEntity);
     const at = (relationId: string) => {
@@ -1112,15 +1116,14 @@ async function savedRecordIdentities(
   write: Pick<HoldWrite, 'entityId' | 'recordId'>,
   scope: Scope,
 ): Promise<ScopedStockIdentityV1[]> {
-  if (!holdColumns(target)) return [];
+  const holding = holdingBindings(catalog).filter(
+    ({ binding: { host } }) =>
+      host.entity === write.entityId && host.hold.holdingStates?.length,
+  );
+  if (!holding.length || !holdColumns(target)) return [];
   const storage = new LineStockStorage(target);
   const found: ScopedStockIdentityV1[] = [];
-  for (const { binding } of holdingBindings(catalog)) {
-    if (
-      binding.host.entity !== write.entityId ||
-      !binding.host.hold.holdingStates?.length
-    )
-      continue;
+  for (const { binding } of holding) {
     const host = storage.entity(binding.host.entity);
     const { rows } = await client.query<{ company: string }>(
       `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
@@ -1836,21 +1839,30 @@ async function arrivalsFor(
       line: string;
       host: string;
     }>(
+      // Each line by its key, in this order (OFFSET 0): in a new company, whose
+      // tables PostgreSQL has not counted yet, it chose every order line beside
+      // every record's line, and the read grew with each arrival.
       `SELECT rl.${storage.id(receiptLine)}::text AS receipt_line,
-              l.${storage.id(line)}::text AS line,
-              h.${storage.id(host)}::text AS host
+              l.id::text AS line,
+              h.id::text AS host
          FROM ${storage.table(receiptLine)} rl
-         JOIN ${storage.table(orderLine)} ol
-           ON ol.${storage.id(orderLine)} = rl.${storage.relation(receiptLine, settled.lineOriginRelationId)}
-          AND ol.${storage.company(orderLine)} = $2::uuid
-         JOIN ${storage.table(line)} l
-           ON l.${storage.id(line)} = ol.${storage.relation(orderLine, link)}
-          AND l.${storage.company(line)} = $2::uuid
-          AND l.${storage.archived(line)} IS NULL
-         JOIN ${storage.table(host)} h
-           ON h.${storage.id(host)} = l.${storage.relation(line, binding.host.lines)}
-          AND h.${storage.company(host)} = $2::uuid
-          AND h.${storage.archived(host)} IS NULL
+        CROSS JOIN LATERAL (
+          SELECT ol.${storage.relation(orderLine, link)} AS line
+            FROM ${storage.table(orderLine)} ol
+           WHERE ol.${storage.id(orderLine)} = rl.${storage.relation(receiptLine, settled.lineOriginRelationId)}
+             AND ol.${storage.company(orderLine)} = $2::uuid OFFSET 0) ol
+        CROSS JOIN LATERAL (
+          SELECT l.${storage.id(line)} AS id, l.${storage.relation(line, binding.host.lines)} AS host
+            FROM ${storage.table(line)} l
+           WHERE l.${storage.id(line)} = ol.line
+             AND l.${storage.company(line)} = $2::uuid
+             AND l.${storage.archived(line)} IS NULL OFFSET 0) l
+        CROSS JOIN LATERAL (
+          SELECT h.${storage.id(host)} AS id
+            FROM ${storage.table(host)} h
+           WHERE h.${storage.id(host)} = l.host
+             AND h.${storage.company(host)} = $2::uuid
+             AND h.${storage.archived(host)} IS NULL OFFSET 0) h
         WHERE rl.${storage.id(receiptLine)} = ANY($1::uuid[])
           AND rl.${storage.company(receiptLine)} = $2::uuid`,
       [receiptLineIds, company],

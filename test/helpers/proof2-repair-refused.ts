@@ -97,7 +97,8 @@ export function oneOfSeveral() {
     /“Number” must always be filled in, so this rule would never refuse anything\. Leave it out of the rule\./u,
   );
 }
-/** S5: a link is no value a rule compares. */
+/** S5: a link is no value a condition compares. Two links are compared by a rule
+ * on an action, also at every save (SMALL-GAPS-275, `links-agree`). */
 export function twoLinks() {
   const through = (one: string) => ({
     schemaVersion: 'v6',
@@ -179,8 +180,9 @@ export function clockRules() {
     /Correcting your own time is not available yet\./u,
   );
 }
-/** S2 h: no credit "line by line" where there are two accounts. */
-export function noLineCredit() {
+/** S2 h, cured by CREDIT-LINE-ACCOUNT-1: a credit "line by line" also where
+ * the lines choose between two accounts; where they name a job it is refused. */
+export function lineCredit() {
   const offer = (steps: readonly Step[]) =>
     draftSettlement(composeSteps(steps).authored, 'Credit notes', {
       target: entity(TAXED),
@@ -213,10 +215,10 @@ export function noLineCredit() {
   assert.ok(offer([taxed]), 'one account and no tax: it is offered');
   // S2 g is cured (`proof2-cured`): with tax it is offered as well.
   assert.ok(offer([taxed, withTax]), 'one account and tax: it is offered');
-  assert.equal(offer([accounts]), null);
+  assert.ok(offer([accounts]), 'two accounts: it is offered');
   assert.match(
     LINE_CREDIT_LEFT_OUT,
-    /not possible for an invoice whose lines choose their own account/u,
+    /each lowers the account its own line was billed to\. It is not possible where lines name a job/u,
   );
 }
 /** S37, S38: what billing and Void do not take. */

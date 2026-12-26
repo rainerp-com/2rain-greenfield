@@ -108,7 +108,7 @@
     {
       "name": "t7a-goods-unclaimed",
       "claim": "Received goods billed with tax that is not claimed in full are refused in words (without this check a second one still refuses, by a code).",
-      "file": "db/migrations/0328_bill_price.sql",
+      "file": "db/migrations/0348_bill_price.sql",
       "original": "  IF FOUND THEN RAISE EXCEPTION 'billClaim.taxNotClaimed: %',unclaimed; END IF;\n",
       "replacement": "",
       "test": {
@@ -176,7 +176,7 @@
     {
       "name": "t7a-credit-without-tax",
       "claim": "A credit from before tax never gives back the price and keeps the tax.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0330_goods_marks.sql",
       "original": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE a.tax_total>0)",
       "replacement": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE false)",
       "test": {
@@ -271,7 +271,7 @@
     {
       "name": "t7a-credit-on-the-bills-account",
       "claim": "A supplier's credit gives the tax back on the account the bill booked it on.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0330_goods_marks.sql",
       "original": "booked:=booked||jsonb_build_array(tax_leg||jsonb_build_object('accountId',kept[1]));",
       "replacement": "booked:=booked||jsonb_build_array(tax_leg);",
       "test": {

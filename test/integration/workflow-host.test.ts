@@ -205,7 +205,7 @@ test('dispatch refuses ungranted targets and malformed pinned inputs even withou
   }
   await assert.rejects(
     new InMemoryWorkflowRun(
-      raw(`sdk.query(${JSON.stringify(queryId)}, { recordId: "bad" });`),
+      raw(`sdk.query("${queryId}", { recordId: "bad" });`),
       event,
     ).step(),
     /recordId must be a UUID/,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-594 (estimate 200 s)
+// postgres-suite: postgres-647 (estimate 200 s)
 /**
  * COST-HOME-1 on PostgreSQL: a business with none of the built-in receipts,
  * bills and orders. What its goods cost comes from two of the owner's own

@@ -1,3 +1,4 @@
+import { openEntryHere } from './time-clock.js';
 import { createHash } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
@@ -203,6 +204,13 @@ export interface LinkedStepState {
     readonly handedOverAt: string | null;
     readonly handedOverBy: string | null;
     readonly handedOverByName?: string | null;
+    /** EXCHANGE-ASKS-1, Return role: each exchange since the hand-over, in
+     * order, where the company has them written down (0343). */
+    readonly exchanges?: readonly {
+      readonly pressed: string;
+      readonly from: string;
+      readonly to: string;
+    }[];
   } | null;
   /** Hand over only, no live booking: the last one, when its hours ended and
    * the engine itself marked it (0281; `withLapsedBooking`), while it may still
@@ -739,6 +747,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
+    case 'LINE_COST_OTHER_RECORD': // PARTS-BY-SECTION-1: B's line would be for a record of another one.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.
@@ -1293,35 +1302,6 @@ function clockOf(
     : null;
 }
 
-/** The pressing person's own open entry on this record and block, if any. */
-async function openEntryHere(
-  client: PoolClient,
-  releaseId: string,
-  blockId: string,
-  recordId: string,
-): Promise<{
-  readonly entryId: string;
-  readonly revision: number;
-  readonly startedAt: string;
-} | null> {
-  const mine = await client.query<{
-    mine: {
-      readonly entries: readonly {
-        readonly entryId: string;
-        readonly revision: number;
-        readonly recordId: string;
-        readonly blockId: string;
-        readonly startedAt: string;
-      }[];
-    } | null;
-  }>('SELECT platform.time_my_open_entries($1) AS mine', [releaseId]);
-  return (
-    mine.rows[0]?.mine?.entries.find(
-      (entry) => entry.recordId === recordId && entry.blockId === blockId,
-    ) ?? null
-  );
-}
-
 /** The acted record's revision and company, under the module role. */
 export async function readActionTarget(
   client: PoolClient,
@@ -1506,6 +1486,34 @@ export async function previewLinkedSteps(
         expect: 'run',
         ...(value === undefined ? {} : { value }),
       });
+      continue;
+    }
+    // LOST-UNIT-1B: what it acts on and writes is found when its turn comes;
+    // the rehearsal reads it, and its digest binds it.
+    if (step.acts && step.acts !== 'billTime') {
+      const own = await withModuleRole(() =>
+        readActionTarget(
+          client,
+          storage,
+          { stepId: step.stepId, targetEntityId: entityId },
+          request.recordId,
+        ),
+      );
+      if (!own || own.company !== request.company)
+        throw new LinkedStepRefusalError('unavailable', step.stepId);
+      revision = own.revision;
+      actionLines.push({
+        kind: 'action',
+        ...reviewBase(step, request.recordId),
+        outcome: verifying ? 'refused' : 'run',
+      });
+      if (!verifying)
+        reviewed.push({
+          stepId: step.stepId,
+          targetRecordId: request.recordId,
+          targetRevision: own.revision,
+          expect: 'run',
+        });
       continue;
     }
     const a = await withModuleRole(() =>
@@ -2196,8 +2204,9 @@ export async function checkReviewedRevisions(
   },
 ): Promise<void> {
   for (const { compiled, reviewed } of steps) {
-    // The pressed record itself is compared by its own write.
-    if (compiled.relationId === undefined) continue;
+    // The pressed record itself is compared by its own write; a line that the
+    // list adds to the record above is no record yet.
+    if (compiled.relationId === undefined || compiled.addLine) continue;
     if (
       stepFamily(compiled) === 'action' &&
       overHoldLink(source.view, source.definition, compiled)

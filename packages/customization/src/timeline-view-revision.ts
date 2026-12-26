@@ -158,7 +158,6 @@ export function linksOf(
 ) {
   const found = (source.relations ?? []).flatMap((r): TimelineViewLink[] => {
     const rowEntity = target(r.targetEntity);
-    const row = rowEntity ? rowSource(source, rowEntity) : null;
     if (
       !active(r) ||
       r.cardinality !== 'manyToOne' ||
@@ -166,10 +165,12 @@ export function linksOf(
       r.ownership !== 'reference' ||
       target(r.sourceEntity) !== entityId ||
       !rowEntity ||
-      rowEntity === entityId ||
-      !row
+      rowEntity === entityId
     )
       return [];
+    // Asked last: it looks through every query and page of the design.
+    const row = rowSource(source, rowEntity);
+    if (!row) return [];
     const rowLabel = labelOf(source, rowEntity);
     return [
       {

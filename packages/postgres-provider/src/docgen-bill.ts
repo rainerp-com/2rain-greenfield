@@ -56,6 +56,7 @@ import {
   billedShares,
   typedPercent,
   nextShare,
+  shareMoney,
   percentText,
   sameShare,
   shareDescription,
@@ -92,6 +93,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { recordsAbove } from './record-above.js';
+import { actionLineOwner, listCharges } from './record-writer-transaction.js';
 import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
@@ -1298,6 +1300,29 @@ export async function executeBill(
       >();
       const notes: PressSentence[] = [];
       const refusals: PressSentence[] = [];
+      // CREDIT-FREES-1: the deposit of a share that was credited and is billed
+      // again is proposed a second time; whether it was used is said.
+      const again = [...shares].flatMap(([lineId, next]) =>
+        next.kind === 'share' && next.deposit?.minor ? [lineId] : [],
+      );
+      if (again.length) {
+        const { rows: freed } = await client.query<{
+          share_line_id: string;
+          item_id: string;
+          deposit: string;
+        }>(
+          `SELECT share_line_id::text, item_id::text, deposit_minor::text AS deposit
+             FROM platform.open_item_freed_deposits($1,$2::uuid[])`,
+          [company, again],
+        );
+        for (const one of freed)
+          notes.push({
+            text: `${shareMoney(BigInt(one.deposit))} of the deposit belonged to ${await billName(one.item_id)}, which was credited and is billed again here. If it was taken off that bill, it is the customer’s credit now: use that credit on this bill, and do not take it from the deposit a second time.`,
+            plain:
+              'A part of the deposit belonged to a bill that was credited and is billed again here. Look whether it was used there before you take it off.',
+            about: [...toldBillLines],
+          });
+      }
       const covered = new Set<string>();
       const candidates = new Map<
         string,
@@ -1780,7 +1805,12 @@ export async function executeBill(
             );
             continue;
           }
-          if (amount === null || amount === 0n) {
+          // LOST-UNIT-2: a line the action itself adds is one somebody chose to
+          // bill, also at 0.00: it stands on the invoice beside the charges or
+          // lines it goes with, and posts nothing. Alone it makes no invoice.
+          const atNothing =
+            amount === 0n && actionLineOwner(line.record_id) !== undefined;
+          if (amount === null || (amount === 0n && !atNothing)) {
             skipped += 1;
             unbilled.push({
               unitId: unit?.id ?? line.record_id,
@@ -1909,6 +1939,20 @@ export async function executeBill(
                   'Another amount of a line of this record is not its quantity times its price per unit, or is in another currency; the price per unit is what is billed.',
                 ),
               );
+        }
+      if (
+        drafts.every(({ cents }) => cents === '0') &&
+        !listCharges(sourceId).length
+      )
+        for (const alone of drafts.splice(0)) {
+          skipped += 1;
+          const { line } = pending.find(
+            (one) => one.line.record_id === alone.sourceLine,
+          )!;
+          unbilled.push({
+            unitId: line.record_id,
+            words: `${nameOf(line)} is 0.00 and was not billed`,
+          });
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;

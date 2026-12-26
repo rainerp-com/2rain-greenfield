@@ -14,7 +14,12 @@ import {
   type OpenedRecordDefinition,
 } from '../../canonical-model/src/opened-record-schema.js';
 import {
+  finishesPiece,
+  exchangeRecordId,
   openedRecordRefusal,
+  pieceKey,
+  type ExchangeUndone,
+  type ExchangeWritten,
   type OpenedRecordHost,
   type OpenedRecordPlan,
   type OpeningBefore,
@@ -22,13 +27,20 @@ import {
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  type RegisteredCapabilityOperationDefinition,
   type RegisteredOperationDefinition,
   type RegisteredTransitionOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  documentStockBinding,
+  type DocumentStockBinding,
+} from './document-stock.js';
 import { inputValue } from './docgen-capability-executor.js';
 import { followUpKeys, openFollowUpOfNew } from './due-follow-up.js';
 import type { LinkedStepState } from './linked-step-runner.js';
+import { dateTimeCheck } from './date-time-storage.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { mergedInto } from './record-merge-state.js';
 import {
   finishedLinks,
   holdLinks,
@@ -50,6 +62,12 @@ type Labelled = StorageTargetPayloadV1 & {
     readonly entities: readonly Readonly<Record<string, unknown>>[];
   };
 };
+const labelOf = (storage: StorageTargetPayloadV1, entityId: string) =>
+  String(
+    (storage as Labelled).guardLabels?.entities.find(
+      (e) => e.entityId === entityId,
+    )?.label ?? 'linked',
+  );
 type PlanRequest = Parameters<OpenedRecordHost['plan']>[0];
 
 const q = (name: string) => {
@@ -62,10 +80,11 @@ const SCOPE = `tenant_id = north_star_internal.trusted_tenant_id()
 
 class Tables {
   constructor(private readonly storage: StorageTargetPayloadV1) {}
+  /** Any type: what is booked, and what it links to, may be one that all
+   * companies share. */
   entity(entityId: string): Entity {
     const found = this.storage.entities.find((e) => e.entityId === entityId);
-    if (!found?.legalEntity)
-      throw new Error(`opened record storage is missing ${entityId}`);
+    if (!found) throw new Error(`opened record storage is missing ${entityId}`);
     return found;
   }
   relation(relationId: string) {
@@ -87,18 +106,19 @@ class Tables {
     if (!found) throw new Error(`opened record storage is missing ${id}`);
     return q(found.physicalName);
   }
-  /** One live record's cells as text, and its company. */
+  /** One live record's cells as text, and its company; null for a type that
+   * all companies share. */
   async row(
     client: PoolClient,
     entity: Entity,
     recordId: string,
     ids: readonly string[],
-  ): Promise<{ company: string; cells: (string | null)[] } | undefined> {
+  ): Promise<{ company: string | null; cells: (string | null)[] } | undefined> {
     const { rows } = await client.query<{
-      company: string;
+      company: string | null;
       cells: (string | null)[];
     }>(
-      `SELECT ${q(entity.legalEntity!.column)}::text AS company,
+      `SELECT ${entity.legalEntity ? q(entity.legalEntity.column) : 'NULL'}::text AS company,
               ARRAY[${ids.map((id) => `${this.column(entity, id)}::text`).join(',') || 'NULL'}]::text[] AS cells
          FROM north_star_module.${q(entity.physicalTableName)}
         WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1
@@ -122,7 +142,8 @@ const catalogOf = (request: Pick<PlanRequest, 'view'>): Catalog =>
   parsePinnedOperationCatalog(request.view.projections.operation.payload);
 
 /** The booking of the step's role, from the booking engine's own state read,
- * which answers for a Hand over or a Return; an exchange asks by its Return. */
+ * which answers for a Hand over or a Return; an exchange and a Confirm ask by
+ * the Return of the same role. */
 async function bookingState(
   client: PoolClient,
   catalog: Catalog,
@@ -130,7 +151,7 @@ async function bookingState(
 ): Promise<LinkedStepState | null> {
   const booking = bookingOf(definition);
   const asked =
-    booking?.operation === 'swap'
+    booking?.operation === 'swap' || booking?.operation === 'confirm'
       ? catalog.find(
           (one) =>
             one.lifecycle === 'active' &&
@@ -146,7 +167,7 @@ async function bookingState(
   return rows[0]!.state;
 }
 
-/** What the returned booking held. */
+/** What the booking holds, or the returned one held. */
 async function bookedRecord(
   client: PoolClient,
   catalog: Catalog,
@@ -248,9 +269,10 @@ async function standsFor(
   storage: StorageTargetPayloadV1,
   { view, definition, recordId }: Step,
   catalog: Catalog,
+  opens: OpenedRecordDefinition | undefined = definition.opens,
 ): Promise<Record<string, string>> {
   const tables = new Tables(storage);
-  const { effect, opens } = definition;
+  const { effect } = definition;
   const own =
     effect.kind === 'transitionStateEffect'
       ? effect.entity.targetId
@@ -321,16 +343,114 @@ export async function beforeOpening(
     return { had, stands };
   }
   const live = (await bookingState(client, catalog, request))?.live;
+  const returned =
+    live?.state === 'inUse' &&
+    live.bookingId === request.bookingId &&
+    live.revision === request.bookingRevision
+      ? (live.resourceId ?? null)
+      : null;
+  const undo =
+    returned && request.exchange
+      ? await undoneBy(
+          client,
+          storage,
+          catalog,
+          request.exchange,
+          returned,
+          live?.exchanges ?? [],
+        )
+      : null;
   return {
     had,
     stands: {},
     // Before the hand-over nothing comes back: nothing is opened.
-    returned:
-      live?.state === 'inUse' &&
-      live.bookingId === request.bookingId &&
-      live.revision === request.bookingRevision
-        ? (live.resourceId ?? null)
-        : null,
+    returned,
+    ...(undo ? { undo } : {}),
+  };
+}
+
+/**
+ * EXCHANGE-ASKS-1: the record of the exchange that this one undoes: the last
+ * one that still counts took away the one that goes out now, and put the one
+ * that comes back in its place. An exchange that wrote no record undid the one
+ * before it. It is undone only from the stage in which the company's own action
+ * calls it off; in any other it was carried out, and this is a new one.
+ */
+async function undoneBy(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: Catalog,
+  { record, replacementId }: ExchangeWritten,
+  returned: string,
+  exchanges: NonNullable<NonNullable<LinkedStepState['live']>['exchanges']>,
+): Promise<ExchangeUndone | null> {
+  const effect = catalog.find(
+    (op) =>
+      op.lifecycle === 'active' && op.operationId === record.undoOperationId,
+  )?.effect;
+  if (effect?.kind !== 'transitionStateEffect' || !exchanges.length)
+    return null;
+  const tables = new Tables(storage);
+  const entity = tables.entity(record.entityId);
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      id: string;
+      revision: string;
+      state: string | null;
+      live: boolean;
+    }>(
+      `SELECT ${q(entity.recordIdentity.column)}::text AS id,
+              ${q(entity.optimisticRevision.column)}::text AS revision,
+              ${tables.column(entity, effect.stateFieldId)}::text AS state,
+              ${q(entity.archive.archivedAtColumn)} IS NULL AS live
+         FROM north_star_module.${q(entity.physicalTableName)}
+        WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])`,
+      [exchanges.map(({ pressed }) => exchangeRecordId(pressed))],
+    ),
+  );
+  let undone = 0;
+  for (const one of [...exchanges].reverse()) {
+    const written = rows.find(({ id }) => id === exchangeRecordId(one.pressed));
+    if (!written) undone += 1;
+    else if (undone) undone -= 1;
+    else
+      return one.from === replacementId &&
+        one.to === returned &&
+        written.live &&
+        written.state === effect.fromStateId
+        ? { recordId: written.id, revision: Number(written.revision) }
+        : null;
+  }
+  return null;
+}
+
+/** What the exchange itself fills on the record it is written down as. */
+async function exchangeFills(
+  client: PoolClient,
+  catalog: Catalog,
+  request: PlanRequest,
+  { record, replacementId, effectiveAt, reason }: ExchangeWritten,
+): Promise<{
+  readonly values: Record<string, ImmutableJsonValue>;
+  readonly relations: Record<string, string>;
+}> {
+  const { dayFieldId, reasonFieldId, outRelationId } = record;
+  const values: Record<string, ImmutableJsonValue> = {};
+  if (dayFieldId) {
+    // By the clock and the calendar of the bookings themselves.
+    const now = (await bookingState(client, catalog, request))?.now;
+    const { rows } = await client.query<{ day: string }>(
+      `SELECT to_char($1::timestamptz AT TIME ZONE time_zone, 'YYYY-MM-DD') AS day
+         FROM platform.inventory_tenant_calendars WHERE tenant_id = $2`,
+      [effectiveAt ?? now, request.view.tenantId],
+    );
+    if (!rows[0]) throw gone();
+    values[dayFieldId] = rows[0].day;
+  }
+  if (reasonFieldId && reason?.trim()) values[reasonFieldId] = reason;
+  return {
+    values,
+    relations: outRelationId ? { [outRelationId]: replacementId } : {},
   };
 }
 
@@ -506,7 +626,7 @@ async function linksOfOpened(
       pairs.map(({ from }) => from),
     ),
   );
-  if (!row) return null;
+  if (!row?.company) return null;
   const stands = await standsFor(client, storage, request, catalog);
   const booked = opens.links.some(({ to }) => to === 'booked')
     ? (await bookingState(client, catalog, request))?.live?.resourceId
@@ -649,7 +769,10 @@ export async function aheadOfOpening(
   if (already || !booked || !bookingOf(definition) || !takes(booked.relationId))
     return { ahead, already };
   const live = (await bookingState(client, catalog, request))?.live;
-  if (live?.state !== 'inUse' || !live.resourceId) return { ahead, already };
+  // OPENED-FILLS-1: what a Confirm books is still only held before the yes.
+  const stands =
+    bookingOf(definition)!.operation === 'confirm' ? 'hold' : 'inUse';
+  if (live?.state !== stands || !live.resourceId) return { ahead, already };
   const heldEntityId = bookingOf(definition)!.resourceEntity;
   const now = await heldNow(
     client,
@@ -702,7 +825,7 @@ async function sourceLines(
     `SELECT ARRAY[${lines.map.map(({ from: id }) => `${tables.column(entity, id)}::text`).join(',')}]::text[] AS cells
        FROM north_star_module.${q(entity.physicalTableName)}
       WHERE ${SCOPE} AND ${q(relation.relationColumn.physicalName)} = $1
-        AND ${q(entity.legalEntity!.column)} = $2::uuid
+        AND ${entity.legalEntity ? q(entity.legalEntity.column) : '$2::uuid'} = $2::uuid
         AND ${q(entity.archive.archivedAtColumn)} IS NULL
         ${lines.where ? `AND ${tables.column(entity, lines.where.fieldId)}::text = ANY($3::text[])` : ''}
       ORDER BY ${order} LIMIT ${String(OPENED_RECORD_LINE_CAP + 1)}`,
@@ -775,7 +898,13 @@ export async function planOpenedRecord(
         ],
       )
     ).rowCount === 1;
-  const effect = request.definition.effect;
+  const { effect } = request.definition;
+  const piece = finishesPiece(request.definition)
+    ? documentStockBinding(
+        storage,
+        request.definition as RegisteredCapabilityOperationDefinition,
+      )
+    : null;
   const { booking } = request.definition as {
     readonly booking?: {
       readonly ownerEntity: string;
@@ -785,10 +914,12 @@ export async function planOpenedRecord(
   const entities =
     effect.kind === 'transitionStateEffect'
       ? { record: effect.entity.targetId, booked: null }
-      : {
-          record: booking!.ownerEntity,
-          booked: booking!.resourceEntity,
-        };
+      : piece
+        ? { record: piece.header.entityId, booked: null }
+        : {
+            record: booking!.ownerEntity,
+            booked: booking!.resourceEntity,
+          };
   const { returned: exchanged } = request.before;
   const from = {
     record: request.recordId,
@@ -802,8 +933,12 @@ export async function planOpenedRecord(
    * exchange never rewrites the link. */
   const stands =
     exchanged && !done
-      ? await standsFor(client, storage, request, catalog)
+      ? await standsFor(client, storage, request, catalog, opens)
       : request.before.stands;
+  const fills =
+    request.exchange && exchanged && !done
+      ? await exchangeFills(client, catalog, request, request.exchange)
+      : null;
   return withModuleRuntimeRole(client, async () => {
     const header = opens.header ?? [];
     const source = tables.entity(entities.record);
@@ -811,16 +946,27 @@ export async function planOpenedRecord(
     // Each value is read from the record it belongs to: the record of the
     // step, or what the Return brought back.
     const returned = entities.booked ? tables.entity(entities.booked) : null;
-    const ofReturned = (id: string) =>
-      returned !== null &&
-      (tables.isRelation(id)
-        ? tables.relation(id).sourceEntityId === returned.entityId
-        : returned.columns.some((c) => c.canonicalFieldId === id));
+    const owns = (entity: Entity, id: string) =>
+      tables.isRelation(id)
+        ? tables.relation(id).sourceEntityId === entity.entityId
+        : entity.columns.some((c) => c.canonicalFieldId === id);
+    const ofReturned = (id: string) => returned !== null && owns(returned, id);
+    // MADE-UNIT-1: the finished line, and the record it was made on.
+    const line =
+      piece && !done ? await finishedLine(client, piece, request) : null;
+    const ofPiece = (id: string) =>
+      piece === null
+        ? undefined
+        : ([piece.line, piece.cost.target] as const).find((one) =>
+            owns(one, id),
+          );
     const row = await tables.row(
       client,
       source,
       request.recordId,
-      header.filter((pair) => !ofReturned(pair.from)).map((pair) => pair.from),
+      header
+        .filter((pair) => !ofReturned(pair.from) && !ofPiece(pair.from))
+        .map((pair) => pair.from),
     );
     const back = header.filter((pair) => ofReturned(pair.from));
     const second =
@@ -834,11 +980,7 @@ export async function planOpenedRecord(
         : undefined;
     const base = {
       done,
-      label: String(
-        (storage as Labelled).guardLabels?.entities.find(
-          (e) => e.entityId === opens.entityId,
-        )?.label ?? 'linked',
-      ),
+      label: labelOf(storage, opens.entityId),
       company: row?.company ?? '',
       create: { operationId: createId, input: {} },
       lines: null,
@@ -846,13 +988,45 @@ export async function planOpenedRecord(
     // An exchange before the hand-over brings nothing back.
     if (exchanged === null && !done) return { ...base, nothing: true };
     if (done) return base;
-    if (!row || (back.length && !second)) throw gone();
+    // Only an item followed by unit has pieces with a number of their own.
+    if (piece && !line?.byUnit) return { ...base, nothing: true };
+    const { undo } = request.before;
+    if (undo && request.exchange?.record.undoOperationId)
+      return {
+        ...base,
+        undo: { ...undo, operationId: request.exchange.record.undoOperationId },
+      };
+    // The record of the step belongs to a company, by the compiler's rule.
+    if (!row?.company || (back.length && !second)) throw gone();
+    const { company } = row;
     const own = [...row.cells];
     const theirs = [...(second?.cells ?? [])];
-    const cells = header.map((pair) => {
+    const cells: (string | null)[] = [];
+    for (const pair of header) {
+      const from = ofPiece(pair.from);
+      if (piece && line) {
+        const at = from ?? source;
+        const id =
+          from === undefined
+            ? request.recordId
+            : from === piece.line
+              ? line.id
+              : line.madeOn;
+        const moment = dateTimeCheck(at, pair.from);
+        // The day of a date-time, as the company counts its days.
+        const cell = moment
+          ? await civilDay(client, at, moment, id)
+          : from
+            ? await tables.row(client, at, id, [pair.from])
+            : { cells: [own.shift() ?? null] };
+        if (!cell) throw gone();
+        if (moment && !from) own.shift();
+        cells.push(cell.cells[0] ?? null);
+        continue;
+      }
       const cell = (ofReturned(pair.from) ? theirs : own).shift() ?? null;
-      return stands[pair.from] ?? cell;
-    });
+      cells.push(stands[pair.from] ?? cell);
+    }
     const filled = (
       entity: Entity,
       map: readonly { readonly to: string }[],
@@ -880,25 +1054,25 @@ export async function planOpenedRecord(
       }),
     );
     const made = filled(created, header, cells, links);
-    const already = await alreadyOpen({
-      client,
-      storage,
-      view: request.view,
-      entityId: opens.entityId,
-      relations: made.relations,
-      company: row.company,
-    });
+    if (fills) {
+      Object.assign(made.values, fills.values);
+      Object.assign(made.relations, fills.relations);
+    }
+    // Every piece has its own; one that is there already is no answer to it.
+    const already = piece
+      ? null
+      : await alreadyOpen({
+          client,
+          storage,
+          view: request.view,
+          entityId: opens.entityId,
+          relations: made.relations,
+          company,
+        });
     if (already) return { ...base, already: already.id };
     const copied =
       opens.lines &&
-      (await sourceLines(
-        client,
-        tables,
-        opens.lines,
-        from,
-        entities,
-        row.company,
-      ));
+      (await sourceLines(client, tables, opens.lines, from, entities, company));
     const lineEntity =
       opens.lines &&
       tables.entity(tables.relation(opens.lines.toRelationId).sourceEntityId);
@@ -912,7 +1086,7 @@ export async function planOpenedRecord(
         operationId: createId,
         input: {
           recordId: openedId,
-          legalEntityId: row.company,
+          legalEntityId: company,
           ...made,
         },
       },
@@ -926,7 +1100,7 @@ export async function planOpenedRecord(
                 });
                 return {
                   recordId: lineId(openedId, index),
-                  legalEntityId: row.company,
+                  legalEntityId: company,
                   relations: line.relations,
                   values: {
                     ...line.values,
@@ -937,6 +1111,234 @@ export async function planOpenedRecord(
             }
           : null,
     };
+  });
+}
+
+/** The civil day a saved date-time falls on in the company it was typed in. */
+async function civilDay(
+  client: PoolClient,
+  entity: Entity,
+  { columns }: NonNullable<ReturnType<typeof dateTimeCheck>>,
+  recordId: string,
+): Promise<{ readonly cells: readonly (string | null)[] } | undefined> {
+  const { rows } = await client.query<{ day: string | null }>(
+    `SELECT (${q(columns.civil)} - coalesce(${q(columns.dayBoundary)}, time '00:00')::interval)::date::text AS day
+       FROM north_star_module.${q(entity.physicalTableName)}
+      WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1`,
+    [recordId],
+  );
+  return rows[0] && { cells: [rows[0].day] };
+}
+
+/** The one line of a finish: its record, and whether its item is followed by
+ * unit. The posting before this read and locked them. */
+async function finishedLine(
+  client: PoolClient,
+  piece: DocumentStockBinding,
+  request: Pick<PlanRequest, 'recordId'>,
+): Promise<{
+  id: string;
+  madeOn: string;
+  byUnit: boolean;
+}> {
+  const tracking = piece.item.target.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.item_tracking'),
+  );
+  const { rows } = await client.query<{
+    id: string;
+    madeOn: string;
+    tracking: string | null;
+  }>(
+    `SELECT l.record_id::text AS id,
+            h.${q(piece.cost.rel.relationColumn.physicalName)}::text AS "madeOn",
+            ${tracking ? `i.${q(tracking.physicalName)}::text` : 'NULL'} AS tracking
+       FROM north_star_module.${q(piece.header.physicalTableName)} h
+       JOIN north_star_module.${q(piece.line.physicalTableName)} l
+         ON (l.tenant_id,l.environment_id)=(h.tenant_id,h.environment_id)
+        AND l.${q(piece.parent.relationColumn.physicalName)}=h.record_id
+        AND l.archived_at IS NULL
+       JOIN north_star_module.${q(piece.item.target.physicalTableName)} i
+         ON (i.tenant_id,i.environment_id)=(h.tenant_id,h.environment_id)
+        AND i.record_id=l.${q(piece.item.rel.relationColumn.physicalName)}
+      WHERE h.tenant_id = north_star_internal.trusted_tenant_id()
+        AND h.environment_id = north_star_internal.trusted_environment_id()
+        AND h.record_id = $1`,
+    [request.recordId],
+  );
+  const [line, ...more] = rows;
+  if (!line || more.length) throw gone();
+  return {
+    id: line.id,
+    madeOn: line.madeOn,
+    byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,
+  };
+}
+
+/** What a person reads before the yes to a finish, about its piece. */
+export async function pieceAhead(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: Parameters<OpenedRecordHost['pieceAhead']>[0],
+): ReturnType<OpenedRecordHost['pieceAhead']> {
+  const binding = documentStockBinding(
+    storage,
+    request.definition as RegisteredCapabilityOperationDefinition,
+  );
+  const line = await withModuleRuntimeRole(client, () =>
+    finishedLine(client, binding, request),
+  );
+  return {
+    label: labelOf(storage, request.opens.entityId),
+    made: line.byUnit,
+    create: createOf(catalogOf(request), request.opens.entityId),
+  };
+}
+
+/** What stands on a record a finish made, one of each kind. */
+export interface StoodOnPiece {
+  readonly entityId: string;
+  readonly recordId: string;
+}
+export interface StoredPiece extends StoodOnPiece {
+  readonly revision: number;
+}
+
+/**
+ * MADE-UNIT-1: the live records the finish of this undo made. Found by the ID
+ * that follows from the finish, in every type that links to it, so the answer
+ * does not change when the choice was taken off since. `gone`: it made one of a
+ * type this application does not have. `merged`: the live record that one was
+ * merged into; it stands for the piece now, and the finish did not make it.
+ */
+export async function piecesOfUndo(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: {
+    readonly definition: RegisteredOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+    readonly context: PlanRequest['context'];
+  },
+): Promise<{
+  readonly pieces: readonly StoredPiece[];
+  readonly gone: boolean;
+  readonly merged?: {
+    readonly from: StoodOnPiece;
+    readonly into: StoodOnPiece;
+  };
+}> {
+  const binding = documentStockBinding(
+    storage,
+    request.definition as RegisteredCapabilityOperationDefinition,
+  );
+  const none = { pieces: [], gone: false };
+  if (binding.gathered !== 'undo' || !binding.original) return none;
+  const { link } = binding.original;
+  const read = await withModuleRuntimeRole(client, async () => {
+    const { rows } = await client.query<{ finish: string | null }>(
+      `SELECT ${q(link.rel.relationColumn.physicalName)}::text AS finish
+         FROM north_star_module.${q(binding.header.physicalTableName)}
+        WHERE ${SCOPE} AND record_id = $1 AND legal_entity_id = $2`,
+      [request.recordId, request.company],
+    );
+    const finish = rows[0]?.finish;
+    if (!finish) return null;
+    const id = pieceKey(finish, 'record');
+    const types = new Set(
+      storage.relations
+        .filter(
+          (r) =>
+            r.targetEntityId === link.target.entityId &&
+            r.ownership === 'reference',
+        )
+        .map((r) => r.sourceEntityId),
+    );
+    const pieces: StoredPiece[] = [];
+    const archived: StoodOnPiece[] = [];
+    for (const entity of storage.entities) {
+      if (!types.has(entity.entityId) || !entity.legalEntity) continue;
+      const found = await client.query<{ revision: string; live: boolean }>(
+        `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
+                ${q(entity.archive.archivedAtColumn)} IS NULL AS live
+           FROM north_star_module.${q(entity.physicalTableName)}
+          WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1
+            AND ${q(entity.legalEntity.column)} = $2`,
+        [id, request.company],
+      );
+      const [row] = found.rows;
+      if (!row) continue;
+      if (!row.live) archived.push({ entityId: entity.entityId, recordId: id });
+      else
+        pieces.push({
+          entityId: entity.entityId,
+          recordId: id,
+          revision: Number(row.revision),
+        });
+    }
+    return { finish, pieces, archived };
+  });
+  if (!read) return none;
+  for (const from of read.archived) {
+    const kept = (
+      await mergedInto(client, storage, from.entityId, [from.recordId], (run) =>
+        withModuleRuntimeRole(client, run),
+      )
+    ).get(from.recordId);
+    const tables = new Tables(storage);
+    if (
+      kept &&
+      (await withModuleRuntimeRole(client, () =>
+        tables.row(client, tables.entity(from.entityId), kept, []),
+      ))
+    )
+      return {
+        pieces: [],
+        gone: false,
+        merged: { from, into: { ...from, recordId: kept } },
+      };
+  }
+  if (read.pieces.length || read.archived.length)
+    return { pieces: read.pieces, gone: false };
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM platform.semantic_operation_receipts
+      WHERE (tenant_id, environment_id, idempotency_key) = ($1, $2, $3)`,
+    [
+      request.context.tenantId,
+      request.context.environmentId,
+      pieceKey(read.finish, 'create'),
+    ],
+  );
+  return { pieces: [], gone: rowCount !== 0 };
+}
+
+/** The first live record that names `piece`, as its archive will ask. */
+export async function standsOnPiece(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  piece: StoodOnPiece,
+  staysLinked: ReadonlySet<string>,
+): Promise<StoodOnPiece | null> {
+  const tables = new Tables(storage);
+  return withModuleRuntimeRole(client, async () => {
+    for (const relation of storage.relations) {
+      if (
+        relation.targetEntityId !== piece.entityId ||
+        relation.archiveBehavior !== 'restrict' ||
+        staysLinked.has(relation.relationId)
+      )
+        continue;
+      const source = tables.entity(relation.sourceEntityId);
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT ${q(source.recordIdentity.column)}::text AS id
+           FROM north_star_module.${q(source.physicalTableName)}
+          WHERE ${SCOPE} AND ${q(relation.relationColumn.physicalName)} = $1
+            AND ${q(source.archive.archivedAtColumn)} IS NULL
+          ORDER BY 1 LIMIT 1`,
+        [piece.recordId],
+      );
+      if (rows[0]) return { entityId: source.entityId, recordId: rows[0].id };
+    }
+    return null;
   });
 }
 
@@ -960,4 +1362,26 @@ export async function openedRecordRevision(
     if (!rows[0]) throw gone();
     return Number(rows[0].revision);
   });
+}
+
+export async function linkedBy(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  { relationId, recordIds }: Parameters<OpenedRecordHost['linked']>[0],
+): ReturnType<OpenedRecordHost['linked']> {
+  const tables = new Tables(storage);
+  const relation = tables.relation(relationId);
+  const entity = tables.entity(relation.sourceEntityId);
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string; linked: string | null }>(
+      `SELECT ${q(entity.recordIdentity.column)}::text AS id,
+              ${q(relation.relationColumn.physicalName)}::text AS linked
+         FROM north_star_module.${q(entity.physicalTableName)}
+        WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])
+          AND ${q(entity.archive.archivedAtColumn)} IS NULL`,
+      [recordIds],
+    ),
+  );
+  const linked = Object.fromEntries(rows.map((one) => [one.id, one.linked]));
+  return { entityId: relation.targetEntityId, linked };
 }

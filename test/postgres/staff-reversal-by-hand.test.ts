@@ -17,6 +17,7 @@ import {
   reversingJournalInitial,
   reversingJournals,
 } from '../helpers/staff-reversing-journal.js';
+import { bodyRows } from '../helpers/visible-text.js';
 
 const JOURNAL_RIGHT = {
   permissionId: 'northstar.ledger:permission.journal_post',
@@ -220,12 +221,8 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
             shown.html,
             /Post the reversal of journal entry 1, dated 2026-01-31\./u,
           );
-          const rows = [
-            ...shown.html.matchAll(
-              /<tr role="row">((?:<td[\s\S]*?<\/td>)+)<\/tr>/gu,
-            ),
-          ].map((row) =>
-            [...row[1]!.matchAll(/<td[^>]*>([^<]*)<\/td>/gu)].map(
+          const rows = bodyRows(shown.html).map((row) =>
+            [...row.matchAll(/<td[^>]*>([^<]*)<\/td>/gu)].map(
               ([, cell]) => cell,
             ),
           );

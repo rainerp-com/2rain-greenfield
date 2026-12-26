@@ -99,6 +99,14 @@ export function stepKeyTexts(
   let creates = false;
   const at = [scope.tenantId, scope.environmentId];
   for (const { compiled, reviewed, company } of steps) {
+    // SMALL-GAPS-275: a move that gives a number takes its series first too.
+    const moves = operations.find(
+      ({ effect, operationId }) =>
+        operationId === compiled.operationId &&
+        effect.kind === 'transitionStateEffect',
+    );
+    for (const { sequenceId } of moves?.inputContract?.assignedFields ?? [])
+      sequences.add([...at, sequenceId].join(':'));
     const generation = generations.find(
       ({ operationId }) => operationId === compiled.operationId,
     );
@@ -408,11 +416,15 @@ export async function lockStepKeys(
   scope: Scope,
   company: string,
   steps: readonly ListedStep[],
+  /** The action that was pressed: it may give a number as well. */
+  pressed: string,
   lockCompany: () => Promise<unknown>,
   /** STEPS-2: whose turn Issue takes (`creditedCustomers`). */
   customers: readonly string[] = [],
   /** The drafts that shares are billed onto (`sharedDrafts`). */
   drafts: readonly string[] = [],
+  /** LOST-UNIT-2: the coverage of the charges a step generates. */
+  lockCharges?: () => Promise<unknown>,
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -421,7 +433,13 @@ export async function lockStepKeys(
     scope,
     // Every step acts in the pressed record's company; one that does not is
     // refused by its own step.
-    steps.map((step) => ({ ...step, company })),
+    [
+      ...steps,
+      {
+        compiled: { operationId: pressed },
+        reviewed: { targetRecordId: '' },
+      } as unknown as ListedStep,
+    ].map((step) => ({ ...step, company })),
     dueAgainOf(view.projections.surface.payload),
   );
   const take = async (texts: readonly string[]) => {
@@ -437,6 +455,7 @@ export async function lockStepKeys(
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
   ].sort();
   await take(turns);
+  await lockCharges?.();
   const booked = steps
     .filter(({ compiled }) => stepFamily(compiled) === 'booking')
     .map(({ compiled, reviewed }) => [
@@ -576,6 +595,8 @@ export async function stepLockRecords(
 ): Promise<readonly StepLockRecord[]> {
   const records: StepLockRecord[] = [own];
   for (const { compiled, reviewed } of steps) {
+    // LOST-UNIT-1B: it acts on what the record has booked (`bookedByList`).
+    if (compiled.acts && compiled.acts !== 'billTime') continue;
     records.push({
       entityId: compiled.targetEntityId,
       recordId: reviewed.targetRecordId,

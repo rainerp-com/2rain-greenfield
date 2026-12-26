@@ -242,8 +242,8 @@
       "name": "su-closed-in-sign-in",
       "claim": "A price on a line is not taken from a signed-in owner before its own review, by the worker (silent harm: a money part live that nobody opened).",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "          carries(one, 'within')) ||\n",
-      "replacement": "          carries(one, 'within!')) ||\n",
+      "original": "          (carries(one, 'within') || carries(one, 'rhythm'))) ||\n",
+      "replacement": "          (carries(one, 'within!') || carries(one, 'rhythm'))) ||\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -258,7 +258,7 @@
     {
       "name": "su-closed-in-sql",
       "claim": "Nor by the database (silent harm: the same, through a worker that does not ask).",
-      "file": "db/migrations/0325_several_units.sql",
+      "file": "db/migrations/0347_lost_unit.sql",
       "original": " || @.kind == \"addRatePlanVersion\").**.within')",
       "replacement": " || @.kind == \"addRatePlanVersion\").**.within_')",
       "test": {

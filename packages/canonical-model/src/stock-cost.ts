@@ -27,7 +27,7 @@ export const STOCK_COST_ARGUMENTS: Readonly<
 /** A runtime below this rung does not know the binding. */
 export const STOCK_COST_OPERATION_READER = 180;
 /** BILL-PRICE-1: nor that a bill's other price may follow the goods. */
-export const BILL_PRICE_OPERATION_READER = 240;
+export const BILL_PRICE_OPERATION_READER = 256;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z

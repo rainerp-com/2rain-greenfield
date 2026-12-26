@@ -65,7 +65,7 @@
     },
     {
       "name": "cost-home-opening-cost-open",
-      "file": "db/migrations/0327_cost_home.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "claim": "In a shop where nothing brings goods in at a cost yet, who reads items and movements is not told what an opening stock cost.",
       "original": "WHERE need.q->>'queryId'=x.value->>'targetId')",
       "replacement": "WHERE true)",
@@ -88,7 +88,7 @@
     },
     {
       "name": "cost-home-gone-type-told",
-      "file": "db/migrations/0327_cost_home.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "claim": "A cost made partly of goods from a record type that is no longer in the release is told to nobody, on no slip.",
       "original": "AND north_star_internal.stock_cost_source_gone(c,known) THEN RETURN NULL;",
       "replacement": "AND false THEN RETURN NULL;",
@@ -111,7 +111,7 @@
     },
     {
       "name": "cost-home-gone-type-freight",
-      "file": "db/migrations/0327_cost_home.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "claim": "The same for freight, finished goods and the plan, which ask the second rule.",
       "original": "ELSE NOT north_star_internal.stock_cost_source_gone(c,ARRAY(SELECT resource FROM needs)) END",
       "replacement": "ELSE true END",
@@ -206,7 +206,7 @@
     },
     {
       "name": "cost-home-send-back-after-rollback",
-      "file": "db/migrations/0327_cost_home.sql",
+      "file": "db/migrations/0342_cost_home.sql",
       "claim": "With stock in the books and an arrival type rolled back, goods that left for the supplier leave the books too: the booking asks who may press, not who may see the cost.",
       "original": "north_star_internal.inventory_press_route(a.operation_id,a.company_id,a.release_id) IS NULL",
       "replacement": "north_star_internal.inventory_valued_route(a.operation_id,a.company_id,a.release_id) IS NULL",

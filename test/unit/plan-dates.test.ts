@@ -865,3 +865,24 @@ test('2,000 open pieces of work, 600 of them in pairs, within a second', () => {
   assert.equal(result.planned.length, 2000);
   assert.ok(took < 1000, 'took ' + String(Math.round(took)) + ' ms');
 });
+
+test('a passed “not before” day is said in words, and not where work began or its time may not be seen', async () => {
+  const passed = { earliest: '2026-05-28' };
+  const page = await read([
+    job('still', 'saw', 4, passed),
+    job('running', 'bench', 4, { ...passed, running: true }),
+    job('clocked', 'booth', 4, { ...passed, clocked: 60 }),
+    job('unseen', 'mill', 4, { ...passed, clocked: null }),
+  ]);
+  assert.deepEqual(page.lines.map((l) => [l.recordId, l.marks]).sort(), [
+    ['clocked', []],
+    ['running', []],
+    ['still', ['earliestPassed']],
+    ['unseen', []],
+  ]);
+  const html = workPlanBody(page, { resource: 'Place' }, (r) => '/?r=' + r);
+  assert.equal(
+    html.split('Its “not before” day has passed and nothing has begun').length,
+    2,
+  );
+});

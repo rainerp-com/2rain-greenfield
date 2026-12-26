@@ -10,6 +10,7 @@ import type {
   CompiledLinkedStep,
   ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
+import { dateWrite } from '../../canonical-model/src/copied-moment.js';
 import {
   withArticle,
   type BoundFollower,
@@ -90,7 +91,11 @@ export interface FollowHost<V> {
       /** What it links to: a stage up there may decide here. */
       readonly named: readonly FollowRecord[];
       readonly steps: FollowReach['steps'];
+      readonly units?: FollowReach['units'];
       readonly entries: readonly BoundFollower[];
+      /** START-UNDO-1: records an earlier press made, which this one calls
+       * off: the keys under which they book and make others, too. */
+      readonly made?: readonly FollowRecord[];
     },
   ): Promise<'new' | 'done'>;
   /** The first records these records are, or are above of. */
@@ -124,6 +129,12 @@ export interface FollowReach {
   readonly steps: readonly {
     readonly compiled: CompiledLinkedStep;
     readonly reviewed: ReviewedStep;
+  }[];
+  /** EXCHANGE-ASKS-1: the stock a press on a booking moves, as reviewed. */
+  readonly units?: readonly {
+    readonly itemId: string;
+    readonly fromLocationId: string;
+    readonly toLocationId: string;
   }[];
 }
 export interface FollowResult {
@@ -374,7 +385,9 @@ async function pressed<V, R extends FollowResult>(
         );
     };
     try {
-      const patch = entry.date && { [entry.date.to]: source.day };
+      const patch = entry.date && {
+        [entry.date.to]: dateWrite(source.day) as ImmutableJsonValue,
+      };
       if (deed === 'make')
         await part('make', entry.operationId, source.recordId, source.revision);
       else if (deed === 'move')
@@ -435,7 +448,10 @@ async function heldByFollowers<V, R extends FollowResult>(
   run: Run,
 ): Promise<void> {
   if (!source.gone || !entry.lineOf) return;
-  const standing = (await doors.host.followers(view, entry, source)).filter(
+  // RECORD-FOLLOWS-2: whatever names the line holds it, not only what this
+  // rule's own button made: the removal lets go of that link as a whole.
+  const whole: BoundFollower = { ...entry, apart: undefined };
+  const standing = (await doors.host.followers(view, whole, source)).filter(
     ({ calledOff }) => !calledOff,
   );
   if (!standing.length) return;
@@ -531,7 +547,7 @@ export async function pressWithFollowers<V, R extends FollowResult>(
   const once = () =>
     host.together(view, attemptId, yes.ask === true, async () => {
       const run: Run = { lines: [] };
-      const { records, named, steps } = doors.reach(view, request);
+      const { records, named, steps, units } = doors.reach(view, request);
       const opened = await host.open(view, {
         operationId: request.operationId,
         idempotencyKey: request.idempotencyKey,
@@ -539,6 +555,7 @@ export async function pressWithFollowers<V, R extends FollowResult>(
         records,
         named,
         steps,
+        ...(units ? { units } : {}),
         entries: reachedEntries,
       });
       if (opened === 'done')

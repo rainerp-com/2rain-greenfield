@@ -89,8 +89,8 @@ const ALONE: Listed = {
     '`callTrustedDefiner` refuses a run by name.',
   ],
   [`${PROVIDER}/booking-capability-executor.ts`]: [
-    2,
-    `${NEEDS_A_PERSON} The second is the sweeper’s own.`,
+    3,
+    `${NEEDS_A_PERSON} The second is the sweeper’s own; the third, a loss (LOST-UNIT-1B), is a step of a list that a person confirmed.`,
   ],
   // DELIVER-UNIT-1: the stock approval of a booked unit, of its own button and
   // of a linked step.

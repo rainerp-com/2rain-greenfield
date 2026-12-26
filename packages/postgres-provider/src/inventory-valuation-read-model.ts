@@ -441,7 +441,26 @@ export interface LaterCostLeft {
 
 /** The released query that states one item's value, if this release has it:
  * found by its read model, with the plain lists it is worked out from. */
-export function itemValueQuery(view: ModelContext['view']) {
+export const itemValueQuery = (view: ModelContext['view']) => {
+  const definition = valueQuery(view, 'get');
+  return definition?.queryType === 'get' && definition.legalEntityScope
+    ? { ...definition, legalEntityScope: definition.legalEntityScope }
+    : undefined;
+};
+/** LOT-EXPIRY-1: the same for every item, a page at a time. */
+export const itemValueListQuery = (view: ModelContext['view']) => {
+  const definition = valueQuery(view, 'list');
+  return definition?.queryType === 'list' &&
+    definition.legalEntityScope &&
+    definition.readModel
+    ? {
+        queryId: definition.queryId,
+        legalEntityScope: definition.legalEntityScope,
+        readModel: definition.readModel,
+      }
+    : undefined;
+};
+function valueQuery(view: ModelContext['view'], type: 'get' | 'list') {
   const payload = view.projections.query.payload as {
     queries?: readonly {
       queryId?: unknown;
@@ -451,15 +470,11 @@ export function itemValueQuery(view: ModelContext['view']) {
   } | null;
   const found = payload?.queries?.find(
     (query) =>
-      query.queryType === 'get' &&
+      query.queryType === type &&
       query.readModel?.binding === VALUATION_ITEM_BINDING,
   )?.queryId;
-  const definition =
-    typeof found === 'string'
-      ? registeredSemanticQueryFromPinnedView(view, found)
-      : undefined;
-  return definition?.queryType === 'get' && definition.legalEntityScope
-    ? { ...definition, legalEntityScope: definition.legalEntityScope }
+  return typeof found === 'string'
+    ? registeredSemanticQueryFromPinnedView(view, found)
     : undefined;
 }
 
