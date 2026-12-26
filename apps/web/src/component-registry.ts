@@ -983,6 +983,7 @@ export type SurfaceDataRenderState =
       readonly books?: readonly {
         readonly href: string;
         readonly label: string;
+        readonly note?: string;
       }[];
       /** MADE-PLAN-1: what open orders still need, beside it. */
       readonly planForMade?: string;

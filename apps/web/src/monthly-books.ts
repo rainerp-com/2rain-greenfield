@@ -1,7 +1,10 @@
 import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import {
   dayInMonth,
+  repeatDayWords as dayWords,
   monthsOn,
+  monthWords,
+  repeatRefusalWords,
   spokenVersions,
   stopOf,
   undoneMonths,
@@ -28,6 +31,7 @@ import { moneyText } from './list-declaration.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 
 export type { OpenBill };
+export { monthWords };
 
 /**
  * BOOKS-MONTH-1: the parts of a normal month a company added to its books.
@@ -45,9 +49,20 @@ export const MOST_MONTHS = 25;
 export interface BooksLink {
   readonly href: string;
   readonly label: string;
+  /** What the page says beside it. */
+  readonly note?: string;
 }
 
 export interface RepeatingJournalsGateway {
+  prepareByRun(
+    view: RequestRuntimeView,
+    company: string,
+    words: {
+      readonly repeatId: string;
+      readonly version: number;
+      readonly byRun: boolean;
+    },
+  ): Promise<boolean | 'withheld'>;
   beside(view: RequestRuntimeView): Promise<{
     readonly entityId: string;
     readonly createOperationIds: readonly string[];
@@ -124,16 +139,6 @@ export interface PaymentRunGateway {
 }
 
 type Submission = Readonly<Record<string, string>>;
-const MONTHS =
-  'January February March April May June July August September October November December'.split(
-    ' ',
-  );
-/** "January 2027". */
-export const monthWords = (month: string) =>
-  `${MONTHS[Number(month.slice(5, 7)) - 1] ?? month} ${month.slice(0, 4)}`;
-const dayWords = (day: string) =>
-  `${String(Number(day.slice(8, 10)))} ${monthWords(day)}`;
-
 const FOUR = 4;
 const units = (amount: string) => {
   const [whole = '0', part = ''] = amount.split('.');
@@ -259,12 +264,72 @@ export const dueMonths = (all: RepeatingJournals) =>
   all.repeats
     .flatMap((repeat) =>
       repeat.months
-        .filter((m) => m.state === 'due')
+        .filter((m) => m.state === 'due' && m.waits === undefined)
         .map((month) => ({ repeat, month })),
     )
     .sort((a, b) =>
       a.month.day < b.month.day ? -1 : a.month.day > b.month.day ? 1 : 0,
     );
+
+const somebody = (name: string | null) => name ?? 'somebody of this company';
+/** JOURNAL-READY-1: whether its drafts are prepared by themselves, and who said
+ * so; null while nobody ever did. */
+export function byRunWords({ byRun }: RepeatingJournal): string | null {
+  if (!byRun || byRun.state === 'off') return null;
+  const who = somebody(byRun.by);
+  return {
+    on: `The daily run prepares its draft on its day. Set up by ${who} on ${dayWords(byRun.since)}. A person marks it ready and posts it.`,
+    changed:
+      'It is not prepared by itself any more: it was changed since somebody asked for that. Ask for it again below “Change or stop”.',
+    right: `It is not prepared by itself any more: ${who}, who asked for it, may not make journal drafts in this company now. Somebody who may has to ask for it again below “Change or stop”.`,
+  }[byRun.state];
+}
+/** What a draft says of itself when the daily run made it, or null. */
+export function repeatPreparedWords(
+  all: RepeatingJournals,
+  draftId: string,
+): string | null {
+  for (const repeat of all.repeats) {
+    const by = repeat.prepared[draftId];
+    const month = repeat.months.find((m) => m.draftId === draftId)?.month;
+    if (by)
+      return `Prepared by the daily run${month ? ` for ${monthWords(month)}` : ''}. Set up by ${somebody(by.by)}. Nothing is posted yet by that.`;
+  }
+  return null;
+}
+/** Months whose day has come and that nobody can make as they are set up. */
+export const waitingWords = (all: RepeatingJournals) => [
+  ...all.repeats.flatMap((repeat) =>
+    repeat.months.flatMap((m) =>
+      m.waits === undefined
+        ? []
+        : [
+            `${repeatName(repeat)}: ${monthWords(m.month)} waits. ${repeatRefusal(new Error(m.waits), m.month)}`,
+          ],
+    ),
+  ),
+  ...all.run.left.flatMap(({ repeatId, month, reason }) => {
+    const repeat = all.repeats.find((r) => r.repeatId === repeatId);
+    return repeat?.months.some((m) => m.month === month && !m.waits)
+      ? [
+          `${repeatName(repeat)}: the daily run could not prepare ${monthWords(month)}. ${reason}`,
+        ]
+      : [];
+  }),
+];
+/** How the daily run stands, for a company that asked for it. */
+export function repeatRunWords(all: RepeatingJournals): string[] {
+  if (!all.repeats.some((r) => r.byRun?.state === 'on')) return [];
+  if (!all.run.runs.length)
+    return [
+      'No owner has given the daily run their permission yet, so nothing is prepared by itself. Each month stands ready here until then.',
+    ];
+  return all.run.runs.map(({ holder, stopped, days }) =>
+    stopped
+      ? `The daily run stands still. ${stopped}`
+      : `The daily run works with the permission of ${somebody(holder)}.${days[0] ? ` ${days[0].day}: ${days[0].words}` : ''}`,
+  );
+}
 
 /** A month whose day the books are closed on: named, never made. */
 export const closedWords = (
@@ -356,48 +421,14 @@ export function cannotRepeat(found: JournalToRepeat): string | null {
 }
 
 /** The ledger's refusal of a set-up or of one month, in words. */
-export function repeatRefusal(
+export const repeatRefusal = (
   error: unknown,
   month?: string,
   changing = false,
-): string {
-  const said = error instanceof Error ? error.message : '';
-  const [, name = '', detail = ''] =
-    /\bledger\.([A-Za-z]+)(?:: (.+))?$/u.exec(said) ?? [];
-  switch (name) {
-    case 'repeatChanged':
-      return 'Somebody changed it since you looked. Look at it again.';
-    case 'repeatTwice':
-      return 'This journal is set up to repeat already. While that one runs, another one makes a second draft for each month. Say yes to that below, or change the one that stands.';
-    case 'repeatMonthMade':
-      return `The draft of ${monthWords(detail)} is made already, and what was made stays. Change that draft itself, and start from the month after it.`;
-    case 'repeatBeforeFirst':
-      return 'That month is before the journal began to repeat. Set up another one for the earlier months.';
-    case 'repeatNotDue':
-      return 'Its day has not come yet.';
-    case 'repeatAccount':
-      return `There is no active account ${detail} in this company. ${changing ? 'A change keeps the accounts: stop this one, and set up a new one from a journal with the right account.' : 'Correct the account on the journal first.'}`;
-    case 'repeatAmount':
-      return 'An amount has more decimal places than the currency, or is 0.';
-    case 'repeatUnbalanced':
-      return 'Debit and credit are not the same.';
-    case 'unknownCurrency':
-      return 'The books do not know this currency.';
-    case 'closedBooks':
-      return `${month ? `${monthWords(month)} is closed: the` : 'The'} books are closed through ${/^\d{4}-\d{2}-\d{2}$/u.test(detail) ? dayWords(detail) : 'that day'}. Nothing was made for it.`;
-    case 'beforeBooksStart':
-      return 'That day is before the books of this company start.';
-    case 'booksNotStarted':
-      return 'The books of this company have not started yet.';
-    case 'unavailable':
-      return 'You may not make a journal draft in this company.';
-    default:
-      return (
-        plainRefusalSentence(error) ??
-        'It was refused. Make the journal on its own form to see why.'
-      );
-  }
-}
+): string =>
+  repeatRefusalWords(error, month, changing) ??
+  plainRefusalSentence(error) ??
+  'It was refused. Make the journal on its own form to see why.';
 
 /** What the page says of one month after a press. */
 export const madeWords = (name: string, month: string, made: MonthMade) =>
