@@ -176,7 +176,7 @@
         {
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "the doors refuse what no press of this person made",
-          "expected": "."
+          "expected": "Missing expected rejection|0 !== |1 !== |2 !== |reviewChanged|told to another company"
         }
       ]
     }
