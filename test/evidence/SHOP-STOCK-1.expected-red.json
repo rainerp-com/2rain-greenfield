@@ -22,7 +22,7 @@
     {
       "name": "ss1-yes-for-less",
       "claim": "A yes counts for no more than the quantity it was given for. The mutant takes any yes.",
-      "file": "db/migrations/0306_shop_stock.sql",
+      "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "AND y.quantity>=one.taken AND",
       "replacement": "AND",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "ss1-yes-of-a-colleague",
       "claim": "Only the taker’s own yes counts. The mutant takes anybody’s.",
-      "file": "db/migrations/0306_shop_stock.sql",
+      "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "one.expires_on,who)\n      AND y.quantity",
       "replacement": "one.expires_on,y.principal_id)\n      AND y.quantity",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "ss1-yes-used-twice",
       "claim": "One yes serves one posting. The mutant does not write down that it was used.",
-      "file": "db/migrations/0306_shop_stock.sql",
+      "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "    INSERT INTO platform.stock_expired_taken(",
       "replacement": "    CONTINUE; INSERT INTO platform.stock_expired_taken(",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "ss1-date-without-the-right",
       "claim": "A lot gets its date only from a person who may bring stock in there. The mutant asks for no right.",
-      "file": "db/migrations/0306_shop_stock.sql",
+      "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "IF NOT platform.stock_lot_date_allowed(c,operations) THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -465,7 +465,7 @@
     {
       "name": "ss1-yes-after-a-day",
       "claim": "A yes is over after a day. The mutant keeps it.",
-      "file": "db/migrations/0306_shop_stock.sql",
+      "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": " AND y.given_at>clock_timestamp()-interval '1 day'",
       "replacement": "",
       "test": {
@@ -482,7 +482,7 @@
     {
       "name": "ss1-yes-for-the-old-date",
       "claim": "A yes to one date does not serve after the date was changed. The mutant lets it.",
-      "file": "db/migrations/0306_shop_stock.sql",
+      "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "one.lot,one.expires_on,who)",
       "replacement": "one.lot,y.expires_on,who)",
       "test": {
