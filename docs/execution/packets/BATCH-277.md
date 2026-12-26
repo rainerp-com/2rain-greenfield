@@ -1,18 +1,18 @@
 # BATCH-277 — accepted pieces joined, and their crossings with batch 276
 
-Status: BUILDING (all seven pieces joined; joined save ready; tests are running)
+Status: BUILDING (all pieces joined; joined save ready; tests are running)
 CI tier: pending full
 Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
 |---|---|---|---|
-| BILL-PRICE-1 | `a5a25c313` | 0348, operation 256 | A supplier's bill may say another price than the goods came in at. The difference goes to the goods still here and to the jobs that used the rest, and voiding the bill takes it back to the cent. |
+| BILL-PRICE-1 | `a6fa8e7ed` | 0348, operation 256 | A supplier's bill may say another price than the goods came in at. The difference goes to the goods still here and to the jobs that used the rest, and voiding the bill takes it back to the cent. |
 | PAPER-NAMES-1 | `ec45fe853` | 0349, page 257 | A printed paper can show the name, address or number of a linked record. Who may not see that record is told which place stays empty, and never the name. |
 | STARTER-2 | `3a49edf79` | none | The ready-made company can take fifteen more steps, such as holding stock, credit limits, returns and papers. Each is an ordinary change with its own review, and nothing is added by itself. |
 | PRICE-LIST-ANY-1 | `50c12b751` | 0350, operation 258 | The price of a line can come from a price list, by customer, quantity, unit, day and currency, and the line says which row it took. Two equal prices are refused in words instead of guessed. |
 | PICK-LIST-1 | `c06312a1a` | 0351 | The list of what to fetch now also names booked units, each with its place and the hire it is for. A lost or hidden unit is said in words, and nobody is sent to fetch it. |
-| LINK-START-1 | `0a352f14c` | none, operation 259 | Choosing a customer or an item can fill in other links and fields, also from two or three places in turn. What a person typed stays, and the page says why a value stayed. |
+| LINK-START-1 | `22d303540` | none, operation 259 | Choosing a customer or an item can fill in other links and fields, also from two or three places in turn. What a person typed stays, and the page says why a value stayed. |
 | KIND-COUNT-1 | `957d6ca55` | 0352, operation 260 | A line can ask for some of a kind, such as two small pumps, without saying which. The company sees how many are free on those days, and picks the ones that go at the hand-over. |
 
 ## Where they meet

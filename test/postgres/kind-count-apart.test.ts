@@ -325,6 +325,20 @@ test('stopped', { timeout: 900_000 }, (t) =>
       });
 
       await t.test(
+        'one piece of their lot beside five of another',
+        async () => {
+          const y = await oneShop('-8', { numbered: 'lot', stocked: '1' });
+          await openingStock(w.world, y.item, y.depot, '5', undefined, 'L-8');
+          // Three things of lot L-7: one of them can go out with its number.
+          assert.equal(await y.free(), 1);
+          const birk = await y.lineOf('Birk');
+          assert.match(await birk.asks.hold('2'), TAKEN);
+          assert.equal(await birk.asks.hold('1'), 'succeeded');
+          assert.equal(await y.free(), 0);
+        },
+      );
+
+      await t.test(
         'one from its reservation and one that is free, on one slip',
         async () => {
           const y = await oneShop('-R');

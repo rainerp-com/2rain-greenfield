@@ -58,7 +58,7 @@ export function kindShortRest(
       : []),
     ...(unsure
       ? [
-          'There are too many different bookings to check every one of them: more may be missing than is said here. Look at the days one by one.',
+          'There are too many different bookings to check every one of them: more may be missing than is said here, or somebody may have to change to another one half way. Look at the days one by one.',
         ]
       : []),
     ...(closed
