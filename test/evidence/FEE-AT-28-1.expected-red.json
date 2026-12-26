@@ -76,6 +76,23 @@
       ]
     },
     {
+      "name": "fat-alone-on-a-draft",
+      "claim": "A fee does not stay on a draft whose time was taken off (silent harm: an invoice of 30.00 alone goes out before the first bill).",
+      "file": "packages/postgres-provider/src/billing-with-time.ts",
+      "original": "        : { ...line, edited: true },",
+      "replacement": "        : line,",
+      "test": {
+        "files": ["test/postgres/fee-with-time-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fee-with-time-units.test.ts",
+          "name": "the hand-over of the unit it was billed with taken back: the fee leaves the draft too, and comes with the next unit",
+          "expected": "the fee stands alone on a draft whose time was taken off"
+        }
+      ]
+    },
+    {
       "name": "fat-closed-in-sign-in",
       "claim": "The word is closed in the real sign-in by the database, also for a change of one member.",
       "file": "db/migrations/0353_fee_with_time.sql",

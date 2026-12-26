@@ -24,6 +24,7 @@ import {
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
   feeTurn,
+  withoutTimelessDraft,
   type TimeBilled,
 } from '../../packages/postgres-provider/src/billing-with-time.js';
 
@@ -286,4 +287,18 @@ test('when: the first period of any of its rules; again on its own draft; else i
   });
   // Its draft no longer carries time: it waits with it.
   assert.equal(feeTurn(cover(line('d')), [time({ drafts: ['x'] })]), 'waits');
+  // Nor does its draft line stay there without the time.
+  const kept = { ...line('d'), edited: false };
+  const edited = (
+    drafts: readonly string[],
+    turn: FeeTurn | undefined,
+    of = kept,
+  ) =>
+    withoutTimelessDraft(cover(of).coverage, [time({ drafts })], turn).lines[0]!
+      .edited;
+  assert.equal(edited(['x'], 'waits'), true, 'a fee stands on a draft alone');
+  assert.equal(edited(['x'], { end: at(28) }), true);
+  assert.equal(edited(['d'], { end: at(28) }), false);
+  assert.equal(edited([], undefined), false);
+  assert.equal(edited([], 'waits', { ...kept, issued: true }), false);
 });

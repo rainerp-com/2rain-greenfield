@@ -14,8 +14,8 @@ import {
   draftPriceRule,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
-import { later } from '../helpers/proof-hire-price.js';
-import { at, when, withProofWorld } from '../helpers/proof-world.js';
+import { later, wall } from '../helpers/proof-hire-price.js';
+import { at, HOUR, when, withProofWorld } from '../helpers/proof-world.js';
 import { ZONE, entity, field, relation } from '../helpers/proof-names.js';
 import {
   INVOICE,
@@ -23,7 +23,7 @@ import {
   ORDER,
   priceOf,
   RULE,
-  severalUnits,
+  openOrders,
   UNIT,
 } from '../helpers/several-units.js';
 import type { Step } from '../helpers/three-in-one-setup.js';
@@ -72,44 +72,76 @@ test(
       'fee-with-time-units',
       [...OPEN_STEPS, ...fees],
       async (w) => {
-        const s = await severalUnits(w);
-        const party = await w.party('Alder');
+        const s = await openOrders(w);
+        const party = s.alder;
         /** Two units from 1 June, the order's own dates over before they are. */
-        const ordered = async () => {
+        const ordered = async (start = START, until = later(START, 60)) => {
           const o = await s.order(party);
           await w.edit(ORDER, o.id, {
-            from: when(START),
-            until: when(later(START, 5)),
+            from: when(start),
+            until: when(later(start, 5)),
           });
           const units = [
-            await o.unit(START, later(START, 60)),
-            await o.unit(START, later(START, 60)),
+            await o.unit(start, until),
+            await o.unit(start, until),
           ] as const;
           return { id: o.id, units };
         };
+        const charged = async (record: string) =>
+          (await w.charges(record, INVOICE)).map((c) => c.cents).sort();
+        const all = async (of: Awaited<ReturnType<typeof ordered>>) => [
+          await charged(of.id),
+          await charged(of.units[0].line),
+          await charged(of.units[1].line),
+        ];
+
+        await t.test(
+          'the hand-over of the unit it was billed with taken back: the fee leaves the draft too, and comes with the next unit',
+          async () => {
+            // Put right today, by the real clock: stock is not recorded backwards.
+            const hour = (n: number) => wall(Date.now() + n * HOUR);
+            await w.clock(Date.now() - 2 * HOUR);
+            const o = await ordered(hour(-1), hour(240));
+            await w.publish(UNIT, o.units[0].line, RULE, {
+              day: '90',
+              week: '360',
+              fourWeek: '900',
+            });
+            await w.publish(UNIT, o.units[0].line, CHECK, { price: '12' });
+            await w.publish(ORDER, o.id, TRIP, { price: '30' });
+            for (const [k, unit] of o.units.entries()) {
+              await s.goesOut(unit, `T-${String(k)}`);
+              await w.clock(Date.now());
+              await unit.out();
+            }
+            await w.clock(Date.now());
+            await o.units[0].back();
+            assert.equal(await w.generate(ORDER, o.id), 'succeeded');
+            assert.deepEqual(await all(o), [['3000'], ['1200', '9000'], []]);
+            await w.clock(Date.now());
+            await s.neverOut(o.units[0].line);
+            await w.clock(Date.now());
+            assert.equal(await w.generate(ORDER, o.id), 'succeeded');
+            assert.deepEqual(
+              await all(o),
+              [[], [], []],
+              'the fee stands alone on a draft whose time was taken off',
+            );
+            await w.clock(Date.now());
+            await o.units[1].back();
+            assert.equal(await w.generate(ORDER, o.id), 'succeeded');
+            assert.deepEqual(await all(o), [['3000'], [], ['1200', '9000']]);
+          },
+        );
+
         await w.clock('2027-05-31T09:00');
         const one = await ordered();
-        await w.publish(UNIT, one.units[0].line, RULE, {
-          day: '90',
-          week: '360',
-          fourWeek: '900',
-        });
-        await w.publish(UNIT, one.units[0].line, CHECK, { price: '12' });
-        await w.publish(ORDER, one.id, TRIP, { price: '30' });
         for (const [k, unit] of one.units.entries()) {
           await unit.hold(s.pumps[k]!);
           await unit.confirm();
         }
         await w.clock(START);
         for (const unit of one.units) await unit.out();
-        const charged = async (record: string) =>
-          (await w.charges(record, INVOICE)).map((c) => c.cents).sort();
-        const all = async () => [
-          await charged(one.id),
-          await charged(one.units[0].line),
-          await charged(one.units[1].line),
-        ];
-
         await t.test(
           'the dates of the order are over and its units are still out: nothing is billed for the fee alone',
           async () => {
@@ -123,7 +155,7 @@ test(
               'the page says that the fee is due by itself',
             );
             assert.equal(await w.generate(ORDER, one.id), 'succeeded');
-            assert.deepEqual(await all(), [[], [], []]);
+            assert.deepEqual(await all(one), [[], [], []]);
           },
         );
 
@@ -137,7 +169,7 @@ test(
             assert.equal(said.unbilled, '402.00');
             assert.match(await s.preview(one.id), /Total CAD 402\.00/u);
             assert.equal(await w.generate(ORDER, one.id), 'succeeded');
-            assert.deepEqual(await all(), [['3000'], ['1200', '36000'], []]);
+            assert.deepEqual(await all(one), [['3000'], ['1200', '36000'], []]);
             const invoices = new Set(
               [
                 ...(await w.charges(one.id, INVOICE)),
@@ -154,11 +186,11 @@ test(
             await w.clock(later(START, 28));
             assert.equal(await w.generate(ORDER, one.id), 'succeeded');
             const three = [['3000'], ['1200', '36000'], ['1200', '90000']];
-            assert.deepEqual(await all(), three);
+            assert.deepEqual(await all(one), three);
             await one.units[1].back();
             await w.clock(at(later(START, 40)));
             assert.equal(await w.generate(ORDER, one.id), 'succeeded');
-            assert.deepEqual(await all(), three, 'a fee is billed twice');
+            assert.deepEqual(await all(one), three, 'a fee is billed twice');
           },
         );
       },

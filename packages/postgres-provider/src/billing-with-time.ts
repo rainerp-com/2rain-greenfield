@@ -107,6 +107,29 @@ export function feeTurn(
   return time.some((one) => one.goesOn) ? 'waits' : undefined;
 }
 
+/**
+ * A fee never stays on a draft that its time was taken off: it goes with it, and
+ * comes back with the next bill of the time. An order's own fee is not touched by
+ * what changes on one of its lines, so its draft line would look good as it was.
+ * With no time left to wait for, it stays: then it is billed by itself.
+ */
+export function withoutTimelessDraft(
+  coverage: BillingCoverage,
+  time: readonly TimeBilled[],
+  turn: FeeTurn | undefined,
+): BillingCoverage {
+  if (!turn) return coverage;
+  const drafts = new Set(time.flatMap((one) => one.drafts));
+  return {
+    ...coverage,
+    lines: coverage.lines.map((line) =>
+      line.issued || line.released || drafts.has(line.documentId)
+        ? line
+        : { ...line, edited: true },
+    ),
+  };
+}
+
 /** Whether a fee of these rules asks what else is billed. */
 export const feesWithTime = (
   rules: readonly { readonly plan: Pick<AuthoredBillingPlan, 'id'> }[],

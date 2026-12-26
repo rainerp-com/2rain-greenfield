@@ -754,7 +754,22 @@ function reviewCharges(
   let cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
   if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);
   const turn = billedWithTime(plan) ? options?.withTime : undefined;
-  if (turn) return withItsTime(turn);
+  if (turn) {
+    const billed = withItsTime(turn);
+    if (!billed) return { status: 'notDue' as const, ...next };
+    if (options) leaveOwed(options, plan, evidence);
+    const { cycle, quote } = billed;
+    return {
+      status: 'due' as const,
+      cycle,
+      quote,
+      quoteDigest: digest({
+        cycle,
+        inputDigest: quote.inputDigest,
+        resultDigest: quote.resultDigest,
+      }),
+    };
+  }
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
@@ -865,7 +880,7 @@ function reviewCharges(
    * the service on. A bill for days before that start is not one of its own. */
   function withItsTime(turn: FeeTurn) {
     if (turn === 'waits' || instant(turn.end) <= instant(evidence.anchor))
-      return { status: 'notDue' as const };
+      return null;
     const cycle = { start: evidence.anchor, end: turn.end };
     evidence.owed = 'withTime';
     evidence.periodStart = cycle.start;
@@ -880,18 +895,7 @@ function reviewCharges(
           evidence.serviceEnd,
         ),
       );
-    const quote = rate(cycle.end);
-    if (options) leaveOwed(options, plan, evidence);
-    return {
-      status: 'due' as const,
-      cycle,
-      quote,
-      quoteDigest: digest({
-        cycle,
-        inputDigest: quote.inputDigest,
-        resultDigest: quote.resultDigest,
-      }),
-    };
+    return { cycle, quote: rate(cycle.end) };
   }
   /** The first period that has ended and begins at this moment or later. */
   function laterPeriod(from: string) {

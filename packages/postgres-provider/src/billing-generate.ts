@@ -147,6 +147,7 @@ import {
   feeTurn,
   feesWithTime,
   timeBilled,
+  withoutTimelessDraft,
   type TimeBilled,
 } from './billing-with-time.js';
 import type { FeeTurn } from '../../domain/src/billing/arrears.js';
@@ -2432,7 +2433,14 @@ export async function feeWithTime(
   const turn = feeTurn(charge, time);
   const { against } = charge;
   const now = turn
-    ? { ...(await against(charge.coverage, false, turn)), against }
+    ? {
+        ...(await against(
+          withoutTimelessDraft(charge.coverage, time, turn),
+          false,
+          turn,
+        )),
+        against,
+      }
     : charge;
   return {
     charge: now,
