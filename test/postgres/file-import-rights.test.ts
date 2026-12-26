@@ -1,4 +1,4 @@
-// postgres-suite: postgres-733 (estimate 120 s)
+// postgres-suite: postgres-730 (estimate 120 s)
 /**
  * IMPORT-FILE-1: whose records a file makes and who may take them back. Two
  * companies, a person with less than all rights, the doors of the database

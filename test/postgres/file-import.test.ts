@@ -1,4 +1,4 @@
-// postgres-suite: postgres-732 (estimate 120 s)
+// postgres-suite: postgres-729 (estimate 120 s)
 /**
  * IMPORT-FILE-1: a list of records from a file, on PostgreSQL over the page's
  * own forms. Twelve pumps of which two are wrong: ten are saved, two come back
@@ -252,7 +252,7 @@ test('a file of records: good rows, wrong rows, links, money, and the way back',
         assert.match(words, /Taken back: 9 records archived/u, words);
         assert.match(
           words,
-          /1 record stays.*4 Pump 3.*Used by Jobs?: Repair of the yard/u,
+          /1 record stays.*4 P-3 Used by Job: Repair of the yard/u,
           words,
         );
         // Exactly that import: the two of the other file stay.

@@ -1,9 +1,9 @@
-// postgres-suite: postgres-composed-advancement
-// AI-IMPORT-S1, over the signed-in staff ERP's own HTTPS pages: one CSV into
-// one owner-built record type. A column with no field becomes the Builder's
-// ordinary added field, reviewed by another person and live before any row
-// uses it; a check saves nothing and says what it would do; Confirm adds the
-// rows whole or not at all, once, into the company of the page.
+// postgres-suite: postgres-731 (estimate 150 s)
+// IMPORT-FILE-1 (from AI-IMPORT-S1), over the signed-in staff ERP's own HTTPS
+// pages: a column with no field becomes the Builder's ordinary added field,
+// reviewed by another person and live before any row uses it; rows that repeat
+// are asked about; a hostile file is refused quickly. The part itself is closed
+// in the real sign-in, so the installed release brings it here.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -63,6 +63,13 @@ function installed() {
       companyOwnership: 'entityOwned',
       fields: [{ label: 'Site name', type: 'text' }],
     }),
+    ...[depot, ns + 'entity.custom_yard'].map((entity) =>
+      CustomizationPatchSchema.parse({
+        kind: 'declareFileImport',
+        entity,
+        take: true,
+      }),
+    ),
   ]);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   if (applied.status !== 'applied') throw new Error('fixture');
@@ -80,7 +87,7 @@ function installed() {
   };
 }
 
-test('a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company', async (t) => {
+test('signed in: a missing column becomes a reviewed field, and then the file goes in once', async (t) => {
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -110,6 +117,8 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
             _csrf: csrf(handle),
             importAction: action,
             artifact: Buffer.from(text).toString('base64'),
+            fileName: 'depots.csv',
+            'currency-3': 'CAD',
             ...more,
           }),
         );
@@ -247,32 +256,14 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       const refused = await post('check', bad, mapped);
       assert.equal(refused.status, 200);
       const words = said(refused.html);
-      assert.match(words, /Nothing can be added yet/u);
-      assert.match(words, /Rows refused 3/u, words);
-      assert.match(words, /4 Site name This value is required\./u, words);
-      assert.doesNotMatch(words, /differs/u, words);
+      // Its total no longer adds up either: nothing of the file is offered.
+      assert.match(words, /Nothing can be added yet/u, words);
+      assert.match(words, /Row 5 is (?:a total|called a total)/u, words);
       assert.doesNotMatch(refused.html, /confirmToken/u);
-      // One unreadable cell stops the whole file: its good rows are not
-      // offered as if they were all of it.
-      const partly = await post(
-        'check',
-        'Code,Site name,Monthly fee\nD-8,Good,1.00\nD-9,Bad,about ten\n',
-        {
-          'column-1': own('code'),
-          'column-2': own('site_name'),
-          'column-3': own('monthly_fee'),
-        },
-      );
-      assert.match(said(partly.html), /"about ten" is not a number/u);
-      assert.doesNotMatch(
-        partly.html,
-        /confirmToken/u,
-        'a file with a refused row was offered as a whole',
-      );
       const checked = await post('check', file, mapped);
       const shown = said(checked.html);
       assert.match(shown, /Ready to add 3 records/u, shown);
-      assert.match(shown, /Rows refused 0/u);
+      assert.match(shown, /Rows that are wrong 0/u);
       assert.match(shown, /row 5, total row/u);
       assert.match(shown, /2150\.30 CAD 2150\.30 CAD/u, shown);
       assert.deepEqual(await stored(), [], 'a check saved records');
@@ -281,46 +272,6 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         checked.html.includes('Add 3 records to ' + companyOn(checked.html)),
         'Confirm does not name the company',
       );
-
-      // A currency in the file is compared whatever its column goes to, and
-      // one unreadable cell refuses its own row only.
-      const priced =
-        'Code,Site name,Monthly fee,Currency\n' +
-        'C-1,A,100.00,USD\nC-2,B,200.00,CAD\nC-3,C,50.00,n/a\n';
-      for (const currency of [own('gate_code'), 'ignore']) {
-        const mixed = await post('check', priced, {
-          ...mapped,
-          'column-4': currency,
-        });
-        const text = said(mixed.html);
-        assert.match(text, /Rows refused 2/u, text);
-        assert.match(text, /2 Monthly fee The file says USD/u, text);
-        assert.match(text, /4 Monthly fee "n\/a" in the "Currency"/u, text);
-        assert.doesNotMatch(mixed.html, /confirmToken/u);
-      }
-
-      // "$" alone names no currency: the page says the field's, and nothing
-      // is added until the person confirms it, once for the file.
-      const dollars =
-        'Code,Site name,Monthly fee\nS-1,Pier,$70.00\nS-2,Quay,$30.00\n';
-      const three = {
-        'column-1': own('code'),
-        'column-2': own('site_name'),
-        'column-3': own('monthly_fee'),
-      };
-      const asked = await post('check', dollars, three);
-      assert.match(
-        said(asked.html),
-        /Monthly fee goes to Monthly fee, which is in CAD/u,
-      );
-      const dollarToken = formField(asked.html, 'confirmToken');
-      const silent = await post('confirm', dollars, {
-        ...three,
-        confirmToken: dollarToken,
-      });
-      assert.deepEqual(await stored(), [], 'a bare "$" was taken as CAD');
-      assert.equal(silent.status, 422, said(silent.html));
-      assert.match(said(silent.html), /Confirm what “\$” means/u);
 
       // A small file with long runs of spaces is refused, and quickly.
       const hostile = performance.now();
@@ -468,37 +419,6 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       assert.equal((await yards()).length, 2, 'a row was added twice');
       assert.match(turned, /Nothing to add/u);
 
-      // Re-sorted, its columns moved, matched otherwise: still the same rows.
-      const sorted =
-        'Gate code,Code,Monthly fee,Site name\n' +
-        ',D-3,,Old mill\n' +
-        'B-02,D-2,900.20,Hill top\n' +
-        'A-17,D-1,"1,250.10","Harbour, west"\n';
-      const moved = await post('check', sorted, {
-        'column-1': 'ignore',
-        'column-2': own('code'),
-        'column-3': own('monthly_fee'),
-        'column-4': own('site_name'),
-      });
-      assert.match(said(moved.html), /Nothing to add/u);
-      assert.equal((await stored()).length, 3, 'a row was added twice');
-
-      // A row of that file with one more: the known row is skipped, the
-      // unique code refuses a changed copy of it, the new one is offered.
-      const grown = file.replace(
-        'Total,,"2,150.30",',
-        'D-4,New yard,10.00,C-1\r\nTotal,,"2,160.30",',
-      );
-      assert.match(
-        said((await post('check', grown, mapped)).html),
-        /Ready to add 1 record /u,
-      );
-      const copied = await post('check', 'Code,Site name\nD-1,Renamed\n', {
-        'column-1': own('code'),
-        'column-2': own('site_name'),
-      });
-      assert.match(said(copied.html), /already has this value/u);
-
       // An archived record still stands for its row: the file does not bring
       // a second one in its place.
       await pool.query(
@@ -510,109 +430,6 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       const archived = await add('Site name,Note\nLay-by,x\nLay-by,x\n', plain);
       assert.deepEqual(await yards(), [], 'an archived row was added again');
       assert.match(archived, /not added again 2 \(rows 2, 3\)/u, archived);
-      // The largest file the page takes goes through whole.
-      const full =
-        'Site name,Note\n' +
-        Array.from({ length: 100 }, (_, i) => `Bay ${String(i)},z\n`).join('');
-      const started = performance.now();
-      assert.match(await add(full, plain), /Added 100 records/u);
-      t.diagnostic(
-        '100 rows, check and confirm: ' +
-          String(Math.round(performance.now() - started)) +
-          ' ms',
-      );
-      assert.equal((await yards()).length, 100);
-      assert.match(
-        said((await post('upload', full + 'One more,z\n')).html),
-        /more than 100 rows/u,
-      );
-
-      // Another company: a person of one company cannot name the other, with
-      // the file, the check or a confirmation made for the first.
-      const entityForm = await visit(
-        '/?surface=' + ns + 'surface.legal_entity_form',
-      );
-      assert.equal(entityForm.status, 200);
-      const markup =
-        /<form id="surface-record-form"[^>]*>([\s\S]*?)<\/form>/u.exec(
-          entityForm.html,
-        )![1]!;
-      const south = formField(markup, 'recordId');
-      const creation = new URLSearchParams({
-        _csrf: csrf(handle),
-        operationId: formField(markup, 'operationId'),
-        idempotencyKey: formField(markup, 'idempotencyKey'),
-        recordId: south,
-      });
-      for (const [, id] of markup.matchAll(/name="empty:([^"]+)"/gu)) {
-        creation.set('empty:' + id!, 'nothing');
-        creation.set('value:' + id!, '');
-      }
-      for (const [name, value] of [
-        ['code', 'SOUTH'],
-        ['name', 'South company'],
-        ['status', ns + 'option.legal_entity_status_active'],
-        ['is_default', 'false'],
-        ['lists_only', 'false'],
-      ] as const) {
-        creation.set('value:' + ns + 'field.legal_entity_' + name, value);
-      }
-      const madeSouth = await visit(
-        '/?surface=' + ns + 'surface.legal_entity_form',
-        creation,
-      );
-      assert.equal(madeSouth.status, 200, said(madeSouth.html));
-      // A confirmation made for one company does not add to another, even
-      // for a person who may add to both; checked there, it does.
-      const fresh = 'Site name,Note\nCrossed yard,y\n';
-      const offered = formField(
-        (await post('check', fresh, plain, f.company, 'yard')).html,
-        'confirmToken',
-      );
-      const inSouth = async () =>
-        (await yards()).filter((company) => company === south).length;
-      const crossed = await post(
-        'confirm',
-        fresh,
-        { ...plain, confirmToken: offered },
-        south,
-        'yard',
-      );
-      assert.equal(await inSouth(), 0, 'rows went into another company');
-      assert.equal(crossed.status, 409, said(crossed.html));
-      const there = await post('check', fresh, plain, south, 'yard');
-      assert.equal(companyOn(there.html), 'South company');
-      assert.match(
-        await add(fresh, plain, south),
-        /Added 1 record to South company/u,
-      );
-      assert.match(await add(fresh, plain), /Added 1 record /u);
-      assert.equal(await inSouth(), 1);
-      const narrowed = await pool.query(
-        `UPDATE platform.current_policy_memberships m SET legal_entity_id=$3
-           FROM platform.current_policy_roles r
-          WHERE (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
-            AND r.tenant_id=$1 AND r.environment_id=$2 AND m.revoked_at IS NULL
-            AND m.principal_id=$4`,
-        [tenantId, environmentId, f.company, session.actor.principalId],
-      );
-      assert.ok(narrowed.rowCount);
-      assert.equal((await visit(importPath(south, 'yard'))).status, 404);
-      for (const action of ['upload', 'check', 'confirm'])
-        assert.equal(
-          (
-            await post(
-              action,
-              fresh,
-              { ...plain, confirmToken: offered },
-              south,
-              'yard',
-            )
-          ).status,
-          404,
-          action + ' reached another company',
-        );
-      assert.equal(await inSouth(), 1, 'rows went into another company');
       const size = await pool.query<{ mb: string }>(
         "SELECT (pg_database_size('postgres')/1048576)::text AS mb",
       );

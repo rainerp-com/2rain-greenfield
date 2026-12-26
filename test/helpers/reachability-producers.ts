@@ -272,6 +272,7 @@ export const reachabilityProducers = [
     'test/unit/xlsx-writer.test.ts',
     'test/unit/charge-page.test.ts',
     'test/unit/made-unit.test.ts',
+    'test/unit/file-import-plan.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -349,6 +350,7 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/cost-home-sources.test.ts',
     'test/unit/opened-fills.test.ts',
+    'test/unit/declare-file-import-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
