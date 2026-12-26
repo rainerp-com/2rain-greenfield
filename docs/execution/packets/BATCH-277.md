@@ -16,9 +16,8 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
 | KIND-COUNT-1 | `957d6ca55` | 0352, operation 260 | A line can ask for some of a kind, such as two small pumps, without saying which. The company sees how many are free on those days, and picks the ones that go at the hand-over. |
 
 ## Where they meet
-1. **The parts closed in the sign-in.** `staff_member_closed_part` is stated by BILL-PRICE-1 (0348) and PAPER-NAMES-1 (0349); 0349 starts from 0348's text and adds its row, so every row of 0347 stands. `staff_part_waits`: last text 0347.
+1. **The parts closed in the sign-in.** `staff_member_closed_part` is stated in 0348, 0349, 0350 and 0352, each from the text before it, so it only grows; `staff_part_waits` goes from 0347 to 0352 (`byKind`).
 2. **`document_sources_held`** (0301) has its last text in 0349: ROLE-CHOICES-1's control `role-choices-paper-asks-every-source` follows it there.
-
 3. **The joined save (PRICE-LIST-ANY-1 with LINK-START-1): joined save ready.** `module-runtime-interpreter.ts`; tests `batch-277-item-fills` and `batch-277-paper-link`.
    - Lines are asked again when the customer or an item changed, by a person or by another link, also when the order itself has no starting rule: 108.00 becomes 102.00. `linkedAt` reads `startedLinks` first.
    - One `fillingWhatMayChange`: a refusal ends all tries; then "Since then"; also for orders where only the lines are priced.
@@ -27,12 +26,11 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
    - `v6` is one shape that holds both; reader 258 refuses prices and 259 refuses places on an older server.
 4. **An order whose bill is compared (BILL-PRICE-1 with PRICE-LIST-ANY-1)** keeps its price required; without one the save is refused in words. Test `batch-277-supplier-price`.
 5. **A lost unit on the pick list (PICK-LIST-1 with LOST-UNIT-2):** "The booked one is lost, choose another". Test `batch-277-lost-list`.
-
 6. **KIND-COUNT-1 with the others** (tests `batch-277-kind-*`):
-   - Lost (LOST-UNIT-2): of three, one lost leaves two, as stock and where nothing is stock; the lost one is never offered; taken back, three.
+   - Lost (LOST-UNIT-2): of three, one lost leaves two, as stock and where nothing is stock; the lost one is neither offered nor given (it was: `chooseUnit` and the live answer in 0352 ask now); taken back, three. All asked for first and then one lost: the short hire is named.
    - Kept at (MOVE-IN-BOOKS-1): a transfer is refused under "stop" and says why; a machine given to another shop leaves the short hire named.
    - Exchange (EXCHANGE-ASKS-1): one of the kind nobody asked for; the last one asked for is refused or told, as the company chose.
-   - Pick list (PICK-LIST-1): "2 of Small, not chosen yet", then each by name; goods of an item say "some are asked for by kind, so Take may be refused".
+   - Pick list (PICK-LIST-1): "2 of Small, not chosen yet", then each by name; goods of an item say "some are asked for by kind, so Take may be refused", of the company's own asking alone (join review B1, cured: `booking_stock_shown`, and the figure in the refusal).
    - Closed parts: 0352 adds only its two `byKind` rows to the last texts (0350 and 0347).
 7. **The order of locks** of a sale, a shipment, a bill and a write-off: request and stock keys; charges (coverage); the diaries of booked things, up to their kind; bill, order and arrival rows; items, ascending; clearing rows; the company's books; and at commit, for goods that leave, the things' rows (never waited for) and the kinds' rows (0.7 s at most, below PostgreSQL's 1 s: never longer). A list of steps and the undo of a loss now take the kind with the thing (`lock_record_allocations`, `keysOfTakeBack`). A bill at another price moves no goods and asks no kind; goods sent back to a supplier do.
 
@@ -43,3 +41,37 @@ No, for all seven; each new refusal needs a choice that is new with its piece.
 - PRICE-LIST-ANY-1: who sees a price must see its list, and a role may not write a price it cannot see: asked only where a price starts from a list, which is new. A price that starts so may be left empty, before it could not: wider.
 - LINK-START-1: rules in a circle are refused; only a link that starts can close one, and none could before.
 - KIND-COUNT-1: stock may belong to a kind, which was refused altogether: wider. That kind may not hand over by itself: no older design has one.
+8. **BILL-PRICE-1's trigger** on `stock_cost_additions` answered before the one that refuses a robot; it is called `with_its_bill_price` now and comes after it (`standing-authority`).
+
+## The crossings the join owed (PostgreSQL, figures by hand)
+| Test | Result |
+|---|---|
+| `batch-277-supplier-price` | ordered at 12.00, billed 13.00: 78.00 on the six left, 4.00 on what went out, the other supplier's 11.50 untouched; 10 to 12 pieces without a price is refused, 9.00 stays |
+| `batch-277-item-fills` | the item changes price and words; the customer follows the place, and the lines the customer: 10.00 to 8.50; 12 from the place at 9.00 is 108.00; two equal prices refuse and 96.00 stays; one part refused by a check: all keep 8.50 and say "1.50 more than here" |
+| `batch-277-price-words` | "The price is 0.125 …" reaches no role without the price: record, list, search, answer of its own save |
+| `batch-277-paper-link` | a paper names the client behind a link that filled itself in; without the right no name, and its place is told |
+| `batch-277-kind-list`, `-places`, `-exchange`, `-lost`, `-bare` | 2 asked, none chosen, then P-1 and P-2 by name; a transfer refused with its reason; 3, 2 and 3 free as stock and without stock |
+| `batch-277-kind-races` | a loss, and its undo, beside a hand-over and a return of another item of that kind: no deadlock, each done once |
+| `batch-277-kind-company` | North asks 1 of a shared kind: South reads nothing and its goods go; South asks 2: said, refused, and the figure is 2; three machines of a lot past its day are free and all three go out |
+| `batch-277-starter` | the starter with every step and the new choices opens, saves and goes back |
+
+**A save of 30 lines** (sandbox, busy): another place on an order of 30 lines 481 ms (509 the first time); 31 parts with one refused by the owner's check 722 ms (1,273); one line 52 to 86 ms.
+
+## Migrations, readers, shards
+0348 to 0352; operation readers 256, 258, 259 and 260, page reader 257. The schema picture is made on a `C.utf8` cluster, the overload with `released uuid` first. Shards 675 to 728, each new file its own; three jobs of 243 or fewer.
+
+## Controls to run on GitHub
+The 106 of the seven pieces (in their records), the seven of this record's own (`BATCH-277.expected-red.json`, each run red here and restored), and the 144 older ones in `BATCH-277-older-controls.md`: 117 only name another file, 27 have another text or test.
+
+## Gates on the joined tree
+@@GATES@@
+
+## Filed
+- A company whose hires take only things of their own shop gets no list of the day with goods on it: the read of booked stock names no hire, and the list says that the person may not see all of the stock (0091 with PICK-LIST-1).
+- From the reviews: an undone loss on a record that others follow does not take its thing and kind early; a quantity that starts from a field of its own record is worked out after the price; one refused line keeps the old price on all lines of an order, and says so on each.
+
+## Test it yourself
+1. Customize, "What a field starts as": the price of an order's line starts from the price lists; an order starts its customer from its site. Save an order with 12 pieces, then change the site: price and amount follow, a typed price stays, and each line says why.
+2. Customize, booking roles: "ask for some of a kind", with "stop". Ask for two small pumps on an order, open the pick list of that day: "2 of Small, not chosen yet". Report one lost: the hire that is short is named.
+3. Receive ten at 12.00, take four out, and enter the supplier's bill at 13.00: the goods left are worth 6.00 more, the job 4.00; void the bill and both go back.
+4. Put "Client · Name" on a paper, print it, and print it again as a person who may not read clients.
