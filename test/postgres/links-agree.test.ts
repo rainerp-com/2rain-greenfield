@@ -6,8 +6,10 @@
  * workshop and in a hire firm.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import {
   CONTRACT,
   CONTRACT_THEIRS,
@@ -21,7 +23,7 @@ import {
   THEIRS,
   WORKSHOP,
 } from '../helpers/links-agree-fixture.js';
-import { field, N } from '../helpers/proof-names.js';
+import { entity, field, N, relation } from '../helpers/proof-names.js';
 import { said, withRepairWorld } from '../helpers/proof2-repair-world.js';
 
 const NOT_SAVED =
@@ -188,6 +190,78 @@ test(
           });
           assert.match(await agree(JOB, job), NONE);
           assert.equal(await w.state(JOB, job), 'draft');
+        });
+
+        await t.test('customers that are merged are one customer', async () => {
+          const twice = await w.party('Birch twice');
+          const mine = await w.create(
+            MACHINE,
+            { name: 'Old mower' },
+            { customer: twice },
+          );
+          const job = () =>
+            w.create(
+              JOB,
+              { name: 'Repair' },
+              { customer: birch, machine: mine },
+            );
+          assert.match(await said(job()), NOT_SAVED);
+          const pair = {
+            entityId: entity('party'),
+            duplicateId: twice,
+            keepId: birch,
+          };
+          const at = <T>(run: (view: never) => Promise<T>) =>
+            w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              run as never,
+            ) as Promise<T>;
+          // While something open names the duplicate, they are not merged.
+          const early = await at((view) =>
+            w.app.runtime.recordMerges.preview(view, pair),
+          );
+          assert.ok(early.kind === 'preview' && early.confirmation === null);
+          assert.deepEqual(
+            early.blockers.flatMap(({ shown }) => shown.map((x) => x.recordId)),
+            [mine],
+          );
+          await w.move(MACHINE, mine, 'scrap');
+          const seen = await at((view) =>
+            w.app.runtime.recordMerges.preview(view, pair),
+          );
+          assert.ok(seen.kind === 'preview' && seen.confirmation);
+          const done = await at((view) =>
+            w.app.runtime.recordMerges.confirm(view, {
+              ...pair,
+              ...seen.confirmation!,
+              requestKey: randomUUID(),
+            }),
+          );
+          assert.equal(done.kind, 'merged', JSON.stringify(done));
+          // The finished machine keeps the name that was merged away.
+          assert.equal(await agree(JOB, await job()), 'succeeded');
+        });
+
+        await t.test('a machine sold after its job was written', async () => {
+          const id = await w.create(
+            JOB,
+            { name: 'Before the sale' },
+            { customer: birch, machine: mower },
+          );
+          await w.pool.query(
+            `UPDATE north_star_module.${physicalNameFor('table', entity(MACHINE))}
+                SET ${physicalNameFor('column', `${relation(`${MACHINE}_customer`)}/target-record-id`)} = $1
+              WHERE record_id = $2`,
+            [oak, mower],
+          );
+          // It differs already, and no save brought that: it can be corrected.
+          await w.edit(JOB, id, { notes: 'Ask who pays' });
+          assert.equal(await w.value(JOB, id, 'notes'), 'Ask who pays');
+          assert.match(
+            await agree(JOB, id),
+            /Machine Mower names Oak as Customer, and this record names Birch as Customer/u,
+          );
+          assert.equal(await w.state(JOB, id), 'draft');
         });
       },
     ),
