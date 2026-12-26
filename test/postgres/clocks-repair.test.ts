@@ -400,10 +400,14 @@ test('by the pages: she says what she does on the job, the page counts the clock
     server.listen(0, '127.0.0.1', () => resolve()),
   );
   const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const who = headers('manager').headers as Record<string, string>;
   let cookie = '';
   const get = async (path: string) => {
     const response = await fetch(new URL(path, origin), {
-      headers: { ...headers('manager').headers, cookie },
+      headers: {
+        ...who,
+        cookie: [who.cookie, cookie].filter(Boolean).join('; '),
+      },
     });
     cookie = '';
     const html = await response.text();
@@ -421,7 +425,7 @@ test('by the pages: she says what she does on the job, the page counts the clock
         method: 'POST',
         redirect: 'manual',
         headers: {
-          ...headers('manager').headers,
+          ...who,
           origin,
           'sec-fetch-site': 'same-origin',
           'content-type': 'application/x-www-form-urlencoded',
