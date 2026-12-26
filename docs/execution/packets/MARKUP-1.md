@@ -1,6 +1,6 @@
 # MARKUP-1 — Cost plus a mark-up for more than parts, and outside work at the price of its order
 
-Status: BUILDING
+Status: BUILDING (code final; waits for the code review)
 CI tier: pending full
 Branch `packet/MARKUP-1` from `packet/BATCH-274` 2d55460ef. Critical: money. All names and amounts are invented. No migration, role, permission, ledger role, account or tax rule; no new kind of change; no question for the owner. Closed in the real sign-in with its kind (`STAFF_KINDS_AFTER_OWN_REVIEW`), so `staff_member_closed_part` needs no new row.
 
@@ -44,3 +44,36 @@ B1 and B2 (a) and (b) are cured as it says, each with a test and a control. R1 t
 ## Company B
 Its release bytes, offers, prompt and approver's text are the same. `company-rule-pins.json` moved for two digests: of 95 kinds only `declareStartingValue` reads differently (the new `percent` and its words); both texts were printed and compared. A rule without the new parts keeps its bytes and its reader; the new forms ask for operation reader 240.
 
+## Limits
+- **Money whose record names its currency cannot be multiplied by a quantity**: the program works that out only in documents whose currency is fixed at creation. On such a list the price of one starts by itself and the amount is typed; on a list in one currency both are worked out. As before this packet.
+- The cost of a line that starts from an order is read once. A later change of the order changes no line, as with every starting value.
+- After a change of the table or of the percentage a saved price says nothing until its cost changes: its note names the figures it was made with.
+- "Where there is none, it starts as" is not offered for money whose record names its currency: a set amount would have none.
+- The link of a line cannot be changed after it was saved (as before), so R6 is proved on a record of its own.
+- A price once made with a percentage and then with a table can be shown by the tick; whoever can read the older design, or hears the percentage, can work the old costs out.
+- A cost or price asked by the press of a move looks nothing up (as before, D5).
+
+## Controls (`test/evidence/MARKUP-1.expected-red.json`), 7, each run red for its declared reason and restored
+`mark-up-moves-by-itself`, `-two-currencies-as-one`, `-comes-off-the-draft` (B1), `-taken-twice`, `-tick-on-a-percentage` (B2 a), `-cost-worked-out-in-sight` (B2 b), `-on-an-older-server`. Five older ones whose text moved keep their claim, red and restored too: `start-converts-a-currency`, `start-adds-to-what-was-approved`, `start-forged-evidence` (LOOKUP-KEEP-1), `read-scope-tick-not-the-cost` (READ-SCOPE-1), `logic-block-site-rederive` (SANDBOXED-LOGIC-2). None was deleted.
+
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16)
+- Types, production types, eslint and prettier on touched files, `regen-shared --check`, shard check, boundaries, release lineage, app-release, `expected-red validate`: green.
+- PostgreSQL, 0 failed. Own: `mark-up` 12, `mark-up-links` 1, `proof2-repair-stock` 14 (S14 and S33 there). Neighbours: `starting-values` 11, `-billed` 5, `-links` 3, `-rights` 2, `-withheld` 7, `-clicks` 4, `-agreed` 7, `role-shown-prices` 9, `role-hidden-starts` 3, `mark-up-unseen` 5, `ordered-cost` 5, `-clicks` 1, `cost-plan` 11, `proof2-repair-hours` 22, `-clicks` 4, `proof2-cured` 8, `customer-own-rate` 3, `price-lists` 6, `line-fill` 1, `record-invoiced` 1, `logic-block-rederive` 1. Most neighbours ran on d7ae0dcfb, before the last change of the product (a20576179: the lowest price asks its currency, and the note where a table gives no answer); the three own files, `starting-values`, `-agreed`, `role-shown-prices`, `proof2-repair-clicks` and `proof2-cured` ran on it.
+- Unit folder: 5,537 tests, 7 not ok. Cured and run again: company B's two digests, the list of reader numbers. Red on the untouched base too: `new-change-kind`, one case. The other four are `compile-perf-combined`, over its 90 s on the busy machine; alone it passes, 5 of 5.
+- Part pairs, architecture, compiler, integration, agent and web: 2,882 tests, 11 not ok. Nine are red on the untouched base alike: eight need Docker or a user who is not root, one is the web renderer case that a later commit of BATCH-274 cures. Two are the compile budget, which asks for an idle machine; alone it passes, 7 of 7.
+
+**Not verified:** full CI; a real model; the real sign-in, where the kind is closed; the new form in a browser (its input is tested as the form drafts it).
+
+## For the join
+Operation reader 240, shards 595 and 596 are provisional. `resolveStartingValues` and `resolveStoredValues` take the pinned view now. Nothing of LOST-UNIT-1A or -1B was read.
+
+## Filed
+- The names of a rule are kept as the labels read when it was set, so a renamed "Cost" keeps its old name in the notes (as before).
+
+## Test it yourself
+1. Customize: on a job, a line table "Outside work" with Cost and Price. "What a field starts as": Price, from "Cost of the same record", 25 percent. Read the sentences, approve, go live.
+2. Add a line with a cost of 120.00 and leave the price empty: 150.00, "Cost 120.00 plus 25 %".
+3. Change the cost to 135.00: the price stays, and the note says 168.75, 18.75 more. Empty the price and save: 168.75. Do the same while the line stands on a drafted invoice, press the bill button again: the draft follows.
+4. Issue the invoice and change the cost: the note names no way to change the price, only a line of its own or a credit.
+5. "Ordered cost": order the work at 120.00 for the job, then issue the supplier's bill of 135.00: the job costs 135.00 and says 15.00 more.
+6. Or (about 4 minutes): `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/mark-up.test.ts`

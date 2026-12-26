@@ -31,6 +31,11 @@
           "file": "test/postgres/mark-up.test.ts",
           "name": "what a person typed stays",
           "expected": "which makes 168"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "a table that answers twice stops no save",
+          "expected": "have the same"
         }
       ]
     },
