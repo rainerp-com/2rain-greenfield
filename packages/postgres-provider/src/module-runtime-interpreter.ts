@@ -126,6 +126,7 @@ import {
   type StockPlaceWrite,
 } from './stock-place-change.js';
 import {
+  holdsFollowLine,
   LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
   holdsArrivalsFor,
@@ -482,6 +483,7 @@ import {
   linePartsOut,
   linePartsOutRefusal,
 } from './line-stock-out.js';
+import { activeLineMoving, type LineMoving } from './line-moving.js';
 import {
   activeLineCostMove,
   costForKept,
@@ -9255,24 +9257,31 @@ async function refreshHeaderTotals(
     }
     if (headerId === null) continue;
     if (header.legalEntity && company === null) continue;
-    for (const change of await refreshStoredTotals(
-      client,
-      storage,
-      request,
-      prepare,
-      header,
-      headerUpdate as RegisteredRecordOperationDefinition,
-      headerId,
-      company,
-      verifying,
-      writeInvariants,
-    ))
-      changes.push(
-        Object.freeze({
-          ...change,
-          fieldId: auditFieldId(`header.${headerId}.${change.fieldId}`),
-        }),
-      );
+    // LINES-MOVE-1: the record it came from has a line less.
+    const move = activeLineMoving({
+      entityId: line.entityId,
+      recordId: input.recordId,
+      effectKind: request.definition.effect.kind,
+    });
+    for (const one of new Set([headerId, ...(move ? [move.from] : [])]))
+      for (const change of await refreshStoredTotals(
+        client,
+        storage,
+        request,
+        prepare,
+        header,
+        headerUpdate as RegisteredRecordOperationDefinition,
+        one,
+        company,
+        verifying,
+        writeInvariants,
+      ))
+        changes.push(
+          Object.freeze({
+            ...change,
+            fieldId: auditFieldId(`header.${one}.${change.fieldId}`),
+          }),
+        );
   }
   return changes;
 }
@@ -11367,26 +11376,36 @@ async function prepareMutationBody(
   // CUSTOM-RESERVATION-SOURCE-1: a declared hold move holds the record's
   // open lines (or refuses), a release or reopen move releases them, and a
   // line or archive write waits for the hold's release. Same transaction.
-  const letGo = await applyLineStockHold(
-    client,
-    storage,
-    request.view.projections.operation.payload,
-    {
-      operationId: request.definition.operationId,
-      effectKind: kind,
-      entityId: entity.entityId,
-      recordId: input.recordId,
-      relations: input.relations,
-      company: async () =>
-        input.editCompany ??
-        writerCompany(entity, input) ??
-        (entity.legalEntity && kind !== 'createRecordEffect'
-          ? await readRecordCompany(client, entity, input.recordId)
-          : null),
-    },
-    request.context,
-    (code, message) => failure(code, message, request.definition.operationId),
-  );
+  // LINES-MOVE-1: a line that goes to another record changes nothing its hold
+  // stands for; the hold goes with it (`holdsFollowLine`).
+  const lineMove = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: kind,
+  });
+  const letGo = lineMove
+    ? []
+    : await applyLineStockHold(
+        client,
+        storage,
+        request.view.projections.operation.payload,
+        {
+          operationId: request.definition.operationId,
+          effectKind: kind,
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          relations: input.relations,
+          company: async () =>
+            input.editCompany ??
+            writerCompany(entity, input) ??
+            (entity.legalEntity && kind !== 'createRecordEffect'
+              ? await readRecordCompany(client, entity, input.recordId)
+              : null),
+        },
+        request.context,
+        (code, message) =>
+          failure(code, message, request.definition.operationId),
+      );
   // WAITING-STOCK-1: what this move let go is held for the next in line.
   for (const one of letGo)
     await passOn(
@@ -11979,12 +11998,26 @@ async function prepareMutationBody(
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
   const changes =
     kind === 'updateRecordEffect'
-      ? updateChanges(
-          request.definition.inputContract,
-          prior,
-          input.patch,
-          classifications,
-        )
+      ? [
+          ...(lineMove && !Object.keys(input.patch).length
+            ? []
+            : updateChanges(
+                request.definition.inputContract,
+                prior,
+                input.patch,
+                classifications,
+              )),
+          ...(lineMove
+            ? [
+                Object.freeze({
+                  classification: 'INTERNAL' as const,
+                  fieldId: auditFieldId(lineMove.relationId),
+                  newState: valueState(lineMove.to),
+                  oldState: valueState(lineMove.from),
+                }),
+              ]
+            : []),
+        ]
       : // A transition's change document records the state move, not an
         // archive flip. The old and new states are both compiled, so the
         // document cannot disagree with what the UPDATE pinned.
@@ -13421,8 +13454,17 @@ async function partsOutKept(
           recordId: input.recordId,
           creates: definition.effect.kind === 'createRecordEffect',
         });
+  const move = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: definition.effect.kind,
+  });
   return async () => {
-    const other = await costFor?.();
+    let other = move ? null : await costFor?.();
+    for (const one of move?.all ?? [])
+      other ??= await (
+        await costForKept(client, view, storage, { ...one, creates: false })
+      )();
     if (other)
       throw failure(LINE_COST_OTHER_RECORD, other, definition.operationId);
     if (!before.length) return;
@@ -13676,7 +13718,13 @@ async function executeMutationOnClient(
           factories,
         );
       } else {
-        await updateRecord(client, entity, input);
+        const move = activeLineMoving({
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          effectKind: definition.effect.kind,
+        });
+        if (move) await moveLine(client, storage, entity, request, input, move);
+        else await updateRecord(client, entity, input);
       }
       break;
     case 'archiveRecordEffect':
@@ -13795,7 +13843,16 @@ async function executeMutationOnClient(
       outside,
       differing,
     );
-  await settleHeldLine(client, storage, entity, request, input);
+  // LINES-MOVE-1: what is held for a line that moved went with it, no more and
+  // no less.
+  if (
+    !activeLineMoving({
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      effectKind: definition.effect.kind,
+    })
+  )
+    await settleHeldLine(client, storage, entity, request, input);
   const mixed = await directOrderMixed(client, storage, delivering);
   if (mixed) throw failure(DIRECT_ORDER_REFUSED, mixed, definition.operationId);
   if (
@@ -14880,16 +14937,79 @@ function columnAssignments(
     });
 }
 
+/**
+ * LINES-MOVE-1: the one write that gives a line another record, inside the
+ * move a person confirmed. Both records are held already, after the line
+ * (ADR-0094 point 9). The new one is asked what a new line of it would be
+ * asked: its company, that it is live, and that its lines may be edited in the
+ * stage it stands in. What is held for the line goes with it.
+ */
+async function moveLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+  move: LineMoving,
+): Promise<void> {
+  const relation = storage.relations.find(
+    (one) =>
+      one.relationId === move.relationId &&
+      one.sourceEntityId === entity.entityId &&
+      one.ownership === 'parentScopedChild',
+  );
+  const company =
+    input.editCompany ??
+    (await readRecordCompany(client, entity, input.recordId));
+  if (!relation || !company)
+    throw failure(
+      'MODULE_RELATION_UNSUPPORTED',
+      'a line goes to a record of the type it belongs to',
+      move.relationId,
+    );
+  await requireRelationTarget(
+    client,
+    storage,
+    relation,
+    move.to,
+    request.parentGuards,
+    company,
+    true,
+  );
+  await updateRecord(client, entity, input, {
+    column: relation.relationColumn.physicalName,
+    from: move.from,
+    to: move.to,
+  });
+  await holdsFollowLine(
+    client,
+    storage,
+    request.context,
+    company,
+    input.recordId,
+    move,
+  );
+}
+
 async function updateRecord(
   client: PoolClient,
   entity: StorageEntity,
   input: MutationInput,
+  parent?: {
+    readonly column: string;
+    readonly from: string;
+    readonly to: string;
+  },
 ): Promise<void> {
-  if (Object.keys(input.patch).length === 0) {
+  if (Object.keys(input.patch).length === 0 && !parent) {
     throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
   }
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
+  if (parent)
+    assignments.push(
+      `${quoted(parent.column)} = ${parameter(values, parent.to)}::uuid`,
+    );
   assignments.push(
     `${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1`,
   );
@@ -14901,6 +15021,7 @@ async function updateRecord(
       WHERE ${quoted(entity.recordIdentity.column)} = ${recordParameter}
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
         AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
+        ${parent ? `AND ${quoted(parent.column)} = ${parameter(values, parent.from)}::uuid` : ''}
         ${editCompanyClause(entity, values, input.editCompany)}`,
     values,
   );

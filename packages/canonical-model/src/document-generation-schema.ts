@@ -46,7 +46,8 @@ export interface DocumentGenerationDeclaration {
     | DocumentGenerationCollectTarget
     | DocumentGenerationCreditTarget
     | DocumentGenerationUnusedTimeTarget
-    | DocumentGenerationTakeBackTarget;
+    | DocumentGenerationTakeBackTarget
+    | DocumentGenerationMoveLinesTarget;
 }
 
 /**
@@ -107,6 +108,28 @@ export interface DocumentGenerationTakeBackTarget {
   /** Written by the compiler (`boundTakeBacks`); an authored one is refused:
    * each type the press makes, and its own actions that call one off. */
   readonly made?: readonly TakenBackType[] | undefined;
+}
+/**
+ * LINES-MOVE-1: pressed on a record with lines. It moves the lines a person
+ * ticks, with what belongs to them, to another open record of the same type,
+ * or into a new one. The declaration's gate names the stages of both.
+ */
+export interface DocumentGenerationMoveLinesTarget {
+  readonly kind: 'moveLines';
+  /** The line table whose lines are ticked (line -> record). */
+  readonly linesRelationId: string;
+  /** Other lines of the record that go along: their table, and the link by
+   * which each names the line it belongs to. */
+  readonly along?:
+    | readonly { readonly relationId: string; readonly byRelationId: string }[]
+    | undefined;
+  /** Links and fields of the record that both must have alike. */
+  readonly sameIds?: readonly string[] | undefined;
+  /** More of the record that a new one copies. */
+  readonly copyIds?: readonly string[] | undefined;
+  /** Written by the compiler (`boundLineMoves`); an authored one is refused:
+   * `sameIds` with every customer, currency and stock place. */
+  readonly agreeIds?: readonly string[] | undefined;
 }
 export interface TakenBackType {
   readonly entityId: string;
@@ -713,6 +736,24 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           .min(1)
           .max(24)
           .optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('moveLines'),
+        linesRelationId: canonicalId,
+        along: z
+          .array(
+            z.strictObject({
+              relationId: canonicalId,
+              byRelationId: canonicalId,
+            }),
+          )
+          .min(1)
+          .max(8)
+          .optional(),
+        sameIds: z.array(canonicalId).min(1).max(12).optional(),
+        copyIds: z.array(canonicalId).min(1).max(24).optional(),
+        // Written by the compiler; an authored one is refused.
+        agreeIds: z.array(canonicalId).max(48).optional(),
       }),
       z.strictObject({
         kind: z.literal('collect'),

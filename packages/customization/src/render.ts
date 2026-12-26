@@ -38,6 +38,7 @@ import {
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
+import { lineMoveSentence } from '../../canonical-model/src/line-move.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -5241,6 +5242,9 @@ function documentGenerationSentence(
   // START-UNDO-1: what it takes back, by which actions and whose right.
   if (target.kind === 'takeBack')
     return takeBackSentence(to, { ...generation, target });
+  // LINES-MOVE-1: which lines, what goes with them, where to and whose right.
+  if (target.kind === 'moveLines')
+    return lineMoveSentence(to, { ...generation, target });
   // CREDIT-AHEAD-1: the same, for time billed ahead.
   if (givesTimeBack(target))
     return (

@@ -438,6 +438,8 @@ const BLOCKS: Record<
   'button credit': 'drafts a credit note, which is asked while it is open',
   'button correctedTime':
     'only drafts a credit note through its own create, as unusedTime does',
+  'button moveLines':
+    'moves lines between records of one type by their own edits; a merged record is archived, so it is no place for them',
   'button takeBack':
     'only calls records off by their own actions; a merged one was changed, so it is refused',
   'button unusedTime':

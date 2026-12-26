@@ -232,6 +232,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=ready',
       // START-UNDO-1: one yes that calls off all that a press made.
       'kind=takeBack',
+      // LINES-MOVE-1: lines, their hours and held stock on another record.
+      'kind=moveLines',
+      'joins',
     ],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
@@ -405,6 +408,9 @@ const onNoForm = (change: unknown): boolean => {
             'kind=ready',
             // START-UNDO-1: one yes that calls off all that a press made.
             'kind=takeBack',
+            // LINES-MOVE-1: lines on another record, or joining an open one.
+            'kind=moveLines',
+            'joins',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

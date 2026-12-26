@@ -98,6 +98,7 @@ import {
   RECORDS_APART_OPERATION_READER,
 } from './record-follower.js';
 import { TAKE_BACK_SURFACE_READER } from './press-undo.js';
+import { LINE_MOVE_SURFACE_READER } from './line-move.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from './exchange-asks-schema.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
@@ -451,6 +452,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BILLING_TIMING_READER,
   CORRECTED_TIME_SURFACE_READER,
   TAKE_BACK_SURFACE_READER,
+  LINE_MOVE_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
   BILLING_WITHIN_SURFACE_READER,
   BILLING_RHYTHM_SURFACE_READER,

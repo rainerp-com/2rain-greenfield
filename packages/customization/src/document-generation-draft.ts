@@ -60,6 +60,11 @@ import {
   PressUndoDraft,
   type PressUndoTarget,
 } from './press-undo-draft.js';
+import {
+  draftLineMove,
+  LineMoveDraft,
+  type LineMoveTarget,
+} from './line-move-draft.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import {
@@ -1742,6 +1747,13 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   time: TimeBillingDraft.optional(),
   // START-UNDO-1: a listed press whose records the button takes back.
   undo: PressUndoDraft.optional(),
+  // LINES-MOVE-1: listed lines that a person may move to another record.
+  moveLines: LineMoveDraft.optional(),
+});
+const MoveLinesDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  moveLines: LineMoveDraft,
 });
 
 const UndoButtonDraft = z.strictObject({
@@ -1785,9 +1797,26 @@ export function draftDocumentGenerationFromInput(
     readonly wordedButtons?: readonly WordedButton[];
     readonly readyButtons?: readonly ReadyButton[];
     readonly pressUndos?: readonly PressUndoTarget[];
+    readonly lineMoves?: readonly LineMoveTarget[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { moveLines?: unknown }).moveLines !== undefined
+  ) {
+    const parsed = MoveLinesDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'A button that moves lines has only kind, label and moveLines (listed lines, the stages, and listed fields or links that stay alike or are copied).',
+      );
+    return draftLineMove(
+      targets.lineMoves ?? [],
+      parsed.data.label,
+      parsed.data.moveLines,
+    );
+  }
   if (
     input &&
     typeof input === 'object' &&

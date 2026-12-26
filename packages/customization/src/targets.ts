@@ -113,6 +113,7 @@ import {
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
 import { pressUndoTargets, type PressUndoTarget } from './press-undo-draft.js';
+import { lineMoveTargets, type LineMoveTarget } from './line-move-draft.js';
 import {
   lineBillingTargets,
   shareBillingTargets,
@@ -352,6 +353,8 @@ export interface CustomizationTargets {
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** START-UNDO-1: presses whose records one button can take back. */
   readonly pressUndos?: readonly PressUndoTarget[];
+  /** LINES-MOVE-1: line tables whose lines a button can move. */
+  readonly lineMoves?: readonly LineMoveTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
@@ -2378,6 +2381,7 @@ function formOffers(definition: unknown): {
   madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   pressUndos?: readonly PressUndoTarget[];
+  lineMoves?: readonly LineMoveTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
@@ -2487,6 +2491,7 @@ function formOffers(definition: unknown): {
     [],
   );
   const pressUndos = safe('press undo', () => pressUndoTargets(definition), []);
+  const lineMoves = safe('line move', () => lineMoveTargets(definition), []);
   const bookingSlotTasks = safe(
     'booking role Tasks',
     () => bookingSlotTasksTargets(definition),
@@ -2549,6 +2554,7 @@ function formOffers(definition: unknown): {
     ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(pressUndos.length ? { pressUndos } : {}),
+    ...(lineMoves.length ? { lineMoves } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),

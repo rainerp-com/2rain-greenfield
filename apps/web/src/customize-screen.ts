@@ -138,6 +138,11 @@ import {
 } from '../../../packages/customization/src/document-generation-draft.js';
 import { draftPressUndo } from '../../../packages/customization/src/press-undo-draft.js';
 import { pressUndoForms } from './customize-press-undo-form.js';
+import { draftLineMove } from '../../../packages/customization/src/line-move-draft.js';
+import {
+  lineMoveForms,
+  lineMoveSubmission,
+} from './customize-line-move-form.js';
 import {
   bookingSlotTasksSentence,
   draftBookingSlotTasksChoice,
@@ -402,6 +407,7 @@ interface CustomizationTargets {
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly pressUndos?: ServiceTargets['pressUndos'];
+  readonly lineMoves?: ServiceTargets['lineMoves'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
@@ -1702,6 +1708,21 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
+          // LINES-MOVE-1: a button that moves chosen lines.
+          if (submission.moveLines !== undefined)
+            return drafted(
+              await service.draft(
+                draftLineMove(
+                  (await loadTargets()).lineMoves ?? [],
+                  String(submission.label ?? '').trim(),
+                  lineMoveSubmission(submission),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+              '',
+            );
           // START-UNDO-1: a button that takes back what a press made.
           if (submission.undoPress !== undefined) {
             const presses = (await loadTargets()).pressUndos ?? [];
@@ -3075,6 +3096,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         pressUndoForms(targets.pressUndos ?? []),
+        lineMoveForms(targets.lineMoves ?? []),
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),

@@ -440,6 +440,8 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
       : 'Takes off the page “Ready to bill” of';
   if (target?.kind === 'takeBack')
     return 'Adds a button that undoes a press on';
+  if (target?.kind === 'moveLines')
+    return 'Adds a button that moves chosen lines of';
   if (target?.kind !== 'words') return null;
   return target.words === null
     ? 'Takes the words off the invoice lines of'

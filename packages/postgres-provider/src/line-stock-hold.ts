@@ -721,6 +721,39 @@ async function lowerHold(
   );
 }
 
+/**
+ * LINES-MOVE-1: the live holds of a line that goes to another record go with
+ * it, each on its own row: the same item, place and quantity, so nothing is
+ * freed or held for a moment in between, and the sum of what is held stays.
+ */
+export async function holdsFollowLine(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  scope: Scope,
+  company: string,
+  lineId: string,
+  { from, to }: { readonly from: string; readonly to: string },
+): Promise<void> {
+  const cols = holdColumns(target);
+  if (!cols) return;
+  await client.query(
+    `UPDATE ${cols.table}
+        SET ${cols.record} = $6, revision = revision + 1
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.line} = $4 AND ${cols.record} = $5 ${cols.own}
+        AND ${cols.state} = ANY($7::text[]) AND archived_at IS NULL`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      company,
+      lineId,
+      from,
+      to,
+      [...cols.live],
+    ],
+  );
+}
+
 export async function insertHold(
   client: PoolClient,
   cols: HoldColumns,

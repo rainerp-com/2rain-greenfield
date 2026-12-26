@@ -237,6 +237,7 @@ import {
   withDueDate,
 } from './step-actions.js';
 import { TAKE_BACK_READ } from '../../canonical-model/src/press-undo.js';
+import { MOVED_READ } from '../../canonical-model/src/line-move.js';
 import {
   exchangeAsksOf,
   exchangeOpens,
@@ -1619,6 +1620,83 @@ export interface TakeBackHost {
   /** Runs the undo's own operation, whose receipt names `plan` as done. */
   record<T>(plan: PressUndoPlan, run: () => Promise<T>): Promise<T>;
 }
+/**
+ * LINES-MOVE-1: what moving chosen lines would do now: a refusal in words, or
+ * the new record to make, and the edit of each line that takes it there.
+ * `digest` is what the person read; the same plan, read again under the locks,
+ * has to give it.
+ */
+export interface LineMovePlan {
+  readonly refusal: string | null;
+  /** The pressed record's own, as it is stored. */
+  readonly company: string;
+  readonly revision: number;
+  /** The other record; null for one that is made. */
+  readonly other: {
+    readonly recordId: string;
+    readonly revision: number;
+  } | null;
+  readonly create: {
+    readonly operationId: string;
+    readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+    readonly relations: Readonly<Record<string, string>>;
+  } | null;
+  readonly deeds: readonly {
+    readonly operationId: string;
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly revision: number;
+    readonly relationId: string;
+    readonly from: string;
+    /** Null: the record that is made. */
+    readonly to: string | null;
+    readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
+  }[];
+  /** The record that a move made, archived by the way back. */
+  readonly retire: {
+    readonly operationId: string;
+    readonly recordId: string;
+  } | null;
+  /** Every action the yes presses, each with a right of its own. */
+  readonly needs: readonly string[];
+  readonly digest: string;
+}
+/** What the page offers before anything is chosen. */
+export interface LineMoveOffer {
+  readonly revision: number;
+  readonly lines: readonly {
+    readonly id: string;
+    readonly label: string;
+    /** Why it cannot be moved now. */
+    readonly stop: string | null;
+  }[];
+  readonly records: readonly { readonly id: string; readonly label: string }[];
+  /** What a new one is called at first; null: it is not asked for. */
+  readonly name: string | null;
+  readonly back: { readonly label: string } | null;
+}
+/** The executor's part: it reads, and writes the receipt of what was done. */
+export interface LineMoveHost {
+  plan(
+    request: Pick<
+      TaskStepPreviewRequest,
+      'view' | 'context' | 'definition' | 'recordId'
+    > & { readonly input: unknown },
+  ): Promise<LineMovePlan | null>;
+  /** Around the ordinary edit of one line: only here its record changes.
+   * `all`: with the last one, every line of the move. */
+  moving<T>(
+    deed: LineMovePlan['deeds'][number] & { readonly to: string },
+    all: LineMovePlan['deeds'] | null,
+    run: () => Promise<T>,
+  ): Promise<T>;
+  /** The record of the plan as it now stands. */
+  revisionOf(
+    request: Pick<TaskStepPreviewRequest, 'view' | 'context' | 'definition'>,
+    recordId: string,
+  ): Promise<number>;
+  record<T>(plan: LineMovePlan, to: string, run: () => Promise<T>): Promise<T>;
+}
 export type TaskStepPreview =
   | ({
       readonly kind: 'preview';
@@ -1637,6 +1715,8 @@ export type TaskStepPreview =
         readonly id: string;
         readonly label: string;
       }[];
+      /** LINES-MOVE-1: the lines and records to choose from. */
+      readonly lineMove?: LineMoveOffer;
     };
 
 /** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
@@ -1693,6 +1773,7 @@ export interface RegisteredCapabilityOperationExecutor {
     request: TaskStepPreviewRequest,
   ): Promise<TaskStepPreview | null>;
   readonly takeBack?: TakeBackHost;
+  readonly lineMove?: LineMoveHost;
   /** COUNT-BOOKS-1: see the gateway's own `showsFiguresFirst`. */
   showsFiguresFirst?(
     request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'> & {
@@ -3503,7 +3584,14 @@ export class SemanticOperationGateway {
     });
     if (preview?.kind !== 'preview' || !preview.needs) return preview;
     const { needs, ...shown } = preview;
-    const refusal = await this.#withoutRight(view, needs, at.company);
+    const refusal = await this.#withoutRight(
+      view,
+      needs,
+      at.company,
+      movesLines(view, operationId)
+        ? 'moving these lines needs it. Nothing was moved.'
+        : undefined,
+    );
     return refusal ? { kind: 'refused', message: refusal } : shown;
   }
 
@@ -3512,13 +3600,14 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     operationIds: readonly string[],
     company: string,
+    why = 'undoing this needs it. Nothing was undone.',
   ): Promise<string | null> {
     const catalog = readPinnedOperationCatalog(view);
     for (const id of operationIds)
       if (
         (await this.previewTaskEligibility(view, [id], company)) !== 'eligible'
       )
-        return `You may not press “${catalog.find((op) => op.operationId === id)?.label ?? 'one of the actions this needs'}”, and undoing this needs it. Nothing was undone. Ask somebody who may.`;
+        return `You may not press “${catalog.find((op) => op.operationId === id)?.label ?? 'one of the actions this needs'}”, and ${why} Ask somebody who may.`;
     return null;
   }
 
@@ -4647,6 +4736,13 @@ export class SemanticOperationGateway {
       takeBackPress(view, definition.operationId)
     )
       return this.#invokeTakeBack(view, requestInput, invocation, definition);
+    // LINES-MOVE-1: chosen lines to another record, in one commit.
+    if (
+      definition?.lifecycle === 'active' &&
+      isRegisteredCapabilityOperation(definition) &&
+      movesLines(view, definition.operationId)
+    )
+      return this.#invokeLineMove(view, requestInput, invocation, definition);
     // STEPS-1 (c): a list with an engine action is one commit around the
     // ordinary door of each. No release has one that also opens a record.
     return definition &&
@@ -4828,6 +4924,237 @@ export class SemanticOperationGateway {
         throw lostLock(error)
           ? takeBackRefusal(
               'Somebody else is changing one of these records at this moment. Nothing was undone. Try again.',
+            )
+          : error;
+      }
+    } catch (error) {
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+        linkedStepFailureDetails(error),
+      );
+      throw typedOperationFailure(error);
+    }
+  }
+
+  /**
+   * LINES-MOVE-1: moves the lines a person ticked. The plan is read, the lines
+   * and both records are locked, and the plan is read again and has to be the
+   * one the person said yes to. Then a new record is made by its own action,
+   * where one was asked for, and each line goes by its own edit, with the
+   * person's own right; last the receipt. Anything refused undoes the whole.
+   */
+  async #invokeLineMove(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredCapabilityOperationDefinition,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.follows;
+    const own = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    )?.lineMove;
+    const { operationId } = definition;
+    // Release verification runs the operation by itself, which then refuses.
+    if (!host || !own || host.verifying())
+      return this.#invokeOne(view, requestInput, invocation);
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = isRecord(request.input) ? request.input : {};
+    const { recordId } = input;
+    const entityId = actedOn(view, definition);
+    const name = definition.label ?? 'this';
+    try {
+      if (host.inside(view))
+        throw takeBackRefusal(
+          'Lines are moved by themselves, on the page of their record.',
+        );
+      if (typeof recordId !== 'string' || !entityId)
+        throw new MalformedSemanticOperationRequestError(
+          'a move of lines names their record',
+        );
+      await this.#requireOwn(view, operationId, recordId);
+      const asked = {
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        recordId,
+        input: input.arguments,
+      };
+      const once = () =>
+        host.together(
+          view,
+          attemptIdOf([request.idempotencyKey]),
+          false,
+          async () => {
+            const before = await own.plan(asked);
+            // The ordinary door says it as of any record that is not there.
+            if (!before) return this.#invokeOne(view, requestInput, invocation);
+            const { company } = before;
+            // Before a word of it is said: the button's own right, there.
+            if (
+              (await this.previewTaskEligibility(
+                view,
+                [operationId],
+                company,
+              )) !== 'eligible'
+            )
+              throw new SemanticOperationPolicyDeniedError(operationId, view);
+            const lines = before.deeds.map((deed) => ({
+              entityId: deed.entityId,
+              recordId: deed.recordId,
+            }));
+            const opened = await host.open(view, {
+              operationId,
+              idempotencyKey: request.idempotencyKey,
+              company,
+              records: [
+                { entityId, recordId },
+                ...(before.other
+                  ? [{ entityId, recordId: before.other.recordId }]
+                  : []),
+                ...lines,
+              ],
+              named: [],
+              steps: [],
+              entries: [],
+            });
+            const receipt = () =>
+              this.#invokeOne(view, requestInput, invocation, true);
+            // Sent again: the first try's receipt answers.
+            if (opened === 'done') return receipt();
+            if (
+              invocation.channel !== 'UI' ||
+              typeof input[MOVED_READ] !== 'string'
+            )
+              throw takeBackRefusal(
+                `Nothing was moved. Read first what “${name}” does: a person ticks the lines on the page of the record itself.`,
+              );
+            const plan = await own.plan(asked);
+            if (plan?.refusal) throw takeBackRefusal(plan.refusal);
+            const locked = new Set(lines.map((one) => one.recordId));
+            if (
+              !plan ||
+              plan.deeds.some((one) => !locked.has(one.recordId)) ||
+              (plan.other?.recordId ?? null) !==
+                (before.other?.recordId ?? null) ||
+              plan.revision !== input.expectedRevision ||
+              plan.digest !== input[MOVED_READ]
+            )
+              throw takeBackRefusal(
+                'Something changed since you read this. Look at it again; nothing was moved.',
+              );
+            const refusal = await this.#withoutRight(
+              view,
+              plan.needs,
+              company,
+              'moving these lines needs it. Nothing was moved.',
+            );
+            if (refusal) throw takeBackRefusal(refusal);
+            const press = async (
+              deed: string,
+              given: Readonly<Record<string, ImmutableJsonValue>>,
+              part: string,
+            ) => {
+              const key = stepRequestKey(
+                request.idempotencyKey,
+                `${operationId}:${part}`,
+              );
+              const action = readPinnedOperationCatalog(view).find(
+                (op) => op.operationId === deed,
+              );
+              const result = await host.asPart(view, key, (child) =>
+                this.invoke(
+                  child,
+                  Object.freeze({
+                    operationId: deed,
+                    idempotencyKey: key,
+                    input: given,
+                    confirmationGrant:
+                      action?.confirmation === 'humanRequired'
+                        ? this.mediation.issueOrdinaryGrant(child, deed, given)
+                        : null,
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  }),
+                  this.mediation.issueInvocation(
+                    child,
+                    invocation.channel,
+                    company,
+                  ),
+                ),
+              );
+              if (result.outcome !== 'succeeded')
+                throw takeBackRefusal(
+                  `“${action?.label ?? 'An action'}” could not be done, so nothing was moved.`,
+                );
+            };
+            const made = plan.create
+              ? stepRequestKey(request.idempotencyKey, `${operationId}:made`)
+              : null;
+            if (plan.create && made)
+              await press(
+                plan.create.operationId,
+                {
+                  recordId: made,
+                  legalEntityId: company,
+                  values: plan.create.values,
+                  relations: plan.create.relations,
+                },
+                'new',
+              );
+            const to = made ?? plan.other!.recordId;
+            const deeds = plan.deeds.map((deed) => ({
+              ...deed,
+              to: deed.to ?? to,
+            }));
+            for (const [index, deed] of deeds.entries())
+              await own.moving(
+                deed,
+                index === deeds.length - 1 ? deeds : null,
+                () =>
+                  press(
+                    deed.operationId,
+                    {
+                      recordId: deed.recordId,
+                      expectedRevision: deed.revision,
+                      patch: deed.patch,
+                    },
+                    deed.recordId,
+                  ),
+              );
+            if (plan.retire)
+              await press(
+                plan.retire.operationId,
+                {
+                  recordId: plan.retire.recordId,
+                  expectedRevision: await own.revisionOf(
+                    asked,
+                    plan.retire.recordId,
+                  ),
+                },
+                'retire',
+              );
+            return own.record(plan, to, receipt);
+          },
+        );
+      // Another person's lock won, and all of it was undone: once more.
+      try {
+        return await once();
+      } catch (error) {
+        if (!lostLock(error)) throw error;
+      }
+      try {
+        return await once();
+      } catch (error) {
+        throw lostLock(error)
+          ? takeBackRefusal(
+              'Somebody else is changing one of these records at this moment. Nothing was moved. Try again.',
             )
           : error;
       }
@@ -9739,6 +10066,21 @@ const takeBackPress = (
   )?.target;
   return target?.kind === 'takeBack' ? target.pressOperationId : undefined;
 };
+/** LINES-MOVE-1: whether this button moves chosen lines. */
+const movesLines = (
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): boolean =>
+  !!(
+    view.projections.surface.payload as {
+      readonly documentGenerations?: readonly {
+        readonly operationId: string;
+        readonly target: { readonly kind: string };
+      }[];
+    }
+  ).documentGenerations?.some(
+    (one) => one.operationId === operationId && one.target.kind === 'moveLines',
+  );
 const takeBackRefusal = (sentence: string) =>
   Object.assign(new Error(sentence), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',

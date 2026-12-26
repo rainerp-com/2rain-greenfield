@@ -751,6 +751,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.pressUndos.map((o) => JSON.stringify(o)),
         ]
       : []),
+    ...(targets.lineMoves?.length
+      ? [
+          'Lines a button can move to another open record or a new one (declareDocumentGeneration with only label and moveLines: {lines, whenStates: the stages both records must be in, required when any are listed, same?: listed choices both must have alike, copy?: listed choices a new one copies}):',
+          ...targets.lineMoves.map((o) => JSON.stringify(o)),
+        ]
+      : []),
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(billingOffers(targets).length
       ? [

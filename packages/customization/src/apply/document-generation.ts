@@ -225,7 +225,11 @@ function buildGeneration(
       ? operations.find(
           (o) => o.operationId === target.press && o.lifecycle !== 'retired',
         )
-      : undefined;
+      : // LINES-MOVE-1: whoever may edit the record; its lines and a new one
+        // are asked for by their own doors.
+        target.kind === 'moveLines'
+        ? update
+        : undefined;
   if (target.kind === 'takeBack' && !undone)
     return invalid(
       `Choose a button of ${sourceLabel} that makes records, or an action of it that does.`,
@@ -243,7 +247,9 @@ function buildGeneration(
       'CUSTOMIZE_DUPLICATE_LABEL',
       target.kind === 'takeBack'
         ? `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that undoes “${String(undone?.label)}”.`
-        : `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
+        : target.kind === 'moveLines'
+          ? `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that moves these lines.`
+          : `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
     );
 
   const detailId = `${namespace}:surface.${localOf(patch.source)}_detail`;
@@ -431,6 +437,26 @@ function buildGeneration(
         ...(target.back && { backOperationId: target.back }),
       },
     };
+  } else if (target.kind === 'moveLines') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'moveLines',
+        linesRelationId: target.lines,
+        ...(target.along && {
+          along: target.along.map(({ lines, by }) => ({
+            relationId: lines,
+            byRelationId: by,
+          })),
+        }),
+        ...(target.same && { sameIds: target.same }),
+        ...(target.copy && { copyIds: target.copy }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -522,7 +548,9 @@ function buildGeneration(
                 : `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
               : target.kind === 'takeBack'
                 ? `Call off everything the last “${String(undone?.label)}” of this ${sourceLabel} made, while nothing has happened with it.`
-                : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+                : target.kind === 'moveLines'
+                  ? `Tick lines of this ${sourceLabel} and move them to another open ${sourceLabel}, or into a new one.`
+                  : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: reasonInput
