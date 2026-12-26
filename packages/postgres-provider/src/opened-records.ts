@@ -876,8 +876,7 @@ export async function planOpenedRecord(
     if (exchanged === null && !done) return { ...base, nothing: true };
     if (done) return base;
     // Only an item followed by unit has pieces with a number of their own.
-    if (piece && !(line?.byUnit && line.posted))
-      return { ...base, nothing: true };
+    if (piece && !line?.byUnit) return { ...base, nothing: true };
     if (!row || (back.length && !second)) throw gone();
     const own = [...row.cells];
     const theirs = [...(second?.cells ?? [])];
@@ -1002,8 +1001,7 @@ export async function planOpenedRecord(
 }
 
 /** The one line of a finish: its record, and whether its item is followed by
- * unit. The posting before this read and locked them. `posted`: this very
- * transaction put it into stock; an answer from before makes no record. */
+ * unit. The posting before this read and locked them. */
 async function finishedLine(
   client: PoolClient,
   piece: DocumentStockBinding,
@@ -1012,7 +1010,6 @@ async function finishedLine(
   id: string;
   madeOn: string;
   byUnit: boolean;
-  posted: boolean;
 }> {
   const tracking = piece.item.target.columns.find((c) =>
     c.canonicalFieldId?.endsWith(':field.item_tracking'),
@@ -1021,10 +1018,8 @@ async function finishedLine(
     id: string;
     madeOn: string;
     tracking: string | null;
-    posted: boolean;
   }>(
     `SELECT l.record_id::text AS id,
-            h.xmin = pg_current_xact_id()::xid AS posted,
             h.${q(piece.cost.rel.relationColumn.physicalName)}::text AS "madeOn",
             ${tracking ? `i.${q(tracking.physicalName)}::text` : 'NULL'} AS tracking
        FROM north_star_module.${q(piece.header.physicalTableName)} h
@@ -1045,7 +1040,6 @@ async function finishedLine(
   return {
     id: line.id,
     madeOn: line.madeOn,
-    posted: line.posted,
     byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,
   };
 }
