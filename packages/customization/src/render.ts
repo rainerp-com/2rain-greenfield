@@ -3611,9 +3611,7 @@ function describeCondition(
 /** The publish diff of a v2 body: grain, groups, measures, joins, filters,
  * outputs and the grants and access path it needs. */
 function describeV2(
-  definition: { entities: readonly Record<string, unknown>[] } & Parameters<
-    typeof voidPapersOf
-  >[0],
+  definition: { entities: readonly Record<string, unknown>[] },
   body: LinkedReportBody,
 ) {
   const label = (id: string) =>
@@ -3640,14 +3638,14 @@ function describeV2(
 
 /** REPORT-OPENS-1: what a report of money does with void papers. */
 function papersSentence(
-  definition: Parameters<typeof voidPapersOf>[0],
+  definition: object,
   body: ReportRevision['body'],
 ): string {
   const { source } = body;
   const paper =
     'parentRelationId' in source && source.parentRelationId
       ? (
-          (definition.relations as readonly Json[] | undefined)?.find(
+          (definition as { relations?: readonly Json[] }).relations?.find(
             (r) => r.relationId === source.parentRelationId,
           )?.targetEntity as { targetId?: string } | undefined
         )?.targetId

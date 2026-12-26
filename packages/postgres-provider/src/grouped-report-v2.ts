@@ -146,7 +146,7 @@ async function readReport(
   // wrote this paper from (REPORT-OPENS-1).
   const pointer = (i: number) => {
     const link = links[i]!;
-    return link.raised
+    return link.raised || link.booked
       ? `r${i}.source_id`
       : `${link.via.length === 1 ? 'g' : aliasOf(link.via.slice(0, -1))}.${ident(link.relationColumn)}`;
   };
@@ -160,7 +160,7 @@ async function readReport(
         (l) => pathKey(l.via) === pathKey(via.slice(0, hop)),
       );
       sql += ` WHEN ${pointer(link)} IS NULL THEN NULL`;
-      if (links[link]!.raised)
+      if (links[link]!.raised || links[link]!.booked)
         sql += ` WHEN r${link}.several THEN ${hidden === 'NULL' ? 'NULL' : "'s'"}`;
       sql += ` WHEN l${link}.record_id IS NULL THEN ${hidden}`;
     }
@@ -285,10 +285,17 @@ async function readReport(
       );
       on.push(`NOT r${i}.several`);
     }
+    if (l.booked) {
+      const from = aliasOf(l.via.slice(0, -1)).slice(1);
+      raised.push(
+        `, r${i} AS MATERIALIZED (SELECT f.id, f.source_id, f.several FROM north_star_internal.report_booked_by(${param(company)}::uuid, ${param(l.booked.slotId)}::text, ${param(l.entityId)}::text, ARRAY(SELECT source_id FROM r${from} WHERE NOT several)) f)`,
+      );
+      on.push(`NOT r${i}.several`);
+    }
     if (l.legalEntity)
       on.push(`${alias}.legal_entity_id=${param(company)}::uuid`);
     policy.link(i, alias, args, on);
-    return `${l.raised ? `LEFT JOIN r${i} ON r${i}.id=g.record_id ` : ''}LEFT JOIN north_star_module.${ident(l.table)} ${alias} ON ${on.join(' AND ')}`;
+    return `${l.raised ? `LEFT JOIN r${i} ON r${i}.id=g.record_id ` : l.booked ? `LEFT JOIN r${i} ON r${i}.id=${aliasOf(l.via.slice(0, -1))}.record_id ` : ''}LEFT JOIN north_star_module.${ident(l.table)} ${alias} ON ${on.join(' AND ')}`;
   });
   const predicates = ['g.archived_at IS NULL'];
   policy.grain('g', args, predicates);
@@ -378,9 +385,14 @@ async function readReport(
       c?.currency &&
       ['sum', 'min', 'max', 'average'].includes(measures[i]!.operator.kind),
   )?.currency;
+  // The code stands on the row itself, or for a line on its record.
+  const code =
+    currency?.kind === 'stored'
+      ? raw({ fieldId: currency.fieldId, via: currency.via })
+      : '';
   const partition =
     currency?.kind === 'stored'
-      ? `CASE WHEN g.${ident(columnOf({ fieldId: currency.fieldId }).columnName)}=ANY(${param(currency.codes)}::text[]) THEN g.${ident(columnOf({ fieldId: currency.fieldId }).columnName)} END`
+      ? `CASE WHEN ${code}=ANY(${param(currency.codes)}::text[]) THEN ${code} END`
       : currency?.kind === 'fixed'
         ? param(currency.currencyCode) + '::text'
         : 'NULL::text';

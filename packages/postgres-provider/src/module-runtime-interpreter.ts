@@ -1373,9 +1373,8 @@ export class PostgresModuleRuntimeInterpreter
       offset: request.offset,
       count: request.input.pageSize,
     });
-    if (answer.kind === 'page' || answer.kind === 'csv')
-      throw new Error('Report records unavailable');
-    return answer.kind === 'refresh' ? { kind: 'unavailable' } : answer;
+    if (answer.kind === 'records') return answer;
+    return { kind: answer.kind === 'narrow' ? 'narrow' : 'unavailable' };
   }
 
   async executeGrouped(request: GroupedExecution): Promise<ReportResult>;

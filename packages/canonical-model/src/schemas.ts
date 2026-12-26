@@ -2727,6 +2727,8 @@ export const ReportLinkSchema = z.strictObject({
   required: z.boolean(),
   // REPORT-OPENS-1: no stored link, but what billing wrote the paper from.
   raised: z.literal(true).optional(),
+  // And what that record had out: the booked thing of one slot of its type.
+  booked: z.strictObject({ permissionId: CanonicalIdSchema }).optional(),
 });
 export const ReportBodyV2Schema = z.strictObject({
   version: z.literal('grouped-report/v2'),

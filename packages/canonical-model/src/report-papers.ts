@@ -8,10 +8,9 @@
  *   `platform.open_item_supplied_lines`; nothing is stored for a report.
  */
 
+import { z } from 'zod';
+
 type Row = Record<string, unknown>;
-interface PapersDefinition {
-  readonly [collection: string]: unknown;
-}
 
 /** A lower runtime would count void papers, or not know where a paper comes
  * from. */
@@ -29,8 +28,10 @@ export const raisedFromEntity = (id: string) => id.replace(RAISED, ':entity.');
  * text holds this control character. */
 export const SEVERAL_KEY = '\u0001several';
 
-const rows = (def: PapersDefinition, name: string): readonly Row[] =>
-  Array.isArray(def[name]) ? (def[name] as readonly Row[]) : [];
+const rows = (def: object, name: string): readonly Row[] => {
+  const found = (def as Row)[name];
+  return Array.isArray(found) ? (found as readonly Row[]) : [];
+};
 const live = (row: Row) => row.lifecycle !== 'retired';
 const ref = (value: unknown) =>
   (value as { targetId?: string } | undefined)?.targetId;
@@ -41,7 +42,7 @@ export interface VoidPapers {
 }
 /** The state in which a paper of this type is void, or undefined. */
 export function voidPapersOf(
-  def: PapersDefinition,
+  def: object,
   entityId: string,
 ): VoidPapers | undefined {
   const item = rows(def, 'openItems').find(
@@ -64,10 +65,7 @@ export function voidPapersOf(
 
 /** The record types whose billing writes papers of this type, sorted. For the
  * lines of a paper pass the paper's type: the sources are the same. */
-export function raisedFromTypes(
-  def: PapersDefinition,
-  paperEntityId: string,
-): string[] {
+export function raisedFromTypes(def: object, paperEntityId: string): string[] {
   const types = new Set<string>();
   const target = (relationId: unknown, end: 'sourceEntity' | 'targetEntity') =>
     ref(rows(def, 'relations').find((r) => r.relationId === relationId)?.[end]);
@@ -112,6 +110,49 @@ export function raisedFromTypes(
   return [...types].sort();
 }
 
+export interface BookedBy {
+  readonly slotId: string;
+  readonly entityId: string;
+  /** The right to read the bookings of the type, asked besides the thing's. */
+  readonly permissionId: string;
+}
+/** What a record of this type books, one entry for each of its slots. */
+export function bookedByType(def: object, ownerEntityId: string): BookedBy[] {
+  const queryId = `${ownerEntityId.replace(':entity.', ':query.')}_bookings`;
+  const permissionId = ref(
+    rows(def, 'queries').find((q) => live(q) && q.queryId === queryId)
+      ?.permission,
+  );
+  if (!permissionId) return [];
+  const slots = new Map<string, BookedBy>();
+  for (const operation of rows(def, 'operations')) {
+    const booking = operation.booking as
+      | {
+          operation?: string;
+          slotId?: string;
+          ownerEntity?: string;
+          resourceEntity?: string;
+          kind?: string;
+        }
+      | undefined;
+    // A thing of its own; a pool or a kind says only how many.
+    if (
+      live(operation) &&
+      booking?.operation === 'hold' &&
+      booking.kind === 'unit' &&
+      booking.ownerEntity === ownerEntityId &&
+      booking.slotId &&
+      booking.resourceEntity
+    )
+      slots.set(booking.slotId, {
+        slotId: booking.slotId,
+        entityId: booking.resourceEntity,
+        permissionId,
+      });
+  }
+  return [...slots.values()].sort((a, b) => (a.slotId < b.slotId ? -1 : 1));
+}
+
 /** Whether a stored body uses either of the two, for the reader floor. */
 export const readsPapers = (surfaces: readonly unknown[]): boolean =>
   surfaces.some((surface) => {
@@ -127,3 +168,23 @@ export const readsPapers = (surfaces: readonly unknown[]): boolean =>
             (body.links as Row[]).some((link) => link.raised === true))),
     );
   });
+
+const figureKey = z.union([
+  z.string().max(600),
+  z.null(),
+  z.strictObject({ restricted: z.literal(true) }),
+]);
+/** One figure of a report, as an address names it: its currency, the groups
+ * it stands under and its column. */
+export const ReportFigureSchema = z.strictObject({
+  partition: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('currency'),
+      code: z.string().regex(/^[A-Z]{3}$/u),
+    }),
+    z.strictObject({ kind: z.literal('noCurrency') }),
+    z.strictObject({ kind: z.literal('unitless') }),
+  ]),
+  keys: z.array(figureKey).max(4),
+  column: figureKey.optional(),
+});

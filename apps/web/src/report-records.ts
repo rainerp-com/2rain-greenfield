@@ -2,7 +2,7 @@
  * REPORT-OPENS-1: a figure of a report opens the records it adds up, and a
  * report of money says what it does with void papers.
  */
-import { z } from 'zod';
+import { ReportFigureSchema } from '@north-star/canonical-model';
 import {
   effectiveMeasures,
   reportDimensionLabel,
@@ -20,23 +20,6 @@ import {
 import { escapeHtml as h } from './html.js';
 
 export const RECORDS_PER_PAGE = 25;
-const key = z.union([
-  z.string().max(600),
-  z.null(),
-  z.strictObject({ restricted: z.literal(true) }),
-]);
-const FigureSchema = z.strictObject({
-  partition: z.discriminatedUnion('kind', [
-    z.strictObject({
-      kind: z.literal('currency'),
-      code: z.string().regex(/^[A-Z]{3}$/u),
-    }),
-    z.strictObject({ kind: z.literal('noCurrency') }),
-    z.strictObject({ kind: z.literal('unitless') }),
-  ]),
-  keys: z.array(key).max(4),
-  column: key.optional(),
-});
 
 /** The figure an address asks for; null when it names none that can be read. */
 export function openedFigure(
@@ -46,7 +29,7 @@ export function openedFigure(
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10_000)
     return null;
   try {
-    const parsed = FigureSchema.safeParse(
+    const parsed = ReportFigureSchema.safeParse(
       JSON.parse(url.searchParams.get('open') ?? ''),
     );
     return parsed.success

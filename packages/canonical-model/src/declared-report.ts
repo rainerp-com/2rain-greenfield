@@ -78,6 +78,8 @@ export interface RegisteredReportLink {
   relationColumn: string;
   /** REPORT-OPENS-1: no column, but what billing wrote this paper from. */
   raised?: 'record' | 'line';
+  /** The thing the previous record had out, by its slot. */
+  booked?: { slotId: string; permissionId: string };
   legalEntity: boolean;
   legalEntityScope?: QueryLegalEntityScope;
 }

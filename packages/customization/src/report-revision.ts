@@ -135,22 +135,27 @@ export function offeredWords(
   target: Pick<ReportTarget, 'fields' | 'links' | 'measures'>,
   problem: string,
 ): string {
+  // A path of IDs, alone or before a sentence about it.
+  const [, path = '', rest = ''] =
+    /^((?:[a-z][a-z0-9.]*:[a-z][a-z0-9._-]*(?: › |(?= |$)))+)(.*)$/u.exec(
+      problem,
+    ) ?? [];
+  if (!path) return problem;
   const field = [
     ...target.fields,
     ...target.links.flatMap((l) => l.fields),
   ].find(
     ({ operand: { via, fieldId } }) =>
-      [...(via ?? []), fieldId].join(' › ') === problem,
+      [...(via ?? []), fieldId].join(' › ') === path,
   );
   const name =
     field?.label ??
-    target.links.find((l) => l.link.via.join(' › ') === problem)?.label ??
-    target.measures.find((m) => m.measureId === problem)?.label;
-  if (name)
-    return `“${name}” cannot be used here the way it was chosen. Choose another use of it, or leave it out.`;
-  return /^[^\s:]+:[^\s:]+( › |$)/u.test(problem)
-    ? 'A chosen field is not offered on this list. Open the form again and choose one that is.'
-    : problem;
+    target.links.find((l) => l.link.via.join(' › ') === path)?.label ??
+    target.measures.find((m) => m.measureId === path)?.label;
+  if (rest) return `“${name ?? 'This field'}”${rest}`;
+  return name
+    ? `“${name}” cannot be used here the way it was chosen. Choose another use of it, or leave it out.`
+    : 'A chosen field is not offered on this list. Open the form again and choose one that is.';
 }
 function revisionVersion(body: ReportRevision['body']): ReportPatch['version'] {
   if (body.version === 'grouped-report/v4') return 'report-revision/v4';

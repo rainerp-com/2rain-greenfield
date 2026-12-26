@@ -428,7 +428,8 @@ test('a report keeps selected contracts across list edits, renames and retiremen
     status: 'refused',
     code: 'CUSTOMIZE_REPORT_CONFLICT',
     patchIndex: 0,
-    message: id('_balance'),
+    message:
+      '“Balance” cannot be used here the way it was chosen: the list no longer shows it to reports, or it is another kind of field. Choose it again, or leave it out.',
   });
   assert.equal(apply(removed, [first, retire]).status, 'applied');
   const broken = {

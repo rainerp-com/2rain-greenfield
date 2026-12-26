@@ -393,6 +393,7 @@ import {
 } from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
+import { reportOpensEntity } from '../../../packages/runtime/src/report-authorization.js';
 import {
   openedFigure,
   RECORDS_PER_PAGE,
@@ -1821,28 +1822,30 @@ const dueOnType = (
  */
 /** REPORT-OPENS-1: whether a report is of papers that can be void, or of their
  * lines, as the live issue of such a paper names them. */
-function isPaperSource(
-  view: RequestRuntimeView,
+function paperOf(
+  view: RuntimeViewContract.RequestRuntimeView,
   report: RegisteredReport,
-): boolean {
+) {
   const { entityId } = report.revision.body.source;
-  return parsePinnedOperationCatalog(view.projections.operation.payload).some(
-    (operation) => {
-      const issue = 'openItem' in operation ? operation.openItem : undefined;
-      return (
-        isOpenItemIssue(issue) &&
-        [issue.item.entityId, issue.item.lines?.entityId].includes(entityId)
-      );
-    },
-  );
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const issue = 'openItem' in operation ? operation.openItem : undefined;
+    if (
+      isOpenItemIssue(issue) &&
+      [issue.item.entityId, issue.item.lines?.entityId].includes(entityId)
+    )
+      return issue.item;
+  }
+  return undefined;
 }
 
 /** REPORT-OPENS-1: the records behind a figure by name, each read as its own
  * page reads it, so a name nobody may see is not shown here either. */
 async function openedRecords(
-  view: IssuedRequestRuntimeView,
+  view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
-  surfaces: readonly SurfaceProjection[],
+  surfaces: readonly CompiledSurfaceDefinition[],
   report: RegisteredReport,
   company: string,
   records: readonly { readonly recordId: string }[],
@@ -1856,6 +1859,7 @@ async function openedRecords(
   const title = active
     .flatMap((s) => s.list?.columns ?? [])
     .find((c) => c.role === 'title' && !c.reference)?.field;
+  const number = paperOf(view, report)?.numberFieldId;
   const queryId = `${entityId.replace(':entity.', ':query.')}_get`;
   const scope = registeredSemanticQueryFromPinnedView(
     view,
@@ -1881,7 +1885,10 @@ async function openedRecords(
             (read) => (read.outcome === 'exact' ? read.records[0] : undefined),
             () => undefined,
           );
-        const name = title && row?.values[title];
+        const text = (id: string | undefined) => {
+          const value = id === undefined ? undefined : row?.values[id];
+          return typeof value === 'string' && value.trim() ? value : undefined;
+        };
         named.set(recordId, {
           href:
             row && page
@@ -1892,9 +1899,7 @@ async function openedRecords(
               : null,
           title: !row
             ? null
-            : typeof name === 'string' && name.trim()
-              ? name
-              : 'No number yet',
+            : (text(title) ?? text(number) ?? 'Without a name'),
         });
       }),
     );
@@ -2865,7 +2870,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       registered,
       request,
       url,
-      isPaperSource(view, registered),
+      paperOf(view, registered) !== undefined,
     );
     if (url.searchParams.has('open')) {
       const asked = openedFigure(url);

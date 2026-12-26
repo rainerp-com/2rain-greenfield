@@ -166,7 +166,21 @@ export function measureChoices(t: ReportTarget) {
       t.grain === 'line' ? 'Count lines' : 'Count records',
     ),
   ];
-  for (const f of t.fields) {
+  // REPORT-OPENS-1: money is measured in its currency, so a list that keeps the
+  // currency from reports offers no measure of that money.
+  const measurable = (f: Field) => {
+    const { currency } = f.operand;
+    return (
+      currency?.kind !== 'stored' ||
+      allFields(t).some((c) =>
+        same(at(c), {
+          fieldId: currency.fieldId,
+          ...(currency.via && { via: currency.via }),
+        }),
+      )
+    );
+  };
+  for (const f of t.fields.filter(measurable)) {
     const id = (op: string) =>
       f.operand.fieldId.replace(':field.', `:measure.custom_${op}_`);
     const field = { fieldId: f.operand.fieldId };
@@ -194,7 +208,9 @@ export function measureChoices(t: ReportTarget) {
           }),
         );
   }
-  for (const f of allFields(t))
+  for (const f of allFields(t)) {
+    // REPORT-OPENS-1: a moment without a day of its own is not counted apart.
+    if (f.operand.type === 'instant' && !f.operand.basis) continue;
     out.push(
       inline(
         f.operand.fieldId.replace(':field.', ':measure.custom_distinct_') +
@@ -203,6 +219,7 @@ export function measureChoices(t: ReportTarget) {
         { kind: 'distinctCount', ...at(f) },
       ),
     );
+  }
   for (const l of t.links)
     out.push(
       inline(

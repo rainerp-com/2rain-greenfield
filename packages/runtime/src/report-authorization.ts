@@ -171,7 +171,12 @@ export function reportDependencies(
     options.listPermission,
     options.queryPermission,
     ...(report.links ?? []).flatMap((link, i) =>
-      groupOnly[i] ? [] : [link.readPermissionId],
+      groupOnly[i]
+        ? []
+        : [
+            link.readPermissionId,
+            ...(link.booked ? [link.booked.permissionId] : []),
+          ],
     ),
     // A narrowed approved measure withholds every report that binds it.
     ...(report.measures ?? []).flatMap((m) =>

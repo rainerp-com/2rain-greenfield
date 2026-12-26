@@ -441,6 +441,7 @@ const suiteDefinitions = [
       'test/unit/report-authorization.test.ts',
       'test/unit/report-chart.test.ts',
       'test/unit/report-field-bindings.test.ts',
+      'test/unit/report-offers-saved.test.ts',
       'test/unit/report-pivot.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/reservation-capacity.test.ts',

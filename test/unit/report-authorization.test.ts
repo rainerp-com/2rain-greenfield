@@ -67,6 +67,10 @@ const SITE_NAME = F('site_name');
 const SITE_AREA = F('site_area');
 const SITE_ACTIVE = F('site_active');
 
+/** One Bill, under a right of its own. */
+const BILL_GET = ns + 'query.t_bill_get';
+const BILL_GET_READ = ns + 'permission.t_bill_open';
+
 const listQuery = (
   queryId: string,
   permissionId: string,
@@ -285,6 +289,7 @@ function world(
   const policy = new ScriptedPolicy();
   const listed: SemanticQueryExecutionRequest[] = [];
   const executed: GroupedExecution[] = [];
+  const opened: GroupedExecution[] = [];
   const executor: SemanticQueryExecutor = {
     async execute(request) {
       listed.push(request);
@@ -296,6 +301,13 @@ function world(
         kind: request.input.export ? 'csv' : 'page',
         served: true,
       } as unknown as ReportResult;
+    },
+    async executeReportRecords(request) {
+      opened.push(request);
+      return {
+        kind: 'records',
+        served: true,
+      } as unknown as ReportRecordsResult;
     },
   };
   const loader: RequestRuntimeDefinitionLoader = {
@@ -402,6 +414,16 @@ function world(
   return {
     policy,
     executed,
+    /** REPORT-OPENS-1: the figures whose records were read. */
+    opened,
+    open: (extra: Partial<ReportRequest> = {}) =>
+      as((view) =>
+        gateway.invokeReportRecords(view, {
+          ...request(extra),
+          figure: { partition: { kind: 'unitless' }, keys: [] },
+          offset: 0,
+        }),
+      ),
     /** What reached the executor of a list, which this fixture never answers. */
     lists: listed,
     gateway,
@@ -945,4 +967,45 @@ test('a map group titled by an item’s standard cost is not titled for who may 
   assert.equal(await groups(), ns + 'query.item_list', EVERY_GRANT);
   w.policy.denied.add(ns + 'permission.t_supplier_bill_read');
   assert.equal(await groups(), undefined, 'the cost titled the groups');
+});
+
+/** A release whose Bills open one by one. */
+const withBills = (payload: ImmutableJsonValue) => {
+  const catalog = payload as { readonly queries: readonly unknown[] };
+  return {
+    ...catalog,
+    queries: [
+      ...catalog.queries,
+      {
+        ...listQuery(BILL_GET, BILL_GET_READ, ns + 'entity.t_bill', [STATUS]),
+        queryType: 'get',
+        maximumResultCount: 1,
+      },
+    ],
+  } as unknown as ImmutableJsonValue;
+};
+test('REPORT-OPENS-1: who may read the figure and not the records is told so, and nothing is read', async () => {
+  const w = world(report(), withBills);
+  assert.equal((await w.open()).kind, 'records');
+  assert.equal(w.opened.length, 1);
+  w.policy.denied.add(BILL_GET_READ);
+  assert.equal(served(await w.run()), true, 'the figure itself is refused');
+  assert.deepEqual(await w.open(), { kind: 'recordsHidden' });
+  assert.equal(w.opened.length, 1, 'the records were read all the same');
+});
+
+test('REPORT-OPENS-1: who may not read the figure learns nothing by opening it', async () => {
+  for (const denied of [
+    LIST_READ,
+    REPORT,
+    reportColumnPermission(MARGIN),
+    reportColumnPermission(SALARY),
+  ]) {
+    const w = world(report(), withBills);
+    w.policy.denied.add(denied);
+    // Also without the records' own right: never the sentence about a figure.
+    w.policy.denied.add(BILL_GET_READ);
+    assert.deepEqual(await w.open(), { kind: 'unavailable' }, denied);
+    assert.equal(w.opened.length, 0, denied);
+  }
 });

@@ -106,6 +106,27 @@ function lowerLinks(
         legalEntity: true,
       };
     }
+    if (link.booked) {
+      if (
+        link.via.length !== 2 ||
+        !isRaisedFrom(link.via[0]) ||
+        !target ||
+        target.factStorage ||
+        !!target.legalEntity !== (link.scope === 'company')
+      )
+        throw new Error('REPORT_LINK_UNAVAILABLE: ' + relationId);
+      return {
+        via: [...link.via],
+        entityId: link.entityId,
+        queryId: link.queryId,
+        readPermissionId: link.readPermissionId,
+        required: link.required,
+        table: target.physicalTableName,
+        relationColumn: target.recordIdentity.column,
+        booked: { slotId: relationId, ...link.booked },
+        legalEntity: !!target.legalEntity,
+      };
+    }
     if (
       !previous ||
       !relation ||

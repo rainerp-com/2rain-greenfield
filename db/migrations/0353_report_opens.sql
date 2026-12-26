@@ -8,9 +8,12 @@
 --    void paper keeps its place when somebody asks for void papers.
 --    It answers IDs of the trusted tenant and the named company only. The caller joins the record
 --    itself under the reader's own row rules: what a person may not see stays "Restricted".
--- 2. staff_member_closed_part from its last text (0352), two rows: such a report stays closed for a
+-- 2. report_booked_by: what those records had out by one of their slots: the thing itself, of the slot's
+--    type. A hold, a booking called off and one that nobody came for do not count. After an exchange a
+--    record had several out, and `several` says so; no amount is split by a guess.
+-- 3. staff_member_closed_part from its last text (0352), two rows: such a report stays closed for a
 --    signed-in owner until its own review.
--- No table, no permission, and no grant beyond the one of the new read.
+-- No table, no permission, and no grant beyond those of the two new reads.
 CREATE FUNCTION north_star_internal.report_raised_from(company uuid,source_entity text,by_line boolean,ids uuid[])
 RETURNS TABLE(id uuid,source_id uuid,several boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -25,6 +28,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.report_raised_from(uuid,text,boolean,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.report_raised_from(uuid,text,boolean,uuid[]) TO north_star_module_runtime;
+
+CREATE FUNCTION north_star_internal.report_booked_by(company uuid,slot text,thing_entity text,owners uuid[])
+RETURNS TABLE(id uuid,source_id uuid,several boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT o.record_id,min(u.record_id::text COLLATE "C")::uuid,count(DISTINCT u.record_id)>1
+    FROM platform.booking_owner_cursors o
+      JOIN platform.booking_commitments c ON (c.tenant_id,c.environment_id,c.owner_key)=(o.tenant_id,o.environment_id,o.owner_key)
+      JOIN platform.booking_resources u ON u.resource_key=coalesce(c.assigned_unit_key,c.resource_key)
+        AND (u.tenant_id,u.environment_id)=(o.tenant_id,o.environment_id)
+    WHERE (o.tenant_id,o.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+      AND o.company_id=company AND o.record_id=ANY(owners) AND c.slot_id=slot AND u.entity_id=thing_entity
+      AND c.state NOT IN ('hold','cancelled','noShow')
+    GROUP BY o.record_id
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.report_booked_by(uuid,text,text,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.report_booked_by(uuid,text,text,uuid[]) TO north_star_module_runtime;
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
