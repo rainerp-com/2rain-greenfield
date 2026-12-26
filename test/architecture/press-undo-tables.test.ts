@@ -43,7 +43,6 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   inventory_document_grants: 'a yes to a posting; the movement is asked',
   labour_rate_lines: 'the pay of a worker, not of a record that is made',
   ledger_journal_repeat_drafts: POSTED,
-  ledger_journal_repeat_runs: POSTED,
   ledger_journal_repeats: POSTED,
   ledger_recognition_credits: POSTED,
   ledger_recognition_reductions: POSTED,
