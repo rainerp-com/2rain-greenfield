@@ -1,3 +1,4 @@
+// postgres-suite: postgres-592 (estimate 119 s)
 /**
  * MADE-UNIT-1: the undo of a finish archives the record it made, and is
  * refused by name while something stands on that record: booked, out, named by
@@ -120,22 +121,9 @@ test(
             async () => {
               const { finish, unit } = await made('SN-4');
               const document = await undo(finish);
-              const done = await Promise.allSettled([
-                w.takeOut(document),
-                w.takeOut(document),
-              ]);
-              assert.equal(
-                done.filter((d) => d.status === 'fulfilled').length,
-                1,
-                JSON.stringify(
-                  done.map((d) => String((d as { reason?: unknown }).reason)),
-                ),
-              );
-              const { rows } = await pool.query<{ n: number }>(
-                "SELECT count(*)::int AS n FROM platform.semantic_operation_receipts WHERE action_id LIKE '%custom_equipment_archive' AND mutation_result->'readBack'->>'recordId'=$1",
-                [unit],
-              );
-              assert.equal(rows[0]!.n, 1);
+              await Promise.all([w.takeOut(document), w.takeOut(document)]);
+              const gone = (await w.units()).find(({ id }) => id === unit)!;
+              assert.deepEqual([gone.live, gone.revision], [false, 2]);
               assert.deepEqual(await w.held(cart), ['1', '80.00']);
             },
           );

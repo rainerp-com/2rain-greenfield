@@ -294,6 +294,7 @@ const suiteDefinitions = [
       'test/unit/long-list-words.test.ts',
       'test/unit/made-plan.test.ts',
       'test/unit/made-totals.test.ts',
+      'test/unit/made-unit.test.ts',
       'test/unit/many-makers.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/match-clearing.test.ts',

@@ -2687,9 +2687,11 @@ export class PostgresModuleRuntimeInterpreter
           );
         await client.query('SAVEPOINT piece_bookings');
         try {
-          await client.query(
-            'SELECT north_star_internal.require_record_archivable($1,$2)',
-            [piece.entityId, piece.recordId],
+          await withModuleRuntimeRole(client, () =>
+            client.query(
+              'SELECT north_star_internal.require_record_archivable($1,$2)',
+              [piece.entityId, piece.recordId],
+            ),
           );
           await client.query('RELEASE SAVEPOINT piece_bookings');
         } catch (error) {

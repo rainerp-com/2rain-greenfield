@@ -77,9 +77,12 @@ test(
         assert.deepEqual(await days.thirds(w), ['333.34', '333.33', '333.33']);
       });
       await t.test(
-        'TODAY WRONG 41: a finish of two units makes no unit record, expected two',
+        '41 two finished units are two records, once; SN-2 archived stays away',
         async () => {
-          assert.equal(await days.unitRecords(w), 0);
+          assert.deepEqual(await days.unitRecords(w), {
+            both: ['SN-1', 'SN-2'],
+            after: ['SN-1'],
+          });
         },
       );
       await t.test('36 the work order never invoices', () =>

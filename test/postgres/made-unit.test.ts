@@ -1,3 +1,4 @@
+// postgres-suite: postgres-592 (estimate 118 s)
 /**
  * MADE-UNIT-1, MAKE 41: a finished piece becomes a record of its own, once.
  * Each piece takes parts of 80.00; a record of it posts nothing.
@@ -5,8 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
-import { IDS } from '../helpers/finish-world.js';
-import { FINISHED, UNIT, unitsWorld } from '../helpers/made-unit-world.js';
+import { FINISHED, IDS } from '../helpers/finish-world.js';
+import { UNIT, unitsWorld } from '../helpers/made-unit-world.js';
 import { entity, ns } from '../helpers/part-for-record-designs.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -53,6 +54,7 @@ test(
                 colour: 'Red',
                 live: true,
                 company: COMPANY,
+                revision: 1,
               });
               assert.equal(two!.name, 'SN-2');
               assert.deepEqual(await w.held(cart), ['2', '160.00']);
@@ -93,17 +95,9 @@ test(
           await t.test('two people press one finish: one record', async () => {
             const job = await w.job('Order 1', cart, '1');
             const finish = await w.piece(job, cart, 'SN-7');
-            const done = await Promise.allSettled([
-              w.putIn(finish),
-              w.putIn(finish),
-            ]);
-            assert.equal(
-              done.filter((d) => d.status === 'fulfilled').length,
-              1,
-              JSON.stringify(
-                done.map((d) => String((d as { reason?: unknown }).reason)),
-              ),
-            );
+            // The one that comes second is answered by what the first did.
+            await Promise.all([w.putIn(finish), w.putIn(finish)]);
+            await assert.rejects(w.putIn(finish), /REVIEW_CHANGED/u);
             assert.equal(
               (await w.names()).filter((n) => n === 'SN-7').length,
               1,

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-593 (estimate 194 s)
 /**
  * MADE-UNIT-1: who may, and what stays when the choice is taken off. The
  * record is added and archived with the person's own rights: without them the
@@ -70,7 +71,7 @@ test(
                 w.putIn(finish),
                 /Put into stock was not recorded, because it also opens a Equipment record and that was refused\. You need permission to add one\. Nothing was changed\./u,
               );
-              await roles({ company });
+              await roles({ company: null });
               assert.deepEqual(await before(), stood);
               await w.putIn(finish);
               assert.deepEqual(await w.names(), ['SN-1']);
@@ -82,7 +83,7 @@ test(
                 w.takeOut(undo),
                 /it also archives Equipment “SN-1” and you have no permission for that\. Nothing was changed\./u,
               );
-              await roles({ company });
+              await roles({ company: null });
               assert.deepEqual(await before(), standing);
               await w.takeOut(undo);
               assert.deepEqual(await w.names(), []);

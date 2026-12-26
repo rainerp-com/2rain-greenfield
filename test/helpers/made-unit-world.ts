@@ -10,7 +10,7 @@ import {
   finishBase,
   finishChange,
   FINISHED,
-  finishSteps,
+  type finishSteps,
   finishWorld,
   IDS,
 } from './finish-world.js';
@@ -161,6 +161,7 @@ export async function unitsSteps<W extends PartForRecordWorld>(
         colour: string | null;
         live: boolean;
         company: string;
+        revision: number;
       }>(
         `SELECT record_id::text AS id,${u.column(field(`${UNIT}_name`))} AS name,
                 ${u.link(relation(`${UNIT}_stock_item`))}::text AS item,
@@ -169,8 +170,12 @@ export async function unitsSteps<W extends PartForRecordWorld>(
                 ${u.link(relation(`${UNIT}_finish`))}::text AS finish,
                 ${u.column(field(`${UNIT}_made_on`))}::text AS made,
                 ${u.column(field(`${UNIT}_colour`))} AS colour,
-                archived_at IS NULL AS live, legal_entity_id::text AS company
-           FROM ${u.name} ORDER BY 2,1`,
+                archived_at IS NULL AS live, legal_entity_id::text AS company,revision::int AS revision
+           FROM ${u.name}
+          WHERE ${u.link(relation(`${UNIT}_finish`))} IS NOT NULL
+            -- What the check of a release made and archived.
+            AND ${u.column(field(`${UNIT}_name`))} NOT LIKE 'V-%'
+          ORDER BY 2,1`,
       )
     ).rows;
   const names = async () =>
