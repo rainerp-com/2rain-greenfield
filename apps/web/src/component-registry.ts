@@ -208,6 +208,13 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
+  LINE_MOVE_REFUSALS,
+  lineMoveEffects,
+  lineMoveHref,
+  type LineMoveAnswer,
+  type LineMoveAsk,
+} from './line-cost-move.js';
+import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
@@ -11499,6 +11506,61 @@ export function recordMergeBody(
     : `<p>No other record matches.</p>`;
   return page(
     `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
+  );
+}
+
+/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
+export function lineMoveBody(
+  ask: LineMoveAsk,
+  answer: LineMoveAnswer,
+  link: (entityId: string, recordId: string) => string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Move a line';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}`,
+  });
+  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
+  if (answer.kind === 'refused')
+    return page(
+      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
+        answer.reason === 'changed'
+          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
+          : ask.to
+            ? again
+            : ''
+      }`,
+    );
+  const named = (entityId: string, side: MergeSide) => {
+    const href = link(entityId, side.recordId);
+    return href
+      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
+      : escapeHtml(side.label);
+  };
+  const record = named(answer.record.entityId, answer.record);
+  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
+  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
+  if (answer.kind === 'moved')
+    return page(
+      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
+    );
+  if (answer.kind === 'choose')
+    return page(
+      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
+        answer.choices.length
+          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
+          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
+      }`,
+    );
+  return page(
+    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
+      answer,
+    )
+      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
+      .join(
+        '',
+      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
   );
 }
 

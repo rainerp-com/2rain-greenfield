@@ -369,11 +369,7 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
-import {
-  lineMoveBody,
-  readLineMoveAsk,
-  type LineMovePageGateway,
-} from './line-cost-move.js';
+import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
   addNumbering,
@@ -710,6 +706,7 @@ import {
   budgetPasteBody,
   type BudgetPasteState,
   giveNumbersBody,
+  lineMoveBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,

@@ -20,7 +20,7 @@ import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-fil
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
-import { SECTION_STEPS } from '../helpers/parts-by-section.js';
+import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { JOB, SECTION } from '../helpers/proof2-make-build.js';
 import { entity } from '../helpers/proof-names.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
