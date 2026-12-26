@@ -100,6 +100,7 @@ export const NEW_CHOICES: readonly Step[] = [
       from: `${relation(`${SALES}_customer`)} ${relation('custom_party_usual_site')}`,
     }),
   },
+  ...JIG_STEPS,
   {
     name: 'A paper that names the customer and the site',
     draft: (authored) =>
@@ -119,5 +120,4 @@ export const NEW_CHOICES: readonly Step[] = [
         },
       }),
   },
-  ...JIG_STEPS,
 ];

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-728 (estimate 300 s)
+// postgres-suite: postgres-728 (estimate 700 s)
 /**
  * BATCH-277: the ready-made company with every step taken at its start, and
  * the new choices of the batch saved on it through Customize. An order
