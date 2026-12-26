@@ -18,16 +18,21 @@ export function aheadPlan({
   keeps,
   minimumDays,
   bound = true,
+  version = '1',
+  parts = ['time', 'waiver'],
 }: {
   readonly keeps?: true | undefined;
   readonly minimumDays?: number | undefined;
   /** Unbound it bills in arrears, until a binding says otherwise. */
   readonly bound?: boolean;
+  readonly version?: string | undefined;
+  /** What the version calls its time and its percentage. */
+  readonly parts?: readonly [time: string, waiver: string] | undefined;
 }): AuthoredBillingPlan {
   return {
     schemaVersion: 'v6',
     id: AHEAD_PLAN,
-    version: '1',
+    version,
     currency: 'CAD',
     serviceUnit: 'each',
     schedule: { kind: 'fixedDays', days: 28 },
@@ -68,7 +73,7 @@ export function aheadPlan({
     ],
     components: [
       {
-        id: 'time',
+        id: parts[0],
         taxClassification: 'time',
         kind: 'time',
         base: 'serviceInterval',
@@ -88,12 +93,12 @@ export function aheadPlan({
           : { when: 'arrears' },
       },
       {
-        id: 'waiver',
+        id: parts[1],
         taxClassification: 'waiver',
         kind: 'percentage',
         stage: 'afterCapBeforeTax',
         rate: 'waiver',
-        base: { componentId: 'time', stage: 'net' },
+        base: { componentId: parts[0], stage: 'net' },
       },
     ],
   };

@@ -1,73 +1,19 @@
-// postgres-suite: postgres-596 (estimate 160 s)
+// postgres-suite: postgres-596 (estimate 240 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL: rent of 1,000.00 and its waiver of 12 %,
  * 120.00, stand on two lines of one invoice. A credit of one line frees only
  * that line, and what is due for it now is billed.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
 import { AHEAD, withAheadHires } from '../helpers/credit-ahead-world.js';
-import { answering, type Answer } from '../helpers/credit-frees-world.js';
+import { ahead } from '../helpers/credit-frees-ahead.js';
 import { readyPages } from '../helpers/ready-to-bill.js';
-
-const NS = 'northstar.app:';
-const CREDIT = 'custom_hire_credit';
 
 test('a repeating bill of two lines', { timeout: 900_000 }, (t) =>
   withAheadHires('credit-frees-ahead', AHEAD, async (w) => {
-    const { issued } = answering(w.hires.app.runtime, CREDIT);
-    const credit = async (
-      on: Awaited<ReturnType<typeof w.late>>,
-      takes: readonly (readonly [line: string, amount: string])[],
-      answer: Answer,
-    ) => {
-      const id = randomUUID();
-      const field = (name: string) => `${NS}field.${CREDIT}_${name}`;
-      await w.books.invoke(CREDIT + '_create', {
-        recordId: id,
-        legalEntityId: COMPANY,
-        values: {
-          [field('name')]: 'Wrong',
-          [field('currency')]: 'CAD',
-          [field('document_date')]: '2026-06-02',
-        },
-        relations: {
-          [`${NS}relation.${CREDIT}_customer`]: on.customerId,
-          [`${NS}relation.${CREDIT}_invoice`]: on.invoice,
-        },
-      });
-      for (const [k, [line, amount]] of takes.entries())
-        await w.books.invoke(CREDIT + '_lines_create', {
-          recordId: randomUUID(),
-          legalEntityId: COMPANY,
-          values: {
-            [field('lines_amount')]: amount,
-            [field('lines_line_number')]: String(k + 1),
-          },
-          relations: {
-            [`${NS}relation.${CREDIT}_lines_parent`]: id,
-            [`${NS}relation.${CREDIT}_lines_invoice_line`]: line,
-          },
-        });
-      await issued(id, answer);
-      return id;
-    };
-    /** What stands billed: lines a void or a credit freed are left out. */
-    const standing = async (on: Awaited<ReturnType<typeof w.late>>) => {
-      const lines = await on.lines();
-      const { rows } = await w.hires.pool.query<{ id: string }>(
-        `SELECT line_id::text AS id FROM platform.open_item_supplied_lines
-          WHERE released_at IS NULL AND line_id = ANY($1::uuid[])`,
-        [lines.map(({ line }) => line)],
-      );
-      return lines.filter(({ line }) => rows.some(({ id }) => id === line));
-    };
-    const billed = async (on: Awaited<ReturnType<typeof w.late>>) =>
-      (await standing(on)).map((line) => line.cents).sort();
-
+    const { credit, standing, billed } = ahead(w);
     await t.test('both lines: 1,000.00 and 120.00 again', async () => {
       const on = await w.late(AHEAD, 27);
       await credit(

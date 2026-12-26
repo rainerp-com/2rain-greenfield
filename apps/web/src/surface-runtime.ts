@@ -11975,7 +11975,7 @@ async function submitSurfaceRuntimeIntentInContext(
       const dueLines = (
         review.input.arguments as { readonly dueLines?: readonly string[] }
       ).dueLines;
-      const freed = dueLines
+      const freed = dueLines?.length
         ? await dueOfCredit(
             view,
             gateways,

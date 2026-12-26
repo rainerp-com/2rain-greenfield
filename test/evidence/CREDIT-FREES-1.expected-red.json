@@ -160,6 +160,23 @@
           "expected": "another company read what a credit freed"
         }
       ]
+    },
+    {
+      "name": "renamed-part-bills-twice",
+      "claim": "Rent billed again under a new version of its rule, whose part has another name, holds the void of the credit: the same days never stand on two bills.",
+      "file": "db/migrations/0327_credit_frees.sql",
+      "original": "        ELSE NOT north_star_internal.billing_rule_has_part(cs.invocation_id,c.plan_id,c.component_id,c.service_entity) END\n",
+      "replacement": "        ELSE false END\n",
+      "test": {
+        "files": ["test/postgres/credit-frees-version.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees-version.test.ts",
+          "name": "it names its parts otherwise: the same days stand on one bill",
+          "expected": "the same days stand on two bills"
+        }
+      ]
     }
   ]
 }

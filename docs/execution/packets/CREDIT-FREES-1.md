@@ -9,7 +9,7 @@ Branch `packet/CREDIT-FREES-1` from `2d55460ef` (packet/BATCH-274). PROOF-2 row 
 2. **All, or nothing.** 270.00 credited whole: one press drafts 270.00 again, once. A credit of one line frees only that line. 60.00 of 270.00 frees nothing, nothing is asked, and the review says "Only a credit of all of a line can say that it is billed again". 60.00 and later 210.00 make the whole: the question says that 60.00 was credited before, and 270.00 is due once.
 3. **What was read is what happens.** The confirmed input names the lines credited whole, also none. A part that became the whole in between, or the other way round, is refused with "open the credit again".
 4. **The credit voided:** its lines count as billed again. Refused, with the bill named, while ANY other live bill, issued or on a draft, bills the same work, whenever it was made. A bill voided with "Do not bill it again" still counts: the way out ("Bill it again" there) is said. A draft that somebody removed holds nothing.
-5. **The same work** is, for rent, the record, the part of the rule and the days (a later month holds nothing); for hours, a shared entry; for goods, the slip line, or the order line with less out than was billed; for all else, the record line. What stood beside the line when it was freed (a correction of the hours) is no second bill.
+5. **The same work** is, for rent, the same days of the record or of its lines, by the same part of the rule, by another rule, or by a version of the rule that no longer has that part (a later month holds nothing); for hours, a shared entry; for goods, the slip line, or the order line with less out than was billed; for all else, the record line. What stood beside the line when it was freed (a correction of the hours) is no second bill.
 6. **Shares** go back last first. A share billed again proposes its part of the deposit again; the button says that it belonged to the credited bill before, and that it is the customer's credit now if it was used there.
 7. **The books** get nothing new: income and tax stand once (570.00, 500.00 + 70.00), the job's total is 387.50 again, a payment on the credited bill stays the customer's.
 8. The credit's page says that its lines are billed again, who said so and when. "Ready to bill" holds the record as after a void, and says "credited".
@@ -37,12 +37,23 @@ No new role, permission, ledger role, account, tax rule, option or change kind. 
 - **B2, right.** Order above; two connections, both ways round: the Issue goes through, the void is refused in words, no deadlock counted.
 - Rulings 1 to 7 are built and tested. **Income by day over two months cannot be tested together:** the compiler refuses a credit by line for an invoice whose lines are recognized over months (0241), and the credit that lowers such months names no line, so it frees nothing.
 
+## Code review (same branch, given at 34cdc1b44): REVISE, two points, both right and cured
+- **B1, money.** A new version of a rule may name its part otherwise, and rent then stood on two bills. The void now asks the release that drafted the other bill whether the old part is still there; where not, the days decide. The same for a rule moved to the record's lines or back. `credit-frees-version` runs the four steps (1,000.00 and 120.00, parts renamed: void refused, one bill stands); a later month, a part that is kept, and the moved rule are put into the database by hand there, because no press makes them in this design. One control.
+- **B2.** The review of a part credit no longer says that work may be billed again.
+
 ## Decisions
 - No reason is asked at a credit: it has a name and lines of its own.
 - To change the answer later: void the credit and issue it again. No second button beside Void's.
 - Rent billed again under another rule with other parts counts as the same work for the same days.
 
 ## Filed
+- Shares: 40 % and 60 % both credited and freed, 40 % billed again: the void of the 60 % credit is refused too. Too strict, no money lost. Compare the ranges.
+- Hours and their correction freed by two credits: after the first is void, the second cannot be voided any more. The correction stays billable.
+- The deposit sentence comes again on each later share of the line.
+- A rule replaced by one with another ID, drafted for the first time at the very moment of the void, has no coverage row to lock yet.
+- A typed credit used on the bill keeps a line from ever being credited whole by line, so it is not asked about.
+- After "Do not bill it again" the review still shows the table of what would be due.
+- No control for the new condition of `open_item_supplied_forward`.
 - A discount on a line of its own below zero cannot be credited by line, so billing the rest again leaves it out. A void takes both.
 - "Raised from" on the credited bill no longer names the record, as after a void.
 

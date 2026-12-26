@@ -166,30 +166,60 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN north_star_internal.billing_days_kind(l.occurrence)='time' THEN tstzmultirange(tstzrange(NULL,l.period_end))
     ELSE tstzmultirange(tstzrange(l.period_start,l.period_end)) END $$;
 
+-- Whether the release a charge was drafted under billed this kind of record by this part of
+-- this rule. A new version of a rule may name its parts otherwise, or bill the lines.
+CREATE FUNCTION north_star_internal.billing_rule_has_part(drafted uuid,rule text,part text,entity text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.trust_action_invocations i
+    CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(i.release_id,
+      'northstar.compiler:projection-family.surface-manifest')->'billingPlans') p
+    CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(i.release_id,
+      'northstar.compiler:projection-family.query-catalog')->'queries') q
+    WHERE (i.tenant_id,i.environment_id,i.invocation_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),drafted)
+      AND p->>'id'=rule AND p->'components' @> jsonb_build_array(jsonb_build_object('id',part))
+      AND q->>'queryId'=p#>>'{bindings,quoteQueryId}' AND q->>'sourceEntityId'=entity) $$;
+
 -- Every other live line, on a draft or issued, whenever it was supplied, that bills the work
--- this line billed. A charge of a rate rule: the same record and days, by the same part of the
--- rule or by another rule. Clocked time: a shared entry. Goods: the same slip line, or the same
+-- this line billed. A charge of a rate rule: the same days of the record or of its lines, by
+-- the same part of the rule, by another rule, or by a version that no longer has the part. Clocked time: a shared entry. Goods: the same slip line, or the same
 -- order line while it has less out than was billed. All else: the same record line.
 -- A credit made by a button bills nothing.
 CREATE FUNCTION north_star_internal.open_item_same_work(line uuid) RETURNS TABLE (line_id uuid)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH s AS (SELECT * FROM platform.open_item_supplied_lines o WHERE (o.tenant_id,o.environment_id,o.line_id)
       =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),line)),
-  charge AS (SELECT cs.service_entity,cs.service_record,cs.plan_id,l.component_id,l.occurrence,north_star_internal.billing_line_days(l) AS days,
-      s.tenant_id,s.environment_id,s.legal_entity_id FROM s
+  charge AS (SELECT cs.service_entity,cs.service_record,cs.plan_id,cs.plan_digest,l.component_id,l.occurrence,
+      north_star_internal.billing_line_days(l) AS days,s.tenant_id,s.environment_id,s.legal_entity_id,s.sources FROM s
       JOIN platform.billing_charge_lines l USING (tenant_id,environment_id,line_id)
-      JOIN platform.billing_charge_sets cs USING (tenant_id,environment_id,charge_set_id))
-  SELECT n.line_id FROM charge c
-    JOIN platform.billing_charge_sets cs ON (cs.tenant_id,cs.environment_id,cs.legal_entity_id,cs.service_entity,cs.service_record)
-      =(c.tenant_id,c.environment_id,c.legal_entity_id,c.service_entity,c.service_record)
+      JOIN platform.billing_charge_sets cs USING (tenant_id,environment_id,charge_set_id)),
+  -- Charges of the same record, and of its lines or of the record it is a line of.
+  others AS (SELECT cs.charge_set_id,true AS own FROM charge c JOIN platform.billing_charge_sets cs
+      ON (cs.tenant_id,cs.environment_id,cs.legal_entity_id,cs.service_entity,cs.service_record)
+        =(c.tenant_id,c.environment_id,c.legal_entity_id,c.service_entity,c.service_record)
+    UNION SELECT cs.charge_set_id,false FROM charge c CROSS JOIN LATERAL jsonb_array_elements(c.sources) x JOIN platform.billing_charge_sets cs
+      ON (cs.tenant_id,cs.environment_id,cs.legal_entity_id,cs.service_entity,cs.service_record)
+        =(c.tenant_id,c.environment_id,c.legal_entity_id,x->>'entityId',(x->>'recordId')::uuid) AND cs.service_record<>c.service_record
+    UNION SELECT l.charge_set_id,false FROM charge c JOIN platform.open_item_supplied_lines n ON n.released_at IS NULL
+        AND n.sources @> jsonb_build_array(jsonb_build_object('recordId',c.service_record::text))
+        AND (n.tenant_id,n.environment_id,n.legal_entity_id)=(c.tenant_id,c.environment_id,c.legal_entity_id)
+      JOIN platform.billing_charge_lines l ON (l.tenant_id,l.environment_id,l.line_id)=(n.tenant_id,n.environment_id,n.line_id)
+      JOIN platform.billing_charge_sets cs ON (cs.tenant_id,cs.environment_id,cs.charge_set_id)=(l.tenant_id,l.environment_id,l.charge_set_id)
+      WHERE cs.service_record<>c.service_record)
+  SELECT n.line_id FROM charge c CROSS JOIN others o
+    JOIN platform.billing_charge_sets cs ON (cs.tenant_id,cs.environment_id,cs.charge_set_id)=(c.tenant_id,c.environment_id,o.charge_set_id)
     JOIN platform.billing_charge_lines l ON (l.tenant_id,l.environment_id,l.charge_set_id)=(cs.tenant_id,cs.environment_id,cs.charge_set_id)
     JOIN platform.open_item_supplied_lines n ON (n.tenant_id,n.environment_id,n.line_id)=(l.tenant_id,l.environment_id,l.line_id)
     WHERE n.released_at IS NULL AND n.line_id<>line
-      AND CASE WHEN cs.plan_id=c.plan_id THEN l.component_id=c.component_id
-        ELSE (l.occurrence LIKE '["pct"%')=(c.occurrence LIKE '["pct"%') END
       -- A reading or a fee for a hand-over is for no days: its own key says which one it is.
       AND CASE WHEN num_nulls(north_star_internal.billing_days_kind(c.occurrence),north_star_internal.billing_days_kind(l.occurrence))=0 THEN north_star_internal.billing_line_days(l) && c.days
         ELSE l.occurrence=c.occurrence END
+      -- The part's name decides while the rule that drafted the other charge still has that
+      -- part for this kind of record; where it has not, whatever charges the days does.
+      AND CASE WHEN o.own AND cs.plan_id=c.plan_id AND l.component_id=c.component_id THEN true
+        WHEN (l.occurrence LIKE '["pct"%')<>(c.occurrence LIKE '["pct"%') THEN false
+        WHEN o.own AND cs.plan_id<>c.plan_id THEN true
+        WHEN o.own AND cs.plan_digest=c.plan_digest THEN false
+        ELSE NOT north_star_internal.billing_rule_has_part(cs.invocation_id,c.plan_id,c.component_id,c.service_entity) END
   UNION
   -- Found record by record through the indexes on sources and origins (0159, 0262), never
   -- by looking through all that was ever billed.
@@ -384,7 +414,7 @@ DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.open_item_freed_forward()','north_star_internal.open_item_note_of(uuid,text)',
       'north_star_internal.open_item_credit_named(uuid,text,uuid)','north_star_internal.billing_days_kind(text)',
       'north_star_internal.billing_line_days(platform.billing_charge_lines)',
-      'north_star_internal.open_item_same_work(uuid)','north_star_internal.open_item_credit_whole(jsonb,jsonb,uuid)',
+      'north_star_internal.billing_rule_has_part(uuid,text,text,text)','north_star_internal.open_item_same_work(uuid)','north_star_internal.open_item_credit_whole(jsonb,jsonb,uuid)',
       'north_star_internal.open_item_freed_billed(jsonb,jsonb,uuid)','north_star_internal.open_item_time_taken_back()',
       'platform.open_item_credit_coverage(uuid,text,uuid,uuid)','platform.open_item_credit_origins(uuid,text,uuid)',
       'platform.open_item_credit_due(uuid,text,uuid,uuid)','platform.open_item_credit_free(uuid,uuid)',

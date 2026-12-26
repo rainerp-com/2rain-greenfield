@@ -60,7 +60,13 @@ export interface HireRule {
   readonly agreed?: true;
   /** CREDIT-AHEAD-1: billed 28 days ahead by a rate plan bound as the Customize
    * form binds it, instead of the price rule of the other form. */
-  readonly ahead?: { readonly keeps?: true; readonly minimumDays?: number };
+  readonly ahead?: {
+    readonly keeps?: true;
+    readonly minimumDays?: number;
+    /** CREDIT-FREES-1: a later version, with parts of other names. */
+    readonly version?: string;
+    readonly parts?: readonly [time: string, waiver: string];
+  };
   /** PAUSE-RENT-1: it is recorded when the booked one does not work. */
   readonly downTime?: true;
   /** HIRE-RIGHT-1: Hold takes its hours from the two dates of the record. */
@@ -421,7 +427,7 @@ export function composeHires(
         targets,
         draftRatePlanBinding(targets, {
           kind: 'bindRatePlan',
-          plan: { id: AHEAD_PLAN, version: '1' },
+          plan: { id: AHEAD_PLAN, version: type.ahead.version ?? '1' },
           billedType: `${NS}entity.${type.local}`,
           roles: {
             customer: `${NS}relation.${type.local}_customer`,
@@ -444,7 +450,7 @@ export function composeHires(
             },
           }),
           timing: {
-            time: {
+            [type.ahead.parts?.[0] ?? 'time']: {
               when: 'advance',
               earlyEnd: type.ahead.keeps
                 ? 'keepPaidPeriod'
