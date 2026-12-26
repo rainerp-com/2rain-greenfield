@@ -1,3 +1,4 @@
+import { requireOneTotal } from './bill-rules-read.js';
 import {
   madeLinks,
   madeTotal,
@@ -10967,6 +10968,20 @@ async function prepareMutationOnClient(
         label: (id) =>
           (storage as Partial<PinnedStorageTarget>).fieldLabels?.get(id),
         mayOpen: (queryId, company) => grant(client, queryId, company),
+      },
+      (code, message) => failure(code, message, request.definition.operationId),
+    );
+    // STAGE-BILLS-1: one agreed total for one record.
+    await requireOneTotal(
+      client,
+      request.view,
+      storage,
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        values: prepared.input.patch,
+        relations: prepared.input.relations,
       },
       (code, message) => failure(code, message, request.definition.operationId),
     );

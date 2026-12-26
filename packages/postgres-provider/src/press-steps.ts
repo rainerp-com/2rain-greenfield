@@ -1286,7 +1286,7 @@ export async function takeBackPlan(
       slips,
       moves,
       removes,
-      loss,
+      ...(loss && { loss }),
     } as never),
     invoices,
     slips,

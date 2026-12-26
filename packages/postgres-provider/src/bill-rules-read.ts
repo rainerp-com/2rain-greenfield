@@ -196,6 +196,88 @@ export async function coveredSources(
   );
 }
 
+/**
+ * One record has one agreed total: a second one is refused when it is written,
+ * by whichever door, and both are named. Under the lock of their record, which
+ * every write of a line takes. The press asks it again.
+ */
+export async function requireOneTotal(
+  client: StandsScope['client'],
+  view: StandsScope['view'],
+  storage: StandsScope['storage'],
+  write: {
+    readonly effectKind: string;
+    readonly entityId: string;
+    readonly recordId: string;
+    /** What the write stores; undefined where it leaves a field as it is. */
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly relations: Readonly<Record<string, unknown>>;
+  },
+  refuse: (code: string, message: string) => Error,
+): Promise<void> {
+  if (
+    ![
+      'createRecordEffect',
+      'updateRecordEffect',
+      'restoreRecordEffect',
+    ].includes(write.effectKind)
+  )
+    return;
+  for (const link of storage.relations) {
+    if (link.sourceEntityId !== write.entityId) continue;
+    const marks = markedTables(view, link.targetEntityId).get(
+      link.relationId,
+    )?.marks;
+    if (!marks?.agreed) continue;
+    const lines = entityOf(storage, write.entityId);
+    const given = write.values[marks.fieldId];
+    if (write.effectKind === 'updateRecordEffect' && given === undefined)
+      continue;
+    const text = lines.columns.find(
+      (c) =>
+        columnOf(storage, lines, c.canonicalFieldId) === nameColumnOf(lines),
+    )?.canonicalFieldId;
+    const name = text ? `${nameColumnOf(lines)!}::text` : 'NULL::text';
+    const own = (
+      await client.query<{
+        mark: string | null;
+        name: string | null;
+        parent: string;
+      }>(
+        `SELECT ${columnOf(storage, lines, marks.fieldId)}::text AS mark, ${name} AS name,
+                ${columnOf(storage, lines, link.relationId)}::text AS parent
+           FROM ${fulfillmentTable(lines)} WHERE ${HERE} AND record_id = $1`,
+        [write.recordId],
+      )
+    ).rows[0];
+    const mark = given === undefined ? own?.mark : given;
+    const parent = own?.parent ?? write.relations[link.relationId];
+    if (
+      typeof mark !== 'string' ||
+      !marks.agreed.includes(mark) ||
+      typeof parent !== 'string'
+    )
+      continue;
+    const { rows } = await client.query<{ name: string | null }>(
+      `SELECT ${name} AS name FROM ${fulfillmentTable(lines)}
+        WHERE ${HERE} AND ${columnOf(storage, lines, link.relationId)} = $1 AND record_id <> $2
+          AND archived_at IS NULL AND ${columnOf(storage, lines, marks.fieldId)}::text = ANY($3::text[])
+        ORDER BY record_id LIMIT 1`,
+      [parent, write.recordId, marks.agreed],
+    );
+    if (!rows[0]) continue;
+    const typed = text === undefined ? undefined : write.values[text];
+    throw refuse(
+      'DOCGEN_SECOND_TOTAL',
+      BILL_RULE_WORDS.twoTotals(
+        [rows[0].name, typeof typed === 'string' ? typed : own?.name].map(
+          (one) => one?.trim() || 'a line of it',
+        ),
+      ),
+    );
+  }
+}
+
 /** The key of a record whose lines may hold an agreed total. */
 export const coversKey = (
   scope: readonly string[],
