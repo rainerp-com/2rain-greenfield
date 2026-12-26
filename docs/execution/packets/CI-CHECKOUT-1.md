@@ -36,7 +36,7 @@ Branch `packet/CI-CHECKOUT-1` from `packet/BATCH-275L` `6d10fcafd`; main `2d971a
 | one commit, then 8 older ones (shard 291) | + 7.2 MiB | + 13 |
 
 ## Review
-Round 1, `5084ff57c`: REVISE (`origin/claude/review-CI-CHECKOUT-1`). Done: two short commit names written in full, with a test; the ref above, with a test that is red without it; the quick selection leaves out `test/architecture/`; the numbers here.
+Round 1, `5084ff57c`: REVISE (`origin/claude/review-CI-CHECKOUT-1`). Done: two short commit names written in full, with a test; the ref above, with a test that is red without it; the quick selection leaves out `test/architecture/`; the numbers here. Read again at `1dc86f233162253c39dc2636dc9e1d554ac7ade9`: ACCEPT; no code changed after it.
 
 ## Gates (round 1 tree unless said)
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, `check:expected-red`: green. `ci-checkout.test.ts`: 8 of 8.
