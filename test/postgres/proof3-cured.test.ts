@@ -1,4 +1,4 @@
-// postgres-suite: postgres-595 (estimate 200 s)
+// postgres-suite: postgres-595 (estimate 330 s)
 /**
  * PROOF-3: the rows of `PROOF-2-list.md` that batch 274 cures, on PostgreSQL
  * with the scenarios' own figures: two pumps on one order (HIRE S40), the days

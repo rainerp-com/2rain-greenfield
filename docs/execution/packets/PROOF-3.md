@@ -1,6 +1,6 @@
 # PROOF-3 — one company, one database, one long run: what the scenarios of PROOF-2 left untried
 
-Status: BUILDING
+Status: BUILDING (code final; waits for the review)
 CI tier: pending full
 Branch `packet/PROOF-3` from `packet/BATCH-274` 2d55460ef. Tests and records only: no product file, migration, reader, role, permission, account or tax rule. No question for the owner.
 
@@ -52,3 +52,25 @@ Wrong:
 Gaps:
 - (1) a fill that copies an amount where both records have the same currency; (2) the count “has at least one line” for a move; (3) a mark where “not before” has passed and nothing began; (4) a choice “time goes on its tasks while one is open”; (6) one sentence at Hand over while a signature place is empty; (8) RECORD-FOLLOWS-1 for an exchange, one job each way; (9) the photo fields in the form of a rule; (11) shares are tried without an account: ask it as for a whole line; (13) LINK-DAYS-1 for a link to read, the owner's decision.
 - One application holds 55 record types of the owner's own (“modules count must not exceed 64”) and 4 MiB of design, of which the shipped part is most. All of PROOF-2's three designs together did not fit (`CANON_LIMIT_NORMALIZED_BYTES`).
+
+## Set up by the test, not by an owner
+The clocks of bookings and of time; which person a signed-in user is; the two roles are taken by the form of a role, and given to the demo's second person as rows, one after the other, with the three rights that open the program. A rule goes live alone and takes as long to approve as the company (1 to 2 minutes here), so the three reasons of (b) are one rule with one sentence. Helpers changed: `proof-world.ts` sends more than 100 members as two changes and leaves button IDs to the service; `stocked` can take bought pumps.
+
+## Controls
+None new: no protection was added. The rights of (a), the single bill of S40 and the follower are held by the controls of PROOF-2, SEVERAL-UNITS-1 and RECORD-FOLLOWS-1.
+
+## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
+- PostgreSQL, 0 failed: `proof3-long-run` 21, twice (831 and 877 s, 671 MB of its 1,024), `proof3-cured` 4 (326 s), `proof2-make-plan` 10, `proof-hire-stock` 21. A first run of the long one had two red, one of them only the outer test: it expected a transfer to go through (10).
+- Unit: `proof3-refusals` 9, `proof2-refusals` and `proof-refusals` 6. Typecheck, production build, eslint, prettier, `regen-shared --check`, `pack --check`, expected-red `validate` (7,758): green. Shards 595 and 596.
+- `repository-hygiene` 12 of 13; red only `matrix lock and legacy-process waits fail busy at their bounded deadline` (needs Docker), for the orchestrator to run.
+
+## Not verified
+Hosted CI; the pages by clicking (a press here is the operation its page sends); saving the two roles through the service in the last form of the test; a customer really opening the link, and its PDF (this company has no file scanner); a photo really taken; the exchange back; the outside work of (c) beyond its cost. The other PROOF files that use the two changed helpers were not run again.
+
+## Filed
+The right to clock is called “Clock in on Jobss” in the stored design (its form shows “Jobs”).
+
+## Test it yourself
+1. Customize: a field “yes/no” on two linked records, then “It starts as” from one to the other: an error, no sentence.
+2. Bill 100.00 to Revenue and 50.00 to Other income, credit 30.00 and 15.00: the trial balance shows 45.00 off Revenue.
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/proof3-long-run.test.ts` (15 minutes).

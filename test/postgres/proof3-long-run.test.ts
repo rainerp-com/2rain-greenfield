@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 800 s)
+// postgres-suite: postgres-596 (estimate 880 s)
 /**
  * PROOF-3: one company that repairs, hires out and builds, on one database, in
  * one long run: what several scenarios of PROOF-2 left untried. It is set up
