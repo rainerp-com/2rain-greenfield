@@ -773,7 +773,8 @@ export interface LineFillRequest {
   readonly create: RegisteredRecordOperationDefinition;
   readonly readBack: RegisteredQueryDefinition;
   readonly parentGuards: readonly SemanticOperationParentGuard[];
-  readonly authorize: (company: string) => Promise<void>;
+  /** Throws unless the person may fill; else the amounts they may not see. */
+  readonly authorize: (company: string) => Promise<readonly string[]>;
 }
 export interface LineFillPreview {
   readonly rows: readonly {
@@ -785,6 +786,8 @@ export interface LineFillPreview {
     expectedRevision: number;
     arguments: { previewDigest: string };
   };
+  /** JOB-GAPS-276: the amounts that stay empty, and why, in words. */
+  readonly notes?: readonly string[];
 }
 export interface SemanticOperationExecutor {
   /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
@@ -3828,6 +3831,13 @@ export class SemanticOperationGateway {
             kind: 'registeredSemanticQueryPolicyInput',
           });
         }
+        const amounts = (binding.amounts ?? []).flatMap(({ from, to }) => [
+          from,
+          to,
+        ]);
+        return amounts.length
+          ? fieldsHiddenFromRoles(this.currentPolicy, view, amounts, [company])
+          : [];
       },
     };
   }

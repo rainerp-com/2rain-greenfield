@@ -59,7 +59,9 @@ import {
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
+  HasLineRequirement,
   LinkedHereRequirement,
+  NumberGivenRequirement,
   TextGivenRequirement,
   recordFactCondition,
   recordFactOffers,
@@ -88,12 +90,20 @@ const signedRequirement = z.strictObject({
   field: canonicalId,
 });
 
+/** JOB-GAPS-276: a files field of the record holds a file, such as a photo. */
+const filesRequirement = z.strictObject({
+  kind: z.literal('filesGiven'),
+  /** An active files field (field ID) of the type itself. */
+  field: canonicalId,
+});
+
 export const GuardMovePatch = z.strictObject({
   kind: z.literal('guardMove'),
   /** The record type whose move is guarded. */
   entity: canonicalId,
   /** A declared move label of the type; every move into its target state is
-   * bound, except by `textGiven`, which this one action asks for. */
+   * bound, except by `textGiven` and `numberGiven`, which this one action asks
+   * for. */
   action: label,
   requires: z.discriminatedUnion('kind', [
     z.strictObject({
@@ -134,6 +144,10 @@ export const GuardMovePatch = z.strictObject({
     CountedRequirement,
     /** FORM-GAPS-1: a text this one action asks for, such as a reason. */
     TextGivenRequirement,
+    /** JOB-GAPS-276: a number such as a price, a line in a named list. */
+    NumberGivenRequirement,
+    HasLineRequirement,
+    filesRequirement,
     /** CREDIT-LIMIT-2: the customer stays within the credit limit. */
     CreditLimitRequirement,
     signedRequirement,
@@ -313,7 +327,22 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly linkedLifecycles: readonly GuardMoveLink[];
   /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
   readonly signatures?: readonly GuardMoveSignature[];
+  /** JOB-GAPS-276: its files fields, such as photos. */
+  readonly files?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
 }
+
+/** The files fields of a type that an action can need a file in. */
+const filesOf = (source: Source, entityId: string) =>
+  (source.documentFields ?? []).flatMap((field) =>
+    field.type === 'files' &&
+    field.lifecycle !== 'retired' &&
+    field.entityId === entityId
+      ? [{ fieldId: String(field.fieldId), label: String(field.label) }]
+      : [],
+  );
 
 function guardable(source: Source): ReadonlySet<string> {
   return guardableMachineIds(
@@ -449,6 +478,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const clocks = isClockedType(source, entityId);
     const partsBill = takenBillingOf(source, entityId).length > 0;
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
+    const files = moves.length ? filesOf(source, entityId) : [];
     const credit = moves.length ? creditLimitOffer(source, entityId) : null;
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
@@ -461,6 +491,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
         clocks ||
         Object.keys(facts).length ||
         credit ||
+        files.length ||
         signatures.length)
       ? [
           {
@@ -491,6 +522,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
               : {}),
             linkedLifecycles: links,
             ...facts,
+            ...(files.length ? { files } : {}),
             ...(signatures.length ? { signatures } : {}),
           },
         ]
@@ -576,6 +608,42 @@ export function applyGuardMove(
       target,
       boundIds,
     });
+  }
+  if (requires.kind === 'filesGiven') {
+    const action = String(transition.label);
+    const field = filesOf(source, patch.entity).find(
+      (one) => one.fieldId === requires.field,
+    );
+    if (!field)
+      return invalid(
+        `${typeLabel} has no such place for files. Add a files field first.`,
+      );
+    if (patch.otherwise === 'warn')
+      return invalid(
+        `“${action}” on ${typeLabel} either needs “${field.label}” or it does not. A warning cannot ask for it.`,
+      );
+    if (
+      (source.formulaRules ?? []).some(
+        (rule) =>
+          signedGuardField(rule as never) === field.fieldId &&
+          (rule.boundOperationIds as string[]).some((id) =>
+            boundIds.includes(id),
+          ),
+      )
+    )
+      return invalid(
+        `“${action}” on ${typeLabel} already needs “${field.label}”.`,
+      );
+    addFieldGuard(
+      authored,
+      patch,
+      action,
+      boundIds,
+      field.fieldId,
+      patch.message ??
+        `“${field.label}” is empty. Add a file there first, then press “${action}”.`,
+    );
+    return null;
   }
   const otherwise = patch.otherwise ?? 'refuse';
   if (requires.kind === 'creditLimit') {
@@ -707,6 +775,32 @@ export function applyGuardMove(
   return null;
 }
 
+/** A guard whose whole predicate is "this place of the record is filled". */
+function addFieldGuard(
+  authored: Json,
+  patch: GuardMovePatch,
+  action: string,
+  boundOperationIds: readonly string[],
+  field: string,
+  message: string,
+): void {
+  addGuardRule(authored, patch, action, {
+    boundOperationIds,
+    message,
+    fieldAnchors: [field],
+    predicate: {
+      schemaVersion: VALIDATION_NODE_VERSION,
+      kind: 'required',
+      operand: {
+        schemaVersion: VALIDATION_NODE_VERSION,
+        kind: 'field',
+        fieldId: field,
+        select: 'value',
+      },
+    },
+  });
+}
+
 /** Adds one TRUE-only guard under the next free derived rule ID. */
 function addGuardRule(
   authored: Json,
@@ -794,21 +888,7 @@ function applySignedMove(
     );
   const message =
     patch.message ?? signedMoveDefaultMessage(action, signature.signerLabel);
-  addGuardRule(authored, patch, action, {
-    boundOperationIds: move.boundIds,
-    message,
-    fieldAnchors: [field],
-    predicate: {
-      schemaVersion: VALIDATION_NODE_VERSION,
-      kind: 'required',
-      operand: {
-        schemaVersion: VALIDATION_NODE_VERSION,
-        kind: 'field',
-        fieldId: field,
-        select: 'value',
-      },
-    },
-  });
+  addFieldGuard(authored, patch, action, move.boundIds, field, message);
   settleEditLimits(authored, patch.entity);
   return null;
 }
@@ -854,7 +934,7 @@ function ownCondition(
   entityId: string,
   requires: Exclude<
     GuardMovePatch['requires'],
-    { kind: 'linkedIn' | 'signed' | 'creditLimit' }
+    { kind: 'linkedIn' | 'signed' | 'filesGiven' | 'creditLimit' }
   >,
   otherwise: 'refuse' | 'warn',
   move: Parameters<typeof recordFactCondition>[5],
@@ -864,6 +944,8 @@ function ownCondition(
     case 'linkedHereIn':
     case 'countedInFull':
     case 'textGiven':
+    case 'numberGiven':
+    case 'hasLine':
       return recordFactCondition(
         source,
         entityId,
@@ -925,7 +1007,18 @@ function ownCondition(
   }
 }
 
-/** The slot a guard this member wrote waits for, or null for any other rule. */
+/** JOB-GAPS-276: the preview and the approver's sentence. */
+export function filesGivenPreview(
+  typeLabel: string,
+  actions: readonly string[],
+  fieldLabel: string,
+): string {
+  const named = [...new Set(actions)];
+  return `${named.length <= 1 ? (named[0] ?? '') : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`} on ${typeLabel} is refused while “${fieldLabel}” on the record holds no file. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant.`;
+}
+
+/** The slot or the files field a guard this member wrote waits for, or null
+ * for any other rule. */
 export function signedGuardField(rule: {
   readonly ruleId: string;
   readonly predicate: unknown;
@@ -1014,7 +1107,8 @@ export function moveConditionSentence(
   if (
     condition.kind === 'linkedHereIn' ||
     condition.kind === 'countedInFull' ||
-    condition.kind === 'textGiven'
+    condition.kind === 'textGiven' ||
+    condition.kind === 'hasLine'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked')
@@ -1252,7 +1346,18 @@ export function guardMoveRuleSentence(
     const slot = signaturesOf(definition, rule.targetId).find(
       ({ field }) => field === signed,
     );
-    if (!slot) return null;
+    if (!slot) {
+      const files = filesOf(definition, rule.targetId).find(
+        ({ fieldId }) => fieldId === signed,
+      );
+      return files
+        ? filesGivenPreview(
+            entityLabel(definition, rule.targetId),
+            actions,
+            files.label,
+          )
+        : null;
+    }
     const typeLabel = entityLabel(definition, rule.targetId);
     return signedMovePreview(typeLabel, actions, slot.label, slot.signerLabel);
   }

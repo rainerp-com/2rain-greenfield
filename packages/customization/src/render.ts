@@ -5448,6 +5448,9 @@ function lineFillChangeSentences(
             : null,
         multiplied: map.filter((p) => p.scaled).map((p) => named(String(p.to))),
         copied: map.filter((p) => !p.scaled).map((p) => named(String(p.to))),
+        amounts: ((fill.amounts ?? []) as readonly Json[]).map((p) =>
+          named(String(p.to)),
+        ),
         stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
           label(machine?.states as Json[] | undefined, 'stateId', s),
         ),

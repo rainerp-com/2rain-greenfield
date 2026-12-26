@@ -218,7 +218,10 @@ import {
   type CalendarCoverage,
 } from '../../runtime/src/calendar-window.js';
 import {
+  emptyAmountNotes,
+  filledAmount,
   LineFillRefusal,
+  type EmptyAmount,
   scaledLineValue,
 } from '../../canonical-model/src/line-fill.js';
 import {
@@ -2006,7 +2009,11 @@ export class PostgresModuleRuntimeInterpreter
               null,
               preview.source,
             );
-          return { rows: preview.rows, input: preview.input };
+          return {
+            rows: preview.rows,
+            input: preview.input,
+            ...(preview.notes ? { notes: preview.notes } : {}),
+          };
         });
       },
     );
@@ -2098,7 +2105,7 @@ export class PostgresModuleRuntimeInterpreter
     if (routing.rowCount !== 1 || !route?.source)
       throw new LineFillRefusal('lineFill.sourceUnavailable');
     const { company } = route;
-    await withRecordCompanyPolicyClient(
+    const unseen = await withRecordCompanyPolicyClient(
       this.pool,
       client,
       request.context,
@@ -2143,7 +2150,7 @@ export class PostgresModuleRuntimeInterpreter
         template: rawRecord(source, rows.get(source.entityId + route.source)!),
       };
     });
-    return { storage, company, ...sources };
+    return { storage, company, unseen: new Set(unseen), ...sources };
   }
 
   async executeLineFill(
@@ -2335,6 +2342,8 @@ export class PostgresModuleRuntimeInterpreter
                   },
                 }
               : {}),
+            // JOB-GAPS-276: the amounts that stayed empty, and why.
+            ...(preview.notes ? { notes: [...preview.notes] } : {}),
           };
           const command = acceptedCommand(
             {
@@ -5750,6 +5759,8 @@ interface LineFillScope {
   company: string;
   header: RawRecord;
   template: RawRecord;
+  /** The amounts of this fill that the person may not see. */
+  unseen: ReadonlySet<string>;
 }
 
 // The child writers take FOR SHARE (or stronger) on their parent. Holding
@@ -5903,7 +5914,7 @@ async function readLineFillPreview(
   scope: LineFillScope,
 ): Promise<LineFillPreview & { source: LineFillSource }> {
   const { binding, recordId } = request;
-  const { storage, company, header, template } = scope;
+  const { storage, company, header, template, unseen } = scope;
   const round = binding.round ?? 'halfUp';
   if (
     !binding.allowedStates.some((s) => s === header.values[binding.stateField])
@@ -5960,6 +5971,7 @@ async function readLineFillPreview(
   );
   const rows: LineFillPreview['rows'][number][] = [];
   const sourceImage = [];
+  const empty: { label: string; why: EmptyAmount }[] = [];
   for (const row of raw) {
     const line = rawRecord(source, row);
     const values: Record<string, ImmutableJsonValue> = {},
@@ -6017,10 +6029,30 @@ async function readLineFillPreview(
         values[pair.to] = value;
       }
     }
+    for (const amount of binding.amounts ?? []) {
+      const field = request.create.inputContract?.fields.find(
+        (f) => f.fieldId === amount.to,
+      );
+      if (!field) throw new LineFillRefusal('lineFill.unwritableTarget');
+      const { value, empty: why } = filledAmount(
+        amount,
+        unseen,
+        { record: template.values, line: line.values },
+        { record: header.values, line: values },
+      );
+      if (why) empty.push({ label: amount.label, why });
+      validateFieldValue(field, value);
+      values[amount.to] = value;
+    }
     sourceImage.push({
       id: line.recordId,
       revision: line.revision,
-      values: line.values,
+      // An amount the person may not see is no part of a digest they receive.
+      values: unseen.size
+        ? Object.fromEntries(
+            Object.entries(line.values).filter(([id]) => !unseen.has(id)),
+          )
+        : line.values,
       links: Object.fromEntries(
         [...links].map(([id, r]) => [id, row[r.relationColumn.physicalName]]),
       ),
@@ -6051,6 +6083,7 @@ async function readLineFillPreview(
     .digest('hex');
   return {
     rows,
+    ...(empty.length ? { notes: emptyAmountNotes(empty) } : {}),
     input: {
       recordId,
       expectedRevision: header.revision,

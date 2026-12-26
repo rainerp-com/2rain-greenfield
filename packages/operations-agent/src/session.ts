@@ -2474,8 +2474,11 @@ export class OperationsAgentSession {
           recordId: target,
           pinnedRevision: preview.input.expectedRevision,
           arguments: preview.input.arguments,
-          lineFillReview:
-            'Add ' + String(cells.length) + ' lines. ' + cells.join(' · '),
+          lineFillReview: [
+            'Add ' + String(cells.length) + ' lines.',
+            cells.join(' · '),
+            ...(preview.notes ?? []),
+          ].join(' '),
           targetLabel: recordLabel(record),
         },
         check: 'The reviewed lines will be checked again at confirmation.',

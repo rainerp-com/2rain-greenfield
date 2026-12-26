@@ -1,5 +1,8 @@
 import { CanonicalIdSchema } from '@north-star/canonical-model';
-import { lineFillGuardedFields } from '../../canonical-model/src/line-fill.js';
+import {
+  filledAmountProblem,
+  lineFillGuardedFields,
+} from '../../canonical-model/src/line-fill.js';
 import { z } from 'zod';
 
 /**
@@ -58,6 +61,12 @@ export const DeclareLineFillSchema = z.strictObject({
   mode: z.enum(['emptyOnly', 'append']).optional(),
   /** BOM-2: `up` rounds away from zero once (whole bolts); absent: half-up. */
   round: z.enum(['halfUp', 'up']).optional(),
+  /** JOB-GAPS-276: amounts, copied where both sides have the same currency. */
+  amounts: z
+    .array(z.strictObject({ from: id, to: id }))
+    .min(1)
+    .max(24)
+    .optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedLineFillIdsSchema.optional(),
 });
@@ -134,6 +143,15 @@ export const LINE_FILL_SENTENCES = Object.freeze({
   lineNumber: 'A line number is copied as it is, never multiplied.',
   unwritable:
     'Fill cannot write a money, calculated, total, roll-up, tax or measured field, nor copy from a measured one: leave it out.',
+  // JOB-GAPS-276: an amount, copied where both sides have the same currency.
+  amountIntoNumber:
+    'An amount in a currency is copied only into another amount in a currency, never into a plain number or from one.',
+  amountDecimals:
+    'The amount on the lines being filled keeps fewer digits than the one it is copied from.',
+  amountRequired:
+    'In another currency the amount stays empty, so it must be a field that may be empty: make it optional, or leave it out.',
+  amountStarts:
+    'That amount already has a starting value of its own: take that off, or leave the amount out here.',
   lifecycle:
     'Fill is offered in states of a lifecycle: give this record type one first.',
   states: 'Choose states of this record type’s lifecycle.',
@@ -160,6 +178,8 @@ export interface LineFillOffer {
   readonly pairs: readonly (FillChoice & {
     readonly from: string;
     readonly number: boolean;
+    /** JOB-GAPS-276: an amount, copied where the currency is the same. */
+    readonly amount?: true;
   })[];
 }
 export interface FillChoice {
@@ -219,12 +239,19 @@ export const isLineNumberField = (fieldId: string, lineEntity: string) =>
 export function lineFillGuarded(definition: object): {
   readonly unwritable: (fieldId: string) => boolean;
   readonly measured: (fieldId: string) => boolean;
+  /** An amount in a currency: it has rules of its own (`amountProblem`). */
+  readonly amount: (fieldId: string) => boolean;
+  readonly amountProblem: (
+    from: Row,
+    to: Row,
+  ) => ReturnType<typeof filledAmountProblem>;
 } {
-  const sets = lineFillGuardedFields({
-    ...definition,
-    stateMachines: [],
-  } as never);
+  const whole = { ...definition, stateMachines: [] } as never;
+  const sets = lineFillGuardedFields(whole);
   return {
+    amount: (fieldId) => sets.money.has(fieldId),
+    amountProblem: (from, to) =>
+      filledAmountProblem(whole, from as never, to as never),
     unwritable: (fieldId) =>
       sets.protectedIds.has(fieldId) || sets.measuredFields.has(fieldId),
     measured: (fieldId) => sets.measuredFields.has(fieldId),
@@ -330,10 +357,27 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
           const targetLine = targetOf(lines.sourceEntity)!;
           const pairs: LineFillOffer['pairs'][number][] = [];
           for (const to of fieldsOf(targetLine)) {
+            if (guarded.amount(String(to.fieldId))) {
+              const price = fieldsOf(sourceLine).find(
+                (f) =>
+                  String(f.label).toLowerCase() ===
+                    String(to.label).toLowerCase() &&
+                  guarded.amountProblem(f, to) === null,
+              );
+              if (price)
+                pairs.push({
+                  ...choice(to, 'fieldId'),
+                  from: String(price.fieldId),
+                  number: false,
+                  amount: true,
+                });
+              continue;
+            }
             if (guarded.unwritable(String(to.fieldId))) continue;
             const match = fieldsOf(sourceLine).find(
               (f) =>
                 !guarded.measured(String(f.fieldId)) &&
+                !guarded.amount(String(f.fieldId)) &&
                 String(f.label).toLowerCase() ===
                   String(to.label).toLowerCase() &&
                 fieldShape(f).kind === fieldShape(to).kind &&
@@ -371,7 +415,7 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
                 number: false,
               });
           }
-          if (!pairs.length) continue;
+          if (!pairs.some((pair) => !pair.amount)) continue;
           offers.push({
             key: `${String(link.relationId)} ${String(lines.relationId)} ${String(sourceLines.relationId)}`,
             recordType,
@@ -401,6 +445,8 @@ export function lineFillSentences(input: {
   readonly batchLabel: string | null;
   readonly copied: readonly string[];
   readonly multiplied: readonly string[];
+  /** JOB-GAPS-276: amounts, copied where the currency is the same. */
+  readonly amounts?: readonly string[];
   readonly stateLabels: readonly string[];
   /** BOM-2: added after the record's lines, not only into an empty record. */
   readonly append?: boolean;
@@ -423,6 +469,11 @@ export function lineFillSentences(input: {
     ...(input.copied.length
       ? [
           `${input.copied.map((s) => `“${s}”`).join(', ')} ${input.copied.length === 1 ? 'is' : 'are'} copied as they are.`,
+        ]
+      : []),
+    ...(input.amounts?.length
+      ? [
+          `${input.amounts.map((s) => `“${s}”`).join(', ')} ${input.amounts.length === 1 ? 'is an amount' : 'are amounts'}: copied as it stands, never multiplied, and only where both sides have the same currency. In another currency, or without one, it is left empty and the person is told; nothing is converted. Whoever may not see it adds the lines without it.`,
         ]
       : []),
     `A person reviews the lines before they are added. The filled lines are a copy: changing the ${input.sourceLabel} later does not change them.`,

@@ -11353,10 +11353,11 @@ async function submitSurfaceRuntimeIntentInContext(
       const label = (id: string) =>
         fields.find((f) => f.fieldId === id)?.label ??
         id.split('.').at(-1)!.replaceAll('_', ' ');
+      const filled = [...fill.map, ...(fill.amounts ?? [])];
       const table = reviewPairs(
-        fill.map.map((p) => label(p.to)),
+        filled.map((p) => ('label' in p ? p.label : label(p.to))),
         preview.rows.map((row) =>
-          fill.map.map((p) =>
+          filled.map((p) =>
             String(row.values[p.to] ?? row.relations[p.to] ?? ''),
           ),
         ),
@@ -11386,6 +11387,10 @@ async function submitSurfaceRuntimeIntentInContext(
           selection.selected,
           '<section class="panel"><h1>Review lines to add</h1>' +
             table +
+            pressNotesHtml({
+              notes: preview.notes ?? [],
+              nothingDrafted: false,
+            }) +
             '<form method="post">' +
             hidden +
             (follows ? followsFields(follows.sentences, follows.digest) : '') +

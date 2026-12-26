@@ -544,9 +544,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               partsBill,
               creditLimit,
               signatures,
+              files,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -1258,7 +1259,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Line fill offers (a record whose lines can be filled from the lines of the record a link names):',
           ...targets.lineFills.map(
             (o) =>
-              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : ''}`).join(', ')}`,
+              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : c.amount ? ' (amount)' : ''}`).join(', ')}`,
           ),
         ]
       : []),
@@ -2240,6 +2241,7 @@ function guardMoveMember(
         'partsBack',
         'partsBilled',
         'signature',
+        'filesGiven',
         'message',
       ].some((key) => req[key] !== undefined) ||
       req.otherwise === 'warn'
@@ -2312,6 +2314,28 @@ function guardMoveMember(
     typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
       : {};
+  if (req.filesGiven !== undefined) {
+    const files = target?.files?.find((one) => one.fieldId === req.filesGiven);
+    if (
+      !target ||
+      !move ||
+      !files ||
+      ['link', 'states', 'whenEmpty', 'notBooked', 'signature'].some(
+        (key) => req[key] !== undefined,
+      ) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type, one of its listed actions and one of its listed files fields, with nothing else to wait for and no warning.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'filesGiven', field: files.fieldId },
+      ...message,
+    };
+  }
   if (req.signature !== undefined) {
     const signature = target?.signatures?.find(
       (s) => s.field === req.signature,
@@ -2769,14 +2793,22 @@ function lineFillMember(
   const copy = Array.isArray(input.copy)
     ? (input.copy as { to?: unknown; multiply?: unknown }[])
     : [];
-  const map = copy.map((choice) => {
+  const chosen = copy.map((choice) => {
     const pair = offer.pairs.find((p) => p.id === choice.to);
     if (!pair || (choice.multiply === true && !pair.number))
       throw new Error(
         'Copy only listed fields of this offer; multiply only a listed number.',
       );
-    return { from: pair.from, to: pair.id, scaled: choice.multiply === true };
+    return { pair, scaled: choice.multiply === true };
   });
+  const amounts = chosen.flatMap(({ pair }) =>
+    pair.amount ? [{ from: pair.from, to: pair.id }] : [],
+  );
+  const map = chosen.flatMap(({ pair, scaled }) =>
+    pair.amount ? [] : [{ from: pair.from, to: pair.id, scaled }],
+  );
+  if (!map.length)
+    throw new Error('Copy at least one listed field beside the amounts.');
   return {
     kind: 'declareLineFill',
     schemaVersion: 'v6',
@@ -2790,6 +2822,7 @@ function lineFillMember(
     states,
     ...(input.append === true ? { mode: 'append' } : {}),
     ...(input.roundUp === true ? { round: 'up' } : {}),
+    ...(amounts.length ? { amounts } : {}),
   };
 }
 

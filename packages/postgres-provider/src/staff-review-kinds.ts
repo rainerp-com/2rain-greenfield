@@ -219,7 +219,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SEVERAL-UNITS-1: lines billed together with their record.
     bindRatePlan: ['pricedBy', 'gaps', 'within'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
-    guardMove: ['kind=creditLimit'],
+    // JOB-GAPS-276: what an action needs on the record.
+    guardMove: [
+      'kind=creditLimit',
+      'kind=hasLine',
+      'kind=numberGiven',
+      'kind=filesGiven',
+    ],
+    // JOB-GAPS-276: prices that come with a ready-made list.
+    declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
     addReportRevision: ['kind=chart'],
     addMeasureRevision: ['kind=chart'],

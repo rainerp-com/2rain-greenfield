@@ -5,6 +5,7 @@
  */
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
 import {
+  NUMBER_GIVEN_WORDS,
   TEXT_GIVEN_WORDS,
   type RecordFactRequirement,
 } from '../../../packages/customization/src/record-fact-draft.js';
@@ -21,6 +22,14 @@ export function recordFactSubmission(
   if (form.requires === 'textGiven') {
     const text = target.texts?.find((one) => one.fieldId === form.text);
     return text ? { kind: 'textGiven', field: text.fieldId } : null;
+  }
+  if (form.requires === 'numberGiven') {
+    const number = target.numbers?.find((one) => one.fieldId === form.number);
+    return number ? { kind: 'numberGiven', field: number.fieldId } : null;
+  }
+  if (form.requires === 'hasLine') {
+    const list = target.lists?.find((one) => one.relationId === form.list);
+    return list ? { kind: 'hasLine', lines: list.relationId } : null;
   }
   const from =
     form.requires === 'linkedHereIn'
@@ -103,6 +112,21 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       requires: 'textGiven',
       given: ['text', text.fieldId],
       alone: true,
+      boxes: [],
+    })),
+    ...(target.numbers ?? []).map((number): RecordFactForm => ({
+      legend: `an action on ${target.label} needs “${number.label}”`,
+      about: `The action is refused while “${number.label}” on the record is empty. ${NUMBER_GIVEN_WORDS}`,
+      requires: 'numberGiven',
+      given: ['number', number.fieldId],
+      alone: true,
+      boxes: [],
+    })),
+    ...(target.lists ?? []).map((list): RecordFactForm => ({
+      legend: `an action on ${target.label} needs a line under “${list.label}”`,
+      about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,
+      requires: 'hasLine',
+      given: ['list', list.relationId],
       boxes: [],
     })),
   ];

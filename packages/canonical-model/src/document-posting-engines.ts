@@ -44,7 +44,9 @@ import {
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  declaresHasLine,
   GIVEN_TEXT_OPERATION_READER,
+  HAS_LINE_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
   declaresPartsSettled,
@@ -229,7 +231,9 @@ import {
   declaresLinkedReturn,
 } from './linked-step.js';
 import {
+  declaresLineFillAmounts,
   declaresLineFillOptions,
+  LINE_FILL_AMOUNT_OPERATION_READER,
   LINE_FILL_APPEND_OPERATION_READER,
 } from './line-fill.js';
 import {
@@ -414,6 +418,7 @@ export function postingOperationReaderFloors(
   if (declaresStays(revision)) declared.push(STAYS_FINISHED_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))
@@ -508,6 +513,9 @@ export function postingOperationReaderFloors(
   // BOM-2: a runtime below rung 116 would ignore append and round up.
   if (declaresLineFillOptions(revision))
     declared.push(LINE_FILL_APPEND_OPERATION_READER);
+  // JOB-GAPS-276: a runtime below rung 241 cannot compare two currencies.
+  if (declaresLineFillAmounts(revision))
+    declared.push(LINE_FILL_AMOUNT_OPERATION_READER);
   if (declaresOrderActions(revision))
     declared.push(ORDER_ACTION_OPERATION_READER);
   if (declaresOrderStockLines(revision))

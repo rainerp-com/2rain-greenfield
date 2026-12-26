@@ -4,7 +4,11 @@ import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
 import { quantityEntries, quantityOutputs } from './quantity-entry.js';
-import { canonicalDecimalText, exactOf } from './line-totals.js';
+import {
+  canonicalDecimalText,
+  currencyBindingOf,
+  exactOf,
+} from './line-totals.js';
 import { postingRulesOf } from './posting-rule.js';
 import {
   CanonicalIdSchema,
@@ -31,8 +35,39 @@ export function declaresLineFillOptions(def: unknown): boolean {
     )
   );
 }
+/** JOB-GAPS-276: a fill that copies amounts. A runtime below this rung cannot
+ * compare the currencies. Provisional: renumbered at merge. */
+export const LINE_FILL_AMOUNT_OPERATION_READER = 241;
+export const declaresLineFillAmounts = (def: unknown): boolean => {
+  const fills = (def as { lineFills?: unknown } | null)?.lineFills;
+  return (
+    Array.isArray(fills) &&
+    fills.some((f) => !!f && typeof f === 'object' && 'amounts' in f)
+  );
+};
 export const LINE_FILL_CAPABILITY = 'northstar.runtime:capability.line-fill';
+/** Where the currency of an amount stands: fixed in the design, on the record
+ * the line belongs to, or on the line itself. */
+const AmountCurrency = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('fixed'),
+    code: z.string().regex(/^[A-Z]{3}$/u),
+  }),
+  z.strictObject({ kind: z.literal('record'), fieldId: CanonicalIdSchema }),
+  z.strictObject({ kind: z.literal('line'), fieldId: CanonicalIdSchema }),
+]);
+type AmountCurrency = z.input<typeof AmountCurrency>;
+const FilledAmount = z.strictObject({
+  from: CanonicalIdSchema,
+  to: CanonicalIdSchema,
+  /** The filled field's name, for the sentence. */
+  label: z.string().min(1).max(120),
+  fromCurrency: AmountCurrency,
+  toCurrency: AmountCurrency,
+});
+export type FilledAmount = z.input<typeof FilledAmount>;
 export const LineFillBinding = lineFillSchema(CanonicalIdSchema).extend({
+  amounts: z.array(FilledAmount).min(1).max(32).optional(),
   sourceEntity: CanonicalIdSchema,
   sourceLineEntity: CanonicalIdSchema,
   targetLineEntity: CanonicalIdSchema,
@@ -84,6 +119,55 @@ export function scaledLineValue(
   return canonicalDecimalText(numerator < 0n ? -rounded : rounded, scale);
 }
 
+type Values = Readonly<Record<string, unknown>>;
+/** Why amounts stayed empty: not for this person to see, or two currencies. */
+export type EmptyAmount = 'hidden' | { from: string | null; to: string | null };
+/**
+ * JOB-GAPS-276: one amount of one line at the press. It is copied as it is,
+ * or left empty with the reason; nothing is converted or guessed.
+ */
+export function filledAmount(
+  amount: FilledAmount,
+  hidden: ReadonlySet<string>,
+  source: { readonly record: Values; readonly line: Values },
+  target: { readonly record: Values; readonly line: Values },
+): { readonly value: string | null; readonly empty?: EmptyAmount } {
+  if (hidden.has(amount.from) || hidden.has(amount.to))
+    return { value: null, empty: 'hidden' };
+  const value = source.line[amount.from];
+  if (value === null || value === undefined) return { value: null };
+  const exact = typeof value === 'string' && exactOf(value);
+  if (!exact) throw new LineFillRefusal('lineFill.missingOperand');
+  const code = (at: AmountCurrency, side: typeof source): string | null => {
+    if (at.kind === 'fixed') return at.code;
+    const stored = side[at.kind][at.fieldId];
+    return typeof stored === 'string' && stored !== '' ? stored : null;
+  };
+  const from = code(amount.fromCurrency, source);
+  const to = code(amount.toCurrency, target);
+  return from !== null && from === to
+    ? { value: canonicalDecimalText(exact.coefficient, exact.scale) }
+    : { value: null, empty: { from, to } };
+}
+/** What the person reads about the amounts that stayed empty. */
+export function emptyAmountNotes(
+  empty: readonly { readonly label: string; readonly why: EmptyAmount }[],
+): string[] {
+  const lines = new Map<string, number>();
+  for (const { label, why } of empty) {
+    const said =
+      why === 'hidden'
+        ? `“${label}” is left empty: you may not see it, so it is not copied.`
+        : why.from !== null && why.to !== null
+          ? `“${label}” is left empty on #: it is in ${why.from} there and in ${why.to} here. Nothing is converted.`
+          : `“${label}” is left empty on #: no currency is chosen ${why.from === null ? 'where it comes from' : 'here'}.`;
+    lines.set(said, (lines.get(said) ?? 0) + 1);
+  }
+  return [...lines].map(([said, many]) =>
+    said.replace('#', many === 1 ? '1 line' : `${String(many)} lines`),
+  );
+}
+
 type Pkg = Extract<
   VersionedNormalizedApplicationPackage,
   { languageVersion: 'v6' }
@@ -116,6 +200,8 @@ export function lineFillGuardedFields(
 ): {
   readonly money: ReadonlySet<string>;
   readonly protectedIds: ReadonlySet<string>;
+  /** Of these, the ones no copied amount may be written to either. */
+  readonly workedOutIds: ReadonlySet<string>;
   readonly measuredFields: ReadonlySet<string>;
 } {
   const pkg = revision as Pkg;
@@ -124,8 +210,7 @@ export function lineFillGuardedFields(
       (e.reportSource?.amounts ?? []).map((a) => a.fieldId),
     ),
   );
-  const protectedIds = new Set<string>([
-    ...money,
+  const workedOutIds = new Set<string>([
     // LOOKUP-KEEP-1: only the server says what was looked up and where.
     ...startingValues(pkg.resolvedValues).flatMap((rule) => [
       rule.basisFieldId,
@@ -153,6 +238,7 @@ export function lineFillGuardedFields(
       i.lines?.amountFieldId ?? '',
     ]),
   ]);
+  const protectedIds = new Set<string>([...money, ...workedOutIds]);
   // A stored decimal in a measured entry carries a base unit that is not
   // encoded by its field type. A numeric copy or scale cannot preserve it.
   const measuredFields = new Set(
@@ -163,7 +249,67 @@ export function lineFillGuardedFields(
       ...quantityOutputs(entry),
     ]),
   );
-  return { money, protectedIds, measuredFields };
+  return { money, protectedIds, workedOutIds, measuredFields };
+}
+
+/** Why one amount cannot be copied into another, or null: the reason is also
+ * the key of the sentence Customize says (`LINE_FILL_SENTENCES`). */
+export function filledAmountProblem(
+  pkg: VersionedNormalizedApplicationPackage,
+  from: Field,
+  to: Field,
+):
+  | 'amountIntoNumber'
+  | 'amountDecimals'
+  | 'amountRequired'
+  | 'amountStarts'
+  | 'unwritable'
+  | null {
+  const { workedOutIds, measuredFields } = lineFillGuardedFields(pkg);
+  if (
+    !currencyBindingOf(pkg as Pkg, from) ||
+    !currencyBindingOf(pkg as Pkg, to) ||
+    from.fieldType.kind !== 'exactDecimalFieldType' ||
+    to.fieldType.kind !== 'exactDecimalFieldType'
+  )
+    return 'amountIntoNumber';
+  if (
+    workedOutIds.has(to.fieldId) ||
+    measuredFields.has(to.fieldId) ||
+    measuredFields.has(from.fieldId)
+  )
+    return 'unwritable';
+  if (
+    to.fieldType.scale < from.fieldType.scale ||
+    to.fieldType.precision - to.fieldType.scale <
+      from.fieldType.precision - from.fieldType.scale
+  )
+    return 'amountDecimals';
+  // Left empty in another currency, so it must be allowed to be empty.
+  if (to.presence === 'required') return 'amountRequired';
+  return startingValues((pkg as Pkg).resolvedValues).some(
+    (rule) => rule.fieldId === to.fieldId,
+  )
+    ? 'amountStarts'
+    : null;
+}
+
+/** Where the currency of a line's amount stands, or null when a fill cannot
+ * read it there. */
+function amountCurrency(
+  pkg: Pkg,
+  field: Field,
+  lines: string,
+): AmountCurrency | null {
+  const [kind, path] = (currencyBindingOf(pkg, field) ?? '').split(/:(.*)/su);
+  if (!path) return null;
+  if (kind === 'fixed') return { kind, code: path };
+  const steps = path.split('>');
+  const fieldId = steps.pop()!;
+  if (!steps.length) return { kind: 'line', fieldId };
+  return steps.length === 1 && steps[0] === lines
+    ? { kind: 'record', fieldId }
+    : null;
 }
 
 function bind(pkg: Pkg, fill: LineFill) {
@@ -339,6 +485,20 @@ function bind(pkg: Pkg, fill: LineFill) {
     )
       refuse('incompatibleField');
   }
+  const amounts = (fill.amounts ?? []).map(({ from, to }): FilledAmount => {
+    const source = field(from, sourceLineEntity),
+      target = field(to, targetLineEntity);
+    if (!source || !target || targets.has(to)) refuse('unwritableTarget');
+    targets.add(to);
+    const wrong = filledAmountProblem(pkg, source, target);
+    if (wrong) refuse(wrong);
+    const fromCurrency = amountCurrency(pkg, source, fill.sourceLines);
+    const toCurrency = amountCurrency(pkg, target, fill.targetLines);
+    if (!fromCurrency || !toCurrency) refuse('amountCurrency');
+    return { from, to, label: target.label, fromCurrency, toCurrency };
+  });
+  const currencyOn = (kind: 'record' | 'line') => (at: AmountCurrency) =>
+    at.kind === kind ? [at.fieldId] : [];
   if (fill.offset !== undefined) {
     const pair = fill.map.find((p) => p.to === fill.offset);
     const target = field(fill.offset, targetLineEntity);
@@ -381,6 +541,15 @@ function bind(pkg: Pkg, fill: LineFill) {
       ...(entity === sourceLineEntity
         ? fill.map.filter((p) => field(p.from, entity)).map((p) => p.from)
         : []),
+      ...amounts.flatMap(({ from, fromCurrency, toCurrency }) => [
+        ...(entity === sourceLineEntity
+          ? [from, ...currencyOn('line')(fromCurrency)]
+          : []),
+        ...(entity === sourceEntity ? currencyOn('record')(fromCurrency) : []),
+        ...(entity === fill.targetEntity
+          ? currencyOn('record')(toCurrency)
+          : []),
+      ]),
     ];
     if (
       !query ||
@@ -394,6 +563,7 @@ function bind(pkg: Pkg, fill: LineFill) {
   });
   const binding = LineFillBinding.parse({
     ...fill,
+    ...(amounts.length ? { amounts } : {}),
     sourceEntity,
     sourceLineEntity,
     targetLineEntity,

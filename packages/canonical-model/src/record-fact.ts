@@ -396,6 +396,68 @@ export function givenTextsOf(
   );
 }
 
+/** JOB-GAPS-276: the optional numbers and amounts the owner built on a record
+ * type and a person fills in, one of which an action can ask for. */
+export function givenNumbersOf(
+  revision: unknown,
+  entityId: string,
+): { readonly fieldId: string; readonly label: string }[] {
+  const workedOut = new Set(
+    ['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
+      rows(revision, section).map((one) => String(one.fieldId)),
+    ),
+  );
+  return rows(revision, 'fields').flatMap((f) =>
+    active(f) &&
+    target(f.entity) === entityId &&
+    ['integerFieldType', 'exactDecimalFieldType'].includes(
+      String((f.fieldType as Json | undefined)?.kind),
+    ) &&
+    f.presence !== 'required' &&
+    String(f.fieldId).includes(':field.custom_') &&
+    !f.numbering &&
+    !workedOut.has(String(f.fieldId))
+      ? [{ fieldId: String(f.fieldId), label: String(f.label) }]
+      : [],
+  );
+}
+const givenFieldOf = (revision: unknown, entityId: string, fieldId: string) =>
+  [
+    ...givenTextsOf(revision, entityId),
+    ...givenNumbersOf(revision, entityId),
+  ].find((one) => one.fieldId === fieldId);
+
+/** JOB-GAPS-276: the lists of a record type that people can read. */
+export interface LineList {
+  readonly relationId: string;
+  readonly lineEntityId: string;
+  readonly label: string;
+  readonly readQueryId: string;
+}
+export function lineListsOf(revision: unknown, entityId: string): LineList[] {
+  return rows(revision, 'relations').flatMap((r) => {
+    const lineEntityId = target(r.sourceEntity);
+    const get =
+      active(r) &&
+      r.ownership === 'parentScopedChild' &&
+      target(r.targetEntity) === entityId &&
+      rows(revision, 'entities').some(
+        (e) => active(e) && e.entityId === lineEntityId,
+      ) &&
+      getOf(revision, lineEntityId);
+    return get
+      ? [
+          {
+            relationId: String(r.relationId),
+            lineEntityId,
+            label: labelOf(revision, lineEntityId),
+            readQueryId: String(get.queryId),
+          },
+        ]
+      : [];
+  });
+}
+
 type Kind = MoveConditionDefinition['kind'];
 type Declared<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
 type Compiled<K extends Kind> = Extract<CompiledMoveCondition, { kind: K }>;
@@ -753,15 +815,11 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   /** A text of the record itself is filled in. */
   textGiven: {
     problem: (revision, entityId, condition) =>
-      givenTextsOf(revision, entityId).some(
-        (one) => one.fieldId === condition.fieldId,
-      )
+      givenFieldOf(revision, entityId, condition.fieldId)
         ? null
-        : 'an action asks for a text field of its own record that may be empty',
+        : 'an action asks for a text field or a number of its own record that a person fills in and that may be empty',
     compile: (revision, entityId, c) => {
-      const field = givenTextsOf(revision, entityId).find(
-        (one) => one.fieldId === c.fieldId,
-      );
+      const field = givenFieldOf(revision, entityId, c.fieldId);
       return field
         ? {
             kind: c.kind,
@@ -773,6 +831,31 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     // That it is empty is said to whoever may make the move, and no text.
     reads: () => [],
+  },
+  /** A named list of the record has at least one line. */
+  hasLine: {
+    problem: (revision, entityId, condition) =>
+      lineListsOf(revision, entityId).some(
+        (one) => one.relationId === condition.relationId,
+      )
+        ? null
+        : 'an action asks for a line in a list of its own record that people can read',
+    compile: (revision, entityId, c) => {
+      const list = lineListsOf(revision, entityId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      return list
+        ? {
+            kind: c.kind,
+            relationId: c.relationId,
+            lineEntityId: list.lineEntityId,
+            linesLabel: list.label,
+            readQueryId: list.readQueryId,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.lineEntityId, queryId: c.readQueryId }],
   },
   /** The customer stays within the credit limit. */
   creditLimit: {
