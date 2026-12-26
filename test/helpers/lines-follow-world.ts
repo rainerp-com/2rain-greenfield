@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConfig } from 'pg';
 
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import type {
+  LinePutBackAsk,
+  LinePutBackChoice,
+} from '../../packages/runtime/src/line-put-back.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { type Json, entity, field, ns } from './part-for-record-designs.js';
 import {
   partForRecordWorld,
@@ -20,13 +25,18 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
     quantity: string,
     cost = '2',
     at = w.main,
+    /** Yesterday noon where nothing is said. */
+    received?: ReturnType<typeof w.now>,
   ) => {
     const name = `Shelf ${randomUUID().slice(0, 8)}`;
     const o = await w.order(name, [{ item, quantity }], false, at);
     await w.receive(
-      await w.arrival(name, o.recordId, [
-        { item, quantity, origin: o.lines[0]!, cost, at },
-      ]),
+      await w.arrival(
+        name,
+        o.recordId,
+        [{ item, quantity, origin: o.lines[0]!, cost, at }],
+        received,
+      ),
     );
   };
   const of = (type: string) => {
@@ -37,11 +47,21 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
       item: string,
       needed: string,
       number = '9',
+      /** Where the design bills its lines: the price of one. */
+      price?: string,
     ) =>
       (
         await w.world.create(
           `${type}_lines`,
-          { line_number: number, description: 'Part', needed },
+          {
+            line_number: number,
+            description: 'Part',
+            needed,
+            ...(price && {
+              price,
+              charge: String(Number(price) * Number(needed)),
+            }),
+          },
           { parent: record, product: item },
         )
       ).recordId;
@@ -56,6 +76,17 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
           ]),
         ) as never,
       });
+    const write = async (line: string, needed: string | null) => {
+      const operationId = `${ns}operation.${type}_lines_${needed === null ? 'archive' : 'update'}`;
+      const input = {
+        recordId: line,
+        expectedRevision: await revision(`${type}_lines`, line),
+        ...(needed !== null && {
+          patch: { [field(`${type}_lines_needed`)]: needed },
+        }),
+      };
+      return { operationId, input };
+    };
     const slip = async (
       record: string,
       quantities?: Readonly<Record<string, string>>,
@@ -81,15 +112,16 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
         name: string,
         parts: readonly (readonly [string, string])[],
         at = w.main,
+        price?: string,
       ) => {
         const { recordId } = await w.world.create(
           type,
-          { name },
+          { name, ...(price && { currency: 'CAD' }) },
           { customer: w.customer, location: at },
         );
         const lines: string[] = [];
         for (const [k, [item, needed]] of parts.entries())
-          lines.push(await add(recordId, item, needed, String(k + 1)));
+          lines.push(await add(recordId, item, needed, String(k + 1), price));
         await w.move(type, recordId, 'open');
         return { recordId, lines };
       },
@@ -106,6 +138,66 @@ export function followingSteps(w: PartForRecordWorld, pool: Pool) {
           recordId: line,
           expectedRevision: await revision(`${type}_lines`, line),
         }),
+      /** What the page asks when the line goes to `needed`, or is removed. */
+      ask: async (line: string, needed: string | null) => {
+        const { operationId, input } = await write(line, needed);
+        return w.runtime.entry.run(w.manager, (view) =>
+          w.runtime.operationGateway.previewLinePutBack(
+            view,
+            operationId,
+            input,
+            w.scope[2]!,
+          ),
+        );
+      },
+      /** The one yes: `rows` of quantity and place, or what the page filled in. */
+      answer: async (
+        line: string,
+        needed: string | null,
+        ask: LinePutBackAsk,
+        rows?: LinePutBackChoice['rows'],
+        key: string = randomUUID(),
+        given?: Awaited<ReturnType<typeof write>>,
+      ) => {
+        const { operationId, input } = given ?? (await write(line, needed));
+        return w.runtime.entry.run(w.manager, (view) =>
+          w.runtime.operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              confirmationGrant:
+                needed === null
+                  ? w.runtime.operationMediation.issueOrdinaryGrant(
+                      view,
+                      operationId,
+                      input,
+                    )
+                  : null,
+              idempotencyKey: key,
+            },
+            w.runtime.operationMediation.issueInvocation(
+              view,
+              'UI',
+              undefined,
+              undefined,
+              undefined,
+              {
+                told: ask.told,
+                rows:
+                  rows ??
+                  ask.rows.map((row) => ({
+                    slipLineId: row.slipLineId,
+                    quantity: row.suggested,
+                    place: null,
+                  })),
+              },
+            ),
+          ),
+        );
+      },
+      write,
       stage: async (record: string) =>
         (await w.world.read(type, record)).values[
           `${ns}derived_state_field.machine.${type}`
@@ -173,8 +265,12 @@ export const refusal = async (work: Promise<unknown>) => {
   try {
     return `saved ${JSON.stringify(await work)}`;
   } catch (error) {
-    const { code, reason } = error as { code?: string; reason?: string };
+    const { code, reason, cause } = error as {
+      code?: string;
+      reason?: string;
+      cause?: Error;
+    };
     assert.ok(error instanceof Error);
-    return `${String(code ?? reason)}: ${error.message}`;
+    return `${String(code ?? reason)}: ${error.message}${cause ? ` (${cause.message})` : ''}`;
   }
 };

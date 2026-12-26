@@ -560,10 +560,17 @@ export async function openLinePutBack(
   },
 ): Promise<LinePutBackPlan | 'done'> {
   const { context, company, write } = asked;
-  const read = async () => {
-    const plan = await withModuleRuntimeRole(client, () =>
-      readLinePutBack(client, target, view, asked),
+  // A refusal is brought out of the module's role before it is thrown, so that
+  // the trusted login can still ask whether this press was carried out already.
+  const attempt = () =>
+    withModuleRuntimeRole(client, () =>
+      readLinePutBack(client, target, view, asked).then(
+        (plan) => ({ plan, error: null }),
+        (error: unknown) => ({ plan: null, error }),
+      ),
     );
+  const planOf = ({ plan, error }: Awaited<ReturnType<typeof attempt>>) => {
+    if (error) throw error;
     if (!plan) throw new LinePutBackChanged('nothing has to go back any more');
     return plan;
   };
@@ -581,14 +588,10 @@ export async function openLinePutBack(
       )
     ).rowCount !== 0;
   if (await answered()) return 'done';
-  let found: Planned;
-  try {
-    found = await read();
-  } catch (error) {
-    // The same press at the same moment may have been faster.
-    if (await answered()) return 'done';
-    throw error;
-  }
+  const first = await attempt();
+  // The same press at the same moment may have been faster.
+  if (!first.plan && (await answered())) return 'done';
+  const found = planOf(first);
   const catalog = view.projections.operation.payload;
   // One sorted call: what goes back, what is held for the line, and its shelf.
   await acquireStockIdentityLocks(client, [
@@ -599,15 +602,17 @@ export async function openLinePutBack(
       itemId: item,
       locationId: location,
     })),
-    ...(await lineStockHoldIdentities(
-      client,
-      target,
-      catalog,
-      [write],
-      context,
-      [],
-      [],
-      false,
+    ...(await withModuleRuntimeRole(client, () =>
+      lineStockHoldIdentities(
+        client,
+        target,
+        catalog,
+        [write],
+        context,
+        [],
+        [],
+        false,
+      ),
     )),
   ]);
   if (await answered()) return 'done';
@@ -633,7 +638,7 @@ export async function openLinePutBack(
       ...waiting,
     ]);
   });
-  const now = await read();
+  const now = planOf(await attempt());
   const issue = (
     catalog as {
       operations: readonly {

@@ -32,9 +32,33 @@ export const followChange = (
 });
 export const ALL = { held: true, putBack: true, help: true };
 
+/** What each line costs the customer: a repair is billed as its lines say, a
+ * sale by what was taken. */
+export const REPAIR_BILL = 'custom_repair_bill';
+export const SALE_BILL = 'custom_sale_bill';
+const priced = (label: string, prefix: string, taken: boolean) => ({
+  columns: [
+    { label: 'Price', format: 'money' as const },
+    { label: 'Charge', format: 'money' as const },
+  ],
+  invoice: {
+    label,
+    amountLabel: 'Charge',
+    ...(taken && { priceLabel: 'Price' }),
+    prefix,
+  },
+});
+
 /** Before anything is chosen: the hold stands in the way, as today. */
-export function withoutFollowing(ordered = false): Json {
-  const jobs = withoutOrderingFor(true);
+export function withoutFollowing({
+  ordered = false,
+  billed = false,
+}: { ordered?: boolean; billed?: boolean } = {}): Json {
+  const jobs = withoutOrderingFor(
+    true,
+    undefined,
+    billed ? priced('Repair bill', 'RB', false) : {},
+  );
   const sales = changed(
     changed(
       jobs,
@@ -50,6 +74,7 @@ export function withoutFollowing(ordered = false): Json {
           reference: { label: 'Product', target: entity('item') },
           stock: 'demandAndTakeWithCost',
           recordCost: true,
+          ...(billed && priced('Sale bill', 'SB', true)),
         },
       ),
     ),
@@ -85,8 +110,10 @@ export function withoutFollowing(ordered = false): Json {
   return ordered ? changed(made, orderingChange(made)) : made;
 }
 
-export const withFollowing = (ordered = false): Json =>
+export const withFollowing = (
+  more: Parameters<typeof withoutFollowing>[0] = {},
+): Json =>
   TRADES.reduce<Json>(
     (design, record) => changed(design, followChange(record, ALL)),
-    withoutFollowing(ordered),
+    withoutFollowing(more),
   );
