@@ -4410,6 +4410,7 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
             def.relations?.find((r) => r.relationId === id)?.required !== true,
         )
         .map(label),
+      placeChange(def, roles.location!) ? label(roles.location!) : undefined,
     );
     return {
       role,

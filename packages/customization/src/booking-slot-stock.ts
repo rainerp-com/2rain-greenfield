@@ -430,10 +430,18 @@ export function slotStockTargets(source: unknown): SlotStockTarget[] {
 export const emptyStockLinks = (
   resource: string,
   labels: readonly string[],
-): string =>
-  labels.length
-    ? ` A ${resource} with an empty ${labels.map((l) => `“${l}”`).join(' or ')} cannot be handed over until it is filled in. Records of ${resource} that exist already and have one empty cannot be handed over at all for now: no page can fill it in on them yet.`
-    : '';
+  /** MOVE-IN-BOOKS-1: the place, where a saved record may change it. */
+  fillable?: string,
+): string => {
+  if (!labels.length) return '';
+  const named = (of: readonly string[]) => of.map((l) => `“${l}”`).join(' or ');
+  const stays = labels.filter((l) => l !== fillable);
+  return ` A ${resource} with an empty ${named(labels)} cannot be handed over until it is filled in.${
+    stays.length === labels.length
+      ? ` Records of ${resource} that exist already and have one empty cannot be handed over at all for now: no page can fill it in on them yet.`
+      : ` “${fillable!}” can be filled in on the page of a record that exists already.${stays.length ? ` No page can fill in ${named(stays)} on it yet.` : ''}`
+  }`;
+};
 
 export const PLACE_CHANGES_SENTENCE =
   'If you let the place be changed later, whoever may edit the record can put it right, with a yes: only while it is not booked or out, and only after its stock was moved there.';
@@ -626,18 +634,21 @@ export function applySlotStock(
   const changed =
     (placeChange(authored, stock.location) !== undefined) !==
     (stock.placeChanges === true);
-  const unsettled = settlePlaceChange(
-    authored,
-    role.resource,
-    stock.placeChanges ? stock.location : null,
-  );
-  if (unsettled) return refuse(unsettled, stock.location);
+  /** Once what the role moves is written: the closed list reads the design. */
+  const settled = () => {
+    const unsettled = settlePlaceChange(
+      authored,
+      role.resource,
+      stock.placeChanges ? stock.location : null,
+    );
+    return unsettled ? refuse(unsettled, stock.location) : null;
+  };
   if (held) {
     const block = held.documentPosting as Row;
     if (canonicalize(block.roles) === canonicalize(linked) && !changed)
       return refuse(SLOT_STOCK_SENTENCES.unchanged(name));
     held.documentPosting = { ...block, roles: linked };
-    return null;
+    return settled();
   }
   // The same link made again after it was removed: its operation and
   // permission come back under the same IDs.
@@ -705,5 +716,5 @@ export function applySlotStock(
   });
   for (const op of movers(role))
     bookingOf(op)!.stock = { operationId: ids.operationId };
-  return null;
+  return settled();
 }
