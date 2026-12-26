@@ -520,6 +520,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
               company,
               rows.map(({ id }) => id),
               true,
+              true,
             );
             const since = lines.length
               ? await waitingSince(
@@ -769,9 +770,14 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       const unitsUnread: string[] = [];
       for (const { entityId } of chosen) {
         if (!slotsOf(view).has(entityId)) continue;
-        const booking = [...records.values()].filter(
-          (record) => record.entityId === entityId && dayOf(record) === 'in',
-        );
+        // Those of these days first; of the others only that they are left out.
+        const booking = [...records.values()]
+          .filter((record) => record.entityId === entityId)
+          .sort(
+            (a, b) =>
+              Number(dayOf(a) !== 'in') - Number(dayOf(b) !== 'in') ||
+              a.name.localeCompare(b.name),
+          );
         const read = await list.unitsOut(
           view,
           company,
@@ -779,7 +785,12 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
           entityId,
           booking.slice(0, MOST_BOOKING),
         );
-        units.push(...read.rows);
+        for (const unit of read.rows) {
+          const when = dayOf(unit.record);
+          if (when === 'in') units.push(unit);
+          else if (here(unit.placeId ?? null))
+            left[when].add(unit.record.recordId);
+        }
         unitsUnread.push(
           ...read.unread.flatMap(({ names }) => names),
           ...booking.slice(MOST_BOOKING).map(({ name }) => name),
@@ -787,7 +798,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       }
 
       const placeName = list.placeNamer(view, company, ns);
-      const at = new Set([
+      const at = new Set<string | null>([
         ...rows.map(({ line }) => line.location),
         ...units.map(({ placeId }) => placeId ?? null),
       ]);

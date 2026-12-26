@@ -660,7 +660,7 @@ export function pickSheetSaid(sheet: PickSheetView): readonly string[] {
     sheet.noDay > 0 &&
       `${count(sheet.noDay, 'record has no day', 'records have no day')} and still ${sheet.noDay === 1 ? 'needs' : 'need'} something: not on this list.`,
     sheet.earlier > 0 &&
-      `${count(sheet.earlier, 'record has an earlier day', 'records have an earlier day')} and still ${sheet.earlier === 1 ? 'needs' : 'need'} something: not on this list.`,
+      `${count(sheet.earlier, 'record has an earlier day', 'records have an earlier day')} and still ${sheet.earlier === 1 ? 'needs' : 'need'} something: not on this list. Choose an earlier From to see ${sheet.earlier === 1 ? 'it' : 'them'}.`,
     sheet.noPlace > 0 &&
       `${count(sheet.noPlace, 'line of these days names no place and is', 'lines of these days name no place and are')} not on this list.`,
     sheet.unitsUnread.length > 0 &&

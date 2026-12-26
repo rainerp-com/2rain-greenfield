@@ -4329,7 +4329,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(gateways.customizePage && { page: true as const }),
               ...(gateways.customizePage && {
                 pickChoice: pickChoiceFor(
-                  loadedShellMenus.get(view)?.dailyStock ?? null,
+                  (await gateways.dailyStock?.shown(view as never)) ?? null,
                 ),
               }),
               entityLabel: result.entityLabel,

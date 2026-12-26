@@ -296,6 +296,9 @@ export async function neededLines(
   hostIds: readonly string[],
   /** Whether the reader may know what is held. */
   stock: boolean,
+  /** Also where the Take step is not offered yet: the company named the
+   * stages itself. */
+  anyStage = false,
 ): Promise<NeededLine[]> {
   if (!hostIds.length) return [];
   const storage = new LineStockStorage(target);
@@ -319,18 +322,19 @@ export async function neededLines(
   const holds = stock
     ? await heldForLines(client, target, scope, company, lineIds)
     : new Map<string, readonly { quantity: string }[]>();
-  const states = takeIn
-    ? new Set(
-        (
-          await client.query<{ id: string }>(
-            `SELECT ${storage.id(host)}::text AS id FROM ${storage.table(host)}
+  const states =
+    takeIn && !anyStage
+      ? new Set(
+          (
+            await client.query<{ id: string }>(
+              `SELECT ${storage.id(host)}::text AS id FROM ${storage.table(host)}
               WHERE ${storage.company(host)}=$1::uuid AND ${storage.id(host)}=ANY($2::uuid[])
                 AND ${storage.column(host, takeIn.field)}::text=ANY($3::text[])`,
-            [company, hostIds, takeIn.states],
-          )
-        ).rows.map(({ id }) => id),
-      )
-    : new Set(hostIds);
+              [company, hostIds, takeIn.states],
+            )
+          ).rows.map(({ id }) => id),
+        )
+      : new Set(hostIds);
   const perSlip = new Map<string, string>();
   if (limitPerSlip && lines.length) {
     const line = storage.entity(binding.host.lineEntity);
@@ -690,7 +694,6 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
         queryOf(`${ns}:entity.posted_stock_balance`),
       ]);
       for (const bound of records.length ? boundsOf(view, entityId) : []) {
-        const { operationId, binding } = bound;
         if (!(await mayRead(view, company, lineReads(view, bound)))) {
           unread.push({ what: 'lines', denied: true, names: everyName });
           continue;

@@ -114,6 +114,9 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
             },
           }),
         );
+        // Another saw is booked by a hire whose day nobody entered.
+        await comesIn(world, saw, yard, [['S-2', '1']]);
+        await w.book(await w.tool('Saw 2', saw), 'Hire 10');
         const repair = await line.order('Repair 12', [
           { description: 'Blade', qty: '3', item: blade },
         ]);
@@ -195,6 +198,11 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
             ]);
             const out = page.locator('[data-pick-unit="Saw 1"]');
             assert.match(await out.innerText(), /Hire 9.*Booked from/su);
+            assert.equal(
+              await page.locator('[data-pick-unit="Saw 2"]').count(),
+              0,
+            );
+            assert.match(await said(), /1 record has no day/u);
             const place = page.getByLabel('Place');
             const name = await place.locator('option').nth(1).innerText();
             await place.selectOption({ label: name });

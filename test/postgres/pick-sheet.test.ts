@@ -83,7 +83,19 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
           ],
         });
         await w.ship(lineStockMember({ noun: 'parts', unit: true }));
-        await w.ship(lineStockMember({ ...KIT, noun: 'parts' }));
+        // Kits are taken for only once they are begun; the company has them
+        // picked before that.
+        await w.ship(
+          lineStockMember(
+            { ...KIT, noun: 'parts' },
+            {
+              take: {
+                when: 'button',
+                inStates: [`${NS}state.custom_kit_build_parts_used`],
+              },
+            },
+          ),
+        );
         await w.reloadPlan();
         const place = (await world.read('location', w.van)).values;
         const placeNamed = async (name: string) => {
