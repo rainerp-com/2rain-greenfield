@@ -1,4 +1,31 @@
 Verdict: ACCEPT
+87c0b6a6d2b40d30b3eb1a5b20ed517339c3c3bb
+
+Second read, only of what changed after the accepted e6caa86d3 (12 files, no merged base in between). Read by diff; nothing was run or measured by this review.
+
+## Blocking
+None.
+
+## What was checked
+1. **Same amounts, same refusals.** No SQL, no calculation and no refusal text changed. The product change is one `await nextTurn()` in `charge-page.ts` `flush` and the move of the plans' register. Each row still gets the value of its own key; a missing key and a failed load are refused as before.
+2. **The pause between rows.**
+   - It comes after the shared load has ended, so it holds no turn on the connection and no statement. Rows still read in the page's one read-only snapshot; that stays open for the page as before, only longer by what other requests use in at most 25 turns. It takes no row lock.
+   - No hang and no second question: rows not yet released still count as running (`#settle` counts all of them before the load), so the prices are asked only when every row has asked or ended. A row takes the periods' turn only after its first reviews, when all its shared questions are answered.
+   - The time others use in a pause counts towards the page's 2 seconds (`PAGE_MS`), so under load a late row may say "too long to work out together" somewhat sooner. That is the existing refusal and never a wrong amount; the first row is always worked out.
+   - This cures Filed 1 of the first review, at a better place than the one proposed: a pause in each row would have let all go on together.
+3. **Archived record.** No product line changed for it. `booking_endpoint` reads only `archived_at IS NULL`; the refusal is caught for that record alone and `answer`/`refused` are cleared for each record. It cannot be answered, so it cannot be billed by this way, and it hides no other row's failure: the test expects the answer or refusal of all four records, for the use and for the live answer.
+4. **The moved register.** Same code, still a WeakMap keyed by the plan object, in one module that `terms.ts` and `billing-quote.ts` import by the same source path. Another company's, release's or request's plan is another object. Nothing imports the old export any more.
+5. **Tests, by reading.** `charge-page.test.ts` is red without the pause (all five rows would go on in one piece, with no "other" between them). The archived case is red if the archived check is lost or if one refusal stops the page. The move changes no behaviour; `settled-plan.test.ts` and its control follow it, and the control's text occurs once in the new file. The company control names the test by its new name. The new unit test stands in `package.json`, the producers and the hygiene list.
+
+## Filed
+1. Rows of one customer wait for the same price key and still go on together after the prices, as before this packet. `admit` gives way before the charges themselves are worked out.
+2. Times and gates in the record are still open (`@@TIMES@@`, `@@GATES@@`). `charge-so-far-periods`: write down the longest wait of another request before and after (limit 250 ms).
+3. The "To run at the join" list below still holds; add unit `charge-page`.
+
+---
+# Earlier review (e6caa86d3)
+
+Verdict: ACCEPT
 e6caa86d3154fd152bdbcda65ba3de3f75c29dbe
 
 Read by diff against 610cd3762. Nothing was run and nothing measured by this review. The record's times and gates are not filled in and were not judged.
