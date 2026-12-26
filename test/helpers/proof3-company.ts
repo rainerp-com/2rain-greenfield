@@ -511,33 +511,43 @@ const photos: Step = {
       }),
     ),
 };
-/** (i) Other costs by quantity and price. */
-const costs: Step = {
+/** (i) Other costs by quantity and price: the list of MARKUP-1 with two more
+ * fields, and what it is sold at worked out from them. */
+const costs = (step: Step): Step => ({
+  name: step.name,
+  draft: (authored) => {
+    const { patches } = step.draft(authored) as { patches: Json[] };
+    return set(
+      patches.map((patch) =>
+        patch.label === 'Other costs'
+          ? {
+              ...patch,
+              fields: [
+                ...(patch.fields as Json[]),
+                number('Quantity', 2),
+                {
+                  label: 'Price each',
+                  type: 'money',
+                  currency: {
+                    kind: 'stored',
+                    fieldId: field(`${JOB}_currency`),
+                  },
+                },
+              ],
+            }
+          : patch,
+      ),
+    );
+  },
+});
+const soldByPrice: Step = {
   name: 'Another cost is so many times a price',
   draft: () =>
-    set([
-      {
-        kind: 'addLineTable',
-        entity: entity(JOB),
-        label: 'Other costs',
-        fields: [
-          { label: 'Cost', type: 'text', required: true },
-          number('Paid', 2, { required: true }),
-          number('Quantity', 2),
-          ...['Price each', 'Sold at'].map((label) => ({
-            label,
-            type: 'money',
-            currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
-          })),
-        ],
-      },
-      keepsCurrency(JOB),
-      derived(
-        COST,
-        'sold_at',
-        math('multiply', f(`${COST}_quantity`), f(`${COST}_price_each`)),
-      ),
-    ]),
+    derived(
+      COST,
+      'sold_at',
+      math('multiply', f(`${COST}_quantity`), f(`${COST}_price_each`)),
+    ),
 };
 /** Two amounts stand on such a cost; the owner picks the one worked out. */
 const billsCosts: Step = {
@@ -719,13 +729,15 @@ const without = (step: Step, table: string): Step => ({
   },
 });
 const ownCosts = (step: Step) =>
-  step.name === 'A job has a list of other costs'
-    ? costs
-    : step.name === 'Other costs are billed onto the same invoice'
-      ? billsCosts
-      : step.name === 'Tasks and a checklist'
-        ? without(step, 'Checklist')
-        : step;
+  step.name === 'A job has a list of other costs and one of outside work'
+    ? costs(step)
+    : step.name === `${COST} is sold at its cost plus 30 %`
+      ? soldByPrice
+      : step.name === 'Bill costs, onto the same invoice'
+        ? billsCosts
+        : step.name === 'Tasks and a checklist'
+          ? without(step, 'Checklist')
+          : step;
 const rest = RULE_STEPS.slice(STOCK_STEPS.length);
 const onHold = rest.find(({ name }) => name === 'A customer can be on hold')!;
 export const COMPANY_STEPS: readonly Step[] = [
