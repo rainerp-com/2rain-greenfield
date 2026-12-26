@@ -1,56 +1,36 @@
-Verdict: REVISE
-f8f8cfa7e2a7c839f880ef00eb0248d13deff7f5
+Verdict: ACCEPT
+5241522d520235229c42bf0afd5466258e11f6bf
 
-# JOURNAL-READY-1: design read, with the code that is there
+# JOURNAL-READY-1: the code review
 
-Read only; nothing was run. Base 774fe8f18. All names and amounts are invented. "0353" is `db/migrations/0353_journal_prepared.sql`.
+Read only; nothing was run. The whole difference from 774fe8f18 was read, and f8f8cfa7e to 5241522d5 line by line. All names and amounts are invented. "0353" is `db/migrations/0353_journal_prepared.sql`.
 
-The design is right: the same `make` and `ledger_repeat_take` as the press, two people asked anew for each month, the month taken once under one lock. Two points stop it.
+**Before it is joined:** the record's "Gates" still says "Being filled in" and its status is BUILDING. This verdict is on the code; it does not stand in for those runs.
 
-## Blocking
+## The two points of the design read
+1. **A tick makes no months long past: cured.** `ledger_repeat_prepare` keeps the month of the yes, worked out by the database from the company's business day; `ledger_repeat_take` refuses a run any earlier month (`ledger.repeatRunEarlier`) and `toPrepare` leaves them out. Rent 2,000.00 set up from six months ago and ticked today: this month by the run, an older one by a press. The test calls the database itself as the run; control `jr1-before-the-yes`.
+2. **Held to its draft in the database: cured.** The step guard now fires for every accepted write of a run. For `ledger.repeat` it refuses all of them while the run lists (`standing.onlyLists`); other kinds are asked what they were asked before. The receipt of the header must name the record that was taken, and each line is looked up and must stand on it. ADR-0073 says that accounts, sides and amounts are not compared. A line hung on Bob's draft, another header and a write while listing are each tried and refused; controls `jr1-only-lists`, `jr1-line-on-other-draft`.
 
-### 1. A tick given today also makes months long past
-Rent 2,000.00 on the 1st is set up from January, without the tick. Nobody presses for January to September; those journals were typed by hand. On 20 September Tess ticks "Prepare the draft by itself on its day". Next morning the run makes nine drafts, 18,000.00, dated 1 January to 1 September. Nothing on the page says so before or after the tick. Each month is then "made", so undoing it is nine drafts to archive, and any that is marked ready and posted counts a month twice.
-
-- `ledger_repeat_take` asks only that the day has come (0353:233-234), never when the yes was given. `toPrepare` takes every `due` month (`packages/postgres-provider/src/repeating-journals.ts:413-432`).
-- The tests hold this as wanted: `Quiet` is ticked now and `rent(-1)` is made; `Race` makes three older months, `Shut` two (`test/postgres/repeating-journals-run.test.ts`).
-- The owner said yes to a draft prepared on its day. The catching up of old months was not asked and stands in no line of the record.
-
-**Cure:** a yes counts from the month in which it is given. Keep that first month on the row of `ledger_journal_repeat_runs`, worked out by the database from the company's business day. `ledger_repeat_take` refuses a run an earlier month; `ledger_repeats` returns it and `toPrepare` leaves earlier months out. They stay under "Ready now" for a press, and the page says from which month the run prepares. Days the run missed after the yes are still caught up. "Rent on the 1st", ticked on the 5th of the same month, still works. One test (ticked in September: only September is made by the run, a press still makes January) and one control on the database's refusal.
-
-### 2. In the database the run is held to its draft only while it carries out an item, and then only by key
-ADR-0073:405-414 says the database "refuses every other write of the run, whatever the signed list says". It does not, in two ways. No product path does either today; but the owner's yes is for exactly this one act, and here the signed list holds two general create forms, not a Generate that works out its own figures.
-
-- **a. While it lists.** A run also holds a lease as `occurrence:...` (0245:189-202). Both guards fire only for `item:%` (0255:147-149 and 160-162), and 0353 restates the functions but not the triggers. What is left is 0245:437-446: listed, right company, authority open. "Create a journal draft" is on the list. So under the listing lease the run can write a journal draft of 9,999.00 that nobody ticked, with no month taken and no item; the audit row is accepted. The tests try this only as an item.
-- **b. After it took its month.** `standing_receipt_guard` (0353:264-272) compares the operation and the key, not the record. With the keys given out for Rent, the header can be another record than the one taken, and a line of 2,000.00 can be hung on Bob's own open draft "Bonus". Only `make` prevents it.
-
-**Cure:** (a) for a schedule of kind `ledger.repeat`, the step guard also fires under an occurrence lease and refuses every accepted write there: new `WHEN` on the trigger, other kinds as before. (b) The header's receipt must name the draft that was taken (`mutation_result->>'recordId'` = `record_id` of the row), and each line must belong to that draft. If the parent of a line cannot be read at that place, check at commit that the draft taken has as many lines as keys were given out and that no other record got one. Amounts may stay with `make`; then ADR-0073 says so in one sentence. Tests: a create under the listing lease is refused; a line under a given key on another person's draft is refused. One control each (permissions).
-
-## The questions, answered
-- **Change, mark ready, post, void, archive:** refused. Not on the list; if listed, change and mark ready end in `standing.otherStep`; post and archive need a person's confirmation, which is never signed for a run. A void or a reversal is another operation and falls under the same guard; the tests do not try one.
-- **Closed month, before the books start, account not active, sums that differ:** refused in `ledger_repeat_take`, under the lock on the books row, for the press too.
-- **Another company:** `ledger_repeat_may` cuts to the authority's company, and the item must be of that company.
-- **Never ticked, tick taken away, figures changed since:** `off` or `changed`, read under the lock the tick and the change also take.
-- **Lost right:** the owner's through the authority, the ticking person's through `ledger_repeat_run_state`, both asked inside the write.
-- **Twice:** the key (journal, month) and one lock; two runs, or a run and a press, give one draft. The later one is told.
-- **Maker and approval:** nothing is lost. An approval bars whoever ASKS for it (`requested_by`, 0300:73-101), never who typed the draft. So if Bob asks, Tess may approve a draft she made by a press today, and the same after her tick. The robot cannot ask: marking ready is refused to it. The month's row names Tess, never the robot.
-- **History:** the draft says "Prepared by the daily run for ... Set up by Tess". The list of changes says "Automatic"; the audit row names the robot, for the owner who signed.
-- **Design rolled back to one without the part:** nothing is made; the ticks stay and count again when the part comes back. Point 1 then also needs the months between: they are after the yes and are caught up; say so in the record.
-- **Real sign-in:** closed. The host refuses there, the pages are composed for LOCAL_DEMO only (`apps/api/src/composition-root.ts`), and no change kind is new. `ledger_repeat_prepare` is granted to the runtime login but no door reaches it there.
+## What was asked
+- **Only ever a draft.** Change, mark ready, post, archive, void and reverse are tried by the run, before and after it made its draft, with a strict and with a careless signed list: refused by policy, by the guard, or for want of a person's confirmation, which is never signed for a run.
+- **Once for each month.** The row (journal, month) is never changed or deleted, so a draft that was archived, or posted and reversed, does not come back. Two workers and a press at one moment, and an answer lost after the commit, give one draft; the later one is told. Row, header and lines are one transaction: a crash leaves all or nothing. The archived and the reversed month follow from the table and are not tried for the run.
+- **A person confirms.** The draft is made ready and posted as before. The month's row names whoever ticked it; its column refuses a robot.
+- **Closed month.** Asked under the lock on the books row, for the run and for a press.
+- **Two companies.** The item, the signed list and the owner's rights are all cut to the one company, also when the owner is at home in both; the other is not even read.
+- **Who may say yes.** A person with the rights of the draft. A run and an AI employee are now refused first, by name.
+- **Real sign-in.** Closed: the host refuses there and the pages are composed for LOCAL_DEMO only.
+- **Lock order.** The run takes 0245's locks (policy epoch, the owner's account, authority, schedule, item), then the key of the journal, the books row, the header, the new lines. From the journal's key on that is the press's own order, and ADR-0094 point 9 holds: company, header, new lines, no existing line. The tick takes the journal's key alone. No opposite order was found.
 
 ## Filed (one line each, no round)
-- The form still says "A person makes the draft and posts it" directly above the tick.
-- Tess keeps the right to create but her role now sees only her own journals: a press is withheld for her, the run goes on for her tick. Either ask the same or name it in the record as a limit.
-- After a rollback the run says "may no longer read every journal"; the reason is that the design has no such part.
-- "Change" opens with the box ticked when Tess had ticked it: Bob, saving another amount, becomes the one who asked. Right, but the form could say so.
-- `ledger_repeat_take` does not ask whether the design has the part; only the code does (as in 0310).
-- A schedule of another kind whose owner signs "create a journal draft" is as free as before this packet (0255); nothing sets one up.
-- Record: name `NORTH_STAR_PREPARE_BILLS` as the switch that now also starts the journals in the demo.
+- "Set up by ... on" is the day of the database's clock, "from" the company's: a yes at 20:00 on 31 December in Vancouver reads "from December 2026" and "on 1 January 2027".
+- Bob ticks again what Tess had ticked: the yes counts from Bob's month, and one she missed stays for a press. Named in the record.
+- The limits of the design read stand in the record: a role narrowed to its own journals, and the words after a rollback.
+- An empty line before the last `RETURN` of `ledger_repeat_take`.
 
 ## Join notes
-- **Number:** BATCH-278 (bdddf5a87) has `0353_link_rests.sql`. This one takes the next free number; eight older controls (six BOOKS-MONTH-1, two DAILY-STEP) and its own name the file.
-- **STAGE-BILLS-1** has `0348_stage_bills.sql` on an older base and restates `staff_member_closed_part` and `staff_part_waits` from 0347: they must start from the last texts (0352) or the rows of 277 are lost without a conflict. This packet restates neither.
-- Functions restated here: `ledger_repeat_access`, `ledger_repeats`, `ledger_repeat_take`, `standing_step_guard`, `standing_receipt_guard`. Neither 278 nor STAGE-BILLS-1 restates one of them. A later text of 0310 or 0255 must start from this one.
-- `issueRecordWriterChildView` now keeps a run's authority in every child write. STAGE-BILLS-1 puts more steps into such transactions: its test that nobody but a person presses the stage must run on the joined tree.
-- Counters that clash without a conflict: `CLASSIFIED` 2421 here, 2418 in 278, 2361 in STAGE-BILLS-1; tables 364 here, 363 in 278; the schema snapshot, `ci.yml` and the shard number (postgres-599 is shared with two other files) are made anew.
-- This branch starts at 774fe8f18; BATCH-277 is at 6d97a5271 by now.
+- **Number.** 278 (5201e4258) now has 0353, 0354 and 0355. ROLE-PDF-1, SOLE-GIVER-1, ONE-SHOP-ROLE-1 and READ-LINK-90-1 each have a 0353 too. This one takes the next free number; 19 controls name the file (11 of its own, six `bm1-*`, two `daily-step-*`).
+- **Restated here:** `ledger_repeat_access`, `ledger_repeats`, `ledger_repeat_take`, `standing_step_guard` with its trigger, `standing_receipt_guard`. None of 278, STAGE-BILLS-1 or the four other pieces of 280 restates one of them, so no text is lost by this piece in either direction. It does not touch `staff_member_closed_part`, `staff_part_waits`, `staff_choice_grants` or `contact_version_allowed`.
+- **The others of 280, seen on the way:** `staff_part_waits` is restated by ROLE-PDF-1, ONE-SHOP-ROLE-1, READ-LINK-90-1 and STAGE-BILLS-1, `staff_choice_grants` by the first two: one last text of each.
+- **STAGE-BILLS-1** (bf8a085d1): child writes of a run now keep the run's authority. Its test that nobody but a person presses the stage runs on the joined tree.
+- **Counters made anew:** `CLASSIFIED` (2424 here, 2418 in 278, 2419 to 2423 in the others), tables (364 here, 363 elsewhere), the schema snapshot, `ci.yml`, the shards.
+- 279 had no branch `packet/BATCH-279` at the time of reading: compare its functions with the list above.
