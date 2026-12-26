@@ -345,20 +345,24 @@ test(
               `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
               [id('permission.party_read')],
             );
-          const lines = async () =>
-            (
-              await f.app.runtime.entry.run({}, (view) =>
-                f.app.runtime.documents!.signatures!(
-                  view,
-                  {
-                    surfaceId: id(`surface.${job.local}_detail`),
-                    recordId: job.record,
-                    companyId: company,
-                  },
-                  [],
-                ),
-              )
-            ).lines;
+          const told = () =>
+            f.app.runtime.entry.run({}, (view) =>
+              f.app.runtime.documents!.signatures!(
+                view,
+                {
+                  surfaceId: id(`surface.${job.local}_detail`),
+                  recordId: job.record,
+                  companyId: company,
+                },
+                [],
+              ),
+            );
+          const lines = async () => {
+            const { lines: seen, keptBack } = await told();
+            // The place of a paper that is kept back is said, and nothing of it.
+            assert.deepEqual(keptBack, seen.length ? undefined : [JOB.slot]);
+            return seen;
+          };
           one.after(() => client('NULL'));
           await client('clock_timestamp()');
           assert.deepEqual(

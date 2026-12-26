@@ -206,6 +206,11 @@ export interface RecordSignatureLine {
 export interface RecordSignatures {
   readonly lines: readonly RecordSignatureLine[];
   readonly roots: readonly string[];
+  /**
+   * PAPER-NAMES-1: the signature places with a paper, or a signature, that this
+   * person may not see. Absent when there is none.
+   */
+  readonly keptBack?: readonly string[];
 }
 /**
  * LINK-SET-LATER S2 (note §3.5): shown before a person confirms a set. The

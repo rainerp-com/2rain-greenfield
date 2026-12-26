@@ -113,6 +113,30 @@ test('a place that nobody signed is named: never asked for, declined, voided or 
   );
 });
 
+test('a paper this person may not open is never said to be unsigned', async () => {
+  const kept = (fields: readonly Json[]) =>
+    unsignedSentence(
+      viewWith(fields),
+      {
+        signatures: () =>
+          Promise.resolve({
+            roots: [],
+            lines: [],
+            keptBack: [`${N}field.A`],
+          }),
+      },
+      [],
+      { entityId: entity(HIRE), recordId: 'r', companyId: 'c' },
+    );
+  const words =
+    'There is a paper here that you may not open, so this page does not say whether it is signed.';
+  assert.equal(await kept([place('A')]), `${words} You can still confirm.`);
+  assert.equal(
+    await kept([place('A'), place('B')]),
+    `“B” is not signed. ${words} You can still confirm.`,
+  );
+});
+
 test('nothing is said, and nothing is read, of a type without a place; nor to a person who may not see signatures', async () => {
   const other = await signed(
     [],
