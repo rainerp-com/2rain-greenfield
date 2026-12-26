@@ -102,20 +102,23 @@ test('BILL-PRICE-1: a difference goes to the shop and the section of each take',
         await jobFor(item, '2', names.North);
         const bill = await w.drafted(lot, '10', '13');
         await shopArchived(names.North, true);
-        // The mark was asked for when the goods went; it is copied, not asked again.
-        assert.deepEqual(
-          await byShop(() => w.confirm(bill, op.issueBill)),
-          { North: 200 },
-          'the difference stands on the wrong shop',
-        );
-        assert.deepEqual(
-          await byShop(() => w.voidIt(T.bill, bill)),
-          { North: -200 },
-          'the void left a part on a shop',
-        );
-        assert.deepEqual(await told(item), ['8', 'CAD 96.00', 'CAD 12']);
-        await w.agree('an archived shop');
-        await shopArchived(names.North, false);
+        try {
+          // The mark was asked for when the goods went; it is copied, not asked again.
+          assert.deepEqual(
+            await byShop(() => w.confirm(bill, op.issueBill)),
+            { North: 200 },
+            'the difference stands on the wrong shop',
+          );
+          assert.deepEqual(
+            await byShop(() => w.voidIt(T.bill, bill)),
+            { North: -200 },
+            'the void left a part on a shop',
+          );
+          assert.deepEqual(await told(item), ['8', 'CAD 96.00', 'CAD 12']);
+          await w.agree('an archived shop');
+        } finally {
+          await shopArchived(names.North, false);
+        }
       });
 
       await t.test(
