@@ -1,0 +1,21 @@
+# Notes for the join of batch 275 (the orchestrator adds to this file; read it again after each piece)
+
+## Accepted: join now, in this order
+1. SHOP-RESULT-1B at 4cd59cf47 (migration called 0326 there).
+2. PROOF-3 at fed57069a (tests and records only; its four "wrong" rows stay as they are: batch 276 cures them).
+3. RECORD-FOLLOWS-2 at eade228d1 (0327 there).
+4. RHYTHM-CUSTOMER-1 at 5e62e9bdf (0327 there; the lane only finishes its record and one sentence of the form).
+5. PRICE-DAYS-1: code accepted at 57ba35287; its second session corrects words and runs the gates: join its newest commit once line 3 of its record says "code final" or BUILT (reader 240 there, no migration).
+
+## Still at work: join when this file says accepted
+SHOP-RESULT-2 (built on 1B), CREDIT-FREES-1 (0327), MARKUP-1, SMALL-GAPS-275 (0327), PARTS-BY-SECTION-1 (0327), STOCK-SPEED-1 (0327).
+
+## Joined tests that are owed
+- RHYTHM-CUSTOMER-1 with PRICE-DAYS-1: 930.00 a month, 11 June to 1 August: 1,550.00 in all for every rhythm (monthly, every 28 days, once at the end), each bill told in days.
+- RHYTHM-CUSTOMER-1 with CREDIT-FREES-1 (when it is in): a bill credited whole and freed, then billed again under another rhythm: no day twice, none left out.
+- RECORD-FOLLOWS-2 with SEVERAL-UNITS-1: two units of one order, each with its delivery and its collection in one list: four jobs, never five; one unit taken off: its two are called off.
+- PROOF-3's long run on the joined tree; a row that a piece cures is put right in the record.
+- PRICE-DAYS-1 with SEVERAL-UNITS-1 and the shop results: each day of July carries 930.00 / 31, whole month 930.00 per shop.
+
+## Controls
+List all new, changed and re-pointed ones by name; the orchestrator runs them on GitHub.
