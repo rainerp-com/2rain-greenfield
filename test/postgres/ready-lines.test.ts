@@ -216,8 +216,11 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
         await clocked('2026-12-02', '08:00', '09:00');
         assert.equal(await w.value(ORDER, id, 'hours_ahead'), '30');
         assert.equal(await warned(), true);
-        const [, second] = await w.linesOf(TASK, id);
-        await w.edit(TASK, second!.recordId, { finished: true });
+        // One that is still open: the list promises no order.
+        const open = (await w.linesOf(TASK, id)).find(
+          ({ values }) => values[`${N}field.${TASK}_finished`] !== true,
+        )!;
+        await w.edit(TASK, open.recordId, { finished: true });
         assert.equal(await warned(), false);
       });
     },
