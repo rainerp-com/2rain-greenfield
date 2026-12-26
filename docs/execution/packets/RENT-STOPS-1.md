@@ -26,27 +26,35 @@ Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money,
 - **(d) in part:** a second stop after the job was started or done makes no second job, and the page says to add one by hand in the job's own list. The button itself still refuses a second one: the once-store (0274, 0308) lets one go only where the first was called off or archived, and opening it would let any button raise twice. A job added by hand does not follow the stop.
 - **Found by its test:** where hours are billed by readings, a stop with a collection behind it asked for a reading at the collection too. It asks for the one of the stop only, and says "its charge stopped", not "it was down".
 
+## Answers to the code review (note bf6a67791; all four built, each with its figures)
+1. **A planned stop is never lost.** `booking_stop_taken_off` is the one question whether a stop still to come was taken off by a return or a collection; `booking_stop_passed` (0293) asks it too, so a return that is taken back or moved finds the stop also when the collection was taken back first: 330.00 both ways.
+2. **The page prices what is billed:** it says that the stop counts again and names 330.00, while the unit is out and once it is back.
+3. **A mistake can always be taken back:** a stop comes back only where no stop was recorded since: 210.00, for the collection, the return and a moved return. Where that later stop is taken back too, the planned one counts again: 330.00.
+4. **Another company:** `booking_places` returns the company of the hire, and the right is asked there; else the plain "With the customer".
+- **Ruling, one moment:** `north_star_internal.booking_charge_ended(booking)` answers when the charge ended or will (stopped, else collected, else back; null while it goes on). FACTS-OF-DATES-1 calls it at the join.
+
 ## Doors and functions that change
-- **Migration 0348** (provisional; the join renumbers): the check of the reasons on `booking_use_revisions`; `booking_fulfil`, `booking_apply`, `booking_linked_state`, `staff_member_closed_part`, `staff_part_waits` from 0347 and `booking_owner_pauses` from 0336, each whole with marked additions; new `booking_moments`, `booking_correct_moment`, `booking_late_moment`, `booking_stop_day`, `booking_pressed`, `booking_places`. No table, permission, role, table grant, ledger role or account. Operation reader 256.
+- **Migration 0348** (provisional; the join renumbers): the check of the reasons on `booking_use_revisions`; `booking_fulfil`, `booking_apply`, `booking_linked_state`, `staff_member_closed_part`, `staff_part_waits` from 0347 and `booking_owner_pauses` from 0336, each whole with marked additions; `booking_stop_passed` from 0293; new `booking_moments`, `booking_charge_ended`, `booking_stop_taken_off`, `booking_correct_moment`, `booking_late_moment`, `booking_stop_day`, `booking_pressed`, `booking_places`. No table, permission, role, table grant, ledger role or account. Operation reader 256.
 - One reading each: `booking-binding-schema` (`records: moments`, `places`), `billing-pauses` (refused beside a rule on agreed dates, in advance, to the agreed end or a least time, in both orders), `pause-words`, `record-follower` with its host and form, `booking-places` for every page and list, `booking-moment-review` for the page before the yes, the step `collect` for a job's own action.
 - Locks: the order of ADR-0094 point 9 as "Change dates" takes it; the driver's action takes the first record and its unit before its own row.
 - **Closed in the real sign-in** by both walls, as every new part.
 
 ## Meets
-- **LOST-SAYS-1** restates `booking_apply` and `booking_fulfil`: keep both, marked. A loss ends a collection as it ends a stop. **KIND-COUNT-1** counts what is free: a collected unit is not. **STAGE-BILLS-1:** none.
+- **LOST-SAYS-1** restates `booking_apply` and `booking_fulfil`: keep both, marked. A loss ends a collection as it ends a stop. Its undo of a list must name the step `collect`. **KIND-COUNT-1** counts what is free: a collected unit is not. **STAGE-BILLS-1:** "all is back" stays the return.
+- **At the join** (review, "Join notes"): `staff_member_closed_part` and `staff_part_waits` take the newest text and the marked lines of 0348; reader 256, the shards and the migration get new numbers.
 - `test/fixtures/company-rule-pins.json`: three hashes of offers and words taken again, because Customize offers one choice more; the hashes of the designs themselves did not move.
 
 ## Controls
-`test/evidence/RENT-STOPS-1.expected-red.json`, 8: down time ends for good, planned stop lost, stop after the collection, charged again on the truck, the correction reaches the hand-over, the correction without its right, the place told without the right, a loss before the collection. 58 older controls point at the text as it stands now.
+`test/evidence/RENT-STOPS-1.expected-red.json`, 10: down time ends for good, planned stop lost (twice), stop after the collection, charged again on the truck, the correction reaches the hand-over, the correction without its right, the place told without the right and to another company, a loss before the collection. 58 older controls point at the text as it stands now.
 
 ## Gates
 No Docker here: PostgreSQL 16 beside the tests, three files at a time.
 - Typecheck, eslint, prettier, boundaries, `regen-shared --check`, schema snapshot, expected-red validate: green.
-- **Own files:** `rent-stops-money` 7, `-moments` 10, `-jobs` 8, `-stock` 5, `-bills` 4, `-readings` 3, `-together` 5, `-lost` 1, unit `rent-stops-customize` 7: all pass.
+- **Own files:** `rent-stops-money` 7, `-moments` 13, `-jobs` 8, `-stock` 5, `-bills` 4, `-readings` 3, `-together` 5, `-lost` 1, unit `rent-stops-customize` 7: all pass.
 - **Unit:** 7,217 tests; 22 failed in the full run. Fourteen were pins or slips of this piece and are put right; seven ran out of time or memory beside other work and one refused a tree with open changes. Every such file passes alone.
 - **Compiler, integration, architecture, agent:** pass, but `performance-budget` (2, needs an idle machine), and 6 that need Docker or a user other than root: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2.
-- **Controls:** 8 of 8 red and restored, one by one. The older ones were pointed again and validated, not run again.
-- **Neighbour PostgreSQL files:** 44 of 134 so far; all pass but `batch-276-lost-beside`, `lost-unit-clicks`, `lost-unit-dates` and `pause-rent-clicks`, which ran out of time or memory and run again alone.
+- **Controls:** 10 of 10 red and restored, one by one. The older ones were pointed again and validated, not run again.
+- **Neighbour PostgreSQL files:** 75 of 134 so far, and the corrections, the stops, the pauses and the losses a second time on the code after the review; what ran out of time or memory runs again alone. The numbers follow.
 - `hire-corrections-edges` failed twice here and passed on the base: it moves a hand-over back by one second, and fails when the unit was in stock for less (measured: 983 ms on the base, 1,356 ms here). Nothing of this piece is in that path; the test waits 1.2 seconds now, as it does elsewhere.
 
 ## Filed
