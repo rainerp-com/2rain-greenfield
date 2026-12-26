@@ -32,6 +32,8 @@ export interface CreditWrite {
   readonly company: () => Promise<string | null>;
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
+  /** LINES-MOVE-1: a line that leaves one record for another. */
+  readonly moved?: { readonly from: string; readonly to: string } | undefined;
   readonly move?:
     | {
         readonly from: string;
@@ -70,15 +72,22 @@ export async function requireAgreedWithinLimit(
       if (!change) continue;
       const { recordId, after, entering } = change;
       const company = await write.company();
-      const read = (as: RecordAfter) =>
-        ownAmount(
-          client,
-          storage,
-          rule,
-          work.entityId,
-          { id: recordId, company },
-          as,
-        );
+      const read = (as: RecordAfter, id = recordId) =>
+        ownAmount(client, storage, rule, work.entityId, { id, company }, as);
+      // A line between two records that both count for one customer raises
+      // nothing: the old one lets go of what the new one takes.
+      if (write.moved) {
+        const [left, there] = [
+          await read({}, write.moved.from),
+          await read({}),
+        ];
+        if (
+          left.agreed &&
+          left.customer === there.customer &&
+          left.currency === there.currency
+        )
+          continue;
+      }
       const now = await read({});
       // One that is brought back begins to count only where its stage does.
       const begins = entering === 'move' || (entering === 'back' && now.counts);
@@ -160,13 +169,15 @@ async function lineChange(
   const written = Object.hasOwn(patch, fieldId);
   const back = effectKind === 'restoreRecordEffect';
   const gone = effectKind === 'archiveRecordEffect';
-  if (!creating && !written && !back && !gone) return null;
-  const line = creating
+  if (!creating && !written && !back && !gone && !write.moved) return null;
+  const stored = creating
     ? {
         parent: write.relations[relationId!] ?? null,
         amount: null,
       }
     : await storedLine(client, storage, work, lineId, company);
+  const line =
+    (stored && write.moved && { ...stored, parent: write.moved.to }) || stored;
   if (!line?.parent) return null;
   // The record is held still before its stage is read, as a kept record is: an
   // action that is agreeing it at this moment is waited for, and then the line

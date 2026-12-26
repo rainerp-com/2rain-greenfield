@@ -9,10 +9,16 @@
 --    a move and which go along is the caller's to say (lines-moved.ts).
 -- 2. lines_moved_last: the last move or taken-back move of one button on one record, from the change
 --    document that the press left on both records (0098). No table of its own.
--- 3. staff_member_closed_part and staff_part_waits, each from its last text (0347): the button, and a
+-- 3. lines_move_cost: what was booked for lines from stock, to whoever may see what items cost; it stays
+--    where it was booked. It reads by line_cost_events (0334).
+-- 4. lines_stand_elsewhere: the records that hold lines now which left these ones by such a move. A record a
+--    button made is not over for its source while one of them stands: docgen_raised_over (0308) keeps its
+--    text under the name docgen_raised_ended and is asked with that beside it, so its three callers are
+--    asked it without being stated again.
+-- 5. staff_member_closed_part and staff_part_waits, each from its last text (0347): the button, and a
 --    button whose lines join an open record, stay closed for a signed-in owner until their own review.
 --    staff-review-kinds.ts holds the same.
--- Both new functions only read, in the trusted tenant and environment and the company the server names.
+-- The new functions only read, in the trusted tenant and environment and the company the server names.
 -- No table, right, role or grant to a person.
 CREATE FUNCTION platform.lines_move_facts(company uuid, entities text[], records uuid[])
 RETURNS TABLE (record uuid, what text, many bigint)
@@ -79,6 +85,57 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION platform.lines_moved_last(text,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.lines_moved_last(text,uuid,text) TO north_star_runtime;
+
+-- [{line, currency, amount}]; null for whoever may not see what items cost.
+CREATE FUNCTION platform.lines_move_cost(released uuid, company uuid, host text, slip_line_entity text, slip_table text, slip_column text, lines uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE told jsonb := '[]'; line uuid; own jsonb; BEGIN
+  IF north_star_internal.trusted_tenant_id() IS NULL OR company IS NULL OR cardinality(lines) > 2000
+    OR slip_table !~ '^[a-z][a-z0-9_]{0,62}$' OR slip_column !~ '^[a-z][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'linesMove.unbound'; END IF;
+  IF NOT (north_star_internal.stock_cost_right(company, released) AND north_star_internal.stock_cost_reads(company, released, host)) THEN RETURN NULL; END IF;
+  FOREACH line IN ARRAY lines LOOP
+    SELECT coalesce(jsonb_agg(jsonb_build_object('line', line, 'currency', c.currency,
+        'amount', round(c.minor / power(10::numeric, c.digits), c.digits)::text) ORDER BY c.currency), '[]') INTO own
+      FROM (SELECT v.currency, max(v.digits) AS digits, sum(v.minor) AS minor
+        FROM north_star_internal.line_cost_events(company, slip_line_entity, slip_table, slip_column, ARRAY[line]) v
+        WHERE NOT v.waits GROUP BY 1 HAVING sum(v.minor) <> 0) c;
+    told := told || own; END LOOP;
+  RETURN told; END $$;
+REVOKE ALL ON FUNCTION platform.lines_move_cost(uuid,uuid,text,text,text,text,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.lines_move_cost(uuid,uuid,text,text,text,text,uuid[]) TO north_star_runtime;
+
+ALTER FUNCTION north_star_internal.docgen_raised_over(text,uuid[]) RENAME TO docgen_raised_ended;
+CREATE FUNCTION north_star_internal.lines_stand_elsewhere(target_entity text, records uuid[])
+RETURNS TABLE (record uuid, other uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  plan jsonb; gone record; tab text; col text; BEGIN
+  IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'linesMove.unbound'; END IF;
+  FOR gone IN SELECT d.record_id::uuid AS source, l->>'table' AS relation, array_agg(DISTINCT (l->>'id')::uuid) AS ids
+      FROM platform.trust_business_change_documents d
+     CROSS JOIN LATERAL jsonb_array_elements(d.changes) change
+     CROSS JOIN LATERAL jsonb_array_elements((change->'newState'->>'value')::jsonb->'lines') l
+     WHERE (d.tenant_id, d.environment_id, d.record_type) = (t, e, target_entity) AND d.record_id = ANY (records::text[])
+       AND change->>'fieldId' = 'linesMoved' AND (change->'newState'->>'value')::jsonb->>'side' = 'from'
+     GROUP BY 1, 2 LOOP
+    plan := coalesce(plan, platform.document_storage(t, e));
+    SELECT v->>'physicalTableName', r#>>'{relationColumn,physicalName}' INTO tab, col
+      FROM jsonb_array_elements(plan->'relations') r JOIN jsonb_array_elements(plan->'entities') v ON v->>'entityId' = r->>'sourceEntityId'
+     WHERE r->>'relationId' = gone.relation AND r->>'targetEntityId' = target_entity;
+    -- A line table that is gone holds no line that stands.
+    CONTINUE WHEN tab IS NULL OR col IS NULL;
+    RETURN QUERY EXECUTE format('SELECT DISTINCT $3, l.%1$I FROM north_star_module.%2$I l
+        WHERE (l.tenant_id, l.environment_id) = ($1, $2) AND l.record_id = ANY ($4) AND l.archived_at IS NULL AND l.%1$I <> $3
+          AND NOT l.%1$I = ANY (north_star_internal.docgen_raised_ended($5, ARRAY[l.%1$I]))', col, tab)
+      USING t, e, gone.source, gone.ids, target_entity; END LOOP; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.lines_stand_elsewhere(text,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.lines_stand_elsewhere(text,uuid[]) TO north_star_runtime, north_star_module_runtime;
+CREATE FUNCTION north_star_internal.docgen_raised_over(target_entity text, targets uuid[]) RETURNS uuid[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(array_agg(x), ARRAY[]::uuid[]) FROM unnest(north_star_internal.docgen_raised_ended(target_entity, targets)) x
+   WHERE NOT EXISTS (SELECT FROM north_star_internal.lines_stand_elsewhere(target_entity, ARRAY[x]))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.docgen_raised_over(text,uuid[]) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$

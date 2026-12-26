@@ -13,6 +13,10 @@ import {
   pressUndoneWords,
 } from '../../canonical-model/src/press-undo.js';
 import {
+  LINES_MOVED,
+  linesMovedWords,
+} from '../../canonical-model/src/line-move.js';
+import {
   BILLED_REST_KEPT,
   restKeptWords,
 } from '../../canonical-model/src/billed-moves.js';
@@ -314,6 +318,19 @@ export function changesFrom(input: {
         rows.push({
           ...base(own),
           what: { kind: 'action', label: pressUndoneWords(newState.value) },
+        });
+        continue;
+      }
+      // LINES-MOVE-1: the other record by the name this person may read.
+      if (audit === LINES_MOVED) {
+        rows.push({
+          ...base(own),
+          what: {
+            kind: 'action',
+            label: linesMovedWords(newState.value, (id) =>
+              input.linkName(own.type.entityId, id),
+            ),
+          },
         });
         continue;
       }

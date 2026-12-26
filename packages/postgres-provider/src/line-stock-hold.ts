@@ -754,6 +754,54 @@ export async function holdsFollowLine(
   );
 }
 
+/** LINES-MOVE-1: the lines that move and take stock, as the hold reads them,
+ * each with the Take that serves it. */
+export async function stockOfLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  company: string,
+  lineIds: readonly string[],
+): Promise<
+  readonly {
+    readonly take: string;
+    readonly binding: LineStockBinding;
+    readonly lines: readonly HoldLine[];
+  }[]
+> {
+  const storage = new LineStockStorage(target);
+  const found = [];
+  for (const { operationId, binding } of lineStockBindings(catalog))
+    found.push({
+      take: operationId,
+      binding,
+      lines: await readLinesOf(client, target, storage, binding, company, {
+        lineIds,
+      }),
+    });
+  return found;
+}
+
+/** Their stock keys, held or not, at the place they take it from: before the
+ * rows, as a receipt and a slip take them. */
+export async function lockStockOfLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  scope: Scope,
+  company: string,
+  lineIds: readonly string[],
+): Promise<void> {
+  await lockIdentities(
+    client,
+    scope,
+    company,
+    (await stockOfLines(client, target, catalog, company, lineIds)).flatMap(
+      ({ lines }) => lines,
+    ),
+  );
+}
+
 export async function insertHold(
   client: PoolClient,
   cols: HoldColumns,

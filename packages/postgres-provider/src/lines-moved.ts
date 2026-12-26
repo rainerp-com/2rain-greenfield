@@ -40,23 +40,39 @@ import {
   type SemanticOperationResultEnvelope,
   type TaskStepPreview,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { sourceStateFieldId } from './docgen-bill.js';
 import { inputValue } from './docgen-capability-executor.js';
 import {
+  fulfillmentDecimal,
+  fulfillmentQuantity,
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import {
   frozenLineStockBindings,
+  lineDeliveredSql,
   lineStockMachines,
   LineStockStorage,
 } from './line-stock-guard.js';
-import { heldForLines, holdColumns, slipLinesOf } from './line-stock-hold.js';
-import { inBatches } from './line-stock-position-read.js';
+import {
+  freeAt,
+  heldForLines,
+  holdColumns,
+  holdsForSavedLines,
+  slipLinesOf,
+  stockOfLines,
+} from './line-stock-hold.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { orderedForBounds } from './ordered-for-facts.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { readsOf } from './press-taken-back.js';
 import { factCatalogs } from './record-facts.js';
+import { keepCostPlan } from './record-move-after.js';
 import {
   readRecordLabels,
   recordLabelFields,
@@ -143,7 +159,10 @@ type Fact =
   | 'counted'
   | 'posted'
   | 'taken'
-  | 'waiting';
+  | 'waiting'
+  | 'ordered'
+  | 'orderBilled'
+  | 'delivered';
 type Facts = ReadonlyMap<string, ReadonlyMap<Fact, number>>;
 
 /** The history's own record of a move (`LINES_MOVED`), kept on both records. */
@@ -251,6 +270,16 @@ function agreeing({ generation }: Asked, view: RequestRuntimeView) {
     ]),
   ];
 }
+/** The customers among them: one that is not filled in is like no other. */
+const customersOf = ({ storage, generation }: Asked): ReadonlySet<string> =>
+  new Set(
+    storage.relations.flatMap((r) =>
+      r.sourceEntityId === generation.sourceEntityId &&
+      /:entity\.party$/u.test(r.targetEntityId)
+        ? [r.relationId]
+        : [],
+    ),
+  );
 
 async function readHeaders(
   client: PoolClient,
@@ -324,12 +353,13 @@ async function openRecords(
   const { storage, generation } = asked;
   const entity = entityOf(storage, generation.sourceEntityId);
   const values: unknown[] = [source.id, source.company];
+  const customers = customersOf(asked);
   const same = agreeing(asked, view).flatMap((id) => {
     const column = columnOf(storage, entity, id);
     if (!column) return [];
     values.push(source.values[id] ?? null);
     return [
-      `AND h.${column}::text IS NOT DISTINCT FROM $${String(values.length)}::text`,
+      `AND h.${column}::text ${customers.has(id) ? '=' : 'IS NOT DISTINCT FROM'} $${String(values.length)}::text`,
     ];
   });
   const stage = sourceStateFieldId(
@@ -442,7 +472,115 @@ async function readFacts(
     ))
       add(slip.hostLineId, slip.slipState === 'taken' ? 'taken' : 'waiting', 1);
   }
+  for (const [id, what, many] of await withModuleRuntimeRole(client, () =>
+    orderedFor(client, storage, view, source, lines),
+  ))
+    add(id, what, many);
   return facts;
+}
+
+/**
+ * What was ordered for these lines. The order's line names the line and goes
+ * along; a bill for it names the record as its cost and does not. So once a
+ * bill, a draft too, names both, the line stays (design read, B5). And goods
+ * that a supplier brings straight to the customer are ordered for one record.
+ */
+async function orderedFor(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  source: Header,
+  lines: readonly Line[],
+): Promise<readonly (readonly [string, Fact, number])[]> {
+  const found: (readonly [string, Fact, number])[] = [];
+  const storage = new LineStockStorage(target);
+  const documents = invoiceTypesOf(view.projections.operation.payload, '');
+  for (const { binding, on, order } of orderedForBounds(view, target)) {
+    const ids = lines.flatMap((l) =>
+      l.table.entity.entityId === binding.host.lineEntity ? [l.id] : [],
+    );
+    if (!ids.length) continue;
+    const ordered = storage.entity(order.lineEntityId);
+    const header = storage.entity(order.entityId);
+    const own = storage.entity(binding.host.lineEntity);
+    const { rows } = await client.query<{
+      line: string;
+      id: string;
+      direct: boolean;
+    }>(
+      `SELECT l.${storage.id(own)}::text AS line, o.${storage.id(ordered)}::text AS id,
+              ${lineDeliveredSql(storage, binding, 'l')} AS direct
+         FROM ${storage.table(ordered)} o
+         JOIN ${storage.table(own)} l
+           ON l.${storage.id(own)} = o.${storage.relation(ordered, on.relation)}
+          AND l.${storage.company(own)} = o.${storage.company(ordered)}
+         JOIN ${storage.table(header)} h
+           ON h.${storage.id(header)} = o.${storage.relation(ordered, order.parent)}
+          AND h.${storage.company(header)} = o.${storage.company(ordered)}
+        WHERE l.${storage.id(own)} = ANY($1::uuid[]) AND o.${storage.company(ordered)} = $2::uuid
+          AND o.${storage.archived(ordered)} IS NULL AND h.${storage.archived(header)} IS NULL`,
+      [ids, source.company],
+    );
+    for (const row of rows)
+      found.push([row.line, row.direct ? 'delivered' : 'ordered', 1]);
+    if (!rows.length) continue;
+    const orderIds = rows.map((row) => row.id);
+    const { receipt } = order;
+    const arrivals = receipt && storage.entity(receipt.lineEntityId);
+    for (const { item } of documents) {
+      const bill = target.entities.find(
+        (e) => e.entityId === item.lines!.entityId,
+      );
+      const document = target.entities.find(
+        (e) => e.entityId === item.entityId,
+      );
+      if (!bill?.legalEntity || !document?.legalEntity) continue;
+      const linksTo = (entityId: string) =>
+        target.relations.flatMap((r) =>
+          r.sourceEntityId === bill.entityId && r.targetEntityId === entityId
+            ? [storage.relation(bill, r.relationId)]
+            : [],
+        );
+      const costs = linksTo(binding.host.entity);
+      const named = [
+        ...linksTo(order.lineEntityId).map((c) => `b.${c} = o.id`),
+        ...(receipt && arrivals
+          ? linksTo(receipt.lineEntityId).map(
+              (c) =>
+                `EXISTS (SELECT FROM ${storage.table(arrivals)} a WHERE a.${storage.id(arrivals)} = b.${c} AND a.${storage.company(arrivals)} = b.${storage.company(bill)} AND a.${storage.relation(arrivals, receipt.lineOriginRelationId)} = o.id)`,
+            )
+          : []),
+      ];
+      const parent = target.relations.find(
+        (r) =>
+          r.sourceEntityId === bill.entityId &&
+          r.targetEntityId === item.entityId &&
+          r.ownership === 'parentScopedChild',
+      );
+      const state =
+        document.columns.find((c) => c.canonicalFieldId === item.stateFieldId)
+          ?.physicalName ??
+        document.derivedStateFields.find((d) => d.fieldId === item.stateFieldId)
+          ?.physicalName;
+      if (!costs.length || !named.length || !parent || !state) continue;
+      const { rows: billed } = await client.query<{ id: string }>(
+        `SELECT DISTINCT o.id::text AS id
+           FROM unnest($1::uuid[]) o(id)
+           JOIN ${storage.table(bill)} b ON (${named.join(' OR ')})
+           JOIN ${storage.table(document)} d
+             ON d.${storage.id(document)} = b.${storage.relation(bill, parent.relationId)}
+            AND d.${storage.company(document)} = b.${storage.company(bill)}
+          WHERE b.${storage.company(bill)} = $2::uuid AND b.${storage.archived(bill)} IS NULL
+            AND d.${storage.archived(document)} IS NULL
+            AND d.${identifier(state)}::text IS DISTINCT FROM $4
+            AND (${costs.map((c) => `b.${c} = $3::uuid`).join(' OR ')})`,
+        [orderIds, source.company, source.id, item.states.void],
+      );
+      for (const { id } of billed)
+        found.push([rows.find((row) => row.id === id)!.line, 'orderBilled', 1]);
+    }
+  }
+  return found;
 }
 
 const factsText = (facts: Facts, id: string): string =>
@@ -467,7 +605,13 @@ const STOPS: Partial<Record<Fact, string>> = {
   approval: 'it waits for an approval',
   booked: 'it has a booking',
   custody: 'goods are out with it',
+  orderBilled:
+    'a bill for what was ordered for it names this record as its cost',
+  delivered:
+    'the supplier delivers it to the customer, on an order for this record',
 };
+/** What a person may not read is told as this, and the line still stays. */
+const UNTOLD = 'something stands on it that this page may not tell you';
 const BILLED = 'it is on a bill or a draft of one';
 
 const first = (
@@ -481,30 +625,88 @@ const first = (
 };
 
 /** Why each line cannot move; and why one that goes along stays. */
-function judged(lines: readonly Line[], facts: Facts, main: Table) {
+function judged(
+  lines: readonly Line[],
+  facts: Facts,
+  main: Table,
+  told: (line: Line, what: Fact) => boolean,
+) {
   const stops = new Map<string, string>();
   const stays = new Map<string, string>();
+  const words = (line: Line, of: Partial<Record<Fact, string>>) => {
+    const own = facts.get(line.id);
+    const what = (Object.keys(of) as Fact[]).find((k) => own?.has(k));
+    return what ? (told(line, what) ? of[what]! : UNTOLD) : null;
+  };
   for (const line of lines) {
-    const stop = first(facts, line.id, STOPS);
+    const stop = words(line, STOPS);
     if (stop) stops.set(line.id, stop);
-    const stay =
-      (facts.get(line.id)?.has('billed') ? BILLED : null) ??
-      first(facts, line.id, STAYS);
+    const stay = words(line, { billed: BILLED, ...STAYS });
     if (stay && !stop) (line.table === main ? stops : stays).set(line.id, stay);
   }
   return { stops, stays };
 }
 
-const quantity = (all: readonly { readonly quantity: string }[]): string => {
-  const scale = 9;
-  const total = all.reduce((sum, { quantity: q }) => {
-    const [whole = '0', part = ''] = q.split('.');
-    return sum + BigInt(`${whole}${part.padEnd(scale, '0').slice(0, scale)}`);
-  }, 0n);
-  const text = total.toString().padStart(scale + 1, '0');
-  const rest = text.slice(-scale).replace(/0+$/u, '');
-  return `${text.slice(0, -scale)}${rest && `.${rest}`}`;
+/** Which of these a person may be told: what their own reads would show. */
+async function tellable(
+  { ctx, storage }: Asked,
+  view: RequestRuntimeView,
+  company: string,
+  lines: readonly Line[],
+  facts: Facts,
+): Promise<(line: Line, what: Fact) => boolean> {
+  const catalog = view.projections.operation.payload;
+  const slips = new Map(
+    frozenLineStockBindings(catalog).map(({ operationId, binding }) => [
+      binding.host.lineEntity,
+      lineStockMachines(catalog, operationId, binding).slip.entityId,
+    ]),
+  );
+  const orders = new Map(
+    orderedForBounds(view, storage).map(({ binding, order }) => [
+      binding.host.lineEntity,
+      order.entityId,
+    ]),
+  );
+  const asks = (line: Line, what: Fact): readonly string[] | null => {
+    const { entityId } = line.table.entity;
+    if (what === 'billed' || what === 'orderBilled')
+      return readsOf(view, 'billed', entityId);
+    if (what === 'booked') return readsOf(view, 'booking', entityId);
+    if (what === 'taken' || what === 'waiting' || what === 'stock')
+      return [slips.get(entityId) ?? entityId];
+    if (what === 'delivered') return [orders.get(entityId) ?? entityId];
+    if (what === 'running')
+      return clocksRead(entityId, factCatalogs(view)).map((r) => r.queryId);
+    return null;
+  };
+  const wanted = new Set(
+    lines.flatMap((line) =>
+      [...(facts.get(line.id)?.keys() ?? [])].flatMap(
+        (what) => asks(line, what) ?? [],
+      ),
+    ),
+  );
+  const readable = await readableRecordTypes(
+    view,
+    ctx.queryGateway,
+    company,
+    wanted,
+  );
+  return (line, what) => {
+    const its = asks(line, what);
+    return (
+      its === null || (its.length > 0 && its.every((r) => readable.has(r)))
+    );
+  };
+}
+
+const plain = (many: bigint): string => {
+  const text = fulfillmentDecimal(many);
+  return text.includes('.') ? text.replace(/\.?0+$/u, '') : text;
 };
+const quantity = (all: readonly { readonly quantity: string }[]): string =>
+  plain(all.reduce((sum, one) => sum + fulfillmentQuantity(one.quantity), 0n));
 
 /** Everything that the page and the plan both read. */
 async function look(asked: Asked, at: At, others: readonly string[]) {
@@ -574,7 +776,8 @@ async function lineNames(
   lines: readonly Pick<Line, 'id' | 'table' | 'number'>[],
 ): Promise<ReadonlyMap<string, string | null>> {
   const names = new Map<string, string | null>();
-  await inBatches(lines, async ({ id, table, number }) => {
+  // One after the other: under the yes they share the write's connection.
+  for (const { id, table, number } of lines) {
     const query = pinnedRecordReadQuery(view, table.entity.entityId);
     const row =
       query &&
@@ -594,7 +797,11 @@ async function lineNames(
         })
         .then(
           (result) => result.records[0],
-          () => undefined,
+          (error: unknown) => {
+            if (error instanceof SemanticQueryPolicyDeniedError)
+              return undefined;
+            throw error;
+          },
         ));
     const text = table.entity.columns.flatMap((c) => {
       const value = row?.values[c.canonicalFieldId];
@@ -614,7 +821,7 @@ async function lineNames(
             .join(' ')
         : null,
     );
-  });
+  }
   return names;
 }
 
@@ -708,22 +915,20 @@ function backProblem(
     )
       return 'Something has happened with a moved line since.';
   }
-  if (kept.made) {
-    const ids = new Set(kept.lines.map((l) => l.id));
-    if (
-      to.lines.some((l) => !ids.has(l.id)) ||
-      to.source.revision !== kept.toRevision
-    )
-      return 'The record that was made for them was changed since.';
-  }
   return null;
 }
+
+/** Nothing but the moved lines came into the record that was made for them. */
+const onlyForThem = (kept: Kept, to: Look): boolean =>
+  to.lines.every((l) => kept.lines.some((one) => one.id === l.id)) &&
+  to.source.revision === kept.toRevision;
 
 const signed = (facts: Facts, id: string): string | null =>
   first(facts, id, {
     signed: 'a customer signed for it',
     asked: 'a customer is asked to sign for it',
     approval: 'it waits for an approval',
+    billed: BILLED,
   });
 
 /** What the page offers before anything is chosen. */
@@ -752,7 +957,12 @@ export async function offerLineMove(
     };
   const names = await lineNames(asked, view, source.company, main);
   if ([...names.values()].includes(null)) return { refusal: UNSEEN };
-  const { stops } = judged(seen.lines, facts, tables[0]);
+  const { stops } = judged(
+    seen.lines,
+    facts,
+    tables[0],
+    await tellable(asked, view, source.company, seen.lines, facts),
+  );
   const labels = await namesOf(asked, view, source.company, [
     source.id,
     ...seen.open.slice(0, RECORDS_SHOWN),
@@ -788,10 +998,8 @@ export async function offerLineMove(
 type Told = LineMovePlan & {
   readonly rows: readonly string[][];
   readonly summary: string;
-  readonly kept: Omit<
-    Kept,
-    'side' | 'other' | 'otherName' | 'toRevision'
-  > | null;
+  readonly otherName: string;
+  readonly kept: Omit<Kept, 'side' | 'other' | 'toRevision'> | null;
 };
 
 /** The choice as the confirmed input or the page carries it. */
@@ -829,6 +1037,10 @@ export async function planLineMove(
     : planMove(asked, at, choice);
 }
 
+/** "Tasks 4": no words of a line, for whoever reads the history later. */
+const numbered = ({ table, number }: Line): string =>
+  [table.label, number].filter(Boolean).join(' ');
+
 const nothing = (source: Header, refusal: string): Told => ({
   refusal,
   company: source.company,
@@ -841,6 +1053,7 @@ const nothing = (source: Header, refusal: string): Told => ({
   digest: '',
   rows: [],
   summary: '',
+  otherName: '',
   kept: null,
 });
 
@@ -900,18 +1113,17 @@ async function planMove(
     );
   if (!ticked.length) return none('tick at least one line.');
   const main = tables[0];
-  const chosen = ticked.map((id) =>
-    seen.lines.find((l) => l.id === id && l.table === main),
-  );
-  if (chosen.includes(undefined))
+  const picked = new Set(ticked);
+  // In the order they stand in, so they keep it where they go.
+  const chosen = seen.lines.filter((l) => l.table === main && picked.has(l.id));
+  if (chosen.length !== picked.size)
     return none(
       'a ticked line is not on this record any more. Nothing was moved.',
     );
-  const picked = new Set(ticked);
   const along = seen.lines.filter(
     (l) => l.table !== main && l.by !== null && picked.has(l.by),
   );
-  const concerned = [...(chosen as Line[]), ...along];
+  const concerned = [...chosen, ...along];
   if (concerned.length > LINE_MOVE_CAP)
     return none(
       `one press moves at most ${String(LINE_MOVE_CAP)} lines, with what goes along. Tick fewer.`,
@@ -936,7 +1148,8 @@ async function planMove(
         `the lines of ${labels.get(one.id) ?? 'this record'} stay as they are: ${why}. Nothing was moved.`,
       );
   }
-  const { stops, stays } = judged(concerned, facts, main);
+  const told = await tellable(asked, view, source.company, concerned, facts);
+  const { stops, stays } = judged(concerned, facts, main, told);
   const stopped = concerned.filter((l) => stops.has(l.id));
   if (stopped.length) {
     const said: string[] = [];
@@ -946,7 +1159,7 @@ async function planMove(
         : [];
       said.push(
         `${names.get(line.id)!}: ${
-          who.length
+          who.length && told(line, 'running')
             ? `${who.join(' and ')} ${who.length === 1 ? 'is' : 'are'} clocked in on it`
             : stops.get(line.id)!
         }.`,
@@ -997,6 +1210,7 @@ async function planMove(
     );
   }
   const mayReadHolds = await readsHolds(asked, view, source.company);
+  const figures = await stockFigures(asked, at, seen, concerned, moving);
   const goes = (line: Line): string => {
     const own = moving.filter((l) => l.table !== main && l.by === line.id);
     const hold = (one: Line) => {
@@ -1008,18 +1222,38 @@ async function planMove(
         : '';
     };
     const hours = facts.get(line.id)?.has('clocked') ? ['its hours'] : [];
+    const short = [line, ...own].flatMap((l) => {
+      const missing = mayReadHolds ? figures.short.get(l.id) : undefined;
+      return missing ? [`${names.get(l.id)!} is ${missing} short there`] : [];
+    });
+    const ordered = [line, ...own].some((l) => facts.get(l.id)?.has('ordered'))
+      ? ['what is ordered for it']
+      : [];
     return (
       [
         ...hours,
         ...(held.get(line.id)?.length ? [`its stock${hold(line)}`] : []),
         ...own.map((l) => `${names.get(l.id)!}${hold(l)}`),
+        ...ordered,
+        ...short,
       ].join(', ') || 'nothing more'
     );
   };
   const stay = (line: Line): string =>
     concerned
       .filter((l) => l.by === line.id && stays.has(l.id))
-      .map((l) => `${names.get(l.id)!}: ${stays.get(l.id)!}`)
+      .map((l) => {
+        const its = held.get(l.id);
+        const taken =
+          told(l, 'taken') && figures.taken.get(l.id)
+            ? ` (${figures.taken.get(l.id)!} taken${figures.cost.get(l.id) ?? ''}${
+                its?.length && mayReadHolds
+                  ? `, and ${quantity(its)} still held for it`
+                  : ''
+              })`
+            : '';
+        return `${names.get(l.id)!}: ${stays.get(l.id)!}${taken}`;
+      })
       .join('; ');
   const target = fresh
     ? (name ?? `a new ${labelOf(view, generation.sourceEntityId)}`)
@@ -1053,16 +1287,17 @@ async function planMove(
       concerned.map((l) => [l.id, factsText(facts, l.id)]).sort(),
       [...held].map(([id, its]) => [id, quantity(its)]).sort(),
     ]),
-    rows: (chosen as Line[]).map((line) => [
+    rows: chosen.map((line) => [
       names.get(line.id)!,
       goes(line),
       stay(line) || 'nothing',
     ]),
     summary: `Confirm moves ${ticked.length === 1 ? 'this line' : `these ${String(ticked.length)} lines`} from ${labels.get(source.id) ?? 'this record'} to ${fresh && name ? `a new one, ${name}` : target}, with what goes along, all of it or nothing. What stays was booked where it is and keeps its cost there, so the cost of both together is the same as before.`,
+    otherName: fresh ? (name ?? 'a new one') : target,
     kept: {
       press,
       made: fresh,
-      names: (chosen as Line[]).map((l) => names.get(l.id)!),
+      names: chosen.map(numbered),
       lines: moving.map((l) => ({
         table: l.table.relationId,
         id: l.id,
@@ -1108,6 +1343,147 @@ async function readsHolds(
       await readableRecordTypes(view, ctx.queryGateway, company, [reservation])
     ).has(reservation)
   );
+}
+
+interface StockFigures {
+  /** Out of stock for a line now, what came back left out. */
+  readonly taken: ReadonlyMap<string, string>;
+  /** ", CAD 21.75"; nothing for whoever may not see what items cost. */
+  readonly cost: ReadonlyMap<string, string>;
+  /** What a line would lack where the other record holds for its lines. */
+  readonly short: ReadonlyMap<string, string>;
+}
+async function stockFigures(
+  { ctx, storage: target }: Asked,
+  { view, context }: At,
+  { source, other, held }: Look,
+  concerned: readonly Line[],
+  moving: readonly Line[],
+): Promise<StockFigures> {
+  const taken = new Map<string, string>();
+  const cost = new Map<string, string>();
+  const short = new Map<string, string>();
+  const catalog = view.projections.operation.payload;
+  const bindings = frozenLineStockBindings(catalog).filter(({ binding }) =>
+    concerned.some((l) => l.table.entity.entityId === binding.host.lineEntity),
+  );
+  if (!bindings.length) return { taken, cost, short };
+  const storage = new LineStockStorage(target);
+  const cols = holdColumns(target);
+  const free = new Map<string, bigint>();
+  await withRecordWrite(ctx.pool, context, async (client) => {
+    for (const { operationId, binding } of bindings) {
+      const ids = concerned.flatMap((l) =>
+        l.table.entity.entityId === binding.host.lineEntity ? [l.id] : [],
+      );
+      const out = new Map<string, bigint>();
+      for (const slip of await withModuleRuntimeRole(client, () =>
+        slipLinesOf(
+          client,
+          target,
+          storage,
+          catalog,
+          operationId,
+          binding,
+          lineStockMachines(catalog, operationId, binding),
+          source.id,
+          source.company,
+        ),
+      ))
+        if (slip.slipState === 'taken' && ids.includes(slip.hostLineId))
+          out.set(
+            slip.hostLineId,
+            (out.get(slip.hostLineId) ?? 0n) +
+              (slip.returned
+                ? 0n
+                : fulfillmentQuantity(slip.quantity) -
+                  fulfillmentQuantity(slip.returnedQuantity ?? '0')),
+          );
+      for (const [id, many] of out) taken.set(id, plain(many));
+      const slipLine = target.relations.find(
+        (r) => r.relationId === binding.slip.hostLine,
+      );
+      const slipEntity = target.entities.find(
+        (e) => e.entityId === slipLine?.sourceEntityId,
+      );
+      if (out.size && slipLine && slipEntity) {
+        const { rows } = await client.query<{
+          told:
+            | readonly {
+                readonly line: string;
+                readonly currency: string;
+                readonly amount: string;
+              }[]
+            | null;
+        }>(
+          'SELECT platform.lines_move_cost($1,$2,$3,$4,$5,$6,$7::uuid[]) AS told',
+          [
+            view.release.releaseId,
+            source.company,
+            binding.host.entity,
+            slipEntity.entityId,
+            slipEntity.physicalTableName,
+            slipLine.relationColumn.physicalName,
+            [...out.keys()],
+          ],
+        );
+        for (const one of rows[0]?.told ?? [])
+          cost.set(
+            one.line,
+            `${cost.get(one.line) ?? ''}, ${one.currency} ${one.amount}`,
+          );
+      }
+      // A record that holds for its lines holds for one that comes in.
+      if (!other || !cols) continue;
+      const holds = await withModuleRuntimeRole(client, () =>
+        holdsForSavedLines(
+          client,
+          target,
+          catalog,
+          binding,
+          context,
+          source.company,
+          other.id,
+        ),
+      );
+      if (!holds) continue;
+      const wanted = moving.flatMap((l) => (ids.includes(l.id) ? [l.id] : []));
+      for (const { lines } of (
+        await withModuleRuntimeRole(client, () =>
+          stockOfLines(client, target, catalog, source.company, wanted),
+        )
+      ).filter((one) => one.take === operationId))
+        for (const line of lines) {
+          if (!line.stocked || !line.item || !line.location || line.direct)
+            continue;
+          const place = `${line.item} ${line.location}`;
+          const there =
+            free.get(place) ??
+            (await withModuleRuntimeRole(client, () =>
+              freeAt(
+                client,
+                cols,
+                context,
+                source.company,
+                line.item!,
+                line.location!,
+              ),
+            ));
+          const missing =
+            fulfillmentQuantity(line.quantity ?? '0') -
+            fulfillmentQuantity(quantity(held.get(line.id) ?? []));
+          const gets =
+            missing <= 0n || there <= 0n
+              ? 0n
+              : missing < there
+                ? missing
+                : there;
+          free.set(place, there - gets);
+          if (missing > gets) short.set(line.id, plain(missing - gets));
+        }
+    }
+  });
+  return { taken, cost, short };
 }
 
 /** The new record, copied from this one through its type's own create. */
@@ -1165,7 +1541,7 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
   const [from, to] = kept.side === 'from' ? [seen, beside] : [beside, seen];
   const lines = kept.lines.map(({ id }) => to.lines.find((l) => l.id === id)!);
   // The page of the other record has tables of its own look; the same ones.
-  const { stops } = judged(lines, to.facts, to.tables[0]);
+  const { stops } = judged(lines, to.facts, to.tables[0], () => true);
   for (const one of [from, to]) {
     const held = signed(one.facts, one.source.id);
     if (held) return none(`${labels.get(one.source.id)!}: ${held}.`);
@@ -1196,11 +1572,10 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
     }
     deeds.push(deedOf(line, update, to.source.id, from.source.id, number));
   }
-  const archive = kept.made
-    ? operationOf(view, generation.sourceEntityId, 'archiveRecordEffect')
-    : undefined;
-  if (kept.made && !archive)
-    return none('The record that was made for them cannot be removed.');
+  const archive =
+    kept.made && onlyForThem(kept, to)
+      ? operationOf(view, generation.sourceEntityId, 'archiveRecordEffect')
+      : undefined;
   const main = lines.filter((l) => l.table === to.tables[0]);
   return {
     refusal: null,
@@ -1229,12 +1604,19 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
       `back to ${labels.get(from.source.id)!}`,
       'nothing',
     ]),
-    summary: `Confirm takes the last move back: ${main.length === 1 ? '1 line goes' : `${String(main.length)} lines go`} from ${labels.get(to.source.id)!} back to ${labels.get(from.source.id)!}, with what went along. Nothing has happened with them since.${archive ? ` ${labels.get(to.source.id)!}, which was made for them, is archived.` : ''}`,
+    summary: `Confirm takes the last move back: ${main.length === 1 ? '1 line goes' : `${String(main.length)} lines go`} from ${labels.get(to.source.id)!} back to ${labels.get(from.source.id)!}, with what went along. Nothing has happened with them since.${
+      archive
+        ? ` ${labels.get(to.source.id)!}, which was made for them, is archived.`
+        : kept.made
+          ? ` ${labels.get(to.source.id)!}, which was made for them, was changed since and stays.`
+          : ''
+    }`,
+    otherName: labels.get(kept.other)!,
     kept: {
       press: randomUUID(),
       made: false,
       back: true,
-      names: main.map((l) => names.get(l.id)!),
+      names: main.map(numbered),
       lines: [],
     },
   };
@@ -1366,6 +1748,14 @@ export async function recordLineMove(
           [[recordId, to]],
         ),
       );
+      // What each still plans is kept anew, beside its first plan, where the
+      // stage it stands in keeps one.
+      for (const id of [recordId, ...(plan.retire ? [] : [to])])
+        await keepCostPlan(client, {
+          view,
+          entityId: source.entityId,
+          recordId: id,
+        });
       const revision = (id: string) =>
         Number(rows.find((row) => row.id === id)?.revision ?? 1);
       // A move back leaves this record where it stands: the lines came to it,
@@ -1387,7 +1777,6 @@ export async function recordLineMove(
                 ...plan.kept!,
                 side,
                 other,
-                otherName: names.get(other) ?? 'another record',
                 toRevision: revision(to),
               } satisfies Kept),
             },
@@ -1437,7 +1826,7 @@ export async function recordLineMove(
           recordId,
           to,
           notes: [
-            `Moved: ${String(count)} ${count === 1 ? 'line' : 'lines'} ${left ? 'to' : 'from'} ${names.get(to) ?? 'the other record'}.`,
+            `Moved: ${String(count)} ${count === 1 ? 'line' : 'lines'} ${left ? 'to' : 'from'} ${names.get(to) ?? plan.otherName}.`,
           ],
         },
         command: command(both[0], 'own'),

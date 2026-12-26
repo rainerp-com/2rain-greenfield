@@ -5006,6 +5006,9 @@ export class SemanticOperationGateway {
               )) !== 'eligible'
             )
               throw new SemanticOperationPolicyDeniedError(operationId, view);
+            // Of somebody else's record, who sees only own ones hears nothing.
+            if (before.other)
+              await this.#requireOwn(view, operationId, before.other.recordId);
             const lines = before.deeds.map((deed) => ({
               entityId: deed.entityId,
               recordId: deed.recordId,
@@ -5021,6 +5024,7 @@ export class SemanticOperationGateway {
                   : []),
                 ...lines,
               ],
+              moves: lines,
               named: [],
               steps: [],
               entries: [],

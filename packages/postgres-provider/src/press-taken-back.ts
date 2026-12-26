@@ -87,7 +87,7 @@ interface MadeRecord extends Row {
  * keeps, on the record itself or on a line (`of`, that type). */
 type Holding =
   | {
-      readonly kind: 'record';
+      readonly kind: 'record' | 'went';
       readonly entityId: string;
       readonly recordId: string;
     }
@@ -441,6 +441,20 @@ async function holdingsOf(
   ).rows;
   for (const { record, what } of touched)
     hold(record, { kind: what, of: row.get(record)!.entityId });
+  // LINES-MOVE-1: lines of it that are on another record now.
+  for (const entityId of new Set(standing.map((one) => one.entityId)))
+    for (const { record, other } of (
+      await client.query<{ record: string; other: string }>(
+        'SELECT record::text AS record, other::text AS other FROM north_star_internal.lines_stand_elsewhere($1,$2::uuid[])',
+        [
+          entityId,
+          standing.flatMap((one) =>
+            one.entityId === entityId ? [one.recordId] : [],
+          ),
+        ],
+      )
+    ).rows)
+      hold(record, { kind: 'went', entityId, recordId: other });
   for (const one of lines)
     if (!ids.has(one.recordId))
       hold(one.recordId, { kind: 'line', of: one.entityId });
@@ -589,7 +603,7 @@ const BEHIND: Readonly<Record<string, string>> = {
 };
 
 /** The reads that say whether this person may read a kind of thing there. */
-function readsOf(
+export function readsOf(
   view: RequestRuntimeView,
   kind: string,
   entityId: string,
@@ -735,7 +749,12 @@ async function told(asked: Asked, { view }: At, found: Found): Promise<Told> {
   const words = (at: string, one: Holding): string | null => {
     if ('recordId' in one) {
       const name = seen(one.recordId);
-      return name && `is named by ${labelOf(view, one.entityId)} “${name}”`;
+      return (
+        name &&
+        (one.kind === 'went'
+          ? `has lines that are on ${labelOf(view, one.entityId)} “${name}” now`
+          : `is named by ${labelOf(view, one.entityId)} “${name}”`)
+      );
     }
     if (one.kind === 'clock') {
       const seconds = found.seconds.get(at);

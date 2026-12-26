@@ -36,12 +36,15 @@ export interface MovedLines {
   /** This record's part in it. */
   readonly side: 'from' | 'to';
   readonly other: string;
-  readonly otherName: string;
-  /** What moved, as a person reads it ("Task 4 Weld frame"). */
+  /** What moved, by table and the number it had: no words of a line. */
   readonly names: readonly string[];
   readonly back?: true | undefined;
 }
-export function linesMovedWords(kept: unknown): string {
+/** `named`: the other record, by the name this reader may read. */
+export function linesMovedWords(
+  kept: unknown,
+  named: (recordId: string) => string,
+): string {
   let one: Partial<MovedLines>;
   try {
     one = JSON.parse(String(kept)) as Partial<MovedLines>;
@@ -49,7 +52,8 @@ export function linesMovedWords(kept: unknown): string {
     one = {};
   }
   const names = Array.isArray(one.names) ? one.names.map(String) : [];
-  const other = typeof one.otherName === 'string' ? one.otherName : 'another';
+  const other =
+    typeof one.other === 'string' ? named(one.other) : 'another record';
   const what = `${String(names.length)} ${names.length === 1 ? 'line' : 'lines'}`;
   return `${one.back ? 'Took back a move: ' : ''}${what} ${one.side === 'to' ? 'came from' : 'went to'} ${other}${names.length ? `: ${names.join(', ')}` : ''}`;
 }

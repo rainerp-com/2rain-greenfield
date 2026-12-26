@@ -96,6 +96,9 @@ export interface FollowHost<V> {
       /** START-UNDO-1: records an earlier press made, which this one calls
        * off: the keys under which they book and make others, too. */
       readonly made?: readonly FollowRecord[];
+      /** LINES-MOVE-1: lines that go to another record: the stock they ask for,
+       * held or not, is locked before any row. */
+      readonly moves?: readonly FollowRecord[];
     },
   ): Promise<'new' | 'done'>;
   /** The first records these records are, or are above of. */
