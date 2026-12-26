@@ -46,7 +46,9 @@ test('every checkout takes the tested commit, by the same pinned action, after a
   );
   const whole: string[] = [];
   for (const [id, text] of jobs) {
-    const steps = text.split(/\n(?= {6}- )/u);
+    const steps = text
+      .slice(text.indexOf('\n    steps:\n') + 1)
+      .split(/\n(?= {6}- )/u);
     const at = steps.findIndex((step) => step.includes('actions/checkout@'));
     if (at < 0) continue;
     assert.equal(text.split('actions/checkout@').length, 2, id);
