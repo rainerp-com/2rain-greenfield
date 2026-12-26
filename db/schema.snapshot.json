@@ -200134,15 +200134,6 @@
     {
       "schema": "platform",
       "relation": "stock_cost_additions",
-      "name": "bill_price_with_its_bill",
-      "definition": "CREATE TRIGGER bill_price_with_its_bill BEFORE INSERT ON platform.stock_cost_additions FOR EACH ROW EXECUTE FUNCTION north_star_internal.bill_price_with_its_bill()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "stock_cost_additions",
       "name": "immutable",
       "definition": "CREATE TRIGGER immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.stock_cost_additions FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()",
       "enabled": "O",
@@ -200154,6 +200145,15 @@
       "relation": "stock_cost_additions",
       "name": "standing_never_a_person",
       "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_cost_additions FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "stock_cost_additions",
+      "name": "with_its_bill_price",
+      "definition": "CREATE TRIGGER with_its_bill_price BEFORE INSERT ON platform.stock_cost_additions FOR EACH ROW EXECUTE FUNCTION north_star_internal.bill_price_with_its_bill()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false

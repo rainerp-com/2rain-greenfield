@@ -55,6 +55,11 @@
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "lost: two are free, a good one is given",
           "expected": "ERR_ASSERTION"
+        },
+        {
+          "file": "test/postgres/batch-277-kind-bare.test.ts",
+          "name": "taken back: one more is free",
+          "expected": "ERR_ASSERTION"
         }
       ]
     },

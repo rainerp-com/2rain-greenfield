@@ -53,7 +53,11 @@ export const wholeStarter = (): readonly Step[] => {
       draft: () => drafted.change,
     });
   }
-  return rounds;
+  // Customers take a link once a field of the company's own is live on them.
+  return [
+    ...rounds,
+    { name: 'A field of a customer', draft: () => CUSTOMER_FIELD },
+  ];
 };
 export const NEW_CHOICES: readonly Step[] = [
   {
@@ -72,7 +76,6 @@ export const NEW_CHOICES: readonly Step[] = [
         price(BUYING, 'supplierPrices', 'supplier'),
       ]),
   },
-  { name: 'A field of a customer', draft: () => CUSTOMER_FIELD },
   {
     name: 'Sites, and the usual one of a customer',
     draft: () =>
