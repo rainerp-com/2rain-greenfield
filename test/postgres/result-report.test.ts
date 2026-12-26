@@ -274,7 +274,13 @@ test(
           await r.agrees(main.owner, 'beside another company');
           const { found, names } = await r.byShop(main.owner);
           assert.deepEqual(names.slice(0, 2), ['North', 'South']);
-          assert.doesNotMatch(JSON.stringify(found), /East|777|333/u);
+          const text = JSON.stringify(found);
+          assert.ok(!text.includes(East), "another company's shop is named");
+          // An id of this company may hold those digits by chance.
+          assert.doesNotMatch(
+            text.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/giu, ''),
+            /East|777|333/u,
+          );
           const theirs = (await r.byShop(other.owner)).table.rows[0]!;
           const { parameters } = theirs.drills![0]!;
           assert.equal(

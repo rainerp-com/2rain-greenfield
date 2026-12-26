@@ -319,19 +319,12 @@ test('every pair of rhythms, changed at every fifth day, comes to one bill at th
   assert.ok(changed > 300, String(changed));
 });
 
-/** BATCH-275: the hire is back and billed to its end, each period ahead; its
- * first bill is taken back (a credit answered "Bill it again", or a void) and
- * the later ones stand. The checkpoint of time billed ahead is the last period
- * that had ended then. What Generate bills now, under the answer of now. */
-function firstBilledAgain(
-  before: RhythmSay,
-  after: RhythmSay,
-  prices: Use['prices'] = CARD,
-  start = '2027-06-01T00:00',
-) {
-  const plan = followingPlan('days28', { ahead: true });
-  const [from, to] = [at(start), at('2027-08-01T00:00')];
-  const use = (answer: RhythmSay): Use => {
+type Prices = Use['prices'];
+/** BATCH-275: a hire that its answers may have billed ahead. */
+const hireOf =
+  (prices: Prices, from: number, to: number) =>
+  (answer: RhythmSay): Use => {
+    const plan = followingPlan('days28', { ahead: true });
     const { schedule, bindings, components } = answered(plan, answer);
     const time = components[0]!;
     return {
@@ -348,6 +341,17 @@ function firstBilledAgain(
       },
     };
   };
+/** The hire is back and billed to its end, each period ahead; its first bill is
+ * taken back (a credit answered "Bill it again", or a void) and the later ones
+ * stand. The checkpoint of time billed ahead is the last period that had ended
+ * then. What Generate bills now, under the answer of now. */
+function firstBilledAgain(
+  before: RhythmSay,
+  after: RhythmSay,
+  prices: Prices = CARD,
+  start = '2027-06-01T00:00',
+) {
+  const use = hireOf(prices, at(start), at('2027-08-01T00:00'));
   const press = (answer: RhythmSay, prior: Prior | undefined) => {
     const made: { amount: number; end: string }[] = [];
     for (let k = 0; k < 40; k++) {
@@ -404,6 +408,79 @@ test('the first bill taken back while later ones stand: billed again under any r
         `${rhythmWords(before)}, then ${rhythmWords(after)}: ${made.join(' ')}`,
       );
     }
+});
+
+/** What the review of a hire that is over says about bills for more time than it
+ * was: the cents of its line, less than nothing when too much is billed. */
+function afterReturn(
+  bills: { readonly stands: number; readonly checkpoint: string },
+  back: string,
+  after: RhythmSay,
+  prices: Prices,
+  start: string,
+) {
+  const from = at(start);
+  const pinned = review(hireOf(prices, from, at(END))(DONE), at(END));
+  assert.equal(pinned.status, 'due');
+  if (pinned.status !== 'due') throw new Error('no bill');
+  const result = review(hireOf(prices, from, at(back))(after), at(END), {
+    cents: BigInt(Math.round(bills.stands * 100)),
+    occurrence: pinned.quote.lines[0]!.occurrence,
+    periodStart: new Date(at(bills.checkpoint)).toISOString(),
+    pins: pinned.quote.terms,
+    pricedAt: pinned.quote.pricedAt,
+  });
+  return result.status === 'due'
+    ? Number(result.quote.lines[0]!.differenceCents) / 100
+    : 0;
+}
+
+test('back early under another rhythm: what is given back is what the whole hire does not cost', () => {
+  // 10 days cost 600.00 and 840.00 stands; the first 7 alone cost 330.00.
+  const june = '2027-06-01T00:00';
+  assert.equal(
+    afterReturn(
+      { stands: 840, checkpoint: june },
+      '2027-06-11T00:00',
+      days(7),
+      CARD,
+      june,
+    ),
+    -240,
+  );
+  // 930.00 a month: June 620.00 and nine days of July 270.00 are 890.00.
+  const month930 = (stands: number, after: RhythmSay) =>
+    afterReturn(
+      { stands, checkpoint: '2027-07-01T00:00' },
+      '2027-07-10T00:00',
+      after,
+      { month: 930 },
+      '2027-06-11T00:00',
+    );
+  assert.equal(month930(1550, days(7)), -660);
+  assert.equal(month930(930, days(28)), -40);
+  // 28 days ahead and two bills of it standing, back on any day after that.
+  for (let day = 1; day < 56; day += 3) {
+    const back = new Date(Date.UTC(2027, 5, 1 + day)).toISOString();
+    const whole = total({
+      prices: CARD,
+      agreed: at(june),
+      out: at(june),
+      back: at(`${back.slice(0, 10)}T00:00`),
+    });
+    for (const after of [days(7), days(10), days(28), month(15), month(31)])
+      assert.equal(
+        afterReturn(
+          { stands: 1680, checkpoint: '2027-06-29T00:00' },
+          `${back.slice(0, 10)}T00:00`,
+          after,
+          CARD,
+          june,
+        ),
+        whole / 100 - 1680,
+        `${rhythmWords(after)}, back on ${back}`,
+      );
+  }
 });
 
 test('a percentage of the time follows it under every rhythm', () => {
