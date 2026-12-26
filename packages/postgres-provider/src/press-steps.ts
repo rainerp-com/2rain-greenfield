@@ -33,6 +33,7 @@ import {
   stepRequestKey,
 } from '../../runtime/src/step-actions.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
+import { draftLinesOf } from './bill-rules-read.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
@@ -1231,6 +1232,7 @@ export async function takeBackPlan(
     press,
     steps,
     new Set(invoices.map(({ recordId }) => recordId)),
+    record,
   );
   removes.push(...drafted.removes);
   const identities = slips.flatMap((slip) =>
@@ -1308,6 +1310,7 @@ async function draftsOf(
   press: Pick<EarlierPress, 'key' | 'principal'>,
   steps: readonly CompiledLinkedStep[],
   voided: ReadonlySet<string>,
+  record: { readonly entityId: string; readonly recordId: string },
 ): Promise<{
   readonly removes: readonly TakeBackPlan['removes'][number][];
   readonly says: readonly string[];
@@ -1316,6 +1319,7 @@ async function draftsOf(
   const catalog = catalogOf(view);
   const types = invoiceTypesOf(view.projections.operation.payload, '');
   const made = new Map<string, Set<string>>();
+  let bills = false;
   for (const step of steps) {
     if (step.operationKind !== 'action' || step.madeBy) continue;
     const { rows } = await client.query<{
@@ -1332,6 +1336,7 @@ async function draftsOf(
         stepRequestKey(press.key, step.stepId),
       ],
     );
+    bills ||= rows.length > 0;
     for (const row of rows) {
       if (row.released || voided.has(row.item_id)) continue;
       const of = made.get(row.item_id) ?? new Set<string>();
@@ -1421,6 +1426,14 @@ async function draftsOf(
           : `${mine.length === 1 ? 'The line it put' : `The ${String(mine.length)} lines it put`} on a draft bill ${mine.length === 1 ? 'is' : 'are'} taken off. The other lines of that draft stay, and it can be issued once its button is pressed again.`,
       );
     }
+  // Drafted anew by a button, corrected or moved since: never left in silence.
+  if (bills) {
+    const gone = new Set([...made.values()].flatMap((lines) => [...lines]));
+    if ((await draftLinesOf(read, record)).some(({ line }) => !gone.has(line)))
+      says.push(
+        'Something of this record stays on a draft bill: it was put there by another press. Look at that draft, and remove it there if it is not to be billed.',
+      );
+  }
   return { removes, says };
 }
 

@@ -17,7 +17,7 @@ import { day, workshop } from '../helpers/proof2-repair-shop.js';
 import { COST } from '../helpers/proof2-repair-stock-steps.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 import { LIMIT_STEPS, TAX_STEPS } from '../helpers/stage-bills-limits.js';
-import { billing } from '../helpers/stage-bills-shop.js';
+import { billing, COSTS } from '../helpers/stage-bills-shop.js';
 
 test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
   withRepairWorld('stage-bills-limits', LIMIT_STEPS, async (world) => {
@@ -150,6 +150,30 @@ test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
       );
       await b.undone(id);
       assert.deepEqual(await b.amounts(), [['7.00']]);
+    });
+
+    await t.test('drafted anew by a button since: said, and stays', async () => {
+      const id = await b.pump('Anew');
+      await b.cost(id, 'Travel', '32');
+      await b.complete(id);
+      const travel = (
+        await w.linesOf(`${BILL}_lines`, (await b.bills())[0]!.id)
+      ).find(({ values }) =>
+        Object.values(values).some((one) => Number(one) === 32),
+      )!;
+      // Removed from the draft by hand, and billed anew by its own button.
+      await w.press(
+        `${BILL}_lines_archive`,
+        await w.onRecord(`${BILL}_lines`, travel.recordId),
+      );
+      await w.button(id, COSTS);
+      const back = await b.review(JOB, id, 'undo_complete');
+      assert.match(
+        JSON.stringify(back.review),
+        /Something of this record stays on a draft bill/u,
+      );
+      await b.undone(id);
+      assert.deepEqual(await b.amounts(), [['32.00']]);
     });
 
     await t.test('a missing right stops all of it', async () => {

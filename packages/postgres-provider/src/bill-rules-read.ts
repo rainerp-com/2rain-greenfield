@@ -326,21 +326,18 @@ export const billKeyOrder = (a: string, b: string): number => {
   return one < other ? -1 : one > other ? 1 : 0;
 };
 
-/** Holds the draft bills that any line of this record stands on, before it is
- * asked what is issued: whoever issues one of them now is waited for. */
-export async function holdDraftsOf(
-  client: StandsScope['client'],
-  { storage, view }: StandsScope,
+/** The draft bill lines made from this record or from any line of it. */
+export async function draftLinesOf(
+  { client, storage }: Pick<StandsScope, 'client' | 'storage'>,
   record: RecordKey,
-): Promise<void> {
-  const { rows } = await client.query<{ item: string }>(
-    `SELECT DISTINCT s.item_id::text AS item
-       FROM (SELECT $1::text AS entity, $2::uuid AS id) r
-      CROSS JOIN LATERAL platform.open_item_supplied_by_source(r.entity, r.id) s
-      WHERE NOT s.issued`,
-    [record.entityId, record.recordId],
-  );
-  const items = new Set(rows.map(({ item }) => item));
+): Promise<readonly { readonly line: string; readonly item: string }[]> {
+  const found = (
+    await client.query<{ line: string; item: string }>(
+      `SELECT s.line_id::text AS line, s.item_id::text AS item
+         FROM platform.open_item_supplied_by_source($1::text, $2::uuid) s WHERE NOT s.issued`,
+      [record.entityId, record.recordId],
+    )
+  ).rows;
   for (const link of storage.relations) {
     if (
       link.targetEntityId !== record.entityId ||
@@ -357,13 +354,25 @@ export async function holdDraftsOf(
         ),
       )
     ).rows.map(({ id }) => id);
-    const drafts = await client.query<{ item: string }>(
-      `SELECT DISTINCT s.item_id::text AS item FROM unnest($2::uuid[]) l(id)
+    const drafts = await client.query<{ line: string; item: string }>(
+      `SELECT s.line_id::text AS line, s.item_id::text AS item FROM unnest($2::uuid[]) l(id)
         CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s WHERE NOT s.issued`,
       [link.sourceEntityId, ids],
     );
-    for (const { item } of drafts.rows) items.add(item);
+    found.push(...drafts.rows);
   }
+  return found;
+}
+/** Holds the draft bills that any line of this record stands on, before it is
+ * asked what is issued: whoever issues one of them now is waited for. */
+export async function holdDraftsOf(
+  client: StandsScope['client'],
+  { storage, view }: StandsScope,
+  record: RecordKey,
+): Promise<void> {
+  const items = new Set(
+    (await draftLinesOf({ client, storage }, record)).map(({ item }) => item),
+  );
   if (!items.size) return;
   await withModuleRuntimeRole(client, async () => {
     for (const { item } of invoiceTypesOf(
