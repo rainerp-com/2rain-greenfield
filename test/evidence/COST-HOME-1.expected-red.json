@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "packet": "COST-HOME-1",
+  "entries": [
+    {
+      "name": "cost-home-press-without-arrivals",
+      "file": "packages/compiler/src/document-stock-dependencies.ts",
+      "claim": "Without the built-in records a costed step asks for the read of every arrival: were it to ask for stock movements alone, whoever takes goods would read their average cost.",
+      "original": "  return own ? [...reads, ...own] : reads;",
+      "replacement": "  return reads;",
+      "test": {
+        "files": ["test/postgres/cost-home-rights.test.ts"],
+        "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_arrivals: on no page",
+          "expected": "a costed take is worked out for them"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_arrivals_lines: on no page",
+          "expected": "a costed take is worked out for them"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_deliveries: on no page",
+          "expected": "a costed take is worked out for them"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_deliveries_lines: on no page",
+          "expected": "a costed take is worked out for them"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-value-page-open",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "The value of stock is answered only to who may read every arrival of the owner.",
+      "original": "      await authorizeDependentReads(ownCostReads(definition.readModel.queries));",
+      "replacement": "      await authorizeDependentReads({});",
+      "test": {
+        "files": ["test/postgres/cost-home-rights.test.ts"],
+        "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_arrivals: on no page",
+          "expected": "is answered"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_arrivals_lines: on no page",
+          "expected": "is answered"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_deliveries: on no page",
+          "expected": "is answered"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "without the read of custom_deliveries_lines: on no page",
+          "expected": "is answered"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-opening-cost-open",
+      "file": "db/migrations/0327_cost_home.sql",
+      "claim": "In a shop where nothing brings goods in at a cost yet, who reads items and movements is not told what an opening stock cost.",
+      "original": "WHERE need.q->>'queryId'=x.value->>'targetId')",
+      "replacement": "WHERE true)",
+      "test": {
+        "files": ["test/postgres/cost-home-first-arrival.test.ts"],
+        "namePattern": "^COST-HOME-1: what items cost is told by the first record that brings goods in at one$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "a new shop: nobody is told a cost",
+          "expected": "counts: true"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-gone-type-told",
+      "file": "db/migrations/0327_cost_home.sql",
+      "claim": "A cost made partly of goods from a record type that is no longer in the release is told to nobody, on no slip.",
+      "original": "AND north_star_internal.stock_cost_source_gone(c,known) THEN RETURN NULL;",
+      "replacement": "AND false THEN RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/cost-home-rights.test.ts"],
+        "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "a type taken out later: its cost counts, and is told to nobody",
+          "expected": "the cost of a type nobody can be asked for is told"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-gone-type-freight",
+      "file": "db/migrations/0327_cost_home.sql",
+      "claim": "The same for freight, finished goods and the plan, which ask the second rule.",
+      "original": "ELSE NOT north_star_internal.stock_cost_source_gone(c,ARRAY(SELECT resource FROM needs)) END",
+      "replacement": "ELSE true END",
+      "test": {
+        "files": ["test/postgres/cost-home-rights.test.ts"],
+        "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "a type taken out later: its cost counts, and is told to nobody",
+          "expected": "freight or a count tells a cost a missing type is part of"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-half-read-as-none",
+      "file": "packages/compiler/src/document-stock-dependencies.ts",
+      "claim": "A release with a part of the built-in receipts, bills and orders asks for all of them and is refused, never read as one with none.",
+      "original": "    ({ family }) => own === null || family === MOVEMENTS,",
+      "replacement": "    ({ family }) =>\n      family === MOVEMENTS ||\n      (own === null &&\n        revision.entities.some((e) => e.entityId.endsWith(`:entity.${family}`))),",
+      "test": {
+        "files": ["test/unit/cost-home-sources.test.ts"],
+        "namePattern": "^COST-HOME-1: a release with a part of the built-in records is refused, never read as one with none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cost-home-sources.test.ts",
+          "name": "COST-HOME-1: a release with a part of the built-in records is refused, never read as one with none",
+          "expected": "the missing part is not asked for"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-take-before-arrival",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "claim": "Goods cannot be taken at a cost before something brings them in at one: nobody could be asked whether they may see it.",
+      "original": "  if (patch.costing === 'withCost' && !takesAtCost(authored))",
+      "replacement": "  if (patch.costing !== patch.costing && !takesAtCost(authored))",
+      "test": {
+        "files": ["test/unit/cost-home-sources.test.ts"],
+        "namePattern": "^COST-HOME-1: with nothing that brings goods in at a cost, nothing takes them at one$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cost-home-sources.test.ts",
+          "name": "COST-HOME-1: with nothing that brings goods in at a cost, nothing takes them at one",
+          "expected": "goods are taken at a cost that nothing brought in"
+        }
+      ]
+    },
+    {
+      "name": "cost-home-lost-role-unsaid",
+      "file": "packages/customization/src/cost-source-words.ts",
+      "claim": "The approver of a new arrival at cost reads which roles can no longer press or see a cost.",
+      "original": "    if (!stops.length && !blind) return [];",
+      "replacement": "    if (stops.length || blind || !stops.length) return [];",
+      "test": {
+        "files": ["test/unit/cost-home-sources.test.ts"],
+        "namePattern": "^COST-HOME-1: the approver reads which roles a new arrival at cost takes something from$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/cost-home-sources.test.ts",
+          "name": "COST-HOME-1: the approver reads which roles a new arrival at cost takes something from",
+          "expected": "the approver does not read which role loses the press"
+        }
+      ]
+    }
+  ]
+}

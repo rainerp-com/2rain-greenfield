@@ -187,7 +187,10 @@ test('COST-HOME-1: with nothing that brings goods in at a cost, nothing takes th
   const refused = applyCustomizationPatches(empty, [
     preparePatchForRecording(CustomizationPatchSchema.parse(taken)),
   ]);
-  assert.ok(refused.status === 'refused', JSON.stringify(refused));
+  assert.ok(
+    refused.status === 'refused',
+    'goods are taken at a cost that nothing brought in',
+  );
   assert.equal(refused.message, LINE_STOCK_SENTENCES.costSource);
   // And the cost query names a read nobody can hold.
   for (const queries of named(empty))
@@ -228,7 +231,11 @@ test('COST-HOME-1: the approver reads which roles a new arrival at cost takes so
     staffRoles,
   })) as unknown as Parameters<typeof costSourceSentences>;
   const said = costSourceSentences(from, to);
-  assert.equal(said.length, 2, said.join('\n'));
+  assert.equal(
+    said.length,
+    2,
+    'the approver does not read which role loses the press',
+  );
   assert.match(
     said[0]!,
     /^Access change: “Deliveries” and “.*” will also bring goods in at a cost\./u,

@@ -309,3 +309,42 @@ export const centsOf = async (pool: Pool, record: string) =>
     )
   ).rows[0]!.minor;
 export const STANDARD_COST = field('item_standard_cost_cad');
+
+/**
+ * COST-HIDDEN-1's rule as this person: what the database answers for items'
+ * costs (freight, finished goods, the plan) and for a count's or an opening
+ * stock's amounts, and whether the item shows its standard cost.
+ */
+export async function costsToldTo(
+  w: World,
+  pool: Pool,
+  who: Person,
+  item: string,
+) {
+  const view = await w.runtime.entry.run(who, (v) => Promise.resolve(v));
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const [name, value] of [
+      ['tenant_id', view.tenantId],
+      ['environment_id', view.environmentId],
+      ['principal_id', view.principalId],
+    ] as const)
+      await client.query('SELECT set_config($1, $2, true)', [
+        `north_star.${name}`,
+        value,
+      ]);
+    const { rows } = await client.query<{ costs: boolean; counts: boolean }>(
+      `SELECT north_star_internal.stock_cost_right($1, $2) AS costs,
+              north_star_internal.stock_difference_costs_read($1, $2) AS counts`,
+      [COMPANY, view.release.releaseId],
+    );
+    return {
+      ...rows[0]!,
+      standard: STANDARD_COST in (await recordOf(w, who, 'item', item)).values,
+    };
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}

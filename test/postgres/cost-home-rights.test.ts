@@ -16,6 +16,7 @@ import {
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   centsOf,
+  costsToldTo,
   deliver,
   deliveriesChange,
   DELIVERY,
@@ -53,7 +54,10 @@ const { BUYER, MANAGER } = PEOPLE;
 const NO_AMOUNT = /50\.00|10\.00|200\.00|150\.00|"-?5000"|CAD 10/u;
 const said = (work: Promise<unknown>) =>
   work.then(
-    (done) => assert.fail(`not refused: ${JSON.stringify(done)}`),
+    (done) =>
+      assert.fail(
+        'a costed take is worked out for them: ' + JSON.stringify(done),
+      ),
     (error: Error & { code?: string }) =>
       `${String(error.code)}: ${error.message}`,
   );
@@ -150,7 +154,6 @@ test(
                   await said(press(w, BUYER, TAKE, reviewed)),
                 ]) {
                   assert.doesNotMatch(refusal, NO_AMOUNT);
-                  assert.doesNotMatch(refusal, /not refused/u);
                 }
                 assert.equal(await centsOf(pool, five), null, 'stock moved');
               },
@@ -263,10 +266,25 @@ test(
                 /^Unstated: a stored/u,
                 'a stored cost is told as none',
               );
+              const { costs, counts } = await costsToldTo(
+                w,
+                pool,
+                MANAGER,
+                item,
+              );
+              assert.deepEqual(
+                [costs, counts],
+                [false, false],
+                'freight or a count tells a cost a missing type is part of',
+              );
               // Work goes on: a take is worked out over all of it, 7 of 14.
               const seven = await slip('7');
               const taken = await review(w, MANAGER, TAKE, seven);
-              assert.match(taken.review.summary, /not shown to you/u);
+              assert.match(
+                taken.review.summary,
+                /not shown to you/u,
+                'the cost of a type nobody can be asked for is told',
+              );
               assert.doesNotMatch(JSON.stringify(taken.review), /71\.00/u);
               const done = await press(w, MANAGER, TAKE, taken);
               assert.equal(done.outcome, 'succeeded', JSON.stringify(done));

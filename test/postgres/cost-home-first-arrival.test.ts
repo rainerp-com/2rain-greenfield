@@ -9,19 +9,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  costsToldTo,
   deliver,
   deliveriesChange,
   DELIVERY,
   PEOPLE,
   type Person,
-  recordOf,
   roleOf,
-  STANDARD_COST,
   valueOf,
   withoutOrders,
   withPurchases,
 } from '../helpers/cost-home-world.js';
-import { COMPANY } from '../agent/agent-world.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -48,43 +46,7 @@ test(
         try {
           const item = await w.item('PUMP', { standard_cost_cad: '7.31' });
           let role = await roleOf(w, pool);
-          /** The two questions the database asks, as this person: items' costs
-           * (freight, finished goods, the plan) and a count's amounts. */
-          const told = async (who: Person) => {
-            const view = await w.runtime.entry.run(who, (v) =>
-              Promise.resolve(v),
-            );
-            const client = await pool.connect();
-            try {
-              await client.query('BEGIN');
-              for (const [name, value] of [
-                ['tenant_id', view.tenantId],
-                ['environment_id', view.environmentId],
-                ['principal_id', view.principalId],
-              ])
-                await client.query('SELECT set_config($1, $2, true)', [
-                  `north_star.${name!}`,
-                  value,
-                ]);
-              const { rows } = await client.query<{
-                costs: boolean;
-                counts: boolean;
-              }>(
-                `SELECT north_star_internal.stock_cost_right($1, $2) AS costs,
-                        north_star_internal.stock_difference_costs_read($1, $2) AS counts`,
-                [COMPANY, view.release.releaseId],
-              );
-              return {
-                ...rows[0]!,
-                standard:
-                  STANDARD_COST in
-                  (await recordOf(w, who, 'item', item)).values,
-              };
-            } finally {
-              await client.query('ROLLBACK');
-              client.release();
-            }
-          };
+          const told = (who: Person) => costsToldTo(w, pool, who, item);
           const nobody = { costs: false, counts: false, standard: false };
           const all = { costs: true, counts: true, standard: true };
 
