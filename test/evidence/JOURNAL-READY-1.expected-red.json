@@ -50,6 +50,11 @@
           "file": "test/postgres/repeating-journals-run.test.ts",
           "name": "whoever ticked it loses the right: it stops and says so, until somebody else asks",
           "expected": "it went on for somebody without the right"
+        },
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "the right is lost between the list and the draft: nothing is made",
+          "expected": "a draft was made for somebody without the right"
         }
       ]
     },

@@ -230,6 +230,14 @@ test(
                 ],
               );
             await active(false);
+            const right = async () => {
+              await active(true);
+              await skewed('2000');
+              await w.pool.query(
+                'ALTER TABLE platform.ledger_journal_repeats ENABLE TRIGGER ledger_journal_repeats_immutable',
+              );
+              await w.closeThrough(null);
+            };
             // Nothing in the app can store such a journal; the check stands anyway.
             await w.pool.query(
               'ALTER TABLE platform.ledger_journal_repeats DISABLE TRIGGER ledger_journal_repeats_immutable',
@@ -239,58 +247,59 @@ test(
                 `UPDATE platform.ledger_journal_repeats SET journal=jsonb_set(journal,'{lines,0,amount}',to_jsonb($2::text)) WHERE repeat_id=$1`,
                 [skew, amount],
               );
-            await skewed('2000.01');
-            await p.run(scheduleId);
-            assert.deepEqual(
-              await made('Shut'),
-              [rent(0)],
-              'a closed month was made',
-            );
-            assert.deepEqual(await made('Fees'), []);
-            assert.deepEqual(await made('Skew'), []);
-            const shown = await w.visit(page);
-            for (const n of [-2, -1])
+            try {
+              await skewed('2000.01');
+              await p.run(scheduleId);
+              assert.deepEqual(
+                await made('Shut'),
+                [rent(0)],
+                'a closed month was made',
+              );
+              assert.deepEqual(await made('Fees'), []);
+              assert.deepEqual(await made('Skew'), []);
+              const shown = await w.visit(page);
+              for (const n of [-2, -1])
+                assert.match(
+                  shown.text,
+                  new RegExp(
+                    `Shut: ${monthWords(firstOf(n))} is closed\\.`,
+                    'u',
+                  ),
+                );
               assert.match(
                 shown.text,
-                new RegExp(`Shut: ${monthWords(firstOf(n))} is closed\\.`, 'u'),
+                new RegExp(
+                  `Fees: ${monthWords(firstOf(0))} waits\\. There is no active account 6100`,
+                  'u',
+                ),
               );
-            assert.match(
-              shown.text,
-              new RegExp(
-                `Fees: ${monthWords(firstOf(0))} waits\\. There is no active account 6100`,
-                'u',
-              ),
-            );
-            assert.match(
-              shown.text,
-              new RegExp(
-                `Skew: ${monthWords(firstOf(0))} waits\\. Debit and credit are not the same`,
-                'u',
-              ),
-            );
-            // The database asks too, whoever makes it and whatever was listed.
-            for (const [id, why] of [
-              [fees, /There is no active account 6100/u],
-              [skew, /Debit and credit are not the same/u],
-            ] as const) {
-              const pressed = await w.visit(page, {
-                [`month_${id}_${firstOf(0)}`]: '1',
-                booksStep: 'make',
-              });
-              assert.equal(
-                pressed.status,
-                422,
-                'a draft was made that cannot be right',
+              assert.match(
+                shown.text,
+                new RegExp(
+                  `Skew: ${monthWords(firstOf(0))} waits\\. Debit and credit are not the same`,
+                  'u',
+                ),
               );
-              assert.match(pressed.text, why);
+              // The database asks too, whoever makes it and whatever was listed.
+              for (const [id, why] of [
+                [fees, /There is no active account 6100/u],
+                [skew, /Debit and credit are not the same/u],
+              ] as const) {
+                const pressed = await w.visit(page, {
+                  [`month_${id}_${firstOf(0)}`]: '1',
+                  booksStep: 'make',
+                });
+                assert.equal(
+                  pressed.status,
+                  422,
+                  'a draft was made that cannot be right',
+                );
+                assert.match(pressed.text, why);
+              }
+            } finally {
+              // Put right again, all of them are made.
+              await right();
             }
-            // Put right again, all of them are made.
-            await active(true);
-            await skewed('2000');
-            await w.pool.query(
-              'ALTER TABLE platform.ledger_journal_repeats ENABLE TRIGGER ledger_journal_repeats_immutable',
-            );
-            await w.closeThrough(null);
             await p.run(scheduleId);
             assert.deepEqual(
               await made('Shut'),
@@ -430,20 +439,23 @@ test(
               };
             });
             const [, draft] = await w.drafts('Rent');
-            const { rows: lines } = await w.pool.query<{ id: string }>(
-              `SELECT record_id::text AS id FROM ${w.table(`${NS}:entity.bookkeeping_draft_line`).name}
-                WHERE ${w.table(`${NS}:entity.bookkeeping_draft_line`).column(`${NS}:relation.bookkeeping_draft_line_draft`)}=$1`,
-              [draft!.id],
-            );
-            const target = (operation: string) => ({
-              recordId: operation.includes('_line_') ? lines[0]!.id : draft!.id,
-              expectedRevision: 1,
-              ...(operation.endsWith('_update') && {
-                patch: operation.includes('_line_')
-                  ? { [`${NS}:field.bookkeeping_draft_line_amount`]: '1' }
-                  : { [`${NS}:field.bookkeeping_draft_memo`]: 'Changed' },
-              }),
-            });
+            const line = w.table(`${NS}:entity.bookkeeping_draft_line`);
+            const targets = async (draftId: string) => {
+              const { rows: lines } = await w.pool.query<{ id: string }>(
+                `SELECT record_id::text AS id FROM ${line.name}
+                  WHERE ${line.column(`${NS}:relation.bookkeeping_draft_line_draft`)}=$1`,
+                [draftId],
+              );
+              return (operation: string) => ({
+                recordId: operation.includes('_line_') ? lines[0]!.id : draftId,
+                expectedRevision: 1,
+                ...(operation.endsWith('_update') && {
+                  patch: operation.includes('_line_')
+                    ? { [`${NS}:field.bookkeeping_draft_line_amount`]: '1' }
+                    : { [`${NS}:field.bookkeeping_draft_memo`]: 'Changed' },
+                }),
+              });
+            };
             const rows = async () => {
               const { rows: found } = await w.pool.query<{ n: string }>(
                 `SELECT count(*)::text AS n FROM platform.trust_action_invocations
@@ -452,7 +464,10 @@ test(
               );
               return found[0]!.n;
             };
-            const attempt = async (view: RequestRuntimeView) => {
+            const attempt = async (
+              view: RequestRuntimeView,
+              target: Awaited<ReturnType<typeof targets>>,
+            ) => {
               const refused: Record<string, string> = {};
               for (const operationId of others)
                 refused[operationId] = await w.app.runtime.operationGateway
@@ -491,22 +506,32 @@ test(
               await p.list(own.scheduleId);
               const item = await p.claim();
               assert.ok(item, 'nothing was listed');
-              const refused = await p.items.asRun(item, attempt);
-              // Three stand behind a person's own yes, whatever is listed; the
-              // others are not on the list, and the database refuses them if
-              // they are.
-              for (const [at, operation] of others.entries())
-                assert.match(
-                  refused[operation]!,
-                  at === 0 || at === 1 || at === 2
-                    ? more.length
-                      ? /standing\.otherStep/u
-                      : /policy denied/u
-                    : /requires a server-issued confirmation/u,
-                  `the run did more than a draft: ${operation}`,
+              const tried = async (draftId: string) => {
+                const target = await targets(draftId);
+                const refused = await p.items.asRun(item, (view) =>
+                  attempt(view, target),
                 );
-              assert.equal(await rows(), '0', 'the run did more than a draft');
-              // Another draft than the one it took, or one it took nothing for.
+                // Three stand behind a person's own yes, whatever is listed; the
+                // others are not on the list, and the database refuses them if
+                // they are.
+                for (const [at, operation] of others.entries())
+                  assert.match(
+                    refused[operation]!,
+                    at < 3
+                      ? more.length
+                        ? /standing\.otherStep/u
+                        : /policy denied/u
+                      : /requires a server-issued confirmation/u,
+                    `the run did more than a draft: ${operation}`,
+                  );
+                assert.equal(
+                  await rows(),
+                  '0',
+                  'the run did more than a draft',
+                );
+              };
+              await tried(draft!.id);
+              // A journal of its own, where it took no month.
               // Under the item's own key, so only what it took decides.
               const key = randomUUID();
               const invented = {
@@ -565,12 +590,22 @@ test(
                   /ledger\.unavailable|standing\.notAPerson/u,
                   'the run answered for a person',
                 );
-              // Its own draft, it still makes.
+              // It makes its draft, and may not touch it any more.
+              const month = await p.items.asRun(item, async (view) => {
+                const due = await p.journals.toPrepare(view, COMPANY);
+                assert.ok(due !== 'withheld');
+                const one = due.find((d) => d.draftId === item.recordId)!;
+                return p.journals.make(view, COMPANY, one, key);
+              });
+              assert.ok(
+                month !== 'withheld' && month.status === 'made',
+                JSON.stringify(month),
+              );
+              await tried(item.recordId);
               await w.pool.query(
                 "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
               );
               await p.drain();
-              await p.run(own.scheduleId);
               assert.deepEqual(await made(memo), [rent(0)]);
               await w.pool.query(
                 "UPDATE platform.schedules SET state='paused' WHERE schedule_id=$1",
@@ -654,7 +689,10 @@ test(
             const answer = await p.items.asRun(item, (v) =>
               p.journals.make(v, COMPANY, due[0]!, randomUUID()),
             );
-            assert.ok(answer !== 'withheld' && answer.status === 'refused');
+            assert.ok(
+              answer !== 'withheld' && answer.status === 'refused',
+              'a draft was made for somebody without the right',
+            );
             assert.match(String(answer.error), /ledger\.repeatRunRight/u);
             assert.deepEqual(await made('Between'), []);
             await w.pool.query(
