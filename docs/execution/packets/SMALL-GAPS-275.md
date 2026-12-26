@@ -1,6 +1,6 @@
 # SMALL-GAPS-275 — A second number at an action, a list to bill, two links compared, a customer still there
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SMALL-GAPS-275` from `packet/BATCH-274` 2d55460ef. PROOF-2 list: HIRE S41 and S43, MAKE 29, REPAIR S5 and S7. No question for the owner. No new right, role, ledger role, account or tax rule. All names and amounts are invented.
 
@@ -31,10 +31,15 @@ The linked record is read FOR SHARE after the record's own row. The series of a 
 Release bytes unchanged. Four pins of the words moved; both texts compared line by line, and the untouched base gives the old pins. New, all offers: the actions a number can wait for, the link that can be asked about, "readyToBill", "linkedActive" and "linksAgree" for the assistant. One sentence went because it is no longer true: that a number cannot be given at a later stage.
 
 ## Gates
-GATES
+- PostgreSQL, each file on its own, all green: links-agree 9, move-number 7, ready-lines 6, small-gaps-clicks 1 (all four parts set up in a browser, put live and used), proof2-make-contract 25, staff-finished-goods-closed 1; neighbours own-numbering-ways 10, record-stays 12, proof2-repair-records.
+- Architecture, compiler, integration, agent and unit files: every file was run once, in three runs, because the first met a time limit and the machine was started again in the second. What was red through this lane is repaired and green. The compile limits that failed under load pass alone; the combined design compiles in 46 s against 60 s on the base.
+- Nine tests stay red, on the untouched base too: `new-change-kind` 1; `test-lock-observability` 4, `dependency-boundaries` 3 and `repository-hygiene` 1, of which all but one need real Docker or a user that is not root.
+- Typecheck, eslint and prettier on touched files, boundaries, app-release, database snapshot (327 migrations), compile budget 7 of 7, `regen-shared --check`: green.
+- Controls: 3 of this lane, red and restored: the ready list and the linked rules closed in SQL, and no amount without the right to the bills. Older ones: 14 on the two SQL functions point to 0327, 4 have new text (CLOCK-FIX-1, CREDIT-LIMIT-2, BOM-1, EVERY-LINKED-1); all 18 red and restored. `validate` over all 7,761: OK.
 
 ## Not verified, and limits
-- The full CI.
+- The full CI; anything that needs real Docker or a user that is not root.
+- The assistant's live conversation and a file import are not run for these rules; both write through the same place.
 - The check of a new release fills every link of its made-up records with a record of its own, so the save rule is not asked of those, as a company's calculations are not. Found by clicking: without it no design with this rule could go live.
 - Part 3 at every save comes with a rule on an action, so a type without stages cannot have it. A rule that only warns cannot ask at a save.
 - An opened record's own first action takes its series after the row; two such at once could in rare cases be tried again by the database.
@@ -43,6 +48,7 @@ GATES
 - The assistant drafts each part by its listed choices; that is proved on its draft functions, not by a model.
 
 ## Filed
+- `new-change-kind.test.ts` is red on the base: its script no longer finds two places it adds to.
 - `declare-result-mark-customize.test.ts` (base) reaches a database helper while its unit suite takes the shared lock: `test-lock-observability` names it, red on the base too.
 
 ## Test it yourself
