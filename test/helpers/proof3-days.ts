@@ -13,6 +13,9 @@ import { workDayAfter } from '../../packages/canonical-model/src/index.js';
 import type { WorkPlanPage } from '../../packages/canonical-model/src/work-plan-page.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { pageOf } from './booking-edges-world.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { openStockDifferences } from './count-books-world.js';
+import { transfers } from './transfer-books.js';
 import { later, wall } from './proof-hire-price.js';
 import {
   CHECK,
@@ -23,7 +26,7 @@ import {
   stocked,
 } from './proof-hire-stock.js';
 import { BILL as JOB_BILL, JOB, PART_LINE, RATE } from './proof-jobs.js';
-import { N, field, relation, type Json } from './proof-world.js';
+import { N, field, type Json } from './proof-world.js';
 import { DEAL, PRICE } from './proof2-make-contract.js';
 import { day, workshop, type Workshop } from './proof2-repair-shop.js';
 import {
@@ -631,62 +634,73 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(h) TODAY WRONG: the place cannot be put right to the second yard: not on the pump, and its stock is not moved by hand either',
+    '(h) put right to the second yard since MOVE-IN-BOOKS-1: its stock by a transfer, then its place on its page, 1 and 2',
     async () => {
       const yard = await s.place('YARD2');
-      // Expected: the return is put right with its place, or the pump's own
-      // place changes. A link of a saved record cannot be changed.
-      assert.match(
-        await s.tried(`${PUMP}_update`, {
-          ...(await s.onRecord(PUMP, big)),
-          patch: { [relation(`${PUMP}_kept_at`)]: yard },
-        }),
-        /^MODULE_FIELD_UNSUPPORTED operation input contains a field outside its writable set/u,
-      );
+      const worth = (await s.ledger())['1200'];
+      // Its place alone: refused while no stock was moved.
+      const change = async (stage: Record<string, string>) => {
+        const url = new URL('/', w.app.baseUrl);
+        url.searchParams.set('surface', `${N}surface.${PUMP}_detail`);
+        url.searchParams.set('record', big);
+        url.searchParams.set(
+          `${N}parameter.${PUMP}_get_legal_entity_scope`,
+          COMPANY,
+        );
+        const answer = await fetch(url, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: { ...MANAGER.headers, origin: url.origin },
+          body: new URLSearchParams({
+            expectedRevision: String(
+              (await s.onRecord(PUMP, big)).expectedRevision,
+            ),
+            newPlace: yard,
+            ...stage,
+          }),
+        });
+        return { status: answer.status, html: await answer.text() };
+      };
+      const confirmed = async () => {
+        const asked = await change({ placeAction: 'review' });
+        assert.equal(asked.status, 200, asked.html);
+        assert.match(
+          asked.html,
+          /From MAIN[^<]* to YARD2[^<]*\. No stock moves/u,
+        );
+        return change({
+          placeAction: 'confirm',
+          confirmationGrant: /name="confirmationGrant" value="([^"]+)"/u.exec(
+            asked.html,
+          )![1]!,
+        });
+      };
+      const early = await confirmed();
+      assert.equal(early.status, 422);
+      // Six pumps are written down here for three pieces, so what stops it is
+      // that no piece stands in the second yard.
+      assert.match(early.html, /No stock of it stands free at the new place/u);
+      assert.match(await text(PUMP, big), /Kept at MAIN/u);
+
+      await openStockDifferences(w.pool as never, true, 'stockTransfers');
+      const move = transfers({ world: w.world, ns: N } as never);
       await now();
-      const id = randomUUID();
-      const at = new Date().toISOString();
-      await w.world.create(
-        'inventory_transaction',
-        {
-          actor_id: 'office',
-          recorded_at: at,
-          source_id: id,
-          source_type: 'inventoryTransaction',
-          state: `${N}option.inventory_transaction_state_draft`,
-          effective_at: at,
-          reason_code: 'MOVE',
-          reason_narrative: 'It came back to the second yard',
-          type: `${N}option.inventory_transaction_type_transfer`,
-        },
-        {},
-        id,
-      );
-      await s.create(
-        'inventory_transaction_line',
-        {
-          from_location_id: s.main,
-          to_location_id: yard,
-          item_id: y.item,
-          line_number: '1',
-          quantity: '1',
-          unit_id: 'EA',
-        },
-        { transaction: id },
-      );
-      // Expected: 1 in the second yard and 2 in the first.
-      assert.match(
-        await s.tried(
-          'inventory_transaction_post',
-          await s.onRecord('inventory_transaction', id),
-        ),
-        /^INVENTORY_STOCK_ACCOUNTING_INCOMPLETE/u,
-      );
+      const step = await move([{ item: y.item, from: s.main, to: yard }]);
+      await s.press('inventory_transaction_post', {
+        recordId: step.recordId,
+        expectedRevision: step.expectedRevision,
+      });
       assert.deepEqual(
         [await s.at(y.item, yard), await s.at(y.item, s.main)],
-        [0, 3],
+        [1, 2],
       );
-      assert.match(await text(PUMP, big), /Kept at MAIN/u);
+      assert.equal(
+        (await s.ledger())['1200'],
+        worth,
+        'the stock account moved',
+      );
+      assert.equal((await confirmed()).status, 303);
+      assert.match(await text(PUMP, big), /Kept at YARD2/u);
     },
   );
 

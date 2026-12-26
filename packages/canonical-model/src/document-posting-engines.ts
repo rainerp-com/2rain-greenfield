@@ -275,7 +275,9 @@ import {
 } from './progress.js';
 import {
   declaresSetRelation,
+  declaresStockPlaceSet,
   SET_RELATION_OPERATION_READER,
+  SET_STOCK_PLACE_OPERATION_READER,
 } from './link-set.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
@@ -543,6 +545,10 @@ export function postingOperationReaderFloors(
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
+  // MOVE-IN-BOOKS-1: a runtime below that rung would change where a unit sits
+  // and not ask about its stock.
+  if (declaresStockPlaceSet(revision))
+    declared.push(SET_STOCK_PLACE_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
   // G16-LINKED-READS-S2: a runtime below rung 114 would write a header

@@ -320,7 +320,7 @@ export function declaresMarkedUpValues(definition: unknown): boolean {
  * PRICE-LIST-ANY-1: a price of a price list or of a supplier. An older runtime
  * would look for one field of the item and find none.
  */
-export const PRICED_START_OPERATION_READER = 253;
+export const PRICED_START_OPERATION_READER = 254;
 export function declaresPricedStarts(definition: unknown): boolean {
   const { resolvedValues } = (definition ?? {}) as {
     readonly resolvedValues?: unknown;

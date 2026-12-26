@@ -1,4 +1,4 @@
-// postgres-suite: postgres-656 (estimate 300 s)
+// postgres-suite: postgres-619 (estimate 300 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: the lines of record types that are there,
  * live and with records, start from the price lists; bought lines from what the

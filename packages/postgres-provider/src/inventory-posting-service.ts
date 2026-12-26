@@ -1,5 +1,6 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
+import { stockTransferSentence } from './stock-transfer-books.js';
 import {
   RETURN_VALUE_SENTENCE,
   VOID_VALUE_SENTENCE,
@@ -13885,6 +13886,7 @@ export function translateInventoryPostingError(error: unknown): unknown {
         ? stockCostSentence(named)
         : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
           (stockFinishSentence(named) ??
+          stockTransferSentence(named) ??
           stockDifferenceSentence(named) ??
           STOCK_BOOKS_REFUSALS[named])
       : undefined;

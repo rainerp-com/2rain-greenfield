@@ -1819,6 +1819,9 @@ export async function renderCustomizeScreen(
                   ...(submission.stockNumber && {
                     trackingNumber: String(submission.stockNumber),
                   }),
+                  ...(submission.placeChanges && {
+                    placeChanges: true as const,
+                  }),
                 },
           );
           return drafted(
@@ -8535,7 +8538,7 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         `<label>${escapeHtml(label)} <select name="${name}" required><option value="">Choose a link of the ${escapeHtml(t.resourceLabel)}</option>${of.map((l) => `<option value="${escapeHtml(l.id)}"${l.id === chosen ? ' selected' : ''}>${escapeHtml(l.label)}</option>`).join('')}</select></label>`;
       const link = t.problem
         ? `<fieldset class="panel">${legend}<p>${escapeHtml(t.problem)}</p></fieldset>`
-        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<label>Its own number, for an item followed by lot or serial number <select name="stockNumber">${t.numbers.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === (t.linked?.trackingNumber ?? t.numbers[0]?.id) ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select></label><button>Review stock moved</button></fieldset></form>`;
+        : `<form method="post"><fieldset class="panel">${legend}<p>${escapeHtml(slotStockSentence(t))}</p>${head}<input type="hidden" name="stockAction" value="linkStock">${pick('Which item it is in stock', 'stockItem', t.items, t.linked?.item)}${pick('Where it sits when it is available', 'stockLocation', t.locations, t.linked?.location)}${pick('Where it is when it is out', 'stockOutLocation', t.locations, t.linked?.outLocation)}<label>Its own number, for an item followed by lot or serial number <select name="stockNumber">${t.numbers.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === (t.linked?.trackingNumber ?? t.numbers[0]?.id) ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select></label><label><input type="checkbox" name="placeChanges"${t.linked?.placeChanges ? ' checked' : ''}> Where it sits may be changed on a saved record</label><button>Review stock moved</button></fieldset></form>`;
       const stop = t.linked
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';

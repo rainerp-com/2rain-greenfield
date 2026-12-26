@@ -27,7 +27,7 @@ interface CatalogPriceRoles {
 }
 
 /** The company type and its choice to sell at list prices only. */
-interface Company {
+export interface Company {
   entityId: string;
   restrictFallbackFieldId: string;
 }

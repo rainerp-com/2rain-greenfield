@@ -36,3 +36,50 @@ export function declaresSetRelation(definition: unknown): boolean {
     )
   );
 }
+
+/**
+ * MOVE-IN-BOOKS-1: the links that say where a booked record sits when it is
+ * available: the `location` of an active stock transfer (UNIT-STOCK-1). Its
+ * hand-over takes the stock from there, so a change of such a link asks first
+ * whether a booking or its stock still rests on the old place.
+ */
+export function stockPlaceRelations(definition: unknown): ReadonlySet<string> {
+  const operations = (definition as SetRelationSource | null)?.operations;
+  return new Set(
+    (Array.isArray(operations) ? operations : []).flatMap(
+      (operation: {
+        readonly lifecycle?: unknown;
+        readonly documentPosting?: {
+          readonly effect?: unknown;
+          readonly roles?: { readonly location?: unknown };
+        };
+      }) => {
+        const place = operation?.documentPosting?.roles?.location;
+        return operation?.documentPosting?.effect === 'transfer' &&
+          operation.lifecycle !== 'retired' &&
+          typeof place === 'string'
+          ? [place]
+          : [];
+      },
+    ),
+  );
+}
+
+/** A runtime below it would change the place and not ask about the stock. */
+export const SET_STOCK_PLACE_OPERATION_READER = 253;
+
+export function declaresStockPlaceSet(definition: unknown): boolean {
+  if (!declaresSetRelation(definition)) return false;
+  const places = stockPlaceRelations(definition);
+  return (
+    definition as {
+      readonly operations: readonly {
+        readonly effect?: { readonly kind?: unknown; relationId?: unknown };
+      }[];
+    }
+  ).operations.some(
+    ({ effect }) =>
+      effect?.kind === 'setRelationEffect' &&
+      places.has(String(effect.relationId)),
+  );
+}
