@@ -55,6 +55,26 @@ B1 the table above. B2 claim 9, asked where a change is saved and again by the c
 - The value a form suggests is shown after the first press of Save, not while typing. A plain form shows it only when the person is among the choices its list shows.
 - A line does not follow when the link of its record changes later (as amounts, no fan-out).
 - A copied address without a pin is not located by itself.
+- A role with its own ticks added beside such a rule must also read the linked record; Customize refuses it and says so, as for amounts.
 
 ## Company B
 Release digests did not move. Of all kinds only `declareStartingValue` reads differently. Its offers name two more fields there ("Name of Hire", "Name of Extra charge"): texts are offered now. Both versions were printed and compared with 3042aa2e4.
+
+## For the join
+Reader 246 and the PostgreSQL shards 618 and 619 are provisional. New files: `link-start.ts` and the tests `link-start*`. Two older pins changed on purpose: three digests of `company-rule-pins.json` (above), and `proof3-refusals` (g), which held the crash of a yes/no as "TODAY WRONG" and now expects `applied`, as its own comment asked.
+
+## Controls (`test/evidence/LINK-START-1.expected-red.json`), 10, each red for its declared reason and restored
+`link-start-` + `decides-in-silence`, `copied-into-a-bill`, `next-place-for-one-not-shown`, `asks-no-right`, `replaces-a-choice`, `keeps-the-old-charge`, `fills-at-any-edit`, `changes-the-currency`, `fills-a-suggestion`, `on-an-older-server`. Five older ones whose text moved, same claims, red and restored as well: `start-keeps-the-old-link`, `start-forged-while-off`, `start-forged-evidence`, `start-cleared-link-keeps`, `line-totals-s1-header-lock-before-path-read`.
+
+## Gates (sandbox, PostgreSQL 16, Node 22.22.2)
+- Typecheck, build check, eslint, prettier, boundaries, app and demo release, release lineage, `regen-shared --check`, `expected-red validate` (7831), language coverage: green.
+- PostgreSQL, own: link-start 9, -rights 5, -clicks 5 (browser), -off 1. Neighbours: 50 files, all passed (starting values, mark-ups, role reads, later links, line fill and totals, approvals, price lists and kinds, company rules, linked steps, kept records, item costs, module runtime).
+- Unit, compiler, integration, agent: 556 files. Five tests were red in the shared run: three were cured (a list of readers, the pairs, the pin above) and two ran out of time or memory beside other runs; all five pass when run again. Web contracts 92; compile budget 7 and combined compile 5, alone.
+- Architecture, 46 files: 447 tests pass, eight are red. Four need Docker (`dependency-boundaries` 3, `repository-hygiene` 1); four of `test-lock-observability` are red on 3042aa2e4 here as well (two ask for a user who is not root, two see below).
+
+## Not verified, and filed
+- No full CI, no full PostgreSQL suite, no real model, no real sign-in, no join with other pieces, no server older than this packet (the refusal is a unit test).
+- Filed: a file or photo that starts from a linked record; a person of the built-in customers as salesperson before an own field is live; `test-lock-observability` is red on the base: `proof3-refusals` reaches a database helper from a suite with the shared lock.
+
+## Test it yourself
+In the local demo, as owner, in Customize: add the record types Salespeople, Clients (with a link "Salesperson") and Contracts (with links "Client" and "Salesperson"), and activate. Then "What a field starts as", choose "Salesperson of Contracts", then "Salesperson of Client". Read the sentence, Approve, Activate now. Make a contract for a client with a salesperson and leave it blank: it is filled in and says why. Choose another person, change the client: yours stays. Tick "Leave “Salesperson” empty": it stays empty.
