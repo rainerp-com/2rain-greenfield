@@ -57,8 +57,7 @@ Verdict: ACCEPT at cce70b7be; what it owed is in 2110a5f00. After it only tests,
 - Architecture 443 of 446. Red only here: two leases a root user can always write (`test-lock-observability`), and the matrix lock that asks a real Docker. Not run, they need a real Docker: the container clean-up tests of `dependency-boundaries`. CI must show these.
 - `customer-link-views` takes 404 s of its 600 s here and took 366 s before this slice: it may run out of time on a loaded machine.
 
-## For the join (batch 278, on top of 277; the review has the reasons)
-**Done; on this tree the migration is 0353 and the reader 261** ([BATCH-278](BATCH-278.md)).
+## For the join (batch 278, on top of 277; done there: migration 0353, reader 261; the review has the reasons)
 `contact_version_allowed` from the text of 0349 plus the one line `NOT platform.contact_paper_ended(v)`, else undisclosed linked names open; the paths of PAPER-NAMES-1 (`documentTemplateRevisions[].layout[]...via[].relationId`, columns and lines too) ruled in `LATER_RULES` as `confirm` with `sent` and `signed`; `LINK_LATER_OPERATION_READER` above every other; nothing between `prepareLinkSet` and the limit at the end; the three lock orders side by side; then the migration's number, eight controls that name it (five here, three of PAPERS-LINKED-1 and X14-CUSTOMER-LINKS-S1), the schema picture and the shards.
 
 ## Test it yourself (5 minutes)
