@@ -264,6 +264,11 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
         );
         assert.match(said.text, /Only a credit of all of a line can say/u);
         assert.match(said.html, /confirmationGrant/u);
+        assert.doesNotMatch(
+          said.html,
+          /data-void-due/u,
+          'a credit of a part says that work becomes due again',
+        );
       },
     );
 

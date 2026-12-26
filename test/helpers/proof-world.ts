@@ -134,16 +134,20 @@ export async function openProofWorld(
       }
       await flush();
     };
-    /** More changes, drafted on what is live. */
-    const ship = async (more: readonly Step[]) => {
-      const before = steps.length;
-      steps = [...steps, ...more];
+    /** More changes, drafted on what is live; `instead` of the last one, which
+     * is rolled back first. */
+    const ship = async (more: readonly Step[], instead?: 'instead') => {
+      const kept = instead ? steps.slice(0, -1) : steps;
+      const before = kept.length;
+      steps = [...kept, ...more];
       made = composedAsDrafted(steps);
       // The clock is no table of a release, so it is put away meanwhile.
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
+      if (instead)
+        assert.equal((await opened.service.rollback()).status, 'rolledBack');
       await save(made.drafts.slice(before));
       await startClock(rows[0]!.instant);
     };
