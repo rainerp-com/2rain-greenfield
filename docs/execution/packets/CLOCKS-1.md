@@ -1,6 +1,6 @@
 # CLOCKS-1 — Two gaps between clocks: a sum that counts a running clock, a day that starts with the first job
 
-Status: CODE FINAL (gates green in lane; waits for its review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/CLOCKS-1` from `packet/BATCH-276` 0b441ccf4. Critical: hours are billed and costed. Trades: a repair shop (jobs and tasks) and a fabrication shop (works and steps); no trade word in the code. No new role, permission, ledger role, account or tax rule. No question is open.
 
@@ -31,7 +31,7 @@ Branch `packet/CLOCKS-1` from `packet/BATCH-276` 0b441ccf4. Critical: hours are 
 - `part-pairs.json`: both choices tried beside every other part in both orders; no new refusal.
 
 ## Review
-**REVISE at 27546b599**, one point (origin/claude/review-CLOCKS-1); repaired, red first; the difference waits to be read.
+Both reads: origin/claude/review-CLOCKS-1. REVISE at 27546b599, one point, repaired, red first. **ACCEPT at 9c6f98df5**; since then only this record.
 - **B1, money.** The check looked at starting values only. "Amount = Price x Quantity, an empty price counts as 45.00" would have charged named work 45.00, and so would a step's price worked out from its work. `selfPricedBy` now follows what a value is made of, one into the next: fixed numbers, what an empty field counts as, defaults, starting values, the record it belongs to. In doubt it refuses. Price x empty Quantity has no value and stays allowed. It stands in the compiler's check; the designs are compiled for real in `clocks-fabrication`. For batch 277 the place for links that fill themselves in and for `next` is marked in the code.
 - **Filed points done:** 1 (hours billed at a rate kept elsewhere), 3 (a list colours the figure it shows), 4 (no line number twice), 5 (a forgotten clock is no "0.00 still running"), 6 (the note beside a number of entries). 2, 7, 8 and 9 stand under Filed.
 
@@ -58,7 +58,12 @@ PostgreSQL 16, Node 22.22.2, in the lane; passed/failed. What was red for a reas
 3. Half an hour later open the job: its hours count the clock, and beside them stands what is billed.
 4. Press End the day: it asks; say yes: both have ended. My time shows the day, the jobs and what lies between.
 
+## For the join
+- **With LINK-START-1 (batch 277) three lines are owed in `selfPricedBy`, or named work is charged again:** `starts` also asks each `next` place; a rule whose field is a link of the type also adds that link to `links`; a rule with `suggest: true` is passed over. The four tests stand in the review.
+- Ask `clocks > 0` of `time_running_for_records` for "work has begun", never its seconds: a forgotten clock has none.
+
 ## Filed
+- A number that is no price but fills itself in (estimated hours from the job) is refused with the same words as a price.
 - A day longer than the owner's length has to be ended before the next job; there is no "yes, still working".
 - Somebody who may correct job time but not days can learn from refusals where the day begins and ends.
 - Exports keep the ended hours with no word about a running clock.
