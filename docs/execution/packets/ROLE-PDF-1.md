@@ -1,6 +1,6 @@
 # ROLE-PDF-1 — A company ticks that a role may make and open papers of records it reads whole
 
-Status: BUILDING
+Status: BUILDING (code final at 05ab22513, ready for the full review; later commits are tests, controls and this record; last gates run)
 CI tier: pending full
 Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical: migration `0353_role_papers` (rights). Operation reader 261. The owner's yes of 26 December: "a role may make PDFs of records it can already see", off until the company ticks it. Trades: a hire clerk's quote, a repair technician's job sheet. No question for the owner is open. **For the reviewer first: claim 6**, the one place where an older refusal gives way.
 
@@ -36,7 +36,8 @@ Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical
 - `Preview template` stands on the page of a person who may only make papers and answers with the refusal.
 
 ## Controls (`test/evidence/ROLE-PDF-1.expected-red.json`, 14)
-@@CONTROLS@@
+Red and restored here: `role-papers-type-by-type`, `-database-asks-the-tick`, `-company-name-asks-the-tick`, `-whole-in-the-database`, `-name-and-nothing-else`, `-own-company`, `-never-in-part`, `-never-by-email`, `-hidden-price`, `-wait-in-the-worker`, `-linked-still-refused`. Running: `-hidden-price-without-tick`, `-wait-in-sql`, `-signed-stays`.
+**Older controls that follow restated text to 0353, 32:** APPROVE-BY-AMOUNT-1, BATCH-268, BATCH-272, CLOCK-FIX-1, DOCS-1 (10), FILES-STAGING-1 (10), KIND-COUNT-1, LINK-DAYS-1, PREPAID-SPREAD-1, RHYTHM-CUSTOMER-1, ROLE-CHOICES-1 (2), SEVERAL-UNITS-1, SMALL-GAPS-275. Two follow changed code: `papers-linked-bundle-unasked`, `role-choices-attach-only-what-is-read`. New words, same claim: `generated-pdf-staging-stored-source`, `files-staging-c7-attach-authority`.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
 @@GATES@@
