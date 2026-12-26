@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "packet": "MARKUP-1",
+  "entries": [
+    {
+      "name": "mark-up-moves-by-itself",
+      "claim": "A price nobody touched stays when its cost changes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (old && !moved && !otherwiseMoved && current !== null) {",
+      "replacement": "    if (old && !own && !moved && !otherwiseMoved && current !== null) {",
+      "test": {
+        "files": ["test/postgres/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "the cost changes: the price stays, and the page says what it would be",
+          "expected": "168.75"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "0.00 is a cost, and an empty one is none",
+          "expected": "150.00"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "agreed: the price stays, up and down, and the note offers no way that is closed",
+          "expected": "It is agreed"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "what a person typed stays",
+          "expected": "which makes 168"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "a table that answers twice stops no save",
+          "expected": "have the same"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-two-currencies-as-one",
+      "claim": "A cost in one currency makes no price in another.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (one && (mine === null || (await of(one)) !== mine))",
+      "replacement": "      if (one && (await of(one)) === '')",
+      "test": {
+        "files": ["test/postgres/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "two currencies are never taken for one",
+          "expected": "120.00"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-comes-off-the-draft",
+      "claim": "A price a person empties on a drafted bill is worked out again, never billed as nothing.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      Object.hasOwn(input.patch, fieldId) &&\n      !fill?.staged;",
+      "replacement": "      Object.hasOwn(input.patch, fieldId) &&\n      fill?.staged === true;",
+      "test": {
+        "files": ["test/postgres/proof2-repair-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof2-repair-stock.test.ts",
+          "name": "a cost changes on a drafted and on an issued bill, up and down",
+          "expected": "it came off the bill"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-taken-twice",
+      "claim": "The percentage is put on the cost once.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "        (100n * 10n ** BigInt(percent.scale) + percent.coefficient),",
+      "replacement": "        (100n * 10n ** BigInt(percent.scale) + 2n * percent.coefficient),",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "so many percent on top of a cost, or off it, rounded once to the cent",
+          "expected": "180"
+        },
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "what the price would be now is said beside it, once",
+          "expected": "202"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-tick-on-a-percentage",
+      "claim": "A price made with a percentage of the rule itself, which nobody can hide, is shown to no role without the cost.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "  if (rule.percent !== undefined)\n    return refused(",
+      "replacement": "  if (rule.percent === '')\n    return refused(",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price is shown without its cost only where the mark-up can be hidden",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-cost-worked-out-in-sight",
+      "claim": "A price is not shown without its cost to a role that sees what the cost is worked out from.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "  if (from?.length)",
+      "replacement": "  if (from?.length === 0)",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price is shown without its cost only where the mark-up can be hidden",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-on-an-older-server",
+      "claim": "A server that does not know the new forms refuses the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresMarkedUpValues(revision))",
+      "replacement": "  if (declaresMarkedUpValues(null))",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "only the new forms ask for a newer runtime",
+          "expected": "MARKED_UP_OPERATION_READER"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-before-a-calculation",
+      "claim": "A company’s own calculation, which runs after the price is made, sets nothing the price is made of.",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "original": "    startsPriceFrom(own, entityId, id)\n",
+      "replacement": "    startsPriceFrom([], entityId, id)\n",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a company’s own calculation never sets what a price is made of, whichever came first",
+          "expected": "Cost"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-currency-changes-later",
+      "claim": "An amount compared with another currency stands on a record whose currency is fixed at creation.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    if (loose) return loose;\n",
+      "replacement": "    if (loose && loose.status === 'bound') return loose;\n",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price that is compared with another currency stays in the one it was made in",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-cost-plus-a-read-percentage",
+      "claim": "A cost made of an amount the role sees and a percentage of the design counts as seen.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "        ...(rule.percent === undefined ? [] : [[rule.sourceFieldId]]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price is shown without its cost only where the mark-up can be hidden",
+          "expected": "applied"
+        }
+      ]
+    }
+  ]
+}

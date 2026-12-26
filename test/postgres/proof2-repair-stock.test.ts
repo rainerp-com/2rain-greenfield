@@ -32,24 +32,21 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
     );
     await say('S27 held, taken, still owed', days.owedAndHeld);
     await say('S29 parts that are not from our shelf', days.notOurs);
-    let expected: string | undefined;
-    await t.test(
-      'S33 work done by another shop, 135.00 once it has billed; the difference of 18.00 typed by hand',
-      async () => {
-        expected = await days.anotherShop(w);
-      },
+    await say(
+      'S33 work done by another shop: 120.00 from the order, 135.00 once billed, 120.00 again',
+      days.anotherShop,
     );
-    await t.test(
-      'TODAY WRONG S33: before the other shop has billed the job costs 0.00, expected 120.00',
-      () => {
-        assert.equal(expected, '0.00');
-      },
+    await say(
+      'S33 billed at 110.00: the page says 10.00 less, the line 12.00 less, and nothing moves by itself',
+      days.cheaperShop,
     );
-    await t.test(
-      'TODAY WRONG S33: billed at 110.00 instead of 120.00, no note says 12.00 less, expected one; nothing is credited by itself',
-      async () => {
-        assert.doesNotMatch(await days.cheaperShop(w), /\b12\.00/u);
-      },
+    await say(
+      'a cost changes on a drafted and on an issued bill, up and down',
+      days.changedCost,
+    );
+    await say(
+      '0.34 plus 20 % is 0.41 on the line, on the bill and in the books',
+      days.roundedOnce,
     );
     await say('S34 complete, close, reopen', days.finishing);
     await say('S34 a task is added while Complete is pressed', days.atOnce);

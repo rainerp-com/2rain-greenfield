@@ -401,8 +401,8 @@
       "name": "read-scope-tick-not-the-cost",
       "claim": "A price that may be the cost itself, with no mark-up between, cannot be shown.",
       "file": "packages/canonical-model/src/starting-value-schema.ts",
-      "original": "    ...(rule.bands ? [] : [rule.sourceFieldId]),",
-      "replacement": "    ...(rule.bands ? [] : []),",
+      "original": "    ...(rule.bands || rule.percent !== undefined ? [] : [rule.sourceFieldId]),",
+      "replacement": "    ...(rule.bands || rule.percent !== undefined ? [] : []),",
       "test": {
         "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "only a price with a mark-up"

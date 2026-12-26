@@ -150,6 +150,12 @@ export interface LogicBlockCatalogOperation {
       readonly referenceValueFieldId?: string;
       readonly referenceFieldId?: string;
       readonly rows?: { readonly quantityFieldId?: string };
+      /** MARKUP-1: a value that starts from a field, of this record itself
+       * when it names no link. */
+      readonly kind?: string;
+      readonly relationId?: string;
+      readonly sourceFieldId?: string;
+      readonly atLeastFieldId?: string;
     }[];
     readonly createOnlyFieldIds?: readonly string[];
     readonly quantityEntries?: readonly QuantityEntry[];
@@ -232,7 +238,8 @@ export function logicBlockTargetProblem(
           (rule) =>
             rule.referenceFieldId === id || rule.rows?.quantityFieldId === id,
         ),
-    )
+    ) ||
+    startsPriceFrom(own, entityId, id)
   )
     return 'is read by the platform’s price or value lookup, which runs before a calculation; set the looked-up field’s inputs another way';
   const writers = own.filter(
@@ -262,6 +269,32 @@ export function logicBlockTargetProblem(
   )
     return 'can only be set when a record is created, so it can only be a default (when left empty)';
   return null;
+}
+
+/** MARKUP-1: whether a price on this record starts from `id`, as it is or
+ * through what the platform works out from it. */
+function startsPriceFrom(
+  own: readonly LogicBlockCatalogOperation[],
+  entityId: string,
+  id: string,
+): boolean {
+  const reads = new Set(
+    own.flatMap((op) =>
+      (op.inputContract?.resolvedValues ?? [])
+        .filter(
+          (rule) => rule.kind === 'start' && rule.relationId === undefined,
+        )
+        .flatMap((rule) => [rule.sourceFieldId, rule.atLeastFieldId]),
+    ),
+  );
+  if (!reads.size) return false;
+  const edges = platformDerivationEdges(own, entityId);
+  const reached = new Set([id]);
+  for (const from of reached) {
+    if (reads.has(from)) return true;
+    for (const to of edges.get(from) ?? []) reached.add(to);
+  }
+  return false;
 }
 
 /** Every problem of every use of `block`, each naming the field. */

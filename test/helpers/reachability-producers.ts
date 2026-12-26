@@ -246,6 +246,7 @@ export const reachabilityProducers = [
     'test/unit/plan-dates.test.ts',
     'test/unit/declare-follower-customize.test.ts',
     'test/unit/record-pairs-customize.test.ts',
+    'test/unit/batch-275-older-price.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -347,6 +348,7 @@ export const reachabilityProducers = [
     'test/unit/several-units-forms.test.ts',
     'test/unit/record-follows-press.test.ts',
     'test/unit/billing-rhythm-forms.test.ts',
+    'test/unit/mark-up.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',

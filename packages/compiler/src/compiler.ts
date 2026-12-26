@@ -1288,7 +1288,9 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // READ-SCOPE-1: nothing in the application shows what a role is kept from.
-  const roleReadProblem = roleReadsProblem(packageRevision);
+  // Every recorded design compiles here: what is asked only of a change that is
+  // being saved is asked where it is applied (MARKUP-1, BATCH-275).
+  const roleReadProblem = roleReadsProblem(packageRevision, 'recorded');
   if (roleReadProblem)
     return failure(
       [

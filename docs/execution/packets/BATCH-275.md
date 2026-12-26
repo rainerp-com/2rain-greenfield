@@ -12,6 +12,8 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 | RECORD-FOLLOWS-2 | `eade228d1`, `34ebdb025` | 0328, operation 240 | Delivery and collection stand in one list of jobs, and each follows its own day. "Change dates" of a booking moves the right one with one yes. |
 | RHYTHM-CUSTOMER-1 | `073dd8026`, `cc592f236` | 0329, surface 240 | How often a hire is billed can follow the hire, its order, or its customer. A change never bills a day twice or leaves one out. |
 | SHOP-RESULT-2 | `e91edda58`, `fc9599777` | 0330, operation 241 | Goods sold, used, returned, counted or finished stand in the result of their shop. They keep the shop they had when they went. |
+| PRICE-DAYS-1 | `560e15878`, `788f9d62f` | none, surface 241 | A part of a longer price is charged by started days. A price per month goes by the calendar: a whole month costs exactly its price. |
+| MARKUP-1 | `dd2dc4ff5`, @@MU@@ | none, operation 242 | A price can start from a cost on the same line plus a percentage or your own table. When the cost changes later, the price stays and a note says the difference. |
 
 ## Where they meet
 1. **Two units, four jobs (owed).** Two units of one order, each with its delivery and its collection in one list: four jobs, never five. Another last day moves that unit's collection alone; a unit taken off calls off its own two. `batch-275-joined`.
@@ -20,8 +22,12 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 4. **Two functions, stated by two pieces.** `staff_member_closed_part` and `staff_part_waits`: 0329 holds the parts of 0328 too, so `mark`, `moments`, `rhythm` and `closingDay` are all closed in the real sign-in.
 5. **SHOP-RESULT-2 stood on an older base.** Nothing on this branch had restated any of its functions (both database pictures compared), so its text stands whole.
 
+6. **A price per month under every rhythm (owed).** 930.00 a month, 11 June to 1 August: 620.00 + 930.00 by the month, 860.00 + 690.00 every 28 days, 1,550.00 once, 155.00 + 915.00 + 480.00 through the 15th; changed from 28 days to monthly on the running hire still 1,550.00. Every bill tells its days. `batch-275-joined`.
+7. **Units, a price per month and the shops (owed).** One order: a whole July 930.00, ten days 300.00, one day 30.00 (930.00 / 31); another order 930.00. By shop: 1,260.00 and 930.00, and the whole is the income statement. `batch-275-joined`.
+
 ## Found on the way
 - **An invoice that Generate drafts cannot get a shop by hand.** The edit of a saved record takes no link (PROOF-3, row 10), so 1A's "Not marked until a person fills it" has no button yet. No amount is wrong; for the orchestrator.
 
 ## The general rule: does a compile check become stricter for something that could be live?
-No, for all joined so far: each new refusal needs the piece's own new choice (a choice a button writes, a rhythm, a closing day, a link of goods). RECORD-FOLLOWS-2 refuses a date with a time outside its new list, but such a copy was refused before too.
+- **MARKUP-1: yes, cured here.** It refuses a price shown to a role without its cost when the role sees all that the cost is worked out from. The compiler asked that of recorded designs too, so a company with such a price live could never save in Customize again (red: the design before MARKUP-1 compiles, with it not). Now it is asked only of the change being saved, and not where it was so before (`role-reads.ts`, `compiler.ts`, `apply.ts`; `batch-275-older-price`).
+- **The others: no.** Each new refusal needs the piece's own new choice. RECORD-FOLLOWS-2 refuses a date with a time outside its new list; such a copy was refused before too. PRICE-DAYS-1 asks its new question only of a plan the change being saved brings in.
