@@ -16079,6 +16079,96 @@ const TIME_OFF_ROWS = 20_000;
 /** Records outside the plan are counted up to this many, then "more than". */
 const COUNTED_OUTSIDE = 10_000;
 
+/** Records that belong to planned work and are asked for time, at most. */
+const TIMED_BELOW = 20_000;
+/**
+ * OPENED-FILLS-1: which of these records have time, stopped or running, on what
+ * belongs to them. Where the reader may not see that time, or there is too much
+ * to ask, the record is given too: nothing is said of what is not known. What
+ * was archived counts, for somebody worked on it.
+ */
+async function begunBelow(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  req: SemanticQueryExecutionRequest,
+  entityId: string,
+  recordIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const clocks = parsePinnedOperationCatalog(
+    req.view.projections.operation.payload,
+  ).flatMap((operation) =>
+    operation.lifecycle === 'active' &&
+    'timeClock' in operation &&
+    operation.timeClock?.operation === 'clockIn' &&
+    operation.timeClock.day !== true
+      ? [operation.timeClock]
+      : [],
+  );
+  const asked = clocks.find((one) => one.entityId === entityId)?.openWork;
+  const links = storage.relations.filter(
+    (link) =>
+      link.targetEntityId === entityId &&
+      (link.relationId === asked?.relationId ||
+        (link.ownership === 'parentScopedChild' &&
+          clocks.some((one) => one.entityId === link.sourceEntityId))),
+  );
+  const { queries } = req.view.projections.query.payload as {
+    readonly queries?: readonly Record<string, unknown>[];
+  };
+  const begun = new Set<string>();
+  for (const link of links) {
+    const below = requiredEntity(storage, link.sourceEntityId);
+    const company = below.legalEntity?.column;
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ parent: string; id: string; company: string | null }>(
+        `SELECT ${quoted(link.relationColumn.physicalName)}::text AS parent,
+                ${quoted(below.recordIdentity.column)}::text AS id,
+                ${company ? `${quoted(company)}::text` : 'NULL::text'} AS company
+           FROM north_star_module.${quoted(below.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(link.relationColumn.physicalName)} = ANY($1::uuid[])
+          LIMIT ${String(TIMED_BELOW + 1)}`,
+        [recordIds],
+      ),
+    );
+    if (rows.length > TIMED_BELOW) return new Set(recordIds);
+    if (!rows.length) continue;
+    const time = queries?.find(
+      (q) =>
+        q.lifecycle === 'active' &&
+        q.queryType === 'get' &&
+        q.sourceEntityId === below.entityId &&
+        (q.readModel as { capability?: { targetId?: string } } | undefined)
+          ?.capability?.targetId === TIME_ENTRIES_READ_CAPABILITY,
+    );
+    const these = [
+      req.view.release.releaseId,
+      time?.permissionId ?? null,
+      below.entityId,
+      rows.map((row) => row.id),
+      rows.map((row) => row.company),
+      rows.map(() => true),
+    ];
+    const none = await unmemoised(client).query<{ record: string }>(
+      `SELECT record::text
+         FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])
+        WHERE entries = 0`,
+      these,
+    );
+    const open = await unmemoised(client).query<{ record: string }>(
+      `SELECT record::text
+         FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])
+        WHERE clocks > 0`,
+      these,
+    );
+    const idle = new Set(none.rows.map((row) => row.record));
+    for (const row of open.rows) idle.delete(row.record);
+    for (const row of rows) if (!idle.has(row.id)) begun.add(row.parent);
+  }
+  return begun;
+}
+
 /**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
  * placed day by day, all under one snapshot. One statement for each record
@@ -16446,6 +16536,28 @@ async function readWorkPlan(
         body.entityId + ' ' + row.record,
         Math.floor(Number(row.seconds)),
       );
+  }
+  // OPENED-FILLS-1: time on what belongs to it (its lines, or the open work its
+  // clock sends to) says that it began too, only for the mark of a day gone by.
+  const today = planToday(cal.zone, now);
+  for (const { body } of plans) {
+    const late = read.work.filter(
+      (w) =>
+        w.entityId === body.entityId &&
+        w.phase !== 'started' &&
+        w.fixed === null &&
+        w.earliest !== null &&
+        w.earliest < today,
+    );
+    if (!late.length) continue;
+    for (const recordId of await begunBelow(
+      client,
+      storage,
+      req,
+      body.entityId,
+      late.map((w) => w.storedId),
+    ))
+      running.add(body.entityId + ' ' + recordId);
   }
   // Each plan's own diary names the bookings its own records made; the first
   // is this page's, and its joined stretches say when anything else is booked.

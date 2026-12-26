@@ -38,7 +38,8 @@ export interface WorkRow {
   readonly visible: boolean;
   /** Seconds clocked; null when the reader may not see its time. */
   readonly clocked: number | null;
-  /** Somebody's clock runs on it now. */
+  /** Somebody's clock runs on it now; or on what belongs to it time stands or
+   * runs, or may not be seen. */
   readonly running?: boolean;
   /** Which diary names the bookings of this kind of work; 0 is the page's. */
   readonly diary: number;
