@@ -13983,8 +13983,6 @@ async function prepareLinkSet(
     throw linkSetRefusal('unchanged', relation.relationId);
   // MOVE-IN-BOOKS-1: the place and the stock never disagree.
   if (stockPlace) {
-    if (!input.editCompany)
-      throw linkSetRefusal('company', relation.relationId);
     const rests = await stockPlaceRest(
       client,
       storage,
@@ -13992,7 +13990,8 @@ async function prepareLinkSet(
       {
         relationId: relation.relationId,
         recordId: input.recordId,
-        company: input.editCompany,
+        // Such a record belongs to one company, which the entry named (N3).
+        company: input.editCompany ?? request.recordCompanyId!,
         target,
       },
       request.context,

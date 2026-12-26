@@ -829,6 +829,7 @@ function bindSurfaceData(
     }
   }
   for (const value of operationCatalog) {
+    if (changesOneLink(value)) continue;
     const operation = operationBinding(value);
     const item = 'openItem' in value ? value.openItem : undefined;
     const hold = operation.entityId && holdTypes.get(operation.entityId);
@@ -1028,6 +1029,7 @@ export function paymentUnapplyFor(
   const found = catalog.flatMap((value) => {
     const item = 'openItem' in value ? value.openItem : undefined;
     if (item?.bindingVersion !== 'openItem.unapply/v1') return [];
+    if (changesOneLink(value)) continue;
     const operation = operationBinding(value);
     return operation.lifecycle === 'active' &&
       ends(item) === expected &&
@@ -1892,6 +1894,11 @@ function parseTemporalField<K extends CompiledTemporalKind>(
     }),
   }) as CompiledTemporalField<K>;
 }
+
+/** MOVE-IN-BOOKS-1: the change of one link of a saved record is no button of a
+ * form or a command bar: it has its own panel (place-change.ts). */
+const changesOneLink = (value: RegisteredOperationDefinition): boolean =>
+  value.effect.kind === 'setRelationEffect';
 
 /** An operation's binding, read once per pinned (frozen) definition. */
 function operationBinding(

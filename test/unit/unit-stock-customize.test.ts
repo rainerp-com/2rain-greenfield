@@ -35,6 +35,9 @@ import {
   type CustomizationPatch,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { applySlotStock } from '../../packages/customization/src/booking-slot-stock.js';
 import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { changeMemberKindEffects } from '../../packages/customization/src/change-member.js';
@@ -339,7 +342,19 @@ test('MOVE-IN-BOOKS-1: the place may be changed on a saved record, only where th
     op(app, `${ns}operation.custom_tool_update`).permission.targetId,
   );
   assert.equal(slotStockTargets(app)[0]!.linked!.placeChanges, true);
-  assert.ok(release(app), 'a required link that is this place compiles');
+  // A required link that is this place compiles, for a program that asks.
+  const rung = (of: Authored) =>
+    parseCompiledApplication(
+      release(of),
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      (projection) =>
+        projection.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.ok(
+    rung(app) >= SET_STOCK_PLACE_OPERATION_READER,
+    'an older program would change the place and not ask about the stock',
+  );
+  assert.ok(rung(apply(linked)) < SET_STOCK_PLACE_OPERATION_READER);
   const said = (from: Authored, to: Authored) =>
     JSON.stringify(
       renderReleaseDiff({

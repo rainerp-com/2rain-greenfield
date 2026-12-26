@@ -27,7 +27,7 @@
     {
       "name": "books-unknown-cost",
       "claim": "An unknown cost refuses by name before any fact is written: the person is told to enter the unit cost (stockAccounting.costHoldRefused), not a later or raw refusal.",
-      "file": "db/migrations/0164_stock_books_ship.sql",
+      "file": "db/migrations/0327_move_in_books.sql",
       "original": "IF valued AND effect='receipt' AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
       "replacement": "IF false AND valued AND effect='receipt' AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "books-reused-confirmation-cost",
       "claim": "Finding 1: a confirmation re-used after a failed post re-reads each valued line's stored unit cost; a corrected cost refuses (stockAccounting.costChanged) instead of booking the attested one.",
-      "file": "db/migrations/0164_stock_books_ship.sql",
+      "file": "db/migrations/0327_move_in_books.sql",
       "original": "OR (stored->>(cost_columns->>'unitCost'))::numeric IS DISTINCT FROM (line->>'unitCost')::numeric",
       "replacement": "OR false",
       "test": {
