@@ -90,7 +90,9 @@ const DEPOT_STEPS = [
 ];
 /** A visit that must name somebody, and a note a contract may not have. */
 const VISITS = 'custom_visits';
-const PRICED = ['custom_tours', 'custom_rounds'];
+const TOURS = 'custom_tours';
+const STOPS = `${TOURS}_lines`;
+const PRICED = [TOURS, 'custom_rounds'];
 const V = 'v6';
 const LIMIT = [
   changeSet([
@@ -115,7 +117,29 @@ const LIMIT = [
       },
       link(type, SITES, 'Site'),
     ]),
+    {
+      kind: 'addField',
+      entity: entity(TOURS),
+      field: { label: 'Share', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'addLineTable',
+      entity: entity(TOURS),
+      label: 'Stops',
+      fields: [
+        { label: 'What', type: 'text' },
+        // Three digits, so a larger amount does not fit.
+        { label: 'Load', type: 'exactDecimal', precision: 3, scale: 0 },
+      ],
+    },
   ]),
+  {
+    kind: 'declareStartingValue',
+    entity: entity(STOPS),
+    fieldId: field(`${STOPS}_load`),
+    from: `${relation(`${STOPS}_parent`)} ${field(`${TOURS}_share`)}`,
+    otherwise: `${relation(`${STOPS}_parent`)} ${relation(`${TOURS}_site`)} ${field(`${SITES}_discount`)}`,
+  },
   // The same rules, once with the price first and once with the note first.
   ...PRICED.flatMap((type, at) => {
     const rules = [
@@ -517,6 +541,26 @@ test('a price that must be filled in stays at 85.00 where the new site has none,
     await s.relink(type, id, 'site', next);
     assert.deepEqual((await shown()).slice(2), [90, of[1]], type);
   }
+});
+
+test('an empty amount whose places hold one that does not fit stops no edit of something else', async () => {
+  const s = await shop();
+  const tour = await s.create(
+    TOURS,
+    { day_price: '1' },
+    { site: await s.site() },
+  );
+  const stop = (number: string) =>
+    s.create(STOPS, { line_number: number }, { parent: tour });
+  const line = await stop('1');
+  await s.edit(TOURS, tour, { share: '5000' });
+  await s.edit(STOPS, line, { what: 'Ring first' });
+  const { values } = await s.read(STOPS, line);
+  assert.equal(values[field(`${STOPS}_what`)], 'Ring first');
+  assert.equal(values[field(`${STOPS}_load`)] ?? null, null);
+  // A new line is told, and one that is given its own amount is not.
+  await assert.rejects(stop('2'), /is too large for this field/u);
+  await s.create(STOPS, { line_number: '3', load: '7' }, { parent: tour });
 });
 
 test('a link that must be filled in keeps the one that stands and says so', async () => {
