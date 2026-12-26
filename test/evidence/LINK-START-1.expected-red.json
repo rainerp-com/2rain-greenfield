@@ -93,7 +93,7 @@
         {
           "file": "test/postgres/link-start.test.ts",
           "name": "what a person chose stays, and so does what a person left empty",
-          "expected": "x"
+          "expected": "Chosen by a person"
         },
         {
           "file": "test/postgres/link-start.test.ts",
@@ -132,7 +132,12 @@
         {
           "file": "test/postgres/link-start.test.ts",
           "name": "an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before",
-          "expected": "x"
+          "expected": "!== null"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "what a person chose stays, and so does what a person left empty",
+          "expected": "Left empty by a person"
         }
       ]
     },
@@ -166,7 +171,7 @@
         {
           "file": "test/postgres/link-start.test.ts",
           "name": "what is only suggested is filled in by nobody, and says so",
-          "expected": "x"
+          "expected": "a person chooses this on the form"
         }
       ]
     },
