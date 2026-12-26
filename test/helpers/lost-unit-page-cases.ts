@@ -11,6 +11,7 @@ import pg from 'pg';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import { NS } from '../agent/agent-world.js';
 import type { LostCase } from './lost-unit-cases.js';
+import { managerWithout } from './lost-unit-told-cases.js';
 import { lostPages, pageWords, type LostPages } from './lost-unit-pages.js';
 import type { LostWorld } from './lost-unit-world.js';
 import { TYPES } from './three-in-one-setup.js';
@@ -31,27 +32,6 @@ async function named(w: LostWorld): Promise<void> {
      ON CONFLICT (tenant_id,environment_id,principal_id) DO NOTHING`,
     [randomBytes(16).toString('hex')],
   );
-}
-/** While `run` goes on, the manager's role has not got the right. */
-async function managerWithout(
-  w: LostWorld,
-  right: string,
-  run: () => Promise<void>,
-): Promise<void> {
-  const set = (value: string) =>
-    w.admin.query(
-      `UPDATE platform.current_policy_permission_grants g SET revoked_at=${value}
-         FROM platform.current_policy_roles r
-        WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
-          AND r.role_key='local-demo-manager' AND g.permission_id=$1`,
-      [`${NS}:permission.${right}`],
-    );
-  assert.equal((await set('clock_timestamp()')).rowCount, 1, right);
-  try {
-    await run();
-  } finally {
-    await set('NULL');
-  }
 }
 /** Stock of the company is closed through this moment. */
 const stockClosed = async (w: LostWorld, through: string | null) =>

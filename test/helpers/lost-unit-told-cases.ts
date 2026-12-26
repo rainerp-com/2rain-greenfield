@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 
 import type { LostCase } from './lost-unit-cases.js';
+import { LOSSES } from './lost-unit-design.js';
 import { numberedItem } from './lost-unit-numbers.js';
-import { REPORT } from './lost-unit-world.js';
+import { NS } from '../agent/agent-world.js';
+import { REPORT, UNDO, type LostWorld } from './lost-unit-world.js';
 import { taxCatalog } from './sales-tax-world.js';
 import { taxRules } from './tax-rules-world.js';
 import { TYPES } from './three-in-one-setup.js';
@@ -14,6 +16,27 @@ import { TYPES } from './three-in-one-setup.js';
 const ids = (rows: readonly { readonly id: string }[]) =>
   new Set<unknown>(rows.map(({ id }) => id));
 
+/** While `run` goes on, the manager's role has not got the right. */
+export async function managerWithout(
+  w: LostWorld,
+  right: string,
+  run: () => Promise<void>,
+): Promise<void> {
+  const set = (value: string) =>
+    w.admin.query(
+      `UPDATE platform.current_policy_permission_grants g SET revoked_at=${value}
+         FROM platform.current_policy_roles r
+        WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+          AND r.role_key='local-demo-manager' AND g.permission_id=$1`,
+      [`${NS}:permission.${right}`],
+    );
+  assert.equal((await set('clock_timestamp()')).rowCount, 1, right);
+  try {
+    await run();
+  } finally {
+    await set('NULL');
+  }
+}
 /** On `LOST_BARE_STEPS`: a hand-over moves no stock and names no number. */
 export const UNNUMBERED_CASES: readonly LostCase[] = [
   {
@@ -188,6 +211,156 @@ export const NUMBER_CASES: readonly LostCase[] = [
         'LOT-B home': 4,
         'LOT-B out': 1,
       });
+    },
+  },
+];
+
+/** What an undo is stopped by, told by its numbers to who may read them. */
+const PLAIN =
+  /What this action billed was used or credited since, so it cannot be taken back\. Nothing was undone\. Ask somebody who may read the invoices/u;
+async function plainWithout(
+  w: LostWorld,
+  rental: string,
+  types: readonly string[],
+  secret: readonly string[],
+): Promise<void> {
+  for (const type of types)
+    await managerWithout(w, `${type}_read`, async () => {
+      const reviewed = await w.review(UNDO, rental);
+      assert.equal(reviewed.grant, undefined);
+      const said = w.said(reviewed);
+      assert.match(said, PLAIN, type);
+      for (const one of secret) assert.ok(!said.includes(one), said);
+    });
+}
+
+/** On the company that keeps its stock in the books. */
+export const READ_CASES: readonly LostCase[] = [
+  {
+    name: 'who may undo but not read invoices, credits or payments reads that something stands in the way, and no number, amount or day',
+    async run(w) {
+      const rental = await w.out('Reads', await w.unit('Loader R'), 10);
+      const known = ids(await w.bills());
+      await w.report(rental, w.day(-3));
+      const [bill] = await w.bills(known);
+      const rent = bill!.lines.find(({ amount }) => Number(amount) === 500)!;
+      const paid = await w.pay(bill!.id, '50');
+      await plainWithout(
+        w,
+        rental,
+        [TYPES.invoice, TYPES.payment],
+        [bill!.number!, paid.number],
+      );
+      await paid.release();
+      const credit = await w.numberOf(
+        TYPES.credit,
+        await w.credit(bill!.id, rent.id, '100'),
+      );
+      assert.match(w.said(await w.review(UNDO, rental)), new RegExp(credit));
+      await plainWithout(
+        w,
+        rental,
+        [TYPES.invoice, TYPES.credit],
+        [bill!.number!, credit, '100.00', '20'],
+      );
+    },
+  },
+];
+
+/** Where the time is billed every seven days: a week is on an invoice of its
+ * own before the loss. */
+export const EARLIER_CASES: readonly LostCase[] = [
+  {
+    name: 'a credit of an earlier week: given before the loss and only used later it stops no undo; given after it, it does, by name to who may read it',
+    async run(w) {
+      const rental = await w.out('Earlier', await w.unit('Loader E'), 10);
+      const known = ids(await w.bills());
+      await w.generate(rental);
+      await w.generate(rental);
+      const week = (await w.bills(known)).find(
+        ({ lines }) => Number(lines[0]!.amount) === 400,
+      )!;
+      await w.date(week.id);
+      await w.post(TYPES.invoice, week.id);
+      const number = await w.numberOf(TYPES.invoice, week.id);
+      const line = (await w.bills()).find(({ id }) => id === week.id)!
+        .lines[0]!;
+      const before = await w.credit(week.id, line.id, '100');
+      await w.report(rental, w.day(-2));
+      await w.useCredit(before, week.id, '100');
+      const billed = await w.bills(known);
+      await w.undo(rental);
+      // The week and its credit stand as they did.
+      assert.deepEqual(
+        (await w.bills(known)).filter(({ state }) => state !== 'void'),
+        billed.filter(({ id }) => id === week.id),
+      );
+      // Reported again, and credited after that.
+      await w.report(rental, w.day(-2));
+      const since = await w.numberOf(
+        TYPES.credit,
+        await w.credit(week.id, line.id, '50'),
+      );
+      const reviewed = await w.review(UNDO, rental);
+      assert.equal(reviewed.grant, undefined);
+      assert.match(
+        w.said(reviewed),
+        new RegExp(
+          `since then credit ${since} gave back CAD 50[.]00 of invoice ${number}, [^;.]*20[0-9]{2}[.] .* Void credit ${since} first`,
+          'u',
+        ),
+      );
+      await plainWithout(
+        w,
+        rental,
+        [TYPES.invoice, TYPES.credit],
+        [number, since, '50.00', '20'],
+      );
+    },
+  },
+];
+
+/** On `LOST_DATES_STEPS`, whose second action bills the loss and no rent. */
+export const ALONE_CASES: readonly LostCase[] = [
+  {
+    name: 'a price of 0.00 stands on the invoice beside another line that is billed, and alone it makes none',
+    async run(w) {
+      const alone = `${NS}:operation.${TYPES.rental}_action_bill_the_loss_alone`;
+      const billed = async (label: string, before?: string) => {
+        const rental = await w.out(
+          label,
+          await w.unit(`Loader ${label}`, '0'),
+          10,
+          5,
+          'CAD',
+          undefined,
+          '09:00',
+          {},
+          async (order) =>
+            before &&
+            w.world.create(
+              LOSSES,
+              {
+                line_number: '1',
+                what: 'Cleaning',
+                quantity: '0',
+                unit: 'EA',
+                charge: before,
+              },
+              { parent: order },
+            ),
+        );
+        const known = ids(await w.bills());
+        const reviewed = await w.review(alone, rental, w.lostOn(w.day(-4)));
+        assert.ok(reviewed.grant, w.said(reviewed));
+        assert.match(w.said(reviewed), /› is charged at 0\.00/u);
+        await w.confirm(alone, reviewed);
+        return (await w.bills(known)).map(({ lines }) =>
+          lines.map(({ amount }) => Number(amount)),
+        );
+      };
+      assert.deepEqual(await billed('Beside', '40'), [[40, 0]]);
+      assert.deepEqual(await billed('Alone'), []);
     },
   },
 ];

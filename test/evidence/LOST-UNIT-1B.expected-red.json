@@ -114,7 +114,7 @@
       "name": "lu1b-payment-unnamed",
       "claim": "Money used on the invoice of the loss stops its undo by name.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "  await refuseUsed(read, company, invoices, charged);\n",
+      "original": "  await refuseUsed(read, company, invoices, charged, mayRead);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/lost-unit.test.ts"],
@@ -132,7 +132,7 @@
       "name": "lu1b-credit-on-earlier-invoice-forgotten",
       "claim": "Rent credited since the loss on an earlier invoice stops the undo by name.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "  await refuseCredited(read, company, invoices, press.at, charged);\n",
+      "original": "  await refuseCredited(\n    read,\n    company,\n    invoices,\n    press.at,\n    charged,\n    mayRead,\n  );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],

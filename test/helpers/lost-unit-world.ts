@@ -389,6 +389,8 @@ export async function lostOver(
     wall = '09:00',
     /** Fields of the order that are filled before it is agreed. */
     fields: Readonly<Record<string, string>> = {},
+    /** What else is done to the order before that. */
+    before?: (rental: string) => Promise<unknown>,
   ) => {
     const [starts, ends] = [at(-daysAgo, wall), at(until, wall)];
     const rental = await w.agreedRental(
@@ -413,6 +415,7 @@ export async function lostOver(
                 ]),
               ),
             });
+          await before?.(made.recordId);
           return world.read(RENTAL, made.recordId);
         },
       },
@@ -657,6 +660,15 @@ export async function lostOver(
     await post(TYPES.credit, recordId);
     return recordId;
   };
+  /** An issued credit used on an invoice, some time after it was given. */
+  const useCredit = async (recordId: string, invoice: string, amount: string) =>
+    world.invoke('custom_credit_uses_create', {
+      recordId,
+      expectedRevision: await revision(TYPES.credit, recordId),
+      arguments: {
+        lines: [{ applicationId: randomUUID(), target: invoice, amount }],
+      },
+    });
   /** The live invoices that are not among those known: each with its lines. */
   const bills = async (known: ReadonlySet<unknown> = new Set()) => {
     const column = (name: string) =>
@@ -761,6 +773,7 @@ export async function lostOver(
     newItem,
     pay,
     credit,
+    useCredit,
     post,
     journal,
     stock,

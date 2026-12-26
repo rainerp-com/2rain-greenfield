@@ -1782,12 +1782,10 @@ export async function executeBill(
             continue;
           }
           // LOST-UNIT-2: a line the action itself adds is one somebody chose to
-          // bill, also at 0.00: it stands on the invoice of the charges beside
-          // it and posts nothing. Alone it makes no invoice.
+          // bill, also at 0.00: it stands on the invoice beside the charges or
+          // lines it goes with, and posts nothing. Alone it makes no invoice.
           const atNothing =
-            amount === 0n &&
-            actionLineOwner(line.record_id) !== undefined &&
-            listCharges(sourceId).length > 0;
+            amount === 0n && actionLineOwner(line.record_id) !== undefined;
           if (amount === null || (amount === 0n && !atNothing)) {
             skipped += 1;
             unbilled.push({
@@ -1917,6 +1915,20 @@ export async function executeBill(
                   'Another amount of a line of this record is not its quantity times its price per unit, or is in another currency; the price per unit is what is billed.',
                 ),
               );
+        }
+      if (
+        drafts.every(({ cents }) => cents === '0') &&
+        !listCharges(sourceId).length
+      )
+        for (const alone of drafts.splice(0)) {
+          skipped += 1;
+          const { line } = pending.find(
+            (one) => one.line.record_id === alone.sourceLine,
+          )!;
+          unbilled.push({
+            unitId: line.record_id,
+            words: `${nameOf(line)} is 0.00 and was not billed`,
+          });
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;

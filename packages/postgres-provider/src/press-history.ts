@@ -2,8 +2,8 @@
  * LOST-UNIT-2: what one press of a list did beside its record, for the list of
  * changes: the records it made or moved, by the receipts that stand under that
  * press's own key. IDs only: whoever tells them reads each record's name under
- * the reader's own right. Only for an action that reports a booked one lost,
- * and for the one that takes that back.
+ * the reader's own right. For every action with a step that names what it acts
+ * on (`acts`): the booked one, a line it adds, the charges, or an undo.
  */
 import type { PoolClient } from 'pg';
 
@@ -53,9 +53,7 @@ export async function readPressHistory(
     ),
   );
   const asked = documents.filter(({ actionId }) =>
-    stepsOf(catalog.get(actionId)).some(
-      ({ acts }) => acts === 'endLost' || acts === 'takeBack',
-    ),
+    stepsOf(catalog.get(actionId)).some(({ acts }) => acts !== undefined),
   );
   if (!asked.length) return new Map();
   const { rows: presses } = await client.query<{

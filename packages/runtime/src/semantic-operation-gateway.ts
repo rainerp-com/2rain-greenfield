@@ -956,6 +956,9 @@ export interface SemanticOperationExecutor {
     readonly step: CompiledLinkedStep;
     readonly recordId: string;
     readonly press: { readonly key: string; readonly operationId: string };
+    /** LOST-UNIT-2: whether this person may read records of a type here: a
+     * refusal names an invoice, a credit or a payment to nobody else. */
+    readonly mayRead: (entityId: string, company: string) => Promise<boolean>;
   }): Promise<TakeBackPlan | null>;
   /** LOST-UNIT-1B: the locks of both opposite entries, before the first. */
   planTakeBack?(
@@ -2993,6 +2996,24 @@ export class SemanticOperationGateway {
     };
   }
 
+  /** The same of a record type, by any action that reads one back. */
+  async #mayReadType(
+    view: IssuedRequestRuntimeView,
+    entityId: string,
+    company: string,
+  ): Promise<boolean> {
+    const reads = readPinnedOperationCatalog(view).find(
+      ({ lifecycle, readBackQueryId }) =>
+        lifecycle === 'active' &&
+        registeredQueryFromPinnedView(view, readBackQueryId)?.sourceEntityId ===
+          entityId,
+    );
+    return (
+      !!reads &&
+      (await this.#mayReadLinkedMoveTarget(view, reads.operationId, company))
+    );
+  }
+
   /** Amendment 5: the viewer's read of B, as the by-hand read-back's. */
   async #mayReadLinkedMoveTarget(
     view: IssuedRequestRuntimeView,
@@ -4925,7 +4946,7 @@ export class SemanticOperationGateway {
                 { definition, request, step, operation, kind },
                 maker,
               );
-              if (figures && steps.some(({ acts }) => acts === 'endLost'))
+              if (figures && steps.some(({ addLine }) => addLine))
                 refuseUnknownCost(step, figures);
               done.push({
                 label: operation.label ?? 'A step',
@@ -5349,6 +5370,8 @@ export class SemanticOperationGateway {
             key: request.idempotencyKey,
             operationId: definition.operationId,
           },
+          mayRead: (entityId, company) =>
+            this.#mayReadType(view, entityId, company),
         }),
       executor.takeBackRefusal?.bind(executor),
     );
@@ -5463,8 +5486,13 @@ export class SemanticOperationGateway {
         expectedRevision: invoice.expectedRevision,
         arguments: {},
       });
+      const shown = await this.#mayReadType(
+        view,
+        invoice.entityId,
+        plan.company,
+      );
       notes.push(
-        `Invoice ${invoice.number} is made void, dated today; it keeps its number, and nothing is owed on it.`,
+        `${shown ? `Invoice ${invoice.number}` : 'The invoice of it'} is made void, dated today; it keeps its number, and nothing is owed on it.`,
       );
     }
     let figures: StepFigures | undefined;
@@ -9239,7 +9267,8 @@ function refuseTwoInvoices(
   }
 }
 
-/** LOST-UNIT-1B, rule 9: a lost one leaves at a cost that is known. */
+/** LOST-UNIT-1B, rule 9: what a list itself puts on a line and takes out
+ * leaves at a cost that is known: nobody chose it from the shelf. */
 function refuseUnknownCost(
   step: CompiledLinkedStep,
   { columns, rows }: StepFigures,
@@ -9251,7 +9280,7 @@ function refuseUnknownCost(
       'rule',
       step,
       new StepNothingToPost(
-        `The cost of ${open[0] ?? 'what is lost'} in stock is not fully known (${open[at]!}), so it cannot leave stock at its cost. Enter the missing cost on the receipt it came with, then try again.`,
+        `The cost of ${open[0] ?? 'what is taken'} in stock is not fully known (${open[at]!}), so it cannot leave stock at its cost. Enter the missing cost on the receipt it came with, then try again.`,
       ),
     );
 }

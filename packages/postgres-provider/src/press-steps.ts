@@ -18,6 +18,7 @@ import type {
   StepLineValue,
 } from '../../canonical-model/src/linked-step.js';
 import { postsItsRecord } from '../../canonical-model/src/linked-step.js';
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from '../../canonical-model/src/line-stock.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -838,6 +839,7 @@ export async function takeBackPlan(
   undone: string,
   record: { readonly entityId: string; readonly recordId: string },
   company: string,
+  mayRead: MayRead,
 ): Promise<TakeBackPlan> {
   const { client, storage, view, scope, under } = read;
   const catalog = catalogOf(view);
@@ -1156,8 +1158,8 @@ export async function takeBackPlan(
         'Somebody changed a part of it at this moment. Nothing was undone. Try again.',
       );
   const charged = await chargedLines(read, record, company);
-  await refuseUsed(read, company, invoices, charged);
-  await refuseCredited(read, company, invoices, press.at, charged);
+  await refuseUsed(read, company, invoices, charged, mayRead);
+  await refuseCredited(read, company, invoices, press.at, charged, mayRead);
   return {
     digest: digestOf({
       press: press.key,
@@ -1303,6 +1305,24 @@ async function chargedLines(
   }
   return found;
 }
+/** Whether the person who presses may read records of a type here. */
+type MayRead = (entityId: string, company: string) => Promise<boolean>;
+/** What stands in the way of an undo, for who may read all of it by its
+ * numbers, amounts and days; for anybody else that there is something. */
+async function stopNamed(
+  sentence: string,
+  about: ReadonlySet<string>,
+  company: string,
+  mayRead: MayRead,
+): Promise<never> {
+  for (const entityId of about)
+    if (!(await mayRead(entityId, company)))
+      return stop(
+        'What this action billed was used or credited since, so it cannot be taken back. Nothing was undone. Ask somebody who may read the invoices and what is used on them.',
+      );
+  return stop(sentence);
+}
+
 /** Rule 6: an invoice of the press that money was used on, or that a credit
  * takes lines of, is not made void: what relies on it is named, with the way
  * out. The void asks once more under its own locks. */
@@ -1311,6 +1331,7 @@ async function refuseUsed(
   company: string,
   invoices: TakeBackPlan['invoices'],
   charged: ReadonlyMap<string, ChargedLine>,
+  mayRead: MayRead,
 ): Promise<void> {
   const { client, storage, view, scope, under } = read;
   const items = catalogOf(view).flatMap((op) =>
@@ -1343,6 +1364,7 @@ async function refuseUsed(
   };
   for (const invoice of invoices) {
     const found: string[] = [];
+    const about = new Set([invoice.entityId]);
     const uses = new Set<string>();
     for (const binding of items) {
       if (
@@ -1364,6 +1386,7 @@ async function refuseUsed(
           { entityId: source.entityId, recordId },
           [source.numberFieldId],
         );
+        about.add(source.entityId);
         found.push(
           `${cells[source.numberFieldId] ?? 'a payment'} is used on it`,
         );
@@ -1390,15 +1413,19 @@ async function refuseUsed(
           await naming(lines.entityId, lines.relationId, invoice.recordId),
         )
       : [];
-    for (const { number, lineId, cents } of credits) {
+    for (const { entityId, number, lineId, cents } of credits) {
       const line = charged.get(lineId);
+      about.add(entityId);
       found.push(
         `credit ${number} takes back ${line ? `${line.currency} ${centsText(cents)} of ${line.days}` : `${centsText(cents)} of a line of it`}`,
       );
     }
     if (found.length)
-      stop(
+      await stopNamed(
         `Invoice ${invoice.number} cannot be made void: ${[...new Set(found)].join('; ')}. Release what is used on it and void its credits first. Nothing was undone.`,
+        about,
+        company,
+        mayRead,
       );
   }
 }
@@ -1411,6 +1438,7 @@ async function refuseCredited(
   invoices: readonly { readonly recordId: string }[],
   since: Date,
   charged: ReadonlyMap<string, ChargedLine>,
+  mayRead: MayRead,
 ): Promise<void> {
   const { client, storage, view, scope } = read;
   const own = new Set(invoices.map(({ recordId }) => recordId));
@@ -1418,6 +1446,7 @@ async function refuseCredited(
     ([, { documentId }]) => !own.has(documentId),
   );
   const said: string[] = [];
+  const about = new Set<string>();
   const numbers = new Set<string>();
   for (const type of new Set(others.map(([, one]) => one.documentType))) {
     const numberField = catalogOf(view).flatMap((op) =>
@@ -1443,12 +1472,24 @@ async function refuseCredited(
       ),
     );
     for (const { entityId, recordId, number, lineId, cents } of credits) {
+      // It took the line back when it was issued; that it was used later, or
+      // changed otherwise, gives nothing back a second time.
       const after = await client.query(
         `SELECT FROM platform.trust_business_change_documents
-          WHERE (tenant_id,environment_id,record_type,record_id)=($1,$2,$3,$4) AND recorded_at>$5 LIMIT 1`,
-        [scope.tenantId, scope.environmentId, entityId, recordId, since],
+          WHERE (tenant_id,environment_id,record_type,record_id)=($1,$2,$3,$4) AND recorded_at>$5
+            AND action_id=ANY($6::text[]) LIMIT 1`,
+        [
+          scope.tenantId,
+          scope.environmentId,
+          entityId,
+          recordId,
+          since,
+          issuesOf(view, entityId),
+        ],
       );
       if (!after.rowCount) continue;
+      about.add(entityId);
+      about.add(type);
       const line = charged.get(lineId)!;
       const invoice =
         numberField &&
@@ -1464,10 +1505,22 @@ async function refuseCredited(
     }
   }
   if (said.length)
-    stop(
+    await stopNamed(
       `This cannot be taken back: since then ${said.join('; ')}. After taking it back that time would be owed again and nobody would bill it. Void ${[...numbers].map((number) => `credit ${number}`).join(' and ')} first.`,
+      about,
+      company,
+      mayRead,
     );
 }
+/** The actions that issue records of a type. */
+const issuesOf = (view: RequestRuntimeView, entityId: string) =>
+  catalogOf(view).flatMap((op) =>
+    'openItem' in op &&
+    isOpenItemIssue(op.openItem) &&
+    op.openItem.item.entityId === entityId
+      ? [op.operationId]
+      : [],
+  );
 
 /** The one plan of both entries, before the first of them. */
 export const planTakeBack = (

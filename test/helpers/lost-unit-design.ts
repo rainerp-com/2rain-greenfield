@@ -382,6 +382,37 @@ export const LOST_DATES_STEPS: readonly Step[] = [
         },
       ),
   },
+  // LOST-UNIT-2: a shorter action of the owner's: no rent is billed by it.
+  {
+    name: 'Bill the loss alone',
+    draft: (authored) => {
+      const back = (authored.operations as Row[]).find(
+        (op) =>
+          op.operationId === `${NS}:operation.${TYPES.rental}_unit_return`,
+      )!;
+      return {
+        kind: 'extendLifecycle',
+        entity: order,
+        states: [],
+        transitions: [
+          {
+            label: 'Bill the loss alone',
+            from: 'Agreed',
+            to: 'Lost',
+            asks: [field(`${TYPES.rental}_lost_on`)],
+            right: (back.permission as Row).targetId,
+          },
+        ],
+      };
+    },
+  },
+  does(
+    'Bill the loss alone',
+    'End the booking: the Fleet units is lost, on Lost on',
+  ),
+  does('Bill the loss alone', `${ADD_LOSS}, in stock at Kept at`),
+  does('Bill the loss alone', 'Bill losses', { whenNothing: 'goOn' }),
+  does('Bill the loss alone', 'Issue', {}, 'Bill losses'),
 ];
 /** As the bare one, with a rent of 900.00 for thirty days, billed in advance by
  * the hand-over; one that comes back keeps the time that was paid. */

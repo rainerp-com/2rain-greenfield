@@ -1634,6 +1634,7 @@ export class PostgresModuleRuntimeInterpreter
           entityId,
           request.recordId,
         ),
+        request.mayRead,
       );
       for (const { entityId: line } of found.removes)
         owners.set(line, lineOwnerOf(read.storage, line) ?? entityId);
