@@ -2224,8 +2224,9 @@ export async function checkReviewedRevisions(
   },
 ): Promise<void> {
   for (const { compiled, reviewed } of steps) {
-    // The pressed record itself is compared by its own write.
-    if (compiled.relationId === undefined) continue;
+    // The pressed record itself is compared by its own write; a line that the
+    // list adds to the record above is no record yet.
+    if (compiled.relationId === undefined || compiled.addLine) continue;
     if (
       stepFamily(compiled) === 'action' &&
       overHoldLink(source.view, source.definition, compiled)

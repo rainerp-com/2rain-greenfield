@@ -527,6 +527,8 @@ const addLinkedStep = z
     addLine: StepLine.optional(),
     undoes: canonicalId.optional(),
     whenNothing: z.literal('goOn').optional(),
+    /** LOST-UNIT-2: `link` leads to the record this line belongs to. */
+    above: z.literal(true).optional(),
     remove: z.literal(true).optional(),
     /** GREEN-TAG-1: the step (`operation`) opens this record instead of
      * doing a step on a linked one; `remove` with `operation` takes it off. */
@@ -554,6 +556,7 @@ const addLinkedStep = z
               patch.onDay ??
               patch.addLine ??
               patch.undoes ??
+              patch.above ??
               patch.whenNothing) === undefined) &&
           // STEPS-2: a record that a step opens sets no field and posts nothing.
           (patch.setField === undefined || patch.opens === undefined) &&

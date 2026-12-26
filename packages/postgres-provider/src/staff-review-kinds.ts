@@ -218,6 +218,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'addLine',
       'whenNothing',
       'undoes',
+      'above',
     ],
     declareLineStock: ['beforeApproval'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],

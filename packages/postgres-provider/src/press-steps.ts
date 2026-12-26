@@ -624,6 +624,22 @@ async function addLine(
   const { client, storage, view, scope } = read;
   const line = step.addLine!;
   const { unit, stands } = await bookedNow(read, line.slotId, recordId);
+  // LOST-UNIT-2: the record that has the table: the one that books, or the one
+  // that the line which books belongs to.
+  const own = entityOf(storage, ownerOf(view, line.slotId));
+  const host = step.relationId
+    ? {
+        entityId: storage.relations.find(
+          ({ relationId }) => relationId === step.relationId,
+        )!.targetEntityId,
+        recordId:
+          (
+            await cellsOf(read, { entityId: own.entityId, recordId }, [
+              step.relationId,
+            ])
+          )[step.relationId] ?? stop('The record it belongs to is not there.'),
+      }
+    : { entityId: own.entityId, recordId };
   const filled = [
     ...Object.values(line.values),
     ...Object.values(line.relations),
@@ -650,10 +666,7 @@ async function addLine(
   const numbered = numberWords(followed, number);
   if (line.currency) {
     const { recordFieldId, priceIn } = line.currency;
-    const own = entityOf(storage, ownerOf(view, line.slotId));
-    const is = (
-      await cellsOf(read, { entityId: own.entityId, recordId }, [recordFieldId])
-    )[recordFieldId];
+    const is = (await cellsOf(read, host, [recordFieldId]))[recordFieldId];
     const price =
       'code' in priceIn
         ? priceIn.code
@@ -734,7 +747,7 @@ async function addLine(
       client.query<{ next: string }>(
         `SELECT (coalesce(max(CASE WHEN ${number}::text ~ '^[0-9]{1,9}$' THEN ${number}::text::bigint END),0)+1)::text AS next
            FROM ${fulfillmentTable(lines)} WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(parent)}=$3`,
-        [scope.tenantId, scope.environmentId, recordId],
+        [scope.tenantId, scope.environmentId, host.recordId],
       ),
     );
     values[line.numberFieldId] = rows[0]!.next;
@@ -744,7 +757,7 @@ async function addLine(
       recordId: uuidV5(requestKey, 'line'),
       legalEntityId: company,
       values,
-      relations: { ...relations, [line.parentRelationId]: recordId },
+      relations: { ...relations, [line.parentRelationId]: host.recordId },
     } as Record<string, ImmutableJsonValue>,
     digest: digestOf({
       values,

@@ -1019,6 +1019,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addLinkedStep','$.**.onDay'),
       ('addLinkedStep','$.**.addLine'),
       ('addLinkedStep','$.**.whenNothing'),
-      ('addLinkedStep','$.**.undoes')
+      ('addLinkedStep','$.**.undoes'),
+      ('addLinkedStep','$.**.above')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

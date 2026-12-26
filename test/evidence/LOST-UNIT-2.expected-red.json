@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "LOST-UNIT-2",
+  "entries": [
+    {
+      "name": "lu2-the-booked-number-leaves",
+      "claim": "Stock: exactly the number that the hand-over moved is taken out; nobody has to choose it.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "    ...(onHand && numbered ? { takes: number! } : {}),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lost-unit-pages.test.ts"],
+        "namePattern": "^(?:a unit followed by serial number: exactly that number leaves, is read before the yes, and comes back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-pages.test.ts",
+          "name": "a unit followed by serial number: exactly that number leaves, is read before the yes, and comes back",
+          "expected": "Choose which"
+        }
+      ]
+    },
+    {
+      "name": "lu2-an-unknown-number-is-refused",
+      "claim": "Stock: of an item followed by number nothing leaves while it is not known which one is lost.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  if (onHand && followed && !number)\n",
+      "replacement": "  if (onHand && followed && !number && !item)\n",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:a unit whose number nobody knows is refused by name, with what to do)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "a unit whose number nobody knows is refused by name, with what to do",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "lu2-a-finished-booking-counts",
+      "claim": "Bookings: one that nobody hands over keeps its hours once the engine calls it completed, so the rent does not jump back.",
+      "file": "db/migrations/0327_lost_unit.sql",
+      "original": "      WHEN x.state IN ('confirmed','completed') AND x.fulfilment_mode<>'tracked' THEN upper(x.agreed_interval) END)",
+      "replacement": "      WHEN x.state='confirmed' AND x.fulfilment_mode<>'tracked' THEN upper(x.agreed_interval) END)",
+      "test": {
+        "files": ["test/postgres/lost-unit-dates.test.ts"],
+        "namePattern": "^(?:a booking nobody hands over counts until its end, also once it is called completed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-dates.test.ts",
+          "name": "a booking nobody hands over counts until its end, also once it is called completed",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lu2-a-chosen-nothing-is-billed",
+      "claim": "Money: a line somebody chose to bill at 0.00 stands on the invoice; a generated charge of nothing does not.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            amount === 0n &&\n            actionLineOwner(line.record_id) !== undefined &&",
+      "replacement": "            amount === null &&\n            actionLineOwner(line.record_id) !== undefined &&",
+      "test": {
+        "files": ["test/postgres/lost-unit.test.ts"],
+        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit.test.ts",
+          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lu2-costs-are-the-reason-only-alone",
+      "claim": "Permissions: that costs are the reason is said only where nothing else is missing; any other missing read tells nothing.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "    missing.rows.every(\n      ({ resource }) => resource !== null && isStockCostSource(resource),\n    )",
+      "replacement": "    missing.rows.every(({ resource }) => resource === null)",
+      "test": {
+        "files": ["test/postgres/lost-unit-pages.test.ts"],
+        "namePattern": "^(?:who may not see costs reads that costs are the reason and which role can confirm, and no figure; so of any missing right)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-pages.test.ts",
+          "name": "who may not see costs reads that costs are the reason and which role can confirm, and no figure; so of any missing right",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "lu2-roles-told-to-who-may-press",
+      "claim": "Permissions: which roles may do all of a press is told only to a person who holds the right of the press itself.",
+      "file": "db/migrations/0327_lost_unit.sql",
+      "original": "    AND EXISTS (SELECT FROM held own,mine WHERE (own.principal_id,own.permission_id)=(mine.p,rights[1]))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lost-unit-pages.test.ts"],
+        "namePattern": "^(?:who pressed first, and which roles may, is told to nobody without the right to the record or to the press)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-pages.test.ts",
+          "name": "who pressed first, and which roles may, is told to nobody without the right to the record or to the press",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu2-who-was-first-under-own-read",
+      "claim": "Permissions: who changed a record since is told only to a person who may read that record.",
+      "file": "packages/postgres-provider/src/press-told.ts",
+      "original": "      if (!seen?.records.some(({ recordId }) => recordId === record.recordId))\n        return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lost-unit-pages.test.ts"],
+        "namePattern": "^(?:who pressed first, and which roles may, is told to nobody without the right to the record or to the press)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-pages.test.ts",
+          "name": "who pressed first, and which roles may, is told to nobody without the right to the record or to the press",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "lu2-a-lost-line-is-billed",
+      "claim": "Money: the stage in which a line is lost is billed, so its rent up to the loss is.",
+      "file": "packages/customization/src/charge-stages.ts",
+      "original": "      if (now) within.stages.states = now.states;\n",
+      "replacement": "      if (now) within.stages.states = [...within.stages.states];\n",
+      "test": {
+        "files": ["test/unit/lost-unit-design.test.ts"],
+        "namePattern": "^(?:one unit of several: a line does the steps of its loss on the order it belongs to, and no other step reaches there)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lost-unit-design.test.ts",
+          "name": "one unit of several: a line does the steps of its loss on the order it belongs to, and no other step reaches there",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu2-a-line-does-four-steps-above",
+      "claim": "Money and stock: on the record it belongs to a line adds a line, makes a slip, bills lines or generates charges, and changes nothing else of it.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "            (above && (!reachesRecordAbove(act?.kind) || step.rule)\n",
+      "replacement": "            (above && step.rule\n",
+      "test": {
+        "files": ["test/unit/lost-unit-design.test.ts"],
+        "namePattern": "^(?:one unit of several: a line does the steps of its loss on the order it belongs to, and no other step reaches there)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/lost-unit-design.test.ts",
+          "name": "one unit of several: a line does the steps of its loss on the order it belongs to, and no other step reaches there",
+          "expected": "must be of type string"
+        }
+      ]
+    },
+    {
+      "name": "lu2-coverage-before-the-rows",
+      "claim": "Money: a list that generates charges takes their coverage before its rows, as the button does, so PostgreSQL ends nobody.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  await lockCharges?.();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lost-of-several.test.ts"],
+        "namePattern": "^(?:two people report two units of one order at the same moment, beside a Generate: nobody is ended, each is billed once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-of-several.test.ts",
+          "name": "two people report two units of one order at the same moment, beside a Generate: nobody is ended, each is billed once",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lu2-steps-above-closed-in-sign-in",
+      "claim": "Permissions: a step on the record above stays closed in the real sign-in until its own review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      'undoes',\n      'above',\n",
+      "replacement": "      'undoes',\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^(?:the worker and SQL close the same parts, at any depth and for every one of them)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "Expected values"
+        }
+      ]
+    }
+  ]
+}

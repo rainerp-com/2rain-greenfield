@@ -20,6 +20,9 @@ import {
 } from '../../packages/customization/src/index.js';
 import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { compileLost } from '../helpers/lost-unit-compiled.js';
+import { composeLost } from '../helpers/lost-unit-design.js';
+import { LOST_OF_SEVERAL } from '../helpers/lost-of-several-steps.js';
+import { ORDER, UNIT } from '../helpers/several-units-steps.js';
 import { TYPES } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
@@ -205,5 +208,85 @@ test('the page asks what an action asks, keeps what was typed, and sends a blank
       String,
     ),
     null,
+  );
+});
+
+test('one unit of several: a line does the steps of its loss on the order it belongs to, and no other step reaches there', () => {
+  const several = composeLost(LOST_OF_SEVERAL);
+  const list = steps(several.authored as Row, 'Report lost');
+  const above = `${NS}:relation.${UNIT}_parent`;
+  assert.deepEqual(
+    list.map(({ relationId }) => (relationId === above ? 'order' : relationId)),
+    [
+      undefined,
+      undefined,
+      'order',
+      'order',
+      undefined,
+      'order',
+      'order',
+      undefined,
+      undefined,
+    ],
+    'the added line, the slip, the charges and the bill are the order’s',
+  );
+  const stages = (design: unknown) =>
+    (
+      (design as { billingPlans: Row[] }).billingPlans[0] as {
+        bindings: { drafts: { within: { stages: { states: string[] } } } };
+      }
+    ).bindings.drafts.within.stages.states.map((id) =>
+      id.slice(id.lastIndexOf('_') + 1),
+    );
+  // Its rent up to the loss is billed in the stage the loss leads to.
+  assert.deepEqual(stages(several.authored).sort(), [
+    'agreed',
+    'closed',
+    'lost',
+  ]);
+  const off = applyCustomizationPatches(
+    several.authored as never,
+    [
+      {
+        kind: 'addLinkedStep',
+        entity: `${NS}:entity.${UNIT}`,
+        action: 'Report lost',
+        link: above,
+        operation: String(list[5]!.operationId),
+        remove: true,
+      },
+    ] as never,
+  );
+  assert.equal(off.status, 'applied', JSON.stringify(off).slice(0, 600));
+  assert.deepEqual(
+    stages((off as unknown as { authored: unknown }).authored).sort(),
+    ['agreed', 'closed'],
+  );
+  const wrong = (change: (list: Row[]) => void) => {
+    const design = structuredClone(several.authored) as Row;
+    change(steps(design, 'Report lost'));
+    return compiledLinkedSteps(mergedSteps(design) as never).problem?.rule;
+  };
+  // Its own fields, its stage and what it books are not a line's to change.
+  assert.match(
+    wrong((list) => {
+      const { addLine, ...step } = list.find(({ relationId }) => relationId)!;
+      assert.ok(addLine);
+      list.splice(0, list.length, {
+        ...step,
+        operationId: `${NS}:operation.${ORDER}_update`,
+        setField: {
+          fieldId: `${NS}:field.${ORDER}_name`,
+          value: { kind: 'fixed', value: 'x' },
+        },
+      });
+    })!,
+    /On the record it belongs to, a line only adds a line, makes a slip, bills lines or generates charges/u,
+  );
+  assert.match(
+    wrong((list) => {
+      list[0]!.relationId = above;
+    })!,
+    /says that one, a day, a line or an action to take back/u,
   );
 });

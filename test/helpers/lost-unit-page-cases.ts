@@ -247,7 +247,8 @@ export const PAGE_CASES: readonly LostCase[] = [
     name: 'who may not see costs reads that costs are the reason and which role can confirm, and no figure; so of any missing right',
     async run(w) {
       const rental = await w.out('Rights', await w.unit('Loader P7'), 10);
-      const role = /Somebody with the role “Local Demo Full Release” can do/u;
+      const role =
+        /Somebody with the role “Local Demo Full Release”(?: or “Owner”)? can do/u;
       const costs = /you may not see costs, so you cannot confirm this\./u;
       await pages(w, async ({ review, yes }) => {
         const told = async (
@@ -261,6 +262,7 @@ export const PAGE_CASES: readonly LostCase[] = [
             saysWhy(page);
             assert.match(page.said, words);
             assert.match(page.said, role);
+            assert.doesNotMatch(page.said, /“Local Demo Manager”/u);
             // Of what the goods cost, nothing.
             if (words === costs) assert.doesNotMatch(page.said, /9,?400/u);
           });
@@ -370,6 +372,41 @@ export const PAGE_CASES: readonly LostCase[] = [
           assert.match(told, /Customer invoices: a record you cannot open/u);
           assert.ok(!told.includes(bill!.number!), told);
         });
+      });
+    },
+  },
+  {
+    name: 'who pressed first, and which roles may, is told to nobody without the right to the record or to the press',
+    async run(w) {
+      const unit = await w.unit('Loader P10');
+      const asked = () =>
+        w.world.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) => ({
+            since: await w.world.runtime.pressTold.changedSince(
+              view,
+              w.company,
+              { entityId: `${NS}:entity.${TYPES.unit}`, recordId: unit },
+              `${NS}:operation.${TYPES.unit}_action_write_off`,
+              1,
+            ),
+            roles: await w.world.runtime.pressTold.rolesFor(view, w.company, [
+              `${NS}:operation.${TYPES.unit}_action_write_off`,
+            ]),
+          }),
+        );
+      await w.world.invoke(`${TYPES.unit}_action_write_off`, {
+        recordId: unit,
+        expectedRevision: await w.revision(TYPES.unit, unit),
+      });
+      const told = await asked();
+      assert.equal(told.since?.same, true);
+      assert.ok(told.roles.length > 0);
+      await managerWithout(w, `${TYPES.unit}_read`, async () => {
+        assert.equal((await asked()).since, null);
+      });
+      await managerWithout(w, `${TYPES.unit}_action_write_off`, async () => {
+        assert.deepEqual((await asked()).roles, []);
       });
     },
   },

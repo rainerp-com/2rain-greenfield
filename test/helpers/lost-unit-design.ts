@@ -52,45 +52,49 @@ const order = entity(TYPES.rental);
 const unit = entity(TYPES.unit);
 
 /** One step of an action, chosen from the form's own list by its words. */
-export const does = (
-  action: string,
-  what: string,
-  more: Row = {},
-  /** The step whose record it posts, where several make one. */
-  of?: string,
-): Step => ({
-  name: `${action}: ${what}`,
-  draft: (authored) => {
-    const targets = linkedStepTargets(authored);
-    const target = targets.find((one) => one.entityId === order);
-    assert.ok(target, 'the order takes steps');
-    const found = listedSteps(target).filter(
-      (one) =>
-        (one.operationLabel === what || one.words === what) &&
-        (!of || one.makerLabel === of),
-    );
-    assert.equal(
-      found.length,
-      1,
-      `${what}; offered: ${listedSteps(target)
-        .map((one) => one.words ?? one.operationLabel)
-        .join(' | ')}`,
-    );
-    const step = found[0]!;
-    const drafted = draftLinkedStep(targets, {
-      kind: 'addLinkedStep',
-      entity: order,
-      action,
-      ...(step.link ? { link: step.link } : {}),
-      operation: step.operation,
-      ...(step.madeBy ? { madeBy: step.madeBy } : {}),
-      ...(step.press ? { press: step.press } : {}),
-      ...more,
-    });
-    const dated = draftIssueDate(targets, drafted);
-    return dated ? set([dated, drafted]) : drafted;
-  },
-});
+export const doesOn =
+  (type: string) =>
+  (
+    action: string,
+    what: string,
+    more: Row = {},
+    /** The step whose record it posts, where several make one. */
+    of?: string,
+  ): Step => ({
+    name: `${action}: ${what}`,
+    draft: (authored) => {
+      const targets = linkedStepTargets(authored);
+      const target = targets.find((one) => one.entityId === type);
+      assert.ok(target, 'the record takes steps');
+      const found = listedSteps(target).filter(
+        (one) =>
+          (one.operationLabel === what || one.words === what) &&
+          (!of || one.makerLabel === of),
+      );
+      assert.equal(
+        found.length,
+        1,
+        `${what}; offered: ${listedSteps(target)
+          .map((one) => one.words ?? one.operationLabel)
+          .join(' | ')}`,
+      );
+      const step = found[0]!;
+      const drafted = draftLinkedStep(targets, {
+        kind: 'addLinkedStep',
+        entity: type,
+        action,
+        ...(step.link ? { link: step.link } : {}),
+        operation: step.operation,
+        ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+        ...(step.press ? { press: step.press } : {}),
+        ...more,
+      });
+      const dated = draftIssueDate(targets, drafted);
+      return dated ? set([dated, drafted]) : drafted;
+    },
+  });
+
+export const does = doesOn(order);
 
 export const lossSetup: readonly Step[] = [
   {

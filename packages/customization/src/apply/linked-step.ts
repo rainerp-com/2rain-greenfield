@@ -13,6 +13,7 @@
  * its own sentence; this member only places or removes the declaration.
  */
 import {
+  belongsTo,
   linkableAction,
   stepTargetOf,
   LINKED_STEP_LIMIT,
@@ -169,15 +170,27 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       );
     if (left.length) transition.linkedSteps = left;
     else delete transition.linkedSteps;
-    if (!patch.link)
+    const above = belongsTo(authored, patch.entity, patch.link) && patch.link;
+    if (!patch.link || above)
       followBilledStage(
         authored,
         patch.entity,
         patch.operation,
         String((transition.toState as Json).targetId),
+        above || undefined,
       );
     return null;
   }
+  // LOST-UNIT-2: said in the change itself, so whoever approves it reads it and
+  // a sign-in that keeps new parts closed knows it by its own word.
+  if (
+    (belongsTo(authored, patch.entity, patch.link) !== undefined) !==
+    (patch.above === true)
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'A step on the record that a line belongs to says so, and no other step does.',
+    );
   const already = (transition.linkedSteps ?? []) as Json[];
   if (
     already.some(
@@ -227,7 +240,17 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
         authored as unknown as Parameters<typeof linkableAction>[0],
         patch.operation,
         patch.booked || patch.addLine
-          ? String(stepTargetOf(authored, patch.entity, pressParts(patch), []))
+          ? String(
+              stepTargetOf(
+                authored,
+                patch.entity,
+                {
+                  ...pressParts(patch),
+                  ...(patch.link ? { relationId: patch.link } : {}),
+                },
+                [],
+              ),
+            )
           : maker
             ? String(made)
             : patch.link
@@ -317,12 +340,14 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     },
     ...already.slice(at),
   ];
-  if (act?.kind === 'billTime' && !patch.link)
+  const above = belongsTo(authored, patch.entity, patch.link) && patch.link;
+  if (act?.kind === 'billTime' && (!patch.link || above))
     followBilledStage(
       authored,
       patch.entity,
       patch.operation,
       String((transition.toState as Json).targetId),
+      above || undefined,
     );
   return null;
 }

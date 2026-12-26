@@ -413,6 +413,8 @@ export async function lockStepKeys(
   customers: readonly string[] = [],
   /** The drafts that shares are billed onto (`sharedDrafts`). */
   drafts: readonly string[] = [],
+  /** LOST-UNIT-2: the coverage of the charges a step generates. */
+  lockCharges?: () => Promise<unknown>,
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -437,6 +439,7 @@ export async function lockStepKeys(
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
   ].sort();
   await take(turns);
+  await lockCharges?.();
   const booked = steps
     .filter(({ compiled }) => stepFamily(compiled) === 'booking')
     .map(({ compiled, reviewed }) => [

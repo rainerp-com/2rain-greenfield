@@ -44,6 +44,7 @@ import {
   stepKeyTexts,
   stepLockRecords,
   type ListedStep,
+  type StepLockRecord,
 } from './step-locks.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -489,6 +490,8 @@ export async function lockFollows(
   /** What the press itself takes before the company; what it returns is taken
    * after it, before the rows. */
   lockFirst?: () => Promise<() => Promise<unknown>>,
+  /** LOST-UNIT-2: filled by `lockFirst`: what it found is locked with the rows. */
+  also: readonly StepLockRecord[] = [],
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -588,6 +591,7 @@ export async function lockFollows(
       ...rows,
       ...press.named,
       ...acted,
+      ...also,
       ...(await billedLineRecords(client, storage, view, view, listed)),
     ]),
   );

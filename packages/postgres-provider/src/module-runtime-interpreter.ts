@@ -715,6 +715,7 @@ import {
 } from './entry-plan.js';
 import { lockIssueNumbers } from './issue-locks.js';
 import { readStepPostings } from './step-postings.js';
+import { lockStepCharges } from './step-charges-lock.js';
 import {
   billedLineRecords,
   lockConflict,
@@ -725,6 +726,7 @@ import {
   lockStepRecords,
   slipsTaken,
   stepLockRecords,
+  type StepLockRecord,
 } from './step-locks.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
 import type {
@@ -733,6 +735,17 @@ import type {
   TakeBackPlan,
   StepDraft,
 } from '../../runtime/src/semantic-operation-gateway.js';
+
+/** LOST-UNIT-2: the record type that a type of lines belongs to. */
+const lineOwnerOf = (
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): string | undefined =>
+  storage.relations.find(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      relation.sourceEntityId === entityId,
+  )?.targetEntityId;
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -1593,7 +1606,11 @@ export class PostgresModuleRuntimeInterpreter
     });
     if (request.step.acts === 'addLine') {
       const line = String((answer.input as { recordId: unknown }).recordId);
-      letActionWriteLine(owner, line);
+      // LOST-UNIT-2: a line may add to a table of the record it belongs to.
+      letActionWriteLine(
+        lineOwnerOf(read.storage, request.step.targetEntityId) ?? owner,
+        line,
+      );
       if (answer.takes) letActionTakeNumber(line, answer.takes);
     }
     return answer;
@@ -1604,23 +1621,26 @@ export class PostgresModuleRuntimeInterpreter
     >[0],
   ): Promise<TakeBackPlan | null> {
     const entityId = this.#pressedType(request.view, request.press.operationId);
-    const plan = await this.#pressRead(request, async (read) =>
-      (await pressedBefore(read, request.press))
-        ? null
-        : takeBackPlan(
-            read,
-            request.step.undoes!,
-            { entityId, recordId: request.recordId },
-            await this.#pressCompany(
-              read,
-              request.step,
-              entityId,
-              request.recordId,
-            ),
-          ),
-    );
-    for (const { recordId } of plan?.removes ?? [])
-      letActionWriteLine(entityId, recordId);
+    const owners = new Map<string, string>();
+    const plan = await this.#pressRead(request, async (read) => {
+      if (await pressedBefore(read, request.press)) return null;
+      const found = await takeBackPlan(
+        read,
+        request.step.undoes!,
+        { entityId, recordId: request.recordId },
+        await this.#pressCompany(
+          read,
+          request.step,
+          entityId,
+          request.recordId,
+        ),
+      );
+      for (const { entityId: line } of found.removes)
+        owners.set(line, lineOwnerOf(read.storage, line) ?? entityId);
+      return found;
+    });
+    for (const { entityId: line, recordId } of plan?.removes ?? [])
+      letActionWriteLine(owners.get(line) ?? entityId, recordId);
     return plan;
   }
   planTakeBack(
@@ -2662,6 +2682,7 @@ export class PostgresModuleRuntimeInterpreter
               }),
             )
           : null);
+      const also: StepLockRecord[] = [];
       await lockFollows(
         scope,
         { ...press, company },
@@ -2671,6 +2692,41 @@ export class PostgresModuleRuntimeInterpreter
         // comes off is taken after the company, as by whoever types a line.
         async () => {
           const none = () => Promise.resolve();
+          // LOST-UNIT-2: what a list that ends a booking or generates charges
+          // takes before its rows, here too.
+          if (own && company && press.steps.length) {
+            also.push(
+              ...(await lockStepCharges(
+                client,
+                storage,
+                view,
+                context,
+                company,
+                press.steps,
+              )),
+            );
+            const booked = (
+              await this.#bookedByList(
+                client,
+                {
+                  view,
+                  context,
+                  definition:
+                    definition as SemanticOperationExecutionRequest['definition'],
+                },
+                press.steps,
+                own.recordId,
+              )
+            ).of
+              .map(({ unit }) => unit)
+              .sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
+            for (const unit of booked)
+              await client.query(
+                'SELECT platform.lock_record_allocations($1,$2)',
+                [unit.entityId, unit.recordId],
+              );
+            also.push(...booked);
+          }
           if (!own || definition?.effect.kind !== 'archiveRecordEffect')
             return none;
           const { surface, operation } = view.projections;
@@ -2690,6 +2746,7 @@ export class PostgresModuleRuntimeInterpreter
           ]);
           return holdDrafts;
         },
+        also,
       );
       return 'new';
     });
@@ -5149,6 +5206,7 @@ export class PostgresModuleRuntimeInterpreter
       request.recordCompanyId ??
       (await under(() => readActionTarget(client, storage, own, recordId)))
         ?.company;
+    const charged: StepLockRecord[] = [];
     if (company)
       await lockStepKeys(
         client,
@@ -5177,6 +5235,19 @@ export class PostgresModuleRuntimeInterpreter
             steps,
           ),
         ),
+        // LOST-UNIT-2: after every key and before the first diary and row.
+        async () => {
+          charged.push(
+            ...(await lockStepCharges(
+              client,
+              storage,
+              request.view,
+              request.context,
+              company,
+              steps,
+            )),
+          );
+        },
       );
     // LOST-UNIT-1B: the diary of each booked one, before its record, as the
     // booking engine takes them.
@@ -5251,6 +5322,7 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         [
           ...records,
+          ...charged,
           ...booked.map(({ unit }) => unit),
           ...(await billedLineRecords(
             client,

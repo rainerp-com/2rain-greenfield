@@ -636,12 +636,20 @@ export function declaresPressStep(design: MergedDesign): boolean {
       )
       .map(({ operationId }) => operationId),
   );
+  // LOST-UNIT-2: and a step of a line on the record it belongs to.
+  const above = new Set(
+    (Array.isArray(source?.relations) ? source.relations : []).flatMap(
+      ({ ownership, relationId }) =>
+        ownership === 'parentScopedChild' ? [relationId] : [],
+    ),
+  );
   return activeLists(design).some(
     ({ steps }) =>
       steps.length > STEPS_2_LIMIT ||
       steps.some(
         (step) =>
           own.has(step.operationId) ||
+          (step.relationId !== undefined && above.has(step.relationId)) ||
           PRESS_PARTS.some((part) => step[part] !== undefined),
       ),
   );
@@ -1188,6 +1196,8 @@ export function linkableAction(
  * record type, onto which type of invoice. */
 export function ratePlansOf(revision: unknown): readonly {
   readonly generateOperationId: string;
+  /** Whose Generate drafts it: the billed record, or the one a billed line
+   * belongs to (SEVERAL-UNITS-1). */
   readonly billedEntityId: string;
   readonly documentEntityId: string;
 }[] {
@@ -1198,9 +1208,11 @@ export function ratePlansOf(revision: unknown): readonly {
         readonly drafts?: {
           readonly generateOperationId?: string;
           readonly documentEntityId?: string;
+          readonly within?: { readonly relationId?: string };
         };
       };
     }[];
+    readonly relations?: StepSource['relations'];
     readonly queries?: readonly {
       readonly queryId: string;
       readonly sourceEntity?: Ref;
@@ -1211,9 +1223,13 @@ export function ratePlansOf(revision: unknown): readonly {
     const query = source?.queries?.find(
       ({ queryId }) => queryId === bindings?.evidenceQueryId,
     );
-    const billedEntityId =
-      query?.sourceEntity?.targetId ?? query?.sourceEntityId;
-    const { generateOperationId, documentEntityId } = bindings?.drafts ?? {};
+    const { generateOperationId, documentEntityId, within } =
+      bindings?.drafts ?? {};
+    const billedEntityId = within
+      ? source?.relations?.find(
+          ({ relationId }) => relationId === within.relationId,
+        )?.targetEntity.targetId
+      : (query?.sourceEntity?.targetId ?? query?.sourceEntityId);
     return generateOperationId && documentEntityId && billedEntityId
       ? [{ generateOperationId, billedEntityId, documentEntityId }]
       : [];
@@ -1470,6 +1486,8 @@ export interface LinkedStepEndpoint {
   readonly sourceEntityId: string;
   readonly targetEntityId: string;
   readonly resourceEntityId: string;
+  /** LOST-UNIT-2: the record the moved line belongs to, and that alone. */
+  readonly above?: true;
   /** Absent on an action step on the moved record itself. */
   readonly relationId?: string;
   /** The move's own argument fields (rule 1: none may write the link). */
@@ -1693,6 +1711,30 @@ export function bookedEntityOf(
   return undefined;
 }
 
+/** LOST-UNIT-2: the kinds of step that a line does on the record it belongs to:
+ * one unit of several ends its own booking, and what it cost and owes stands
+ * with its record. Nothing else of that record is touched from a line. */
+const ON_RECORD_ABOVE: ReadonlySet<StepActionKind | null | undefined> = new Set(
+  ['addLine', 'makeSlip', 'billLines', 'billTime'],
+);
+/** The record type a line belongs to by this link; undefined for any other. */
+export const belongsTo = (
+  revision: unknown,
+  entityId: string,
+  relationId: string | undefined,
+): string | undefined =>
+  (revision as { readonly relations: StepSource['relations'] }).relations.find(
+    (one) =>
+      one.relationId === relationId &&
+      one.lifecycle !== 'retired' &&
+      one.ownership === 'parentScopedChild' &&
+      one.sourceEntity.targetId === entityId,
+  )?.targetEntity.targetId;
+/** Whether a line may do this kind of step on its record. */
+export const reachesRecordAbove = (
+  kind: StepActionKind | null | undefined,
+): boolean => ON_RECORD_ABOVE.has(kind);
+
 /** STEPS-2: the record type a step acts on: the linked one, the action's own,
  * or what the step it names makes. */
 export function stepTargetOf(
@@ -1714,7 +1756,10 @@ export function stepTargetOf(
       ({ relationId, ownership, targetEntity }) =>
         relationId === step.addLine!.parentRelationId &&
         ownership === 'parentScopedChild' &&
-        targetEntity.targetId === ownEntityId,
+        targetEntity.targetId ===
+          (step.relationId === undefined
+            ? ownEntityId
+            : belongsTo(revision, ownEntityId, step.relationId)),
     )?.sourceEntity.targetId;
   if (step.madeBy !== undefined) {
     const maker = list.find(({ stepId }) => stepId === step.madeBy);
@@ -1860,7 +1905,13 @@ function declaredStepRule(steps: readonly MergedStep[]): string | undefined {
     if (
       PRESS_PARTS.some((part) => step[part] !== undefined) &&
       (family !== 'action' ||
-        step.relationId !== undefined ||
+        (step.relationId !== undefined &&
+          PRESS_PARTS.some(
+            (part) =>
+              part !== 'addLine' &&
+              part !== 'whenNothing' &&
+              step[part] !== undefined,
+          )) ||
         step.madeBy !== undefined)
     )
       return 'Only a step on the record itself, or on the one it has booked, says that one, a day, a line or an action to take back.';
@@ -2013,6 +2064,7 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
         const own = family === 'action' && step.relationId === undefined;
         const made = step.madeBy !== undefined;
         const apart = step.booked !== undefined || step.addLine !== undefined;
+        const above = belongsTo(revision, source, step.relationId);
         const relation = revision.relations.find(
           (r) => r.relationId === step.relationId && r.lifecycle !== 'retired',
         );
@@ -2020,7 +2072,8 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
           !own &&
           (!relation ||
             relation.sourceEntity.targetId !== source ||
-            relation.ownership !== 'reference')
+            (relation.ownership !== 'reference' && !above) ||
+            (!above && PRESS_PARTS.some((part) => step[part] !== undefined)))
         ) {
           refuse(
             step.stepId,
@@ -2054,6 +2107,9 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
         if (family === 'action') {
           const act = linkableAction(revision, step.operationId, target, step);
           const rule =
+            (above && (!reachesRecordAbove(act?.kind) || step.rule)
+              ? 'On the record it belongs to, a line only adds a line, makes a slip, bills lines or generates charges.'
+              : undefined) ??
             pressStepProblem(revision, transition, step, act?.kind, target) ??
             (stepPosts(act?.kind) !== made &&
             !(
@@ -2080,6 +2136,13 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
             refuse(step.stepId, rule);
             continue;
           }
+        }
+        if (above && family !== 'action') {
+          refuse(
+            step.stepId,
+            'A linked step follows a single stored link on the moved record type.',
+          );
+          continue;
         }
         if (family === 'move') {
           // LINKED-STEP-MOVE M1-M4: a move a person confirms on the linked type.
@@ -2154,6 +2217,7 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
             // A move step books nothing: its "resource" tree is B's own.
             resourceEntityId: booking ? booking.resourceEntity : target,
             ...(own ? {} : { relationId: step.relationId! }),
+            ...(above ? { above: true as const } : {}),
             argumentFieldIds: (transition.argumentFields ?? []).map(
               (field) => field.targetId,
             ),

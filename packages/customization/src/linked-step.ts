@@ -15,6 +15,8 @@ import {
   LINKED_STEP_LIMIT,
   madeTypes,
   settableFields,
+  belongsTo,
+  reachesRecordAbove,
   stepTargetOf,
   actionWritesEntry,
   stepEntryPlanned,
@@ -178,6 +180,8 @@ export interface LinkedStepChoice {
   readonly words?: string;
   /** It may find nothing to do, and the owner says whether the action goes on. */
   readonly mayFindNothing?: true;
+  /** LOST-UNIT-2: a line does it on the record it belongs to. */
+  readonly above?: true;
   /** What the rules of a list ask of it. */
   readonly facts: ListedStepFacts;
 }
@@ -607,6 +611,8 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
     const actions = (
       target: string,
       through?: { readonly link: string; readonly linkLabel: string },
+      /** LOST-UNIT-2: the link leads to the record that a line belongs to. */
+      above = false,
     ): LinkedStepChoice[] =>
       operations.flatMap((op) => {
         const act = linkableAction(source, String(op.operationId), target);
@@ -615,7 +621,9 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
           act.kind === 'endLost' ||
           !active(op) ||
           stepPosts(act.kind) ||
-          (act.kind === 'billTime' && through)
+          (above
+            ? !reachesRecordAbove(act.kind)
+            : act.kind === 'billTime' && through)
         )
           return [];
         const fields =
@@ -636,6 +644,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
         return [
           {
             ...(through ?? { linkLabel: '' }),
+            ...(above ? { above: true as const } : {}),
             targetEntityId: target,
             targetLabel: label(target),
             operation: String(op.operationId),
@@ -644,7 +653,8 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
               : String(op.label ?? op.operationId),
             ...(fields ? { fields } : {}),
             acts: act.kind,
-            ...(['makeSlip', 'billLines', 'billTime'].includes(act.kind)
+            ...((!through || above) &&
+            ['makeSlip', 'billLines', 'billTime'].includes(act.kind)
               ? { mayFindNothing: true as const }
               : {}),
             facts: factsOf(String(op.operationId), target, through?.link),
@@ -709,9 +719,21 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
         if (why) leftOut.push({ operation: String(op.operationId), why });
       }
     }
+    // LOST-UNIT-2: what one of several cost and owes stands with the record its
+    // line belongs to, so a line does these steps there.
+    const recordAbove = relations.flatMap((relation) => {
+      const link = String(relation.relationId);
+      const target = belongsTo(source, entityId, link);
+      return target && companyOwned(target)
+        ? [{ link, linkLabel: `Belongs to ${label(target)}`, target }]
+        : [];
+    });
     const steps: LinkedStepChoice[] = [
       ...actions(entityId),
-      ...pressChoices(source, entityId, machine, label, factsOf),
+      ...pressChoices(source, entityId, machine, label, factsOf, recordAbove),
+      ...recordAbove.flatMap(({ target, ...through }) =>
+        actions(target, through, true),
+      ),
     ];
     steps.push(
       ...relations.flatMap((relation) => {
@@ -844,6 +866,9 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
               : {}),
             ...(maker.link ? { link: maker.link } : {}),
             linkLabel: maker.link ? linkLabel(maker.link) : '',
+            ...(belongsTo(source, entityId, maker.link)
+              ? { above: true as const }
+              : {}),
             targetEntityId: made,
             targetLabel: label(made),
             operation: String(op.operationId),
@@ -896,6 +921,12 @@ function pressChoices(
     field?: string,
     press?: StepPress,
   ) => ListedStepFacts,
+  /** The record a line belongs to: a table of it may take the added line. */
+  recordAbove: readonly {
+    readonly link: string;
+    readonly linkLabel: string;
+    readonly target: string;
+  }[] = [],
 ): LinkedStepChoice[] {
   const operations = rows(source, 'operations').filter(active);
   const transitions = rows(machine, 'transitions');
@@ -915,16 +946,17 @@ function pressChoices(
     press: StepPress,
     words: string,
     onlyAfter?: readonly string[],
+    through?: Pick<LinkedStepChoice, 'link' | 'linkLabel' | 'above'>,
   ): LinkedStepChoice => {
     const facts = factsOf(
       String(operation.operationId),
       on,
-      undefined,
+      through?.link,
       undefined,
       press,
     );
     return {
-      linkLabel: '',
+      ...(through ?? { linkLabel: '' }),
       targetEntityId: on,
       targetLabel: label(on),
       operation: String(operation.operationId),
@@ -982,8 +1014,15 @@ function pressChoices(
     for (const parent of relations.filter(
       (one) =>
         one.ownership === 'parentScopedChild' &&
-        targetOf(one.targetEntity) === entityId,
+        (targetOf(one.targetEntity) === entityId ||
+          recordAbove.some(
+            ({ target }) => target === targetOf(one.targetEntity),
+          )),
     )) {
+      const ofRecord = recordAbove.find(
+        ({ target }) =>
+          target === targetOf(parent.targetEntity) && target !== entityId,
+      );
       const lines = String(targetOf(parent.sourceEntity));
       const add = operations.find((op) => {
         const effect = op.effect as Row;
@@ -1154,6 +1193,12 @@ function pressChoices(
               },
             },
             `Add a line to ${label(lines)}${price ? `, charged at ${String(price.label)}` : ''}${placeLinks.length > 1 ? `, in stock at ${relationLabels(source)(String(placeLink!.relationId))}` : ''}`,
+            undefined,
+            ofRecord && {
+              link: ofRecord.link,
+              linkLabel: ofRecord.linkLabel,
+              above: true as const,
+            },
           ),
         );
       }
@@ -1377,6 +1422,7 @@ export function draftLinkedStep(
   readonly entity: string;
   readonly action: string;
   readonly link?: string;
+  readonly above?: true;
   readonly operation: string;
   readonly keeps?: true;
   readonly whenRefused?: 'goOn';
@@ -1468,6 +1514,7 @@ export function draftLinkedStep(
     entity: target.entityId,
     action: move.action,
     ...(step.link ? { link: step.link } : {}),
+    ...(step.above ? { above: true as const } : {}),
     operation: step.operation,
     ...(choice.keeps ? { keeps: true as const } : {}),
     ...(choice.whenRefused ? { whenRefused: choice.whenRefused } : {}),
@@ -1508,6 +1555,7 @@ export function draftIssueDate(
     entity: drafted.entity,
     action: drafted.action,
     ...(drafted.link ? { link: drafted.link } : {}),
+    ...(drafted.above ? { above: true as const } : {}),
     operation: step.dates.operation,
     madeBy: drafted.madeBy!,
     setField: { fieldId: step.dates.fieldId, value: { kind: 'today' } },
@@ -1682,13 +1730,15 @@ export function linkedStepSentence(
       move.action,
       step.makerLabel
         ? madePlace(stepWords, step.targetLabel, step.makerLabel)
-        : stepPlace(
-            stepWords,
-            step.targetLabel,
-            step.link ? step.linkLabel : null,
-          ),
+        : step.above
+          ? `${stepWords} on the ${step.targetLabel} the ${target.label} belongs to`
+          : stepPlace(
+              stepWords,
+              step.targetLabel,
+              step.link ? step.linkLabel : null,
+            ),
       step.acts,
       step.madeBy !== undefined,
-    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+    )}${step.link && !step.above ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
   return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.movesStock ? ` ${stepStockSentence(step.operationLabel)}` : ''}${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

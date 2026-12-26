@@ -7,6 +7,7 @@ import {
   isGenerateCharges,
 } from '../../canonical-model/src/charge-stages.js';
 
+import { belongsTo } from '../../canonical-model/src/linked-step.js';
 import {
   mergedSteps,
   stepsOfMove,
@@ -53,7 +54,10 @@ function stagesBilledByAction(source: unknown, entityId: string): string[] {
   return rows(machineOf(design, entityId), 'transitions').flatMap((t) =>
     t.meaning !== 'cancels' &&
     stepsOfMove(design, t).some(
-      (step) => !step.relationId && generates.has(step.operationId),
+      (step) =>
+        (!step.relationId ||
+          belongsTo(source, entityId, step.relationId) !== undefined) &&
+        generates.has(step.operationId),
     )
       ? [target(t.toState)]
       : [],
@@ -67,23 +71,49 @@ export function followBilledStage(
   entityId: string,
   operationId: unknown,
   stage: string,
+  /** LOST-UNIT-2: a line's action generates the charges of its record: then the
+   * stages of the line are kept in step, where its own price names them. */
+  above?: string,
 ): void {
   const generate = rows(authored, 'operations').find(
     (o) => o.operationId === operationId && isGenerateCharges(o),
   );
-  const now = generate && chargeStagesOf(generate.precondition);
-  const allowed = now && chargeStagesFor(authored, entityId);
-  if (!generate || !now || !allowed) return;
-  const states = rows(machineOf(authored, entityId), 'states')
-    .map((s) => String(s.stateId))
-    .filter((state) =>
-      (state === stage ? allowed : now).states.includes(state),
-    );
-  if (states.length)
+  const kept = (now: readonly string[]) => {
+    const allowed = chargeStagesFor(authored, entityId);
+    if (!allowed) return null;
+    const states = rows(machineOf(authored, entityId), 'states')
+      .map((s) => String(s.stateId))
+      .filter((state) =>
+        (state === stage ? allowed.states : now).includes(state),
+      );
+    return states.length ? { allowed, states } : null;
+  };
+  if (generate && above !== undefined) {
+    for (const plan of rows(authored, 'billingPlans')) {
+      const drafts = (plan.bindings as Row | undefined)?.drafts as
+        Row | undefined;
+      const within = drafts?.within as
+        { relationId?: string; stages?: { states: string[] } } | undefined;
+      if (
+        drafts?.generateOperationId !== operationId ||
+        within?.relationId !== above ||
+        !within?.stages
+      )
+        continue;
+      const now = kept(within.stages.states);
+      if (now) within.stages.states = now.states;
+    }
+    return;
+  }
+  const limit = generate && chargeStagesOf(generate.precondition);
+  const now = limit && kept(limit.states);
+  if (generate && now) {
+    const { allowed, states } = now;
     generate.precondition = chargeStagesPrecondition({
       stateField: allowed.stateField,
       states,
     });
+  }
 }
 
 /** The stages, in the lifecycle's own order; null when nothing limits them,
