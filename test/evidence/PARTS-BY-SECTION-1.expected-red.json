@@ -23,8 +23,8 @@
       "name": "pbs-only-where-one",
       "claim": "With two sections no line is put on one of them unasked.",
       "file": "db/migrations/0327_line_cost_places.sql",
-      "original": "p.archived_at IS NULL LIMIT 2)",
-      "replacement": "p.archived_at IS NULL LIMIT 1)",
+      "original": "  RETURN CASE WHEN cardinality(near)=1 THEN near[1] END; END $$;",
+      "replacement": "  RETURN near[1]; END $$;",
       "test": {
         "files": ["test/postgres/parts-by-section.test.ts"]
       },
@@ -79,8 +79,8 @@
       "name": "pbs-move-rewrites-months",
       "claim": "A line that goes to another section leaves the months before as they were.",
       "file": "db/migrations/0327_line_cost_places.sql",
-      "original": "CASE WHEN known THEN ARRAY(",
-      "replacement": "CASE WHEN false THEN ARRAY(",
+      "original": "CASE WHEN k.n=1 THEN ''-infinity''::date ELSE k.day END AS day",
+      "replacement": "''-infinity''::date AS day",
       "test": {
         "files": ["test/postgres/parts-by-section-moved.test.ts"]
       },
@@ -106,8 +106,8 @@
       "name": "pbs-into-closed-month",
       "claim": "A move never counts in a month that is closed.",
       "file": "db/migrations/0327_line_cost_places.sql",
-      "original": "greatest(today,closed+1)",
-      "replacement": "today",
+      "original": "greatest(today,closed+1,last.day)",
+      "replacement": "greatest(today,last.day)",
       "test": {
         "files": ["test/postgres/parts-by-section-moved.test.ts"]
       },
@@ -123,8 +123,8 @@
       "name": "pbs-cost-told",
       "claim": "Who may not see what items cost reads no cost of a section (a wider right).",
       "file": "db/migrations/0327_line_cost_places.sql",
-      "original": "    IF NOT seen_any AND NOT north_star_internal.stock_cost_right(c,released) THEN",
-      "replacement": "    IF false AND NOT north_star_internal.stock_cost_right(c,released) THEN",
+      "original": "    IF NOT (north_star_internal.stock_cost_right(c,released) AND north_star_internal.stock_cost_reads(c,released,rule.host_entity)) THEN",
+      "replacement": "    IF false THEN",
       "test": {
         "files": ["test/postgres/parts-by-section-moved.test.ts"]
       },
@@ -150,6 +150,23 @@
           "file": "test/unit/parts-by-section.test.ts",
           "name": "the margin of a section holds its own parts: 600.00 less 21.75 is 578.25",
           "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-linked-counted-twice",
+      "claim": "Beside a section, the work order it has to itself does not count the section's own parts again.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "                    decimalUnits(cost) - here(currency),",
+      "replacement": "                    decimalUnits(cost) - here('') * 0n * here(currency),",
+      "test": {
+        "files": ["test/postgres/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section.test.ts",
+          "name": "a section with a work order of its own counts each part once",
+          "expected": "did not match the regular expression"
         }
       ]
     }
