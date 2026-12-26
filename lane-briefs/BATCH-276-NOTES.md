@@ -42,3 +42,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - COST-HOME-1 (in repair, one point): **its migration must come AFTER 275's 0331_stock_speed.sql and be restated on 0331's texts**, otherwise 0331 overwrites the protection and costs show again; a test for that must be green on the joined tree. With PRICES-HOME-1: keep both packets' removals in built-in-orders-exit.test.ts. BILL-PRICE-1 (277) stands on it.
 - LOT-EXPIRY-1: BUILT, take `8f246eb71`.
 - MADE-UNIT-1: BUILT, take `e62088438` (notes after it are mine).
+- START-UNDO-1: BUILT, take `cbbb5b2cd`.
