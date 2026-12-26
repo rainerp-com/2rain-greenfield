@@ -44,7 +44,10 @@ Each was red first on PostgreSQL. No new control: none is in the five areas.
 3. **Still active, with a line**: that line is held too; a role that ends at the same moment refuses the action.
 4. **An empty later page** says that there may be some on earlier pages.
 - Gates of this round: `ready-lines` 7, `move-number-letters` 5, `links-agree` 10, `move-number` 7, `own-numbering` 9, `-ways` 10, `-edges` 6, `-guards` 7, `-large` 4, `-typed` 5: green (counts with the file's own test). Typecheck, boundaries, app-release, prettier, eslint on touched files, `regen-shared --check`, `validate` over 7,761 controls: green.
-- Left to the batch, which ran them on the joined tree (BATCH-275): the billing neighbours on PostgreSQL, the full unit, compiler, integration, agent and architecture lists, and the control on the ready list. The first unit part met one red, the list of who reads the change history; the new reader is on it with its own check, and that file is green (30).
+- Billing neighbours on PostgreSQL, green: `bill-stages` 23, `taken-stages` 2, `billed-shares` 14, `billed-charge` 11, `merge-owed` 6, `proof2-make-contract` 25, `small-gaps-clicks` 1, `staff-finished-goods-closed` 1.
+- Wide lists, passed of run: unit 6,613 of 6,616, walkthroughs 511 of 511, compile budget 5 of 5, compiler 239 of 240 (1 skipped), integration 480 of 482 (2 skipped), agent 110 of 110, architecture 446 of 455. Of the 12 red: 9 are the known ones under Gates; 3 are green now, each file run again: the list of who reads the change history (the new reader has its own check), a test that wants a clean tree (this record was not committed yet), and an older control, next line.
+- Repaired control, red and restored: `clock-fix-credit-waits-in-sql` (permissions) still pointed to 0325, replaced by this lane's 0327 (0332 in batch 275); it was red at e0a5cf328 already and that record missed it. `sg275-ready-list-without-the-right` was run red and restored again.
+- **Verdict: ACCEPT at 21006a67c.** After it only that control and this record changed.
 
 ## Not verified, and limits
 - The full CI; anything that needs real Docker or a user that is not root.
@@ -58,6 +61,9 @@ Each was red first on PostgreSQL. No new control: none is in the five areas.
 - The assistant drafts each part by its listed choices; that is proved on its draft functions, not by a model.
 
 ## Filed
+- Review: leaving out fully billed records in SQL would spare the empty pages of "Ready to bill"; the lasting cure.
+- Review: a number typed at a record's first save and replaced later counts as given, so a series can skip up; the comment at `writtenOver` says otherwise.
+- Review: the action holds the linked record, then its line; an edit of a line with totals on its record goes the other way round. The database stops one of the two and an ordinary press is tried again.
 - `new-change-kind.test.ts` is red on the base: its script no longer finds two places it adds to.
 - `declare-result-mark-customize.test.ts` (base) reaches a database helper while its unit suite takes the shared lock: `test-lock-observability` names it, red on the base too.
 
