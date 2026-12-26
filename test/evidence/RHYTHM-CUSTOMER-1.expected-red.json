@@ -99,6 +99,11 @@
           "file": "test/postgres/billing-rhythm-ahead.test.ts",
           "name": "back after 10 days: 240.00 given back, whatever is said since",
           "expected": "that needs a credit"
+        },
+        {
+          "file": "test/postgres/billing-rhythm-ahead.test.ts",
+          "name": "every 7 days since, back after 10 days: 240.00, not what 7 days cost less",
+          "expected": "that needs a credit"
         }
       ]
     },
