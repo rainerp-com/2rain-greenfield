@@ -13,3 +13,4 @@ OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-U
 
 ## Where they meet
 - CREDIT-LINE-ACCOUNT-1 (in repair) with CREDIT-FREES-1 of batch 275: "Bill it again?" would also be asked on supplier credits in a customer's words: ask it for customers only, with a test. Its migration comes after 0330 and 0331 (ledger_mark_copied).
+- ORDERED-PARTS-1 (in repair) with MARKUP-1 of batch 275: `cheaperShop` in test/helpers/proof2-repair-stock-days.ts becomes 110.00 / 10.00 / 120.00 with the new sentence; its surface reader follows 275's 242.
