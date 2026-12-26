@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import { STOCK_MOVE_STEPS } from '../helpers/lines-move-stock-steps.js';
 import { stockMoves } from '../helpers/lines-move-stock-world.js';
-import { JOB, PART } from '../helpers/proof2-make-build.js';
+import { JOB, PART, TASK } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { workshop } from '../helpers/proof2-make-world.js';
 
@@ -25,7 +25,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
         )
       ).rows[0]!.n;
     const hose = await w.item('HOSE');
-    await (await w.buy([[hose, '20', '7.25']])).receive();
+    await (await w.buy([[hose, '40', '7.25']])).receive();
     /** Two tasks with 4 and 2 hoses, open: 6 held. */
     const two = async (name: string, open = true) => {
       const { id } = await w.job(name, [], {}, {}, false);
@@ -93,7 +93,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
         assert.deepEqual([await w.ledger(), await entries()], books);
         assert.equal(await m.heldSum(one.id), 5);
         // W-1 can still be saved, and takes the rest.
-        await w.edit(PART, one.parts[1]!, { description: 'Still here' });
+        await w.edit(TASK, one.tasks[0]!, { task: 'Still here' });
         await w.take(one.id);
         await w.move(JOB, one.id, 'close');
       },
