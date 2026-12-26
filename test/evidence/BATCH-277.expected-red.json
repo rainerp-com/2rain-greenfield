@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "packet": "BATCH-277",
+  "entries": [
+    {
+      "name": "b277-other-company-on-the-list",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Company separation: the list of the day never tells what another company asks of a kind both use.",
+      "original": "x WHERE x.company=k.company AND x.places>0",
+      "replacement": "x WHERE x.places>0",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-company.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-company.test.ts",
+          "name": "North asks: South reads nothing, and its goods go",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "b277-lost-one-given",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Bookings: a lost machine of a kind is given to nobody.",
+      "original": "      IF north_star_internal.booking_unit_lost(unit_diary.resource_key) THEN RAISE EXCEPTION 'booking.resourceBlocked'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-bare.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-bare.test.ts",
+          "name": "lost: two are free, a good one is given",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "b277-lost-one-counted",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Bookings: a lost machine is not one of those that are free.",
+      "original": "  stopped:=stopped||ARRAY(SELECT x FROM unnest(keys) x WHERE north_star_internal.booking_unit_lost(x));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-bare.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-bare.test.ts",
+          "name": "lost: two are free, a good one is given",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "b277-list-takes-the-kind",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Bookings and stock: a list of steps takes the kind's row with the machine, before any stock.",
+      "original": "       OR d.resource_key=ANY(ARRAY(SELECT m.class_key FROM platform.booking_owner_cursors o JOIN",
+      "replacement": "       OR false AND d.resource_key=ANY(ARRAY(SELECT m.class_key FROM platform.booking_owner_cursors o JOIN",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-races.test.ts",
+          "name": "one reported lost, another handed over",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "b277-followed-customer",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Money: a customer that follows another link brings its prices to the lines.",
+      "original": "  const relinks = [relinked, ...(prepared?.startedLinks ?? [])];",
+      "replacement": "  const relinks = [relinked];",
+      "test": {
+        "files": ["test/postgres/batch-277-item-fills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "the customer follows the place, and the lines the customer",
+          "expected": "ERR_ASSERTION"
+        },
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "the check refuses the new price of one line: all keep theirs and say so",
+          "expected": "ERR_ASSERTION"
+        },
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "a place whose customer has two equal prices is refused whole",
+          "expected": "ERR_ASSERTION"
+        },
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "30 lines ask again when the place is changed",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "b277-price-of-before",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Money: another quantity without a price is refused, and the old price never stays in silence.",
+      "original": "      const typeable = prices && relinked === null && !otherParty;",
+      "replacement": "      const typeable = false as boolean;",
+      "test": {
+        "files": ["test/postgres/batch-277-supplier-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-supplier-price.test.ts",
+          "name": "BATCH-277: ordered at the supplier’s own price, billed dearer",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    },
+    {
+      "name": "b277-price-comes-last",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "claim": "Money: a price is asked for the quantity that starts by itself, so after it.",
+      "original": "        !one.prices,\n    ),\n    // BATCH-277: a price is asked for a quantity, a unit and a day that may\n    // start from a record themselves, so it comes after them.\n    ...starts.filter((one) => one.prices && !isCurrency(one)),\n",
+      "replacement": "        !isCurrency(one),\n    ),\n",
+      "test": {
+        "files": ["test/postgres/batch-277-item-fills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "the quantity starts from the place, before the price is asked: 12 at 9.00",
+          "expected": "ERR_ASSERTION"
+        }
+      ]
+    }
+  ]
+}
