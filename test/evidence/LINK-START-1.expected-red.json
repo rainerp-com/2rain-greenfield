@@ -247,6 +247,40 @@
           "expected": "Otherham"
         }
       ]
+    },
+    {
+      "name": "link-start-order-of-the-rules",
+      "claim": "An amount that must be filled in stays and says so where the new record has none; the order of the rules never changes what the others do.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (old && (moved || otherwiseMoved)) {\n        filledIn(fill, fieldId);\n        patch[basisFieldId] = staysFilled(",
+      "replacement": "      if (old && relinked === '') {\n        filledIn(fill, fieldId);\n        patch[basisFieldId] = staysFilled(",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "a price that must be filled in stays at 85.00 where the new site has none, and the note follows, in either order of the rules",
+          "expected": "this field must be filled\\. Type the value yourself"
+        }
+      ]
+    },
+    {
+      "name": "link-start-tells-the-amount",
+      "claim": "Who may not see a price or a cost reads none of the stored words about it, not in the answer of a save either.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "        Object.entries(values).filter(([fieldId]) => !fieldIds.has(fieldId)),",
+      "replacement": "        Object.entries(values).filter(\n          ([fieldId]) =>\n            !fieldIds.has(fieldId) || fieldId.endsWith('_comes_from'),\n        ),",
+      "test": {
+        "files": ["test/postgres/link-start-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start-seen.test.ts",
+          "name": "the answer of a save tells nothing of a price that stayed to a person who may see neither price nor cost",
+          "expected": "the answer of the save tells what is hidden"
+        }
+      ]
     }
   ]
 }
