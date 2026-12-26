@@ -55,3 +55,4 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
 - **KIND-COUNT-1: accepted, take `957d6ca55` now.** Its four join points above are binding. ALL SEVEN pieces are accepted now. Besides, in the join: the sentence on the list for "too many different bookings" also says that somebody may have to change machines half way; a test for 1 piece of lot L-7 beside 5 of L-8 (one free thing, not three).
 - BATCH-276 has its last cures at `aa3b97565` (a missing right to the books answers 403 again; three tests): merge that head.
 - When all seven are in: 'all pieces joined' in the log; an independent join review starts at once. LOST-SAYS-1 is NOT part of 277.
+- BILL-PRICE-1: BUILT, its record is final: merge `a6fa8e7ed`.
