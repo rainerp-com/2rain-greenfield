@@ -16,6 +16,11 @@
           "file": "test/postgres/billing-rhythm.test.ts",
           "name": "a customer who changes: a running hire keeps what was agreed",
           "expected": "'840.00'"
+        },
+        {
+          "file": "test/postgres/billing-rhythm.test.ts",
+          "name": "an agreement without a booking keeps what counted when it was made",
+          "expected": "'840.00'"
         }
       ]
     },
