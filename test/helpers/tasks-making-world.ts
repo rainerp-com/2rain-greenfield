@@ -28,16 +28,9 @@ import {
   seatStaffAccount,
   switchStockTracking,
 } from './stock-tracking-owner.js';
-import {
-  FINISH,
-  PART,
-  RECEIPT,
-  SALE,
-  SENT_BACK,
-  SHOP_STEPS,
-} from './tasks-making-shop.js';
+import { FINISH, PART, RECEIPT, SALE, SENT_BACK } from './tasks-making-shop.js';
 import { ROLE_STEPS, ROLES } from './tasks-making-people.js';
-import { normalized, type Step } from './three-in-one-setup.js';
+import { normalized } from './three-in-one-setup.js';
 
 const SHARED = ['party', 'party_role', 'item', 'location', 'legal_entity'];
 const as = (actor: DemoActor) => ({
@@ -349,7 +342,9 @@ async function open(w: Blank, scope: { t: string; e: string }) {
   );
   for (const [code, kind, label] of [
     ['1590', 'accumulated_depreciation', 'Accumulated depreciation'],
-    ['6200', 'expense', 'Depreciation'],
+    // As a second account of the kind "expense" every other bill is refused:
+    // `ledger.ambiguousRole`. So it is one of the other expenses.
+    ['6200', 'other_expense', 'Depreciation'],
   ] as const)
     await nora.press(
       'bookkeeping_account_put',
@@ -513,13 +508,19 @@ async function open(w: Blank, scope: { t: string; e: string }) {
       ]),
     );
   };
-  const lines = (type: string, parent: string, table = 'lines') =>
-    world.list(`${N}query.${type}_${table}_list`, {
-      parentScope: {
-        recordId: parent,
-        relationId: relation(`${type}_${table}_parent`),
-      },
-    });
+  /** The lines of a record, in the order of their numbers. */
+  const lines = async (type: string, parent: string) => {
+    const numberOf = ({ values }: { values: Json }) =>
+      Number(values[field(`${type}_lines_line_number`)]);
+    return [
+      ...(await world.list(`${N}query.${type}_lines_list`, {
+        parentScope: {
+          recordId: parent,
+          relationId: relation(`${type}_lines_parent`),
+        },
+      })),
+    ].sort((a, b) => numberOf(a) - numberOf(b));
+  };
   const value = async (type: string, id: string, name: string) => {
     const { values } = await world.read(type, id);
     const key = Object.keys(values).find((one) =>
@@ -628,15 +629,11 @@ async function givesRoles(w: Blank, scope: { t: string; e: string }) {
   };
 }
 
-export const withShop = (
-  slug: string,
-  run: (shop: Shop) => Promise<void>,
-  steps: readonly Step[] = SHOP_STEPS,
-) =>
+export const withShop = (slug: string, run: (shop: Shop) => Promise<void>) =>
   withEphemeralPostgres(
     slug,
     async (database) => {
-      const { close, ...world } = await openBlank(database, slug, steps);
+      const { close, ...world } = await openBlank(database, slug);
       const { pool } = database;
       try {
         const scope = await world.app.runtime.entry.run(as('manager'), (view) =>

@@ -463,7 +463,7 @@ const projects: readonly Step[] = [
   },
 ];
 
-export const SHOP_STEPS: readonly Step[] = [
+export const shopSteps = (): readonly Step[] => [
   ...readyMade(),
   ...quotes,
   ...making,

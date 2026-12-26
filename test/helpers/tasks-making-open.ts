@@ -12,16 +12,15 @@ import {
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import type { withEphemeralPostgres } from './postgres.js';
+import { forkedDrafts } from './tasks-making-drafts.js';
 import { N, type Json } from './proof-names.js';
-import { composeSteps, type Step } from './three-in-one-setup.js';
 
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 
-export async function openBlank(
-  { connection, pool }: Database,
-  slug: string,
-  steps: readonly Step[],
-) {
+export async function openBlank({ connection, pool }: Database, slug: string) {
+  const made = forkedDrafts();
+  // Asked for only once the application stands; a refusal is told there.
+  made.catch(() => undefined);
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
     tenantSlug: slug,
@@ -37,18 +36,7 @@ export async function openBlank(
     await app.close();
   };
   try {
-    // Each draft as its form sends it: made on what the ones before it left.
-    const drafts: CustomizationPatch[] = [];
-    const { authored } = composeSteps(
-      steps.map((step) => ({
-        name: step.name,
-        draft: (at: Json) => {
-          const draft = step.draft(at);
-          drafts.push(draft as CustomizationPatch);
-          return draft;
-        },
-      })),
-    );
+    const { drafts, authored } = await made;
     const save = async (patches: readonly CustomizationPatch[]) => {
       const change = await opened.service.draft(
         { kind: 'changeSet', patches } as CustomizationPatch,
@@ -99,7 +87,7 @@ export async function openBlank(
       pool,
       world,
       service: opened.service,
-      authored: authored as Json,
+      authored,
       onRecord,
       urlOf,
       state,
