@@ -133,6 +133,7 @@ const suiteDefinitions = [
       'test/unit/connector-transport.test.ts',
       'test/unit/contract-draft.test.ts',
       'test/unit/contract-signing-http.test.ts',
+      'test/unit/cost-home-sources.test.ts',
       'test/unit/cost-many.test.ts',
       'test/unit/cost-object-sources-followups.test.ts',
       'test/unit/cost-plan.test.ts',

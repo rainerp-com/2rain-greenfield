@@ -13,6 +13,7 @@ import {
   applyCustomizationPatches,
   createChainApplier,
   createdRecordTypes,
+  customPermissionBindings,
   draftLinkedDocument,
   draftReceiptPayable,
   draftRecordAdditions,
@@ -27,6 +28,7 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { installableRelease } from './combined-business.js';
+import { rentalApplication } from './line-totals-fixture.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -41,10 +43,13 @@ export const NAMES = {
   usePlain: 'Use agreed credit',
 } as const;
 
-export function supplierCreditDesign(upTo?: 'starter' | 'goodsBack') {
-  const base = JSON.parse(
+export function supplierCreditDesign(
+  upTo?: 'starter' | 'goodsBack',
+  /** COST-HOME-1: another application than the shipped one. */
+  base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
-  ) as Row;
+  ) as Row,
+) {
   const applier = createChainApplier();
   const live = new Map<string, readonly string[]>();
   const patches: CustomizationPatch[] = [];
@@ -161,4 +166,15 @@ export function supplierCreditApplication(upTo?: 'starter' | 'goodsBack') {
     made = { authored: app, compiled: installableRelease(patches) };
   }
   return made;
+}
+
+/** COST-HOME-1: the finished design on another application, compiled whole. */
+export function supplierCreditOn(application: Row) {
+  const { authored } = supplierCreditDesign(undefined, application);
+  return {
+    compiled: rentalApplication(
+      authored as never,
+      customPermissionBindings(authored),
+    ),
+  };
 }

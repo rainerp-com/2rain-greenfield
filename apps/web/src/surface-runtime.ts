@@ -1557,6 +1557,7 @@ export interface SurfaceRuntimeGateways {
         payableAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
+        costSourceMissing?: true;
         plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
@@ -4343,6 +4344,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(result.plans && { plans: result.plans }),
                   ...(result.stockCostAvailable === true && {
                     stockCostAvailable: true as const,
+                    ...(result.costSourceMissing === true && {
+                      costSourceMissing: true as const,
+                    }),
                   }),
                   ...(result.recordCostAvailable === true && {
                     recordCostAvailable: true as const,

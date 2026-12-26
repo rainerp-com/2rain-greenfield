@@ -64,6 +64,7 @@ import {
   receiptLineSource,
   linkedDocumentStock,
   hasStockCostInputs,
+  takesAtCost,
   staffLineReferenceTargets,
   parseCustomizationPatch,
   customerCreditRefundPreview,
@@ -1268,7 +1269,11 @@ export function staffFieldPreview(
                 (!originReadable || !canValue)
               )
                 return false;
-              if (plan === 'demandAndTakeWithCost' && !canValue) return false;
+              if (
+                plan === 'demandAndTakeWithCost' &&
+                !(canValue && takesAtCost(authored))
+              )
+                return false;
               if (target.document?.stock === plan) return true;
               const candidate = parseCustomizationPatch(
                 draftLinkedDocument(
@@ -1325,6 +1330,8 @@ export function staffFieldPreview(
         ...(stockAvailable && {
           stockAvailable: true as const,
           ...(canValue && {
+            // COST-HOME-1: nothing brings goods in at a cost yet.
+            ...(!takesAtCost(authored) && { costSourceMissing: true as const }),
             stockCostAvailable: true as const,
           }),
         }),

@@ -93,7 +93,16 @@ async function readCostBook(
   source: 'inventory_book_history' | 'inventory_press_history',
 ) {
   const ns = dependencies.operationId.split(':')[0] + ':';
+  // COST-HOME-1: a release with none of the built-in receipts, bills and orders
+  // has nothing to read there; with any of them it must have them all.
+  const builtIn = Object.values(inputs.sources).some(
+    ({ family }) =>
+      family !== inputs.sources.movements.family &&
+      storage.entities.some((e) => e.entityId === ns + 'entity.' + family),
+  );
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
+    if (!builtIn && name !== 'movements')
+      return `'[]'::jsonb AS ${quote(name)}`;
     const entityId = ns + 'entity.' + source.family;
     const entity = storage.entities.find((e) => e.entityId === entityId);
     if (

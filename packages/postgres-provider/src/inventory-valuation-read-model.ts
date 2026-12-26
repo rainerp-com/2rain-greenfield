@@ -15,6 +15,7 @@ import {
   VALUATION_INVOICE_BINDING,
 } from '../../domain/src/inventory/valuation.js';
 import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
+import { NO_COST_SOURCE } from '../../canonical-model/src/item-costs.js';
 import { commercialReadModel } from './commercial-read-model.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -63,6 +64,18 @@ import {
 type ModelContext = Parameters<SemanticQueryReadModelExecutor>[0];
 const receiptLine = 'goods_receipt_line';
 const receiptOrigin = 'goods_receipt_line_order_line';
+/** COST-HOME-1: the built-in records a cost can come from: all, or none. */
+const BUILT_IN_COSTS = [
+  'goods_receipt',
+  receiptLine,
+  'vendor_bill',
+  'vendor_bill_line',
+  'purchase_order',
+  'purchase_order_line',
+];
+const NO_SOURCE = 'Unstated: no record brings goods in at a cost yet';
+/** Said of stock with a stored cost this answer may not tell. */
+const NOT_TOLD = 'Unstated: a stored cost of this stock is not shown here';
 
 /** Every input is an authorized plain dependency, never a table or a cached answer. */
 function valuationReader({
@@ -81,6 +94,7 @@ function valuationReader({
   ];
   if (typeof company !== 'string')
     throw new Error('Valuation company is not exact');
+  const builtIn = BUILT_IN_COSTS.some((key) => model.queries[key]);
   const lines = orderStockLines(view.projections.operation.payload);
   const origin = orderReceiptOrigins(view.projections.operation.payload)?.[
     ns + ':entity.' + receiptLine
@@ -101,6 +115,7 @@ function valuationReader({
     key: string,
     relations: readonly (readonly [string, string, string])[] = [],
   ) => {
+    if (!builtIn && BUILT_IN_COSTS.includes(key)) return [];
     const queryId = model.queries[key]?.targetId;
     const query = queryId
       ? registeredSemanticQueryFromPinnedView(view, queryId)
@@ -162,7 +177,7 @@ function valuationReader({
     if (!answer) throw new Error(`Valuation relation is absent: ${local}`);
     return answer;
   };
-  return { ns, company, value, text, listAll, relation };
+  return { ns, company, value, text, listAll, relation, builtIn };
 }
 
 async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
@@ -632,7 +647,9 @@ export const inventoryValuationReadModel =
       const input = await valuationHistory(reader);
       const { history } = input;
       const book =
-        pool && model.binding === VALUATION_ITEM_BINDING
+        // COST-HOME-1: a shipment, an invoice and an order read the stored costs
+        // too where nothing else says what goods cost.
+        pool && (model.binding === VALUATION_ITEM_BINDING || !reader.builtIn)
           ? await readFrozenCostBook(
               pool,
               context.view,
@@ -641,9 +658,33 @@ export const inventoryValuationReadModel =
             )
           : undefined;
       const replay = await landedReplay(reader, input, book);
+      // COST-HOME-1: where only stored costs say what goods cost, an item with
+      // one that is withheld is not said to have none.
+      const untold =
+        pool && !reader.builtIn
+          ? (book?.withheldItems ??
+            new Set(
+              history
+                .filter((m) => m.sourceType === 'documentStock')
+                .map((m) => m.item),
+            ))
+          : new Set<string>();
       if (model.binding === VALUATION_ITEM_BINDING)
         return emit((row) => {
           const figures = itemCostFigures(replay.items.get(row.recordId));
+          const unstated = model.queries[NO_COST_SOURCE]
+            ? NO_SOURCE
+            : untold.has(row.recordId)
+              ? NOT_TOLD
+              : undefined;
+          if (unstated)
+            return {
+              on_hand: figures.on_hand!,
+              average_cost: null,
+              inventory_value: null,
+              unvalued_quantity: unstated,
+              landed_cost_coverage: unstated,
+            };
           return {
             ...figures,
             landed_cost_coverage:
@@ -713,7 +754,18 @@ export const inventoryValuationReadModel =
             `${ns}:option.shipment_state_posted`,
         });
       }
-      const costs = deriveShipmentCosts(history, replay, sources, orderLines);
+      // Of an item with a cost this person may not read nothing is stated, on
+      // any document its goods left with.
+      const shown = {
+        ...replay,
+        items: new Map(
+          [...replay.items].map(([item, state]) => [
+            item,
+            untold.has(item) ? { ...state, complete: false } : state,
+          ]),
+        ),
+      };
+      const costs = deriveShipmentCosts(history, shown, sources, orderLines);
       if (model.binding === VALUATION_SHIPMENT_LINE_BINDING)
         return emit((row) => {
           const cost = costs.shipmentLines.get(row.recordId);
@@ -832,10 +884,13 @@ export const inventoryValuationReadModel =
     }
   };
 
-export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecutor =
+export const commercialReadModelWithStoredCost =
+  (pool?: Pool): SemanticQueryReadModelExecutor =>
   async (context) => {
     const result = await commercialReadModel(context);
     return context.definition.readModel!.resultFields.cost_of_goods
-      ? inventoryValuationReadModel()({ ...context, result })
+      ? inventoryValuationReadModel(pool)({ ...context, result })
       : result;
   };
+export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecutor =
+  commercialReadModelWithStoredCost();

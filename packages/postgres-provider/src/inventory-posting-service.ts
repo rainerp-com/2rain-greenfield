@@ -3846,6 +3846,7 @@ function withTick(
   read: {
     readonly permissionId: string | null;
     readonly resourceId: string | null;
+    readonly costSource?: true;
   },
   effect: string | null,
 ) {
@@ -3854,7 +3855,7 @@ function withTick(
   const unseen =
     (effect === 'issue' || effect === 'return') &&
     resourceId !== null &&
-    isStockCostSource(resourceId);
+    (read.costSource === true || isStockCostSource(resourceId));
   return {
     permissionId,
     resourceId,
@@ -3878,6 +3879,7 @@ async function requireDocumentReads(
   reads: readonly {
     readonly permissionId: string | null;
     readonly resourceId: string | null;
+    readonly costSource?: true;
   }[],
   /** The stock effect; null: no tick stands in for a read. */
   effect: string | null,
