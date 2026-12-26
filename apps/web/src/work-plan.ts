@@ -335,7 +335,11 @@ export function planDatesPage(
 
 export function workPlanBody(
   plan: WorkPlanPage,
-  words: { readonly resource: string },
+  words: {
+    readonly resource: string;
+    /** What all rows are called, where they are of several kinds. */
+    readonly all?: string;
+  },
   href: (recordId: string) => string,
   /** SHOP-PLAN-2: this person may have the plan write its dates. */
   mayWrite = false,
@@ -554,7 +558,7 @@ export function workPlanBody(
             : '')
         : '<p>No open work is planned.</p>'
     }</section>`,
-    `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.unlisted ? `<p>${h(words.resource)}: ${String(plan.unlisted)} more without work ${plan.unlisted === 1 ? 'is' : 'are'} not listed.</p>` : ''}</section>`,
+    `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.unlisted ? `<p>${h(words.all ?? words.resource)}: ${String(plan.unlisted)} more without work ${plan.unlisted === 1 ? 'is' : 'are'} not listed.</p>` : ''}</section>`,
     `<p>Worked out now from the hours needed, the working hours and the bookings of the next 366 days. ${mayWrite ? 'Nothing here is saved until you use its dates.' : 'Nothing here is saved.'}</p>`,
   ].join('')}</div>`;
 }
@@ -670,7 +674,7 @@ export async function workPlanSlots(
         `<label>Starting day <input type="date" required name="date" value="${h(page.date)}"></label><label>Days <input type="number" min="1" max="31" name="days" value="${String(days)}"></label><button>Go</button></form></nav>`,
       calendarEntries: workPlanBody(
         page.plan,
-        { resource },
+        { resource, ...(source.also && { all: 'Machines and people' }) },
         (recordId) =>
           surfaceHref(record, recordId, false, {
             view,

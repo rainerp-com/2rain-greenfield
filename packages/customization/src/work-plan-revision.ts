@@ -820,7 +820,7 @@ export function workPlanSentences(
     ...places,
     ...(places.length
       ? [
-          'It starts only when all it needs are free at the same time, goes on only while all it still needs are free, and none of them is planned elsewhere meanwhile.',
+          'It starts only when all it needs are free at the same time, goes on only while all it still needs are free, and none of them is planned elsewhere meanwhile. Each keeps its own working hours, days off and bookings.',
           ...(clocked
             ? [
                 {

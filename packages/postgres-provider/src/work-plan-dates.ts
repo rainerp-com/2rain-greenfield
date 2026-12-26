@@ -81,6 +81,19 @@ function writes(view: RequestRuntimeView, surfaceId: string) {
   };
 }
 
+const MEANWHILE = [
+  'MODULE_REVISION_CONFLICT',
+  'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
+];
+const meanwhile = (error: unknown): boolean => {
+  for (let cause = error, n = 0; cause && n < 5; n += 1) {
+    const one = cause as { readonly code?: unknown; readonly cause?: unknown };
+    if (MEANWHILE.includes(String(one.code))) return true;
+    cause = one.cause;
+  }
+  return false;
+};
+
 export function workPlanDates(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'invoke'>,
@@ -356,6 +369,12 @@ export function workPlanDates(
         return { status: 'written', review, told: sentences };
       } catch (error) {
         if (error instanceof RecordFollowsReview) return show('changed');
+        // Somebody else changed or wrote one of them in between: all of this
+        // press went back, and the person reads what stands now.
+        if (yes && meanwhile(error)) {
+          const now = await this.use(view, ask, null);
+          return now.status === 'review' ? { ...now, status: 'changed' } : now;
+        }
         if (!requests.length) throw error;
         return {
           status: 'refused',

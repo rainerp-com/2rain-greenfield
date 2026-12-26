@@ -794,6 +794,40 @@ test('all of them or none, only with the right to edit, and only work one may se
   assert.deepEqual(await dates(w, 'job', b), [MONDAY, MONDAY]);
 });
 
+test('two people press at once: the dates are written once, and the other reads what stands', async () => {
+  const w = await world();
+  await clear(w);
+  const at = await thing(w, 'station', 'Line four');
+  const ids = [
+    await work(w, 'job', 'A', { hours_needed: '2' }, { station: at }),
+    await work(w, 'job', 'B', { hours_needed: '2' }, { station: at }),
+  ];
+  const shown = await use(w, ids);
+  const both = await Promise.all([
+    use(w, ids, yesTo(shown)),
+    use(w, [...ids].reverse(), yesTo(shown), shop.revision, 'buyer'),
+  ]);
+  assert.deepEqual(both.map((one) => one.status).sort(), [
+    'changed',
+    'written',
+  ]);
+  for (const one of ids) {
+    assert.deepEqual(await dates(w, 'job', one), [MONDAY, MONDAY]);
+    // Made, accepted, dated: no third change.
+    assert.equal(await revisionOf(w, 'job', one), 3);
+  }
+  // The same person twice, as with a double click: written once as well.
+  await edit(w, 'job', ids[0]!, { planned_start: null });
+  const next = await use(w, ids);
+  const twice = await Promise.all([
+    use(w, ids, yesTo(next)),
+    use(w, ids, yesTo(next)),
+  ]);
+  assert.ok(twice.some((one) => one.status === 'written'));
+  assert.ok(twice.every((one) => one.status !== 'refused'));
+  assert.equal(await revisionOf(w, 'job', ids[0]!), 5);
+});
+
 test('what follows a repair follows its planned day with the same yes', async () => {
   const w = await world();
   await clear(w);
