@@ -34,6 +34,7 @@ import {
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { passOn } from './waiting-stock.js';
 import { datedOwner } from '../../runtime/src/booking-dates.js';
+import { exchangeAsksOf } from '../../canonical-model/src/exchange-asks.js';
 import { ownerDatesKey } from './booking-capability-executor.js';
 import {
   bookedStep,
@@ -475,7 +476,11 @@ import {
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
-import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
+import {
+  exchangeRecordKey,
+  openedRecordKey,
+  type OpenedRecordHost,
+} from '../../runtime/src/opened-record-run.js';
 import {
   aheadOfOpening,
   beforeOpening,
@@ -2483,6 +2488,30 @@ export class PostgresModuleRuntimeInterpreter
           own.recordId,
           press.steps,
         );
+      // EXCHANGE-ASKS-1: the stock an exchange moves, which its posting locks
+      // before anything else by hand.
+      if (own && press.units?.length) {
+        const owner = requiredEntity(storage, own.entityId);
+        const holder =
+          press.company ??
+          (await withModuleRuntimeRole(client, () =>
+            readRecordCompany(client, owner, own.recordId, { unlocked: true }),
+          ));
+        if (holder)
+          await lineStockHoldIdentities(
+            client,
+            storage,
+            view.projections.operation.payload,
+            [],
+            context,
+            [],
+            stepStockIdentities(
+              context,
+              holder,
+              press.units.map((stock) => ({ reviewed: { stock } })),
+            ),
+          );
+      }
       await lockIdempotencyBinding(client, context, {
         actionId: press.operationId,
         idempotencyKey: press.idempotencyKey,
@@ -2495,13 +2524,22 @@ export class PostgresModuleRuntimeInterpreter
           context.tenantId,
           context.environmentId,
           context.principalId,
-          // A change of dates leaves the receipt of the record's own edit.
-          [press.idempotencyKey, ownerDatesKey(press.idempotencyKey)],
+          // A change of dates leaves the receipt of the record's own edit; an
+          // exchange that of the record it is written down as, or calls off.
+          [
+            press.idempotencyKey,
+            ownerDatesKey(press.idempotencyKey),
+            ...['create', 'move'].map((part) =>
+              openedRecordKey(exchangeRecordKey(press.idempotencyKey), part),
+            ),
+          ],
         ],
       );
       if (before.rowCount) return 'done';
       const booked =
-        own && definition && datedOwner(view, definition)
+        own &&
+        definition &&
+        (datedOwner(view, definition) || exchangeAsksOf(definition)?.record)
           ? bookedStep(view, definition, own)
           : undefined;
       if (

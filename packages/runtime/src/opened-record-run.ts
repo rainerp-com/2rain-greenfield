@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 
+import type { ExchangeRecord } from '../../canonical-model/src/exchange-asks-schema.js';
 import type { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import type { TrustedRequestContext } from './request-context.js';
 import type {
@@ -31,6 +32,9 @@ export interface OpenedRecordPlan {
   readonly already?: string;
   /** This step brought nothing back, so it opens nothing. */
   readonly nothing?: true;
+  /** EXCHANGE-ASKS-1: this exchange undoes the last one: the record that one
+   * was written down as is called off, and none is made. */
+  readonly undo?: ExchangeUndone & { readonly operationId: string };
   /** The type's label, for the person. */
   readonly label: string;
   readonly create: {
@@ -44,6 +48,21 @@ export interface OpenedRecordPlan {
   readonly company: string;
 }
 
+/** EXCHANGE-ASKS-1: an exchange that is written down as a record of its own,
+ * and what that takes from the press itself. */
+export interface ExchangeWritten {
+  readonly record: ExchangeRecord;
+  /** The one that goes out. */
+  readonly replacementId: string;
+  /** When it happened, where the person stated it; null: now. */
+  readonly effectiveAt: string | null;
+  readonly reason: string | null;
+}
+export interface ExchangeUndone {
+  readonly recordId: string;
+  readonly revision: number;
+}
+
 /** What was read, in the step's own transaction, before the step was made. */
 export interface OpeningBefore {
   /** The links over which the record of the step has another one. */
@@ -53,6 +72,8 @@ export interface OpeningBefore {
   readonly stands: Readonly<Record<string, string>>;
   /** What an exchange brings back; null when nothing was handed over yet. */
   readonly returned?: string | null;
+  /** EXCHANGE-ASKS-1: the record this exchange calls off. */
+  readonly undo?: ExchangeUndone;
 }
 
 export interface OpenedRecordHost {
@@ -84,6 +105,7 @@ export interface OpenedRecordHost {
     readonly recordId: string;
     readonly bookingId: string | null;
     readonly bookingRevision: unknown;
+    readonly exchange?: ExchangeWritten | undefined;
   }): Promise<OpeningBefore>;
   /** The new record has from now on what the record of the step had. */
   takeOver(request: {
@@ -108,6 +130,7 @@ export interface OpenedRecordHost {
     readonly openedId: string;
     readonly createKey: string;
     readonly before: OpeningBefore;
+    readonly exchange?: ExchangeWritten | undefined;
   }): Promise<OpenedRecordPlan>;
   /** The new record's revision now, for its first move. */
   revision(request: {
@@ -283,17 +306,17 @@ export const WORDED: ReadonlySet<string> = new Set([
 export function partRefusal(
   step: string,
   label: string,
-  part: 'add' | 'line' | 'move',
+  part: 'add' | 'line' | 'move' | 'undo',
   error: unknown,
   /** The label of the first move that was refused, when there is one. */
   move?: string,
 ): Error | null {
   if (!(error instanceof Error)) return null;
   const code = String((error as { code?: unknown }).code ?? '');
-  const start = `${step} was not recorded, because it also opens a ${label} record and that was refused.`;
+  const start = `${step} was not recorded, because it also ${part === 'undo' ? `calls off the ${label} record of the last exchange` : `opens a ${label} record`} and that was refused.`;
   if (code === 'SEMANTIC_OPERATION_POLICY_DENIED')
     return openedRecordRefusal(
-      `${start} You need permission to ${part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
+      `${start} You need permission to ${part === 'undo' ? `press “${move ?? 'its action'}” on it` : part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
     );
   if (code === 'MODULE_LINKED_STEP_REFUSED')
     return openedRecordRefusal(
@@ -317,3 +340,11 @@ export function withOpened(
 ): SemanticOperationResultEnvelope {
   return Object.freeze({ ...result, opened: Object.freeze({ ...opened }) });
 }
+
+/** EXCHANGE-ASKS-1: the request of the record an exchange is written down as,
+ * beside another record the same press may open; and that record's ID, by which
+ * alone it is known again: never by its type, its links or its day. */
+export const exchangeRecordKey = (pressKey: string): string =>
+  openedRecordKey(pressKey, 'exchange');
+export const exchangeRecordId = (pressKey: string): string =>
+  openedRecordKey(exchangeRecordKey(pressKey), 'record');

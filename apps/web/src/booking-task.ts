@@ -35,6 +35,7 @@ import {
   BookingIntervalValue,
   ResourceAvailabilityAnswer,
   type BookingExchange,
+  type BookingExchangeReason,
   type BookingRecorded,
   type BookingPauses,
   type LiveBooking,
@@ -82,6 +83,8 @@ export type LiveBookings =
       readonly titles: ReadonlyMap<string, string>;
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
+      /** EXCHANGE-ASKS-1: each exchange with the reason that was typed. */
+      readonly exchangeReasons?: readonly BookingExchangeReason[];
       /** HIRE-RIGHT-1: bookings that ended without a hand-over, and the Tasks
        * that may still record one. */
       readonly lapsed?: {
@@ -187,7 +190,7 @@ function rawQueries(view: RequestRuntimeView): RawQuery[] {
   return Array.isArray(payload.queries) ? (payload.queries as RawQuery[]) : [];
 }
 /** The resource's plain get under the slot's resource read permission. */
-function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
+export function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
   const q = rawQueries(view).find(
     (q) =>
       q.lifecycle === 'active' &&
@@ -309,6 +312,9 @@ export async function loadLiveBookings(
       slots: live,
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
+      ...(answer.exchangeReasons && {
+        exchangeReasons: answer.exchangeReasons,
+      }),
       ...(lapsed.size && {
         lapsed: {
           slots: lapsed,
@@ -801,6 +807,20 @@ export async function exchangeReview(
     bookingId: string,
     other: string,
   ) => Promise<ExchangeStage | null> = () => Promise.resolve(null),
+  /** EXCHANGE-ASKS-1: what the company wants to know of it. */
+  asks?: {
+    readonly otherKind: (
+      operationId: string,
+      slotId: string,
+      first: { readonly recordId: string | null; readonly title: string },
+      other: { readonly recordId: string; readonly title: string },
+    ) => Promise<string | null>;
+    readonly written: (
+      operationId: string,
+      booking: { readonly id: string; readonly revision: number },
+      other: string,
+    ) => Promise<string | null>;
+  },
 ): Promise<
   | {
       readonly lines: readonly string[];
@@ -833,6 +853,19 @@ export async function exchangeReview(
     return {
       refusal: `${title} is the one this booking has already. Choose another one.`,
     };
+  const operationId = action.steps[0]?.operation.targetId;
+  const otherKind =
+    operationId &&
+    (await asks?.otherKind(
+      operationId,
+      slotId,
+      {
+        recordId: booking.resourceId,
+        title: bookings.titles.get(booking.bookingId) ?? 'The first one',
+      },
+      { recordId: other, title },
+    ));
+  if (otherKind) return { refusal: otherKind };
   const out = booking.state === 'inUse';
   const { from, end, overdue, seenUntil } = exchangeWindow(
     booking,
@@ -864,10 +897,15 @@ export async function exchangeReview(
     until: booking.agreed.end,
     zone: bookings.zone,
   });
-  const operationId = action.steps[0]?.operation.targetId;
   if ('refusal' in words || !operationId) return words;
+  const written = await asks?.written(
+    operationId,
+    { id: booking.bookingId, revision: booking.revision },
+    other,
+  );
+  const lines = [...words.lines, ...(written ? [written] : [])];
   const stage = await stageOf(operationId, booking.bookingId, other);
-  if (!stage) return words;
+  if (!stage) return { lines };
   const said = exchangeStageWords(
     stage,
     bookings.titles.get(booking.bookingId) ?? 'The first one',
@@ -879,7 +917,7 @@ export async function exchangeReview(
   return 'refusal' in said
     ? said
     : {
-        lines: [...words.lines, said.line],
+        lines: [...lines, said.line],
         ...(stage.warnings ? { warnings: stage.warnings } : {}),
       };
 }

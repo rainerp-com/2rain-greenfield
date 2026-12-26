@@ -219,6 +219,14 @@ import {
   type ExchangeNote,
 } from './booking-exchanges.js';
 import {
+  exchangeReasonNotes,
+  exchangeRecordLine,
+  otherKindRefusal,
+  unsignedSentence,
+  type ExchangeReasonNote,
+} from './exchange-asks.js';
+import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
+import {
   END_PAUSE,
   END_PAUSE_CHOICES,
   openPause,
@@ -459,6 +467,8 @@ export interface CompositionData {
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
+  /** EXCHANGE-ASKS-1: why each was exchanged. */
+  exchangeReasons?: readonly ExchangeReasonNote[];
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
   /** RETURN-CREDIT-1: what can be credited of what came back, on the record
@@ -1620,6 +1630,15 @@ export async function loadSurfaceComposition(
     ).catch(() => null),
   ].filter((note) => note !== null);
   if (exchangeNotes.length) data.exchanges = exchangeNotes;
+  if (exchanged?.exchangeReasons?.length)
+    data.exchangeReasons = await exchangeReasonNotes(
+      view,
+      exchanged.exchangeReasons,
+      exchanged.zone,
+      scope,
+      invokeRead,
+      isText,
+    ).catch(() => []);
   try {
     data.fields = await present(
       view,
@@ -3831,6 +3850,12 @@ export function renderCompositionMenu(
   return `${tasks.map((action) => actionLink(action, data, view)).join('')}${printLink}`;
 }
 
+/** What a press does to the records that follow, before its yes. */
+const followsHtml = (follows: DatesReview['follows']): string =>
+  follows
+    ? `<section data-follows><p>This also changes records that follow:</p><ul>${follows.sentences.map((line) => `<li>${h(line)}</li>`).join('')}</ul></section>`
+    : '';
+
 /** "Tool was exchanged: Unit 1 from … to …, then Unit 2 since …." */
 function exchangeNoteHtml(note: ExchangeNote): string {
   const uses = note.uses.map((use) => {
@@ -3874,6 +3899,12 @@ export function renderCompositionActions(
         : [],
     )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
+    .concat(
+      (data.exchangeReasons ?? []).map(
+        (one) =>
+          `<p class="composition-booking-notice" data-exchange-reason>${h(`${one.role}, ${one.when}: ${one.to} took the place of ${one.from}. Reason: ${one.reason}`)}</p>`,
+      ),
+    )
     .join('');
   if (presentation) {
     const returnTo = new URL(
@@ -4411,6 +4442,8 @@ interface TaskSession {
     readonly stock?: StockReview;
     /** UNIT-EXCHANGE-1: what an exchange does, as it was shown. */
     readonly exchange?: readonly string[];
+    /** EXCHANGE-ASKS-1: what it does to the records that follow, as read. */
+    readonly follows?: DatesReview['follows'];
     /** HIRE-CORRECT-1: what a change of dates does, as it was shown, and
      * whether the record's own dates follow. */
     readonly dates?: DatesReview;
@@ -4908,9 +4941,9 @@ function taskRefusalSentence(
     : `${message.sentence}.`;
 }
 
-/** RECORD-FOLLOWS-2: the review of a change of dates with what the press would
- * do to the records that follow, found by the press itself, undone. */
-async function withDatesFollows(
+/** RECORD-FOLLOWS-2: what a press on a booking would do to the records that
+ * follow, found by the press itself, undone. Null: nothing. */
+async function bookingPressFollows(
   view: RequestRuntimeView,
   gateway: Pick<SemanticOperationGateway, 'previewFollows'>,
   mediation: Pick<
@@ -4920,8 +4953,18 @@ async function withDatesFollows(
   step: SurfaceComposition['actions'][number]['steps'][number],
   data: Parameters<typeof resolveValue>[1],
   inputs: Readonly<Record<string, string>>,
-  dates: DatesReview,
-): Promise<DatesReview | { readonly refusal: string }> {
+  /** What the review itself adds to what the person typed. */
+  reviewed: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<
+  | {
+      readonly follows: {
+        readonly sentences: readonly string[];
+        readonly digest: string;
+      };
+    }
+  | { readonly refusal: string }
+  | null
+> {
   const input: Record<string, ImmutableJsonValue> = {};
   for (const { path, value } of step.bindings) {
     const found = resolveValue(value, data, inputs, {}, {});
@@ -4938,7 +4981,7 @@ async function withDatesFollows(
   }
   input.arguments = {
     ...(input.arguments as Record<string, ImmutableJsonValue>),
-    ...dates.arguments,
+    ...reviewed,
   };
   const operationId = step.operation.targetId;
   const operation = parsePinnedOperationCatalog(
@@ -4959,12 +5002,12 @@ async function withDatesFollows(
       },
       mediation.issueInvocation(view as never, 'UI', data.scope),
     );
-    return follows ? { ...dates, follows } : dates;
+    return follows && { follows };
   } catch (error) {
     // Any other refusal is the confirmation's own, and is said there.
     if (error instanceof RecordFollowsRefusal)
       return { refusal: plainRefusalSentence(error)! };
-    return dates;
+    return null;
   }
 }
 
@@ -6136,7 +6179,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${current.prepared?.dates?.follows ? `<section data-follows><p>This also changes records that follow:</p><ul>${current.prepared.dates.follows.sentences.map((line) => `<li>${h(line)}</li>`).join('')}</ul></section>` : ''}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
@@ -6907,6 +6950,42 @@ async function submitTaskStage(
                 other,
               )
             : Promise.resolve(null),
+        {
+          otherKind: (operationId, slotId, first, other) =>
+            otherKindRefusal(
+              view,
+              operationId,
+              slotId,
+              first,
+              other,
+              current.data.scope,
+              (v, request) => gateways.queryGateway.invoke(v, request),
+            ),
+          written: (operationId, booking, other) =>
+            current.data.scope
+              ? exchangeRecordLine(
+                  view,
+                  gateways.operationGateway,
+                  operationId,
+                  current.data.record.recordId,
+                  booking,
+                  current.data.scope,
+                  other,
+                  {
+                    typeLabel: (entityId) => resourceLabel(view, entityId),
+                    nameOf: (entityId, recordId) =>
+                      recordDisplayName(
+                        view,
+                        readCompiledSurfaceManifest(view).surfaces,
+                        gateways,
+                        entityId,
+                        recordId,
+                        current.data.scope!,
+                      ),
+                  },
+                )
+              : Promise.resolve(null),
+        },
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',
@@ -6951,19 +7030,23 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
-      const dates =
+      const datesFollow =
         reviewedDates &&
         !('refusal' in reviewedDates) &&
         Object.keys(reviewedDates.record).length
-          ? await withDatesFollows(
+          ? await bookingPressFollows(
               view,
               gateways.operationGateway,
               gateways.operationMediation,
               current.action.steps[0]!,
               current.data,
               inputs,
-              reviewedDates,
+              reviewedDates.arguments,
             )
+          : null;
+      const dates =
+        datesFollow && reviewedDates && !('refusal' in reviewedDates)
+          ? { ...reviewedDates, ...datesFollow }
           : reviewedDates;
       if (dates && 'refusal' in dates)
         return taskDocument(
@@ -7054,6 +7137,35 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stock.refusal)}</p></div>${back}`,
         );
+      // EXCHANGE-ASKS-1: what follows the record an exchange is written down as.
+      const exchangeStep = current.action.steps[0];
+      const exchangeFollow =
+        exchange && exchangeStep
+          ? await bookingPressFollows(
+              view,
+              gateways.operationGateway,
+              gateways.operationMediation,
+              exchangeStep,
+              current.data,
+              inputs,
+              {
+                ...stock?.arguments[exchangeStep.stepId],
+                ...(statedAt ? { effectiveAt: statedAt } : {}),
+                ...(openPause(pausesOf()) && !current.keepsPause
+                  ? { endPause: true }
+                  : {}),
+              },
+            )
+          : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (exchangeFollow && 'refusal' in exchangeFollow)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(exchangeFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       if (reviewed?.kind === 'reviewed' && reviewed.carried)
         current.inputs = { ...current.inputs, ...reviewed.carried };
       // RENTAL-FORMS-1: a Task of one step on this record alone shows what
@@ -7070,6 +7182,23 @@ async function submitTaskStage(
         () =>
           'Whether this is marked for attention could not be read just now. Look at its own page first.',
       );
+      // EXCHANGE-ASKS-1: it goes out although nobody signed: said, not refused.
+      const unsigned =
+        firstStepBooking(view, current.action)?.operation === 'start'
+          ? await unsignedSentence(
+              view,
+              gateways.documents,
+              gateways.receiptRootKids ?? [],
+              {
+                entityId: current.data.record.entityId,
+                recordId: current.data.record.recordId,
+                companyId: current.data.scope,
+              },
+            ).catch(
+              () =>
+                'Whether this record is signed could not be read just now. Look at its page first.',
+            )
+          : null;
       const stepPreview = await previewStep();
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
@@ -7201,6 +7330,7 @@ async function submitTaskStage(
             : null,
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
+        ...(exchangeFollow ?? {}),
         ...(dates ? { dates } : {}),
         ...(correction ? { correction } : {}),
         ...(move
@@ -7257,7 +7387,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${unsigned ? `<p role="alert" data-task-unsigned>${h(unsigned)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
               stating
                 ? `<ul data-time-correction-notes>${correctionNotes(
                     correctedRecordWords(
@@ -7737,7 +7867,8 @@ async function submitTaskStage(
             'UI',
             current.data.scope,
             undefined,
-            current.prepared?.dates?.follows?.digest,
+            (current.prepared?.dates?.follows ?? current.prepared?.follows)
+              ?.digest,
           ),
         );
         if (result.outcome !== 'succeeded')
@@ -8062,7 +8193,8 @@ async function submitTaskStage(
       // RECORD-FOLLOWS-2: what follows changed since it was read, or cannot be
       // done: all of it went back, and the dates are reviewed again.
       const followsRefused =
-        current.next === 0 && current.prepared?.dates
+        current.next === 0 &&
+        (current.prepared?.dates || current.prepared?.exchange)
           ? failure instanceof RecordFollowsReview
             ? { sentence: FOLLOWS_AGAIN, returnsToEntry: true }
             : failure instanceof RecordFollowsRefusal
@@ -9021,6 +9153,9 @@ interface NumbersOf {
 }
 
 interface CompositionGateways {
+  /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
+  readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
+  readonly receiptRootKids?: readonly string[];
   /** SIGNIN-CARE-1: the journals a close is refused for. */
   readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */

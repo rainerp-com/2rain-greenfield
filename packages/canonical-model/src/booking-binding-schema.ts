@@ -356,6 +356,15 @@ const bookingExchange = z.object({
   uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
 });
 export type BookingExchange = z.infer<typeof bookingExchange>;
+/** EXCHANGE-ASKS-1: a unit the reader may not open has no ID. */
+const bookingExchangeReason = z.object({
+  slotId: z.string(),
+  at: z.string(),
+  reason: z.string(),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+});
+export type BookingExchangeReason = z.infer<typeof bookingExchangeReason>;
 /** HIRE-CORRECT-1: the last hand-over or return of a role's last booking, as
  * it is recorded now, and the evidence a correction of it names. */
 const bookingRecorded = z.object({
@@ -466,6 +475,9 @@ export const BookingOwnerLiveSchema = z.object({
   bookings: z.array(liveBooking),
   /** Only when a booking of this record was exchanged, live or over. */
   exchanged: z.array(bookingExchange).optional(),
+  /** EXCHANGE-ASKS-1: only where a reason must be typed: each exchange of this
+   * record with its reason, before the hand-over too. */
+  exchangeReasons: z.array(bookingExchangeReason).optional(),
   /** HIRE-RIGHT-1: only where the last booking of a role ended without a
    * hand-over that may still be typed in. */
   lapsed: z

@@ -14,7 +14,10 @@ import {
   type OpenedRecordDefinition,
 } from '../../canonical-model/src/opened-record-schema.js';
 import {
+  exchangeRecordId,
   openedRecordRefusal,
+  type ExchangeUndone,
+  type ExchangeWritten,
   type OpenedRecordHost,
   type OpenedRecordPlan,
   type OpeningBefore,
@@ -248,9 +251,10 @@ async function standsFor(
   storage: StorageTargetPayloadV1,
   { view, definition, recordId }: Step,
   catalog: Catalog,
+  opens: OpenedRecordDefinition | undefined = definition.opens,
 ): Promise<Record<string, string>> {
   const tables = new Tables(storage);
-  const { effect, opens } = definition;
+  const { effect } = definition;
   const own =
     effect.kind === 'transitionStateEffect'
       ? effect.entity.targetId
@@ -321,16 +325,114 @@ export async function beforeOpening(
     return { had, stands };
   }
   const live = (await bookingState(client, catalog, request))?.live;
+  const returned =
+    live?.state === 'inUse' &&
+    live.bookingId === request.bookingId &&
+    live.revision === request.bookingRevision
+      ? (live.resourceId ?? null)
+      : null;
+  const undo =
+    returned && request.exchange
+      ? await undoneBy(
+          client,
+          storage,
+          catalog,
+          request.exchange,
+          returned,
+          live?.exchanges ?? [],
+        )
+      : null;
   return {
     had,
     stands: {},
     // Before the hand-over nothing comes back: nothing is opened.
-    returned:
-      live?.state === 'inUse' &&
-      live.bookingId === request.bookingId &&
-      live.revision === request.bookingRevision
-        ? (live.resourceId ?? null)
-        : null,
+    returned,
+    ...(undo ? { undo } : {}),
+  };
+}
+
+/**
+ * EXCHANGE-ASKS-1: the record of the exchange that this one undoes: the last
+ * one that still counts took away the one that goes out now, and put the one
+ * that comes back in its place. An exchange that wrote no record undid the one
+ * before it. It is undone only from the stage in which the company's own action
+ * calls it off; in any other it was carried out, and this is a new one.
+ */
+async function undoneBy(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: Catalog,
+  { record, replacementId }: ExchangeWritten,
+  returned: string,
+  exchanges: NonNullable<NonNullable<LinkedStepState['live']>['exchanges']>,
+): Promise<ExchangeUndone | null> {
+  const effect = catalog.find(
+    (op) =>
+      op.lifecycle === 'active' && op.operationId === record.undoOperationId,
+  )?.effect;
+  if (effect?.kind !== 'transitionStateEffect' || !exchanges.length)
+    return null;
+  const tables = new Tables(storage);
+  const entity = tables.entity(record.entityId);
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      id: string;
+      revision: string;
+      state: string | null;
+      live: boolean;
+    }>(
+      `SELECT ${q(entity.recordIdentity.column)}::text AS id,
+              ${q(entity.optimisticRevision.column)}::text AS revision,
+              ${tables.column(entity, effect.stateFieldId)}::text AS state,
+              ${q(entity.archive.archivedAtColumn)} IS NULL AS live
+         FROM north_star_module.${q(entity.physicalTableName)}
+        WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])`,
+      [exchanges.map(({ pressed }) => exchangeRecordId(pressed))],
+    ),
+  );
+  let undone = 0;
+  for (const one of [...exchanges].reverse()) {
+    const written = rows.find(({ id }) => id === exchangeRecordId(one.pressed));
+    if (!written) undone += 1;
+    else if (undone) undone -= 1;
+    else
+      return one.from === replacementId &&
+        one.to === returned &&
+        written.live &&
+        written.state === effect.fromStateId
+        ? { recordId: written.id, revision: Number(written.revision) }
+        : null;
+  }
+  return null;
+}
+
+/** What the exchange itself fills on the record it is written down as. */
+async function exchangeFills(
+  client: PoolClient,
+  catalog: Catalog,
+  request: PlanRequest,
+  { record, replacementId, effectiveAt, reason }: ExchangeWritten,
+): Promise<{
+  readonly values: Record<string, ImmutableJsonValue>;
+  readonly relations: Record<string, string>;
+}> {
+  const { dayFieldId, reasonFieldId, outRelationId } = record;
+  const values: Record<string, ImmutableJsonValue> = {};
+  if (dayFieldId) {
+    // By the clock and the calendar of the bookings themselves.
+    const now = (await bookingState(client, catalog, request))?.now;
+    const { rows } = await client.query<{ day: string }>(
+      `SELECT to_char($1::timestamptz AT TIME ZONE time_zone, 'YYYY-MM-DD') AS day
+         FROM platform.inventory_tenant_calendars WHERE tenant_id = $2`,
+      [effectiveAt ?? now, request.view.tenantId],
+    );
+    if (!rows[0]) throw gone();
+    values[dayFieldId] = rows[0].day;
+  }
+  if (reasonFieldId && reason?.trim()) values[reasonFieldId] = reason;
+  return {
+    values,
+    relations: outRelationId ? { [outRelationId]: replacementId } : {},
   };
 }
 
@@ -802,8 +904,12 @@ export async function planOpenedRecord(
    * exchange never rewrites the link. */
   const stands =
     exchanged && !done
-      ? await standsFor(client, storage, request, catalog)
+      ? await standsFor(client, storage, request, catalog, opens)
       : request.before.stands;
+  const fills =
+    request.exchange && exchanged && !done
+      ? await exchangeFills(client, catalog, request, request.exchange)
+      : null;
   return withModuleRuntimeRole(client, async () => {
     const header = opens.header ?? [];
     const source = tables.entity(entities.record);
@@ -846,6 +952,12 @@ export async function planOpenedRecord(
     // An exchange before the hand-over brings nothing back.
     if (exchanged === null && !done) return { ...base, nothing: true };
     if (done) return base;
+    const { undo } = request.before;
+    if (undo && request.exchange?.record.undoOperationId)
+      return {
+        ...base,
+        undo: { ...undo, operationId: request.exchange.record.undoOperationId },
+      };
     if (!row || (back.length && !second)) throw gone();
     const own = [...row.cells];
     const theirs = [...(second?.cells ?? [])];
@@ -880,6 +992,10 @@ export async function planOpenedRecord(
       }),
     );
     const made = filled(created, header, cells, links);
+    if (fills) {
+      Object.assign(made.values, fills.values);
+      Object.assign(made.relations, fills.relations);
+    }
     const already = await alreadyOpen({
       client,
       storage,

@@ -203,6 +203,13 @@ export interface LinkedStepState {
     readonly handedOverAt: string | null;
     readonly handedOverBy: string | null;
     readonly handedOverByName?: string | null;
+    /** EXCHANGE-ASKS-1, Return role: each exchange since the hand-over, in
+     * order, where the company has them written down (0328). */
+    readonly exchanges?: readonly {
+      readonly pressed: string;
+      readonly from: string;
+      readonly to: string;
+    }[];
   } | null;
   /** Hand over only, no live booking: the last one, when its hours ended and
    * the engine itself marked it (0281; `withLapsedBooking`), while it may still

@@ -91,6 +91,7 @@ export interface FollowHost<V> {
       /** What it links to: a stage up there may decide here. */
       readonly named: readonly FollowRecord[];
       readonly steps: FollowReach['steps'];
+      readonly units?: FollowReach['units'];
       readonly entries: readonly BoundFollower[];
     },
   ): Promise<'new' | 'done'>;
@@ -125,6 +126,12 @@ export interface FollowReach {
   readonly steps: readonly {
     readonly compiled: CompiledLinkedStep;
     readonly reviewed: ReviewedStep;
+  }[];
+  /** EXCHANGE-ASKS-1: the stock a press on a booking moves, as reviewed. */
+  readonly units?: readonly {
+    readonly itemId: string;
+    readonly fromLocationId: string;
+    readonly toLocationId: string;
   }[];
 }
 export interface FollowResult {
@@ -537,7 +544,7 @@ export async function pressWithFollowers<V, R extends FollowResult>(
   const once = () =>
     host.together(view, attemptId, yes.ask === true, async () => {
       const run: Run = { lines: [] };
-      const { records, named, steps } = doors.reach(view, request);
+      const { records, named, steps, units } = doors.reach(view, request);
       const opened = await host.open(view, {
         operationId: request.operationId,
         idempotencyKey: request.idempotencyKey,
@@ -545,6 +552,7 @@ export async function pressWithFollowers<V, R extends FollowResult>(
         records,
         named,
         steps,
+        ...(units ? { units } : {}),
         entries: reachedEntries,
       });
       if (opened === 'done')

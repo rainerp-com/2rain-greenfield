@@ -79,6 +79,7 @@ import {
   type UnitTransferRequest,
 } from './inventory-posting-service.js';
 import {
+  approvedMovement,
   attestUnitStock,
   stockTransactionEntity,
   unitStockKernel,
@@ -818,6 +819,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       command = { ...command, effectiveAt: atMillisecond(effectiveAt) };
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
+    let trial: string | undefined;
     // RECORD-FOLLOWS-2: as one part of a followed press the approval is bound to
     // that commit; its rehearsal needs none (0268), and leaves none behind.
     const attempt = recordWriterAttempt(this.service.pool, request.context);
@@ -838,8 +840,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           : null);
       if (!this.service.approvalPool || !verifiedGrantId || !human)
         return refused('booking.approvalRequired');
-      if (attempt?.mode === 'rehearsal') verifiedGrantId = undefined;
-      else
+      if (attempt?.mode === 'rehearsal') {
+        trial = verifiedGrantId;
+        verifiedGrantId = undefined;
+      } else
         await this.service.approvalPool.query(
           `SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${attempt ? ',$12,$13' : ''})`,
           [
@@ -873,8 +877,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           reviewed,
           actor,
           bookingActor,
-          verifiedGrantId,
+          verifiedGrantId ?? trial,
           settle,
+          trial !== undefined,
         )
       : await withIdempotentTransaction(
           this.service.pool,
@@ -1402,6 +1407,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     bookingActor: Readonly<Record<string, unknown>>,
     verifiedGrantId: string | undefined,
     settle: ((client: PoolClient) => Promise<void>) | undefined,
+    /** A review's rehearsal: no approval is written that would stay (0281). */
+    trial: boolean,
   ): Promise<AppliedBooking> {
     const { context, view } = request;
     const { binding } = unitStock;
@@ -1445,9 +1452,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         ),
         requestKey: request.idempotencyKey,
       };
-      await attestUnitStock(release, binding, move, press);
+      if (!trial) await attestUnitStock(release, binding, move, press);
       return unitTransferRequest(move, {
         ...press,
+        ...(trial
+          ? { trial: approvedMovement(binding, move, press.requestKey) }
+          : {}),
         // The unit that comes back in an exchange has a receipt of its own, and
         // so has each transfer of a correction after the first.
         ...(exchange && subject.phase === 'back'
