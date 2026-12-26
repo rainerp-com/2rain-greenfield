@@ -162,7 +162,7 @@ async function main(ids: readonly string[]): Promise<void> {
   await fetchCommits([...commits.keys()]);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href)
+if (/\/older-commits\.ts$/u.test(process.argv[1] ?? ''))
   void main(process.argv.slice(2)).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

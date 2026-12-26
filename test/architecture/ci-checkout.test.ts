@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -34,11 +35,11 @@ const jobs = new Map(
 );
 const COMMIT = '${{ inputs.merge_sha || github.sha }}';
 const QUEUE_COMMIT = `\${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}`;
-const again = /^ {2}CHECKOUT_AGAIN: \|\n((?: {4}.*\n)+)/mu
+const download = /^ {2}DOWNLOAD: \|\n((?: {4}.*\n)+)/mu
   .exec(workflow)![1]!
   .replaceAll(/^ {4}/gmu, '');
 
-test('every checkout takes the tested commit, by the same pinned action, and is tried again', () => {
+test('every checkout takes the tested commit, by the same pinned action, after a download of its own', () => {
   assert.match(
     workflow,
     /^ {2}CI_COMMIT: \$\{\{ inputs\.merge_sha \|\| github\.sha \}\}$/mu,
@@ -52,12 +53,7 @@ test('every checkout takes the tested commit, by the same pinned action, and is 
     const step = steps[at]!;
     assert.match(
       step,
-      /^ {8}uses: actions\/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4$/mu,
-      id,
-    );
-    assert.match(
-      step,
-      /id: checkout\n {8}continue-on-error: true\n {8}uses:/u,
+      /^ {6}(?:- | {2})uses: actions\/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4$/mu,
       id,
     );
     const ref = /^ {10}ref: (.+)$/mu.exec(step)?.[1];
@@ -67,17 +63,18 @@ test('every checkout takes the tested commit, by the same pinned action, and is 
     const depth = /^ {10}fetch-depth: (\d+)$/mu.exec(step)?.[1] ?? '1';
     if (depth === '0') whole.push(id);
     else assert.equal(depth, '1', id);
-    // Without the second step a failed download would be passed over.
     assert.equal(
-      steps[at + 1]!.trimEnd(),
+      steps[at - 1]!.trimEnd(),
       [
-        '      - name: Check out again after a failed download',
-        "        if: steps.checkout.outcome == 'failure'",
-        ...(own ? ['        env:', `          CI_COMMIT: ${ref}`] : []),
-        `        run: bash -c "$CHECKOUT_AGAIN" checkout-again ${depth === '0' ? 'whole' : 'one'}`,
+        '      - name: Download the commit under test',
+        '        env:',
+        ...(own ? [`          CI_COMMIT: ${ref}`] : []),
+        '          GH_TOKEN: ${{ github.token }}',
+        `        run: bash -c "$DOWNLOAD" download ${depth === '0' ? 'whole' : 'one'}`,
       ].join('\n'),
       id,
     );
+    assert.equal(at, 2, `${id} does something before its download`);
   }
   // Each reads the history itself: the merge base, main, every past commit.
   assert.deepEqual(whole, ['select', 'quality', 'architecture', 'security']);
@@ -238,18 +235,19 @@ test('older commits are tried four times with growing pauses, each one said', as
   }
 });
 
-test('a checkout that failed three times is tried twice more, or stops the job', () => {
-  for (const [history, failures, status] of [
-    ['one', 0, 0],
-    ['one', 1, 0],
-    ['whole', 1, 0],
-    ['one', 2, 1],
+test('the download is tried four times with growing pauses, or stops the job', () => {
+  for (const [history, failures] of [
+    ['one', 0],
+    ['one', 1],
+    ['whole', 3],
+    ['one', 4],
   ] as const) {
-    const { root, server, clone, git, commits } = world();
+    const { root, server, git, commits } = world();
     try {
       const bin = join(root, 'bin');
+      const job = join(root, 'job');
       const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-      mkdirSync(bin);
+      for (const directory of [bin, job]) mkdirSync(directory);
       writeFileSync(
         join(bin, 'sleep'),
         `#!/bin/sh\necho "$1" >> ${root}/waits\n`,
@@ -261,36 +259,51 @@ test('a checkout that failed three times is tried twice more, or stops the job',
       for (const name of ['sleep', 'git']) chmodSync(join(bin, name), 0o755);
       // As a push does: the branch has moved on past the commit under test.
       const tested = commits[2]!;
-      const run = spawnSync('bash', ['-c', again, 'checkout-again', history], {
-        cwd: clone,
+      const run = spawnSync('bash', ['-c', download, 'download', history], {
+        cwd: job,
         encoding: 'utf8',
         env: {
           ...process.env,
           CI_COMMIT: tested,
-          GITHUB_SERVER_URL: 'https://example.invalid',
-          GITHUB_REPOSITORY: 'none/none',
+          GH_TOKEN: 'invented',
+          GITHUB_SERVER_URL: `file://${root}`,
+          GITHUB_REPOSITORY: 'server',
           PATH: `${bin}:${process.env.PATH ?? ''}`,
         },
       });
-      assert.equal(run.status, status, run.stderr);
-      assert.match(run.stdout, /try 4 of 5 starts in 30 seconds/u);
-      assert.equal(
-        readFileSync(join(root, 'waits'), 'utf8'),
-        failures === 0 ? '30\n' : '30\n45\n',
-      );
-      if (status !== 0) {
-        assert.match(run.stdout, /::error::The download of .* failed five/u);
+      const waits = existsSync(join(root, 'waits'))
+        ? readFileSync(join(root, 'waits'), 'utf8').trim().split('\n')
+        : [];
+      assert.deepEqual(waits, ['10', '30', '60'].slice(0, failures));
+      for (const [at, seconds] of waits.entries())
+        assert.ok(
+          run.stdout.includes(
+            `The download of ${tested} failed; try ${String(at + 2)} of 4 starts in ${seconds} seconds.`,
+          ),
+        );
+      if (failures === 4) {
+        assert.equal(run.status, 1);
+        assert.match(run.stdout, /::error::GitHub did not deliver .* in four/u);
         continue;
       }
-      assert.equal(git(clone, 'rev-parse', 'HEAD'), tested);
-      assert.equal(git(clone, 'status', '--porcelain'), '');
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(git(job, 'rev-parse', 'HEAD'), tested);
+      // What actions/checkout asks before it keeps a directory it finds: the
+      // same address, no branch, clean. The token is not left behind.
+      assert.equal(git(job, 'remote', 'get-url', 'origin'), `file://${server}`);
+      assert.equal(git(job, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+      assert.equal(git(job, 'status', '--porcelain'), '');
+      assert.doesNotMatch(
+        readFileSync(join(job, '.git/config'), 'utf8'),
+        /extraheader|token/iu,
+      );
       assert.equal(
-        git(clone, 'rev-list', '--count', 'HEAD'),
+        git(job, 'rev-list', '--count', 'HEAD'),
         history === 'one' ? '1' : '3',
       );
       if (history === 'whole')
         assert.equal(
-          git(clone, 'rev-parse', 'origin/main'),
+          git(job, 'rev-parse', 'origin/main'),
           git(server, 'rev-parse', 'main'),
         );
     } finally {

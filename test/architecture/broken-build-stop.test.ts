@@ -39,9 +39,8 @@ const allSteps = quality
     name: /- name: (.+)/u.exec(text)?.[1] ?? '',
     condition: /^ {8}if: (.+)$/mu.exec(text)?.[1],
   }));
-// CI-CHECKOUT-1: this one step runs only after a failed download.
-const AGAIN = 'Check out again after a failed download';
-const steps = allSteps.filter(({ name }) => name !== AGAIN);
+// CI-CHECKOUT-1: the download stands before the checkout and has no condition.
+const steps = allSteps.slice(1);
 const broken = /^ {4}outputs:\n {6}broken: (.+)$/mu.exec(quality)?.[1] ?? '';
 const stop = /^ {4}if: (.+)$/mu.exec(job('fail-fast'))?.[1] ?? '';
 
@@ -58,11 +57,10 @@ test('types and build run first in quality, right after the install', () => {
     ],
   );
   assert.ok(steps.slice(0, 6).every(({ condition }) => !condition));
-  assert.deepEqual(allSteps[1], {
-    name: AGAIN,
-    condition: "steps.checkout.outcome == 'failure'",
+  assert.deepEqual(allSteps[0], {
+    name: 'Download the commit under test',
+    condition: undefined,
   });
-  assert.equal(allSteps.length, steps.length + 1);
 });
 
 test('only red types or a red build stop the run', () => {
