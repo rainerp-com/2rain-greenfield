@@ -93,3 +93,31 @@ test('a repair takes a free unit by its own step, and is not refused for having 
   await w.confirm(TYPES.job, 'take_unit_in', reviewed);
   assert.equal(await w.state(TYPES.unit, unit), 'in_repair');
 });
+
+test('a unit booked from now, with no hour typed, is refused with its times', async () => {
+  const w = await shared();
+  const make = await w.setting('D3');
+  const unit = (await make.unit('Loader D3')).recordId;
+  const until = at(2);
+  const rental = await w.agreedRental(
+    make,
+    'Rental D3',
+    new Date(Date.now() - 60_000).toISOString().slice(0, 16),
+    until,
+  );
+  await w.world.invoke(`${TYPES.rental}_unit_hold`, {
+    recordId: rental,
+    expectedRevision: (await w.world.read(TYPES.rental, rental)).revision,
+    arguments: {
+      resourceId: unit,
+      quantity: '1',
+      interval: { kind: 'now', end: until },
+    },
+  });
+  // The state writer asks it in the role records are written in.
+  await assert.rejects(
+    w.move(TYPES.unit, unit, 'send_to_repair'),
+    /Loader D3 is not free: Rental orders Rental D3, held, \d{4}-\d\d-\d\d \d\d:\d\d to \d{4}-\d\d-\d\d 09:00\./u,
+  );
+  assert.equal(await w.state(TYPES.unit, unit), 'available');
+});
