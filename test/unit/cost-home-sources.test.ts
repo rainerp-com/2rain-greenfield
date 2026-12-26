@@ -14,8 +14,19 @@ import {
 } from '../../packages/compiler/src/document-stock-dependencies.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { customPermissionBindings } from '../../packages/customization/src/index.js';
-import { hasStockCostInputs } from '../../packages/customization/src/line-stock.js';
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+  CustomizationPatchSchema,
+  draftLinkedDocument,
+  preparePatchForRecording,
+} from '../../packages/customization/src/index.js';
+import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
+import { costSourceSentences } from '../../packages/customization/src/cost-source-words.js';
+import {
+  hasStockCostInputs,
+  takesAtCost,
+} from '../../packages/customization/src/line-stock.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
   deliveriesChange,
@@ -148,8 +159,91 @@ test('COST-HOME-1: a release with a part of the built-in records is refused, nev
   assert.equal(hasStockCostInputs(half), false);
 });
 
-test('COST-HOME-1: a company with no such record yet can still take stock at cost', () => {
-  const empty = withoutOrders();
+const costedJobs = (application: Json) =>
+  draftLinkedDocument(
+    application,
+    entity('location'),
+    'Visits',
+    'exactDecimal',
+    {
+      linesLabel: 'Parts',
+      valueLabel: 'Needed',
+      headerReference: { label: 'Customer', target: entity('party') },
+      reference: { label: 'Product', target: entity('item') },
+      stock: 'demandAndTakeWithCost',
+      recordCost: true,
+    },
+  );
+
+test('COST-HOME-1: with nothing that brings goods in at a cost, nothing takes them at one', () => {
+  const empty = withPurchases(withoutOrders());
   assert.deepEqual(ownCostSources(model(empty)), []);
+  // The first arrival at cost is offered; a take is not, and says why.
   assert.equal(hasStockCostInputs(empty), true);
+  assert.equal(takesAtCost(empty), false);
+  assert.ok(deliveriesChange(empty));
+  const taken = costedJobs(changed(empty, deliveriesChange(empty)));
+  assert.ok(taken);
+  const refused = applyCustomizationPatches(empty, [
+    preparePatchForRecording(CustomizationPatchSchema.parse(taken)),
+  ]);
+  assert.ok(refused.status === 'refused', JSON.stringify(refused));
+  assert.equal(refused.message, LINE_STOCK_SENTENCES.costSource);
+  // And the cost query names a read nobody can hold.
+  for (const queries of named(empty))
+    assert.deepEqual(Object.keys(queries).sort(), [
+      'inventory_movement',
+      'noCostSource',
+    ]);
+});
+
+test('COST-HOME-1: the approver reads which roles a new arrival at cost takes something from', () => {
+  const { operations } = documentStockDependencies(model(without))!;
+  const receive = operations.find((o) => o.block.effect === 'receive')!;
+  const issue = operations.find((o) => o.block.effect === 'issue')!;
+  const right = (operationId: string) =>
+    model(without).operations.find((o) => o.operationId === operationId)!
+      .permission.targetId;
+  const reads = (o: typeof receive) => o.reads.map((r) => r.permissionId!);
+  const role = (label: string, may: 'all' | string[], choices?: string[]) => ({
+    label,
+    applicationPermissions: may,
+    ...(choices && { choices }),
+  });
+  const own = new Set(
+    ownCostSources(model(without))!.map((r) => r.permissionId),
+  );
+  const staffRoles = [
+    role('Everything', 'all'),
+    role('Receiver', [right(receive.operationId), ...reads(receive)]),
+    role(
+      'Fitter',
+      [right(issue.operationId), ...reads(issue).filter((id) => !own.has(id))],
+      ['takeStock'],
+    ),
+    role('Greeter', [reads(issue)[0]!]),
+  ];
+  const [from, to] = [without, both].map((authored) => ({
+    ...model(authored),
+    staffRoles,
+  })) as unknown as Parameters<typeof costSourceSentences>;
+  const said = costSourceSentences(from, to);
+  assert.equal(said.length, 2, said.join('\n'));
+  assert.match(
+    said[0]!,
+    /^Access change: “Deliveries” and “.*” will also bring goods in at a cost\./u,
+  );
+  assert.match(
+    said[1]!,
+    /^The role “Receiver” can then no longer press “.*” and see what goods cost, until it may read “Deliveries” and “.*”\.$/u,
+  );
+  // Nothing is said of a design that keeps the built-in records.
+  const kept = withoutOrderingFor();
+  assert.deepEqual(
+    costSourceSentences(
+      model(shipped) as unknown as Parameters<typeof costSourceSentences>[0],
+      model(kept) as unknown as Parameters<typeof costSourceSentences>[1],
+    ),
+    [],
+  );
 });
