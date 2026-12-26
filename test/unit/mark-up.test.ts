@@ -28,6 +28,10 @@ import {
   typedOver,
 } from '../../packages/canonical-model/src/starting-value.js';
 import * as customization from '../../packages/customization/src/index.js';
+import {
+  changeKindFormInput,
+  startingValueKind,
+} from '../../packages/customization/src/change-kinds/index.js';
 import { startingValueChangeSentences } from '../../packages/customization/src/starting-value-offers.js';
 import {
   banded,
@@ -375,6 +379,14 @@ test('the form offers an amount beside it, and the approver reads what happens',
   assert.ok(from.includes(plus25.from));
   assert.ok(!from.includes(beside(COSTS, 'price')));
   assert.equal(price.currencyNamed, true);
+  // The form drafts what the assistant drafts.
+  assert.deepEqual(
+    changeKindFormInput(startingValueKind, price, {
+      from: plus25.from,
+      percent: '25',
+    }),
+    plus25,
+  );
   assert.deepEqual(
     price.markUps.map(({ value }) => value),
     [TABLE],

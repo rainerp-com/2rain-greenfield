@@ -59,7 +59,10 @@ import {
 } from '../../packages/canonical-model/src/document-generation.js';
 import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
-import { STARTING_VALUE_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  MARKED_UP_OPERATION_READER,
+  STARTING_VALUE_OPERATION_READER,
+} from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
 import {
   OPERATION_READER_RUNGS,
@@ -298,6 +301,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    MARKED_UP_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
