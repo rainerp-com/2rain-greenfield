@@ -136,8 +136,18 @@ export const CREDIT_STEPS: readonly Step[] = [
     kind: 'declareLifecycle',
     entity: entity(ORDERS),
     initial: 'Draft',
-    states: [{ label: 'Draft' }, { label: 'Open' }],
-    transitions: [{ label: 'Open', from: 'Draft', to: 'Open' }],
+    states: [{ label: 'Draft' }, { label: 'Open' }, { label: 'Done' }],
+    transitions: [
+      { label: 'Open', from: 'Draft', to: 'Open' },
+      { label: 'Finish', from: 'Open', to: 'Done' },
+    ],
+  }),
+  step('An open order may still be edited', {
+    kind: 'extendLifecycle',
+    entity: entity(ORDERS),
+    states: [],
+    transitions: [],
+    editableIn: ['Open'],
   }),
   step('Open orders count against the limit', {
     kind: 'guardMove',
@@ -197,7 +207,7 @@ export async function openLinkLaterShop(
           operationId,
           input: input as never,
           idempotencyKey: randomUUID(),
-          confirmationGrant: /_set_|_archive$/u.test(operation)
+          confirmationGrant: /_set_|_action_|_archive$/u.test(operation)
             ? runtime.operationMediation.issueConfirmationGrant(
                 view,
                 operationId,

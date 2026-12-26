@@ -208,7 +208,18 @@ export function applyStartingValue(
     offForms(authored, patch.entity, wanted);
     return wanted;
   };
-  const kept = kind.added ? evidence('looked up', kind.added as Json) : null;
+  // A price keeps what it was looked up as, also in a plain number of a line.
+  const plain = field?.fieldType as Json | undefined;
+  const added =
+    kind.added ??
+    (price && plain?.kind === 'exactDecimalFieldType'
+      ? {
+          type: 'exactDecimal',
+          precision: plain.precision,
+          scale: plain.scale,
+        }
+      : null);
+  const kept = added ? evidence('looked up', added as Json) : null;
   if (kept !== null && typeof kept !== 'string') return kept;
   const basis = evidence('comes from', { type: 'text' });
   if (typeof basis !== 'string') return basis;

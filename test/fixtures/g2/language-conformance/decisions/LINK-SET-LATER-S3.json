@@ -1,0 +1,10 @@
+{
+  "packet": "LINK-SET-LATER-S3",
+  "rationale": {
+    "unobserved": "LINK-SET-LATER-S3: `later` on the effect setRelationEffect says that a person may change this link on a saved record. Only declareLinkLater writes it, for the links an owner chose on a record type of their own; no coverage sample binds one. test/unit/link-later.test.ts declares it in two trades, compares the designs without it and holds which links never get it; test/postgres/link-later.test.ts, link-later-stands.test.ts, link-later-money.test.ts, link-later-follows.test.ts, link-later-papers.test.ts and link-later-clicks.test.ts use it on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].effect.later",
+    "authoredLanguage:$.operations[].effect.later.$presence"
+  ]
+}

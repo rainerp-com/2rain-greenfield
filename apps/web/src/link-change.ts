@@ -82,7 +82,7 @@ export interface LinkChangePageAsk {
   readonly recordId: string;
   readonly relationId: string;
   readonly company: string | null;
-  readonly to?: string | null;
+  readonly to?: string | null | undefined;
   readonly leave?: true | undefined;
 }
 export interface LinkChangePageGateway {
@@ -288,7 +288,7 @@ export function linkChangeBody(input: {
       ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
       : escapeHtml(side.label);
   };
-  const { to: _chosen, leave: _left, ...start } = ask;
+  const start = { ...ask, to: undefined, leave: undefined };
   const again = `<p><a href="${escapeHtml(linkChangeHref(start))}">Choose another one</a></p>`;
   const record = about ? to(about.record.entityId, about.record) : null;
   const back = record ? `<p>Back to ${record}</p>` : '';

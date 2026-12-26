@@ -170,9 +170,6 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
     };
   if (logical) return null;
   switch (type.kind) {
-    // A decimal that only a line table has.
-    case 'exactDecimalFieldType':
-      return own(fieldId) ? { text: 'decimal', added: null } : null;
     case 'integerFieldType':
       return { text: 'number', added: { type: 'number' } };
     case 'textFieldType':
@@ -197,9 +194,11 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
       return { text: 'date', added: { type: 'date' } };
     case 'booleanFieldType':
       return { text: 'yes/no', added: { type: 'yesNo' } };
-    // PRICE-LIST-ANY-1: a price written as a plain number names no currency, so
+    // LINK-START-1: a decimal that only a line table of the company's has.
+    // PRICE-LIST-ANY-1: a built-in price written as a plain number names no currency, so
     // it is never the same kind as another record's; it starts from a price.
     case 'exactDecimalFieldType':
+      if (own(fieldId)) return { text: 'decimal', added: null };
       return {
         text: `price ${fieldId}`,
         added: {

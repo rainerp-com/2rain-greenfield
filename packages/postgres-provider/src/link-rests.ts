@@ -172,7 +172,7 @@ const stateColumnOf = (entity: Entity, fieldId: string): string => {
  * Records that name this one, or a line of it, by a link of their own: money
  * documents of every kind (a bill, money held for it), what a step opened, and
  * any other that also names the one this record names now. One that is void,
- * called off or archived stands no more, nor does held money given back.
+ * called off or archived stands no more; held money given back is void.
  */
 async function namedByOthers(
   client: PoolClient,
@@ -201,11 +201,11 @@ async function namedByOthers(
       if (!item?.states) continue;
       const held =
         isHeldMoney(item) || papers.get(item.entityId)?.held === true;
-      const { draft, settled } = item.states;
       papers.set(item.entityId, {
         stateFieldId: item.stateFieldId,
-        draft,
-        over: [item.states.void, ...(held ? [settled] : [])],
+        draft: item.states.draft,
+        // Held money is settled from its first day; given back, it is void.
+        over: [item.states.void],
         held,
       });
     }

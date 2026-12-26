@@ -159,7 +159,9 @@ test('what goes with another customer', async (t) => {
         'buyer',
       )) as Preview;
       assert.equal(seen.kind, 'preview', JSON.stringify(seen));
-      const { confirmation, suggested: _own, ...rest } = seen;
+      const { confirmation, ...all } = seen;
+      // Whom each has as a salesperson this person may read.
+      const rest = { ...all, suggested: null };
       assert.doesNotMatch(JSON.stringify(rest), /108|102|8\.5/u);
       return {
         digest: confirmation.digest,

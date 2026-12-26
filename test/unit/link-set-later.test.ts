@@ -221,6 +221,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // PARTS-BY-SECTION-1: for the one move of a saved line whose two records,
     // day and cost the page showed, spent at the person's press.
     'packages/postgres-provider/src/line-cost-move.ts',
+    // LINK-SET-LATER S3: for the one change of a link whose effects the page
+    // showed, and the suggested one that goes with it, by the person's press.
+    'packages/postgres-provider/src/link-change-gateway.ts',
     'packages/postgres-provider/src/opening-bills.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',

@@ -168,7 +168,10 @@ test('the approver reads who, when, what follows and what refuses', () => {
     said,
     /The assistant, an import, an automation and a company rule cannot/u,
   );
-  assert.match(said, /once another record was made out of it, it is billed/u);
+  assert.match(
+    said,
+    /once a button made it out of another record .*, it is billed/u,
+  );
   assert.deepEqual(linkLaterSentences(base, base), []);
 });
 

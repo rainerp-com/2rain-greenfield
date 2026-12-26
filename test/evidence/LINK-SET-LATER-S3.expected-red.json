@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "packet": "LINK-SET-LATER-S3",
+  "entries": [
+    {
+      "name": "link-later-ignores-what-stands",
+      "claim": "Money and stock: an order that is billed, shipped, handed over or worked out into a job keeps its customer.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (rests.length) throw linkSetRefusal('rests', relation.relationId);\n",
+      "replacement": "    if (rests.length < 0) throw linkSetRefusal('rests', relation.relationId);\n",
+      "test": {
+        "files": ["test/postgres/link-later-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "bill stands, then is taken back",
+          "expected": "billed"
+        }
+      ]
+    },
+    {
+      "name": "link-later-forgets-held-money",
+      "claim": "Money: 50.00 held for a job keeps its customer until it is given back, in draft too.",
+      "file": "packages/postgres-provider/src/link-rests.ts",
+      "original": "      const item = binding.issue?.item ?? binding.item;\n",
+      "replacement": "      const item = binding.item;\n",
+      "test": {
+        "files": ["test/postgres/link-later-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-money.test.ts",
+          "name": "50.00 held for it, in draft and issued",
+          "expected": "paying"
+        }
+      ]
+    },
+    {
+      "name": "link-later-forgets-who-names-it",
+      "claim": "Money: a record that names the job and its present customer keeps the customer.",
+      "file": "packages/postgres-provider/src/link-rests.ts",
+      "original": "    if (!certain && (!names.length || changed.now === null)) continue;\n",
+      "replacement": "    if (!certain) continue;\n",
+      "test": {
+        "files": ["test/postgres/link-later-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-money.test.ts",
+          "name": "another record of it that names the same one",
+          "expected": "named"
+        }
+      ]
+    },
+    {
+      "name": "link-later-forgets-use",
+      "claim": "Bookings: what was booked and used and is not billed keeps the one who had it.",
+      "file": "packages/postgres-provider/src/link-rests.ts",
+      "original": "      !((billed || free) && one.how === 'used') &&\n",
+      "replacement": "      !(one.how === 'used') &&\n",
+      "test": {
+        "files": ["test/postgres/link-later-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "handOver stands, then is taken back",
+          "expected": "used"
+        }
+      ]
+    },
+    {
+      "name": "link-later-moves-what-a-button-made",
+      "claim": "Signing: a record made from another one by a button keeps the customer who agreed there.",
+      "file": "packages/postgres-provider/src/link-rests.ts",
+      "original": "  if (asked.has('from'))\n",
+      "replacement": "  if (asked.has('from') && !raised)\n",
+      "test": {
+        "files": ["test/postgres/link-later-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "B4: a job that a button made keeps its customer; one typed by hand may change",
+          "expected": "from"
+        }
+      ]
+    },
+    {
+      "name": "raise-beside-a-change-of-customer",
+      "claim": "Money: a button that makes a record holds the record it reads, so nothing is made for the customer of before.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "                AND ${companyColumn}=$4 AND archived_at IS NULL\n                FOR SHARE`,\n",
+      "replacement": "                AND ${companyColumn}=$4 AND archived_at IS NULL`,\n",
+      "test": {
+        "files": ["test/postgres/link-later-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "B3: the change is first: the button makes nothing for the old customer",
+          "expected": "a job was made for the old customer"
+        }
+      ]
+    },
+    {
+      "name": "hold-beside-a-change-of-customer",
+      "claim": "Money: the issue of held money holds the record it is held for.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      await this.#holdHeldFor(client, request, target, prepared);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/link-later-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-money.test.ts",
+          "name": "B3: the issue of held money holds the job first",
+          "expected": "it was issued beside a change of the job"
+        }
+      ]
+    },
+    {
+      "name": "link-later-limit-forgotten",
+      "claim": "Money: agreed work that becomes another customer’s is asked against his limit, with his prices.",
+      "file": "packages/postgres-provider/src/credit-limit-kept.ts",
+      "original": "        work.customerRelationId === linked.relationId &&\n        (await",
+      "replacement": "        work.customerRelationId !== linked.relationId &&\n        (await",
+      "test": {
+        "files": ["test/postgres/link-later-follows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-follows.test.ts",
+          "name": "the limit is asked once, with the new prices",
+          "expected": "said"
+        }
+      ]
+    },
+    {
+      "name": "link-later-limit-line-by-line",
+      "claim": "Money: the limit is asked of what will stand, never of the old prices.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (!followingLinkChange())\n",
+      "replacement": "    if (linkSetBindings)\n",
+      "test": {
+        "files": ["test/postgres/link-later-follows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-follows.test.ts",
+          "name": "the limit is asked once, with the new prices",
+          "expected": "changed"
+        }
+      ]
+    },
+    {
+      "name": "link-later-yes-to-something-else",
+      "claim": "Money and permissions: the yes covers exactly what was read; anything else is undone.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "              !agreedLinkChange(\n",
+      "replacement": "              ask.digest === '' && !agreedLinkChange(\n",
+      "test": {
+        "files": ["test/postgres/link-later-follows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-follows.test.ts",
+          "name": "or stays, when the person leaves it",
+          "expected": "moved"
+        }
+      ]
+    },
+    {
+      "name": "link-later-seal-tells",
+      "claim": "Permissions: two looks at the same cannot be told to be the same, so nothing hidden is guessed from the page.",
+      "file": "packages/postgres-provider/src/link-change.ts",
+      "original": "  const at = String(Date.now());\n",
+      "replacement": "  const at = '1700000000000';\n",
+      "test": {
+        "files": ["test/postgres/link-later-follows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-follows.test.ts",
+          "name": "B6: hidden, whether it changes or not",
+          "expected": "Expected \"actual\" to be strictly unequal"
+        }
+      ]
+    },
+    {
+      "name": "link-later-by-another-door",
+      "claim": "Permissions: no import, assistant, automation or plain call changes such a link.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (later && !change && !verifying)\n",
+      "replacement": "  if (later && !change && !verifying && !later)\n",
+      "test": {
+        "files": ["test/postgres/link-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later.test.ts",
+          "name": "no other door sets it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "link-later-empties-a-required-link",
+      "claim": "Money: a required link goes to another record and is never emptied.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ((!stockPlace && !later) || linkSet.target === null)\n",
+      "replacement": "    !stockPlace && !later\n",
+      "test": {
+        "files": ["test/postgres/link-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later.test.ts",
+          "name": "a required link moves and is never emptied",
+          "expected": "said"
+        }
+      ]
+    },
+    {
+      "name": "old-paper-offered",
+      "claim": "Signing and money: a paper made for the customer of before is not offered to the new one.",
+      "file": "db/migrations/0348_link_rests.sql",
+      "original": "      AND NOT platform.contact_paper_ended(v)\n      AND platform.document_fields(",
+      "replacement": "      AND platform.document_fields(",
+      "test": {
+        "files": ["test/postgres/link-later-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-papers.test.ts",
+          "name": "after it neither is offered nor opened",
+          "expected": "the paper of before is offered"
+        }
+      ]
+    },
+    {
+      "name": "old-paper-opened",
+      "claim": "Signing and money: nor does a link that is open go on showing it.",
+      "file": "db/migrations/0348_link_rests.sql",
+      "original": "    AND NOT platform.contact_paper_ended(v)\n    AND link #>",
+      "replacement": "    AND link #>",
+      "test": {
+        "files": ["test/postgres/link-later-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-papers.test.ts",
+          "name": "after it neither is offered nor opened",
+          "expected": "the paper of before is opened"
+        }
+      ]
+    }
+  ]
+}

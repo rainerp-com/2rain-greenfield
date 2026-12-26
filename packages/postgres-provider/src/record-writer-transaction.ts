@@ -423,8 +423,11 @@ export function withPressWrite<T>(
 
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the
  * database never lets commit (0105). */
-export const rehearsingRecordWrite = (): boolean =>
+const rehearsing = (): boolean =>
   held.getStore()?.attempt?.mode === 'rehearsal';
+
+/** LINK-SET-LATER S3: a look at a change of a link is only ever that. */
+export const rehearsingRecordWrite = rehearsing;
 
 /**
  * STEPS-2: a move whose list posts is approved with its figures, so they are
@@ -434,7 +437,7 @@ export const rehearsingRecordWrite = (): boolean =>
 export const rehearsedForApproval = (definition: {
   readonly effect: object;
 }): boolean =>
-  rehearsingRecordWrite() &&
+  rehearsing() &&
   postsWhatItMakes(
     (
       definition.effect as {

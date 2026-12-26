@@ -69,7 +69,7 @@ export interface LinkChangeAsk {
   readonly relationId: string;
   readonly company: string | null;
   /** Undefined: nothing chosen yet. Null: leave it empty. */
-  readonly to?: string | null;
+  readonly to?: string | null | undefined;
   /** A look only: what is suggested with it stays as it is. */
   readonly leave?: true | undefined;
 }
