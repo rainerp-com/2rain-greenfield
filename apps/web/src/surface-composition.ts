@@ -1,5 +1,6 @@
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
 import { renderSeries } from './number-series.js';
+import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
@@ -6915,14 +6916,29 @@ async function submitTaskStage(
                   canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ??
                     '0',
                 );
+          // NUMBERS-MANY-1: a piece that comes in must not be here already.
+          const incoming =
+            'entries' in read && mode === 'unit' && !numbersPlan.location
+              ? numbersValue(numbersPlan.item, row, collected)
+              : null;
+          const there =
+            incoming && current.data.scope && 'entries' in read
+              ? ((await stockNumbers?.inStock?.(view as never, {
+                  company: current.data.scope,
+                  itemId: incoming,
+                  numbers: read.entries.map(({ number }) => number),
+                })) ?? [])
+              : [];
           const problem =
             'problem' in read
               ? read.problem
-              : onHand === 'withheld'
-                ? NUMBERS_WITHHELD
-                : onHand &&
-                  (numbersNotFree(read.entries, onHand) ??
-                    sharedLots.take(read.entries, onHand));
+              : there.length
+                ? inStockAlready(there)
+                : onHand === 'withheld'
+                  ? NUMBERS_WITHHELD
+                  : onHand &&
+                    (numbersNotFree(read.entries, onHand) ??
+                      sharedLots.take(read.entries, onHand));
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;

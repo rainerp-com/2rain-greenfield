@@ -12,6 +12,7 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import { numbersInStock } from './incoming-numbers.js';
 import { LISTED_STOCK_NUMBERS } from '../../canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
@@ -146,6 +147,8 @@ export function stockNumbersRead(
       onePageNumbers(pool, queries).onHand(...asked),
     onLines: (...asked: Parameters<PageNumbers['onLines']>) =>
       onePageNumbers(pool, queries).onLines(...asked),
+    inStock: (...asked: Parameters<PageNumbers['inStock']>) =>
+      onePageNumbers(pool, queries).inStock(...asked),
     forPage: () => onePageNumbers(pool, queries),
   };
 }
@@ -300,6 +303,29 @@ function onePageNumbers(
         });
       }
       return found;
+    },
+    /** NUMBERS-MANY-1: of the numbers typed for one item, those on hand in
+     * the company already. Nothing for who may not read its movements: the
+     * posting refuses them all the same. */
+    async inStock(
+      view: RequestRuntimeView,
+      where: {
+        readonly company: string;
+        readonly itemId: string;
+        readonly numbers: readonly string[];
+      },
+    ): Promise<readonly string[]> {
+      const storage = await storageOf(pool, view);
+      if (!(await mayReadMovements(queries, view, storage, where.company)))
+        return [];
+      return moduleRead(pool, view, (client) =>
+        numbersInStock(
+          client,
+          storage,
+          where.company,
+          where.numbers.map((number) => ({ itemId: where.itemId, number })),
+        ),
+      );
     },
     async modes(view: RequestRuntimeView, itemIds: readonly string[]) {
       bookings.expect(itemIds);

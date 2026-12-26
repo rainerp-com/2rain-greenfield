@@ -15,7 +15,22 @@
         {
           "file": "test/postgres/numbers-many-finish.test.ts",
           "name": "cents left over go to the first ones",
-          "expected": "3334"
+          "expected": "That is CAD 33\\.33 each"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "two accounts: each gives all it holds",
+          "expected": "4999"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "three today and two later",
+          "expected": "difference: '-3'"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "two lots, each with its quantity",
+          "expected": "difference: '-3'"
         }
       ]
     },
@@ -31,8 +46,43 @@
       "kills": [
         {
           "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "five in one press are 96.90 each",
+          "expected": "This cost is already in stock"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "one comes out, then the others",
+          "expected": "Unavailable"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "all of them out in one press, and in again",
+          "expected": "This cost is already in stock"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "cents left over go to the first ones",
+          "expected": "This cost is already in stock"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "two accounts: each gives all it holds",
+          "expected": "This cost is already in stock"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
           "name": "three today and two later",
-          "expected": "x"
+          "expected": "This cost is already in stock"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "two lots, each with its quantity",
+          "expected": "This cost is already in stock"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "refused whole, and nothing is booked",
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -49,7 +99,32 @@
         {
           "file": "test/postgres/numbers-many-finish.test.ts",
           "name": "one comes out, then the others",
-          "expected": "x"
+          "expected": "they went in at"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "all of them out in one press, and in again",
+          "expected": "are in stock already"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "cents left over go to the first ones",
+          "expected": "difference: '6666'"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "two accounts: each gives all it holds",
+          "expected": "difference: '6666'"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "three today and two later",
+          "expected": "difference: '6666'"
+        },
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "two lots, each with its quantity",
+          "expected": "difference: '10666'"
         }
       ]
     },
@@ -66,7 +141,7 @@
         {
           "file": "test/postgres/numbers-many-finish.test.ts",
           "name": "refused whole, and nothing is booked",
-          "expected": "x"
+          "expected": "All lines of finished goods are of the one item"
         }
       ]
     },
@@ -83,7 +158,17 @@
         {
           "file": "test/postgres/numbers-many-units.test.ts",
           "name": "one is taken out, and its record with it",
-          "expected": "x"
+          "expected": "expected to not match"
+        },
+        {
+          "file": "test/postgres/numbers-many-units.test.ts",
+          "name": "a repair of one holds the whole press",
+          "expected": "C-2"
+        },
+        {
+          "file": "test/postgres/numbers-many-units.test.ts",
+          "name": "two finish the same numbers at one moment",
+          "expected": "Only 1 are still to finish"
         }
       ]
     },

@@ -6,6 +6,7 @@
  * says it earlier, and names the number.
  */
 import { escapeIdentifier as q, type PoolClient } from 'pg';
+import { inStockAlready } from '../../canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
@@ -21,8 +22,6 @@ const refused = (sentence: string): never => {
     sentence,
   );
 };
-const named = (numbers: readonly string[]) =>
-  `${numbers.slice(0, 5).join(', ')}${numbers.length > 5 ? ` and ${String(numbers.length - 5)} more` : ''}`;
 
 /** Under the module role, for a document that brings goods in. */
 export async function requireIncomingNumbers(
@@ -72,12 +71,39 @@ export async function requireIncomingNumbers(
     seen.set(key, line);
   }
   if (!seen.size) return;
+  const held = await numbersInStock(
+    client,
+    storage,
+    company,
+    [...seen.values()].map((l) => ({
+      itemId: l.itemId,
+      number: l.trackingNumber!,
+    })),
+  );
+  if (held.length)
+    return refused(
+      `${inStockAlready(held)} Nothing goes into stock until ${held.length === 1 ? 'it has another number, or its line is' : 'they have other numbers, or their lines are'} taken off.`,
+    );
+}
+
+/** Of these, the numbers on hand anywhere in the company, as they were asked.
+ * Under the module role; the caller answers for the reader's right to know. */
+export async function numbersInStock(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  asked: readonly { readonly itemId: string; readonly number: string }[],
+): Promise<string[]> {
+  const { movementNumber: kept } = movementNumber(storage);
+  if (!kept || !asked.length) return [];
   const column = (local: string) =>
     q(
       kept.movement.columns.find((c) =>
         c.canonicalFieldId?.endsWith(`:field.inventory_movement_${local}`),
       )!.physicalName,
     );
+  const key = (itemId: string, number: string) =>
+    `${itemId.toLowerCase()}/${canonicalStockTrackingNumber(number)}`;
   const { rows } = await client.query<{ key: string }>(
     `SELECT ${column('item_id')}::text || '/' || ${q(kept.number)} AS key
        FROM north_star_module.${q(kept.movement.physicalTableName)}
@@ -88,22 +114,12 @@ export async function requireIncomingNumbers(
       GROUP BY 1 HAVING sum(${column('quantity_delta')}) > 0`,
     [
       company,
-      [...new Set([...seen.values()].map((l) => l.itemId))],
-      [...seen.values()].map((l) =>
-        canonicalStockTrackingNumber(l.trackingNumber!),
-      ),
+      [...new Set(asked.map(({ itemId }) => itemId))],
+      asked.map(({ number }) => canonicalStockTrackingNumber(number)),
     ],
   );
-  const there = rows.flatMap(({ key }) => {
-    const line = seen.get(key);
-    return line ? [line.trackingNumber!] : [];
-  });
-  if (there.length === 1)
-    return refused(
-      `Number ${there[0]!} is in stock already. Nothing goes into stock until it has another number, or its line is taken off.`,
-    );
-  if (there.length)
-    return refused(
-      `Numbers ${named(there.sort())} are in stock already. Nothing goes into stock until they have other numbers, or their lines are taken off.`,
-    );
+  const held = new Set(rows.map((row) => row.key));
+  return asked
+    .filter(({ itemId, number }) => held.has(key(itemId, number)))
+    .map(({ number }) => number);
 }

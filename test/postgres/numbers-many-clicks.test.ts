@@ -179,15 +179,8 @@ test(
               .getByRole('button', { name: 'List the numbers of line 1' })
               .click();
             await page.waitForLoadState('load');
-            await press('Save draft');
-            await open(more);
-            await press('Mark ready');
-            await press('Confirm Mark ready');
-            await open(more);
-            assert.match(
-              await press('Put into stock'),
-              /Number F-005 is in stock already/u,
-            );
+            assert.match(await said(), /Number F-005 is in stock already/u);
+            assert.equal((await w.linesOf(FINISHED, more)).length, 1);
             assert.deepEqual(await w.held(frame), ['5', '484.50']);
           });
         } finally {

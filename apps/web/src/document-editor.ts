@@ -118,6 +118,7 @@ import {
   type StockNumberEntry,
   type StockNumberMode,
 } from './stock-numbers.js';
+import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { dateTimeBindings } from './date-time-field.js';
@@ -813,6 +814,14 @@ async function editorResponse(
         return {
           problem: `Number ${twice.number} is on another line already.`,
         };
+      const there = scope
+        ? ((await gateways.stockNumbers?.inStock?.(view as never, {
+            company: scope,
+            itemId: item,
+            numbers: read.entries.map(({ number }) => number),
+          })) ?? [])
+        : [];
+      if (there.length) return { problem: inStockAlready(there) };
     }
     return read;
   };

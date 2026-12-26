@@ -54,6 +54,15 @@ export interface StockNumbersGateway {
       readonly asked?: readonly string[];
     },
   ) => Promise<StockNumbersAtPlace | 'withheld'>;
+  /** Of the numbers typed for an item that comes in, those there already. */
+  readonly inStock?: (
+    view: never,
+    where: {
+      readonly company: string;
+      readonly itemId: string;
+      readonly numbers: readonly string[];
+    },
+  ) => Promise<readonly string[]>;
   /** Every movement of one number (`stock-number-page.ts`). */
   readonly trace?: StockNumberTraceGateway;
   /** The same for the lines of a record that takes its lines from stock. */

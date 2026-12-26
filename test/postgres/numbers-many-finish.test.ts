@@ -247,7 +247,7 @@ test(
             for (const [numbers, why] of [
               // In stock already, since 'three today and two later'.
               [['N-1', 'T-1'], /Number T-1 is in stock already/u],
-              [['N-1', 'n-1'], /Number n-1 is here twice/u],
+              [['N-1', 'n-1'], /Number n-1 is here twice/iu],
               [['N-1', ''], /N/u],
             ] as const) {
               const id = await w.several(
