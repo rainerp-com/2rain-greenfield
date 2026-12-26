@@ -176,6 +176,7 @@ import {
   billingCautions,
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
+import { costSourceSentences } from './cost-source-words.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { orderedCostSentences } from './apply/declare-ordered-cost.js';
@@ -868,6 +869,8 @@ export function renderReleaseDiff(input: {
   // STOCK-BOOKS-CARRY-2: stock actions whose accounts must be confirmed again.
   for (const sentence of stockActionStopSentences(from, to))
     lines.push(sentence);
+  // COST-HOME-1: who can no longer press, or see a cost, by a new arrival at cost.
+  for (const sentence of costSourceSentences(from, to)) lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);

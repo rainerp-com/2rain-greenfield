@@ -25,43 +25,83 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           AND (g.permission_id,g.resource_id)=('northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost'))))
 $$;
 
--- The actions that ever brought goods in at a cost in a company, each found by
--- one step in this index, however many movements there are. Goods sent back or
+-- The record types that ever brought goods in at a cost in a company, each found
+-- by one step in this index, however many movements there are. Goods sent back or
 -- taken in again are stored under the same effect and name the movement they undo.
 CREATE INDEX inventory_movement_facts_cost_source ON platform.inventory_movement_facts
-  (tenant_id,environment_id,company_id,operation_id COLLATE "C") WHERE effect='receive' AND disposition<>'quantityOnly' AND reversal_of_movement_id IS NULL;
+  (tenant_id,environment_id,company_id,source_entity_id COLLATE "C") WHERE effect='receive' AND disposition<>'quantityOnly' AND reversal_of_movement_id IS NULL;
 
--- Whether goods came into this company at a cost by an action the live release
--- no longer has (a rollback took the record type out). Nobody can be asked for
--- the read of a type that is gone, so nobody is told a cost that came by it.
-CREATE FUNCTION north_star_internal.stock_cost_source_gone(c uuid,r uuid) RETURNS boolean
+-- Whether goods came into this company at a cost by a record type that is not
+-- among `known` (a rollback took it out of the live release). Nobody can be asked
+-- for the read of a type that is gone, so nobody is told a cost it is a part of.
+CREATE FUNCTION north_star_internal.stock_cost_source_gone(c uuid,known text[]) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  WITH RECURSIVE brought(op) AS (
-    SELECT min(m.operation_id COLLATE "C") FROM platform.inventory_movement_facts m
+  WITH RECURSIVE brought(source) AS (
+    SELECT min(m.source_entity_id COLLATE "C") FROM platform.inventory_movement_facts m
       WHERE (m.tenant_id,m.environment_id,m.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
         AND m.effect='receive' AND m.disposition<>'quantityOnly' AND m.reversal_of_movement_id IS NULL
-    UNION ALL SELECT (SELECT min(m.operation_id COLLATE "C") FROM platform.inventory_movement_facts m
+    UNION ALL SELECT (SELECT min(m.source_entity_id COLLATE "C") FROM platform.inventory_movement_facts m
       WHERE (m.tenant_id,m.environment_id,m.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
-        AND m.effect='receive' AND m.disposition<>'quantityOnly' AND m.reversal_of_movement_id IS NULL AND m.operation_id COLLATE "C">brought.op)
-      FROM brought WHERE brought.op IS NOT NULL
+        AND m.effect='receive' AND m.disposition<>'quantityOnly' AND m.reversal_of_movement_id IS NULL
+        AND m.source_entity_id COLLATE "C">brought.source)
+      FROM brought WHERE brought.source IS NOT NULL
   )
-  SELECT EXISTS (SELECT FROM brought WHERE op IS NOT NULL AND op NOT IN (SELECT v->>'operationId'
-    FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(north_star_internal.trusted_tenant_id(),
-      north_star_internal.trusted_environment_id(),r)#>'{documentStock,operations}') v
-    WHERE v#>>'{block,effect}'='receive' AND v#>>'{block,costing}'='actual'))
+  SELECT EXISTS (SELECT FROM brought WHERE source IS NOT NULL AND source<>ALL(known))
 $$;
 
--- Who may READ a cost: as before, and with only an owner's own sources in the
--- release, only while every one that brought goods in can still be asked for.
--- The body stays under its own name, whatever text it has. A later migration
--- that restates `inventory_valued_route` must restate `..._reads` instead.
--- Who may PRESS (`inventory_press_route`) is not cut: a take is then worked out
--- to the cent and says that its cost is not shown.
+-- Who may READ a cost that an action stored: as before, and with only an owner's
+-- own sources in the release, only while every one that brought goods in can still
+-- be asked for. The body stays whole under its own name, whatever its last text.
+-- A later migration that restates `inventory_valued_route` must restate
+-- `inventory_valued_route_reads` instead. Who may PRESS (`inventory_press_route`)
+-- is not cut: a take is then worked out to the cent and says that its cost is not
+-- shown.
 ALTER FUNCTION north_star_internal.inventory_valued_route(text,uuid,uuid) RENAME TO inventory_valued_route_reads;
 CREATE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE route jsonb:=north_star_internal.inventory_valued_route_reads(op,c,r); BEGIN
-  IF route IS NULL OR jsonb_path_exists(route,'$.reads[*].resourceId ? (@ like_regex ":entity[.]goods_receipt$")') THEN RETURN route; END IF;
-  IF north_star_internal.stock_cost_source_gone(c,r) THEN RETURN NULL; END IF;
+DECLARE route jsonb:=north_star_internal.inventory_valued_route_reads(op,c,r); known text[]; BEGIN
+  IF route IS NULL THEN RETURN NULL; END IF;
+  known:=ARRAY(SELECT v->>'resourceId' FROM jsonb_array_elements(route->'reads') v WHERE v->>'resourceId' IS NOT NULL);
+  IF split_part(known[1],':entity.',1)||':entity.goods_receipt'<>ALL(known)
+    AND north_star_internal.stock_cost_source_gone(c,known) THEN RETURN NULL; END IF;
   RETURN route; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.stock_cost_source_gone(uuid,uuid),north_star_internal.inventory_valued_route(text,uuid,uuid) FROM PUBLIC;
+
+-- 0261 whole, with its last line: who may read what items cost. The released query
+-- names an owner's own sources by their record type and the built-in ones by a
+-- plain name, so both kinds are asked for here without another list.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_right(c uuid,released uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH catalog AS MATERIALIZED (SELECT q,i FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+      'northstar.compiler:projection-family.query-catalog')->'queries') WITH ORDINALITY x(q,i)),
+  cost AS (SELECT q FROM catalog WHERE q->>'queryType'='get' AND q->>'lifecycle'='active' AND q->>'sourceEntityId' LIKE '%:entity.item'
+    AND q#>'{readModel,resultFields}' ? 'average_cost' ORDER BY i LIMIT 1),
+  reads AS (SELECT q->>'queryId' AS id FROM cost UNION SELECT r.v->>'targetId' FROM cost,jsonb_each(q#>'{readModel,queries}') r(k,v)),
+  needs AS MATERIALIZED (SELECT r.id,k.q->>'permissionId' AS permission,k.q->>'sourceEntityId' AS resource
+    FROM reads r LEFT JOIN catalog k ON k.q->>'queryId'=r.id),
+  companies AS (SELECT c AS id UNION SELECT m.legal_entity_id FROM platform.current_policy_memberships m
+    WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
+      nullif(current_setting('north_star.principal_id',true),'')::uuid) AND m.revoked_at IS NULL AND m.legal_entity_id IS NOT NULL)
+  SELECT EXISTS (SELECT FROM needs) AND EXISTS (SELECT FROM companies o WHERE NOT EXISTS (
+    SELECT FROM needs n WHERE n.permission IS NULL OR NOT north_star_internal.ledger_may(o.id,n.permission,n.resource)))
+    AND CASE WHEN EXISTS (SELECT FROM cost WHERE q#>'{readModel,queries}' ? 'goods_receipt') THEN true
+      ELSE NOT north_star_internal.stock_cost_source_gone(c,ARRAY(SELECT resource FROM needs)) END
+$$;
+
+-- 0299 whole, with its last two lines: a count's and an opening stock's amounts. A
+-- release in which nothing brings goods in at a cost names a read nobody can hold.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_difference_costs_read(c uuid,released uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH queries AS MATERIALIZED (SELECT q FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+      'northstar.compiler:projection-family.query-catalog')->'queries') q),
+    page AS (SELECT q FROM queries WHERE q->>'queryType'='get' AND q#>>'{readModel,binding}' LIKE '%:read\_model.item\_cost')
+  SELECT coalesce((SELECT costs->'withheld'='[]'::jsonb FROM (SELECT north_star_internal.inventory_value_costs(c,released) AS costs) x),false)
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(),released)#>'{documentStock,operations}') v WHERE v#>>'{block,costing}'<>'quantityOnly')
+      AND EXISTS (SELECT FROM page) AND NOT EXISTS (SELECT FROM page CROSS JOIN queries need
+        WHERE (need.q->>'queryId'=page.q->>'queryId' OR need.q->>'queryId' IN (SELECT x.value->>'targetId' FROM jsonb_each(page.q#>'{readModel,queries}') x))
+          AND NOT north_star_internal.stock_route_permitted(released,jsonb_build_object('readBackQueryId',need.q->>'queryId','permissionId',need.q->>'permissionId',
+            'stockBinding',jsonb_build_object('familyId',need.q->>'sourceEntityId')),c))
+      AND NOT EXISTS (SELECT FROM page CROSS JOIN LATERAL jsonb_each(page.q#>'{readModel,queries}') x
+        WHERE NOT EXISTS (SELECT FROM queries need WHERE need.q->>'queryId'=x.value->>'targetId'))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_cost_source_gone(uuid,text[]),north_star_internal.inventory_valued_route(text,uuid,uuid) FROM PUBLIC;

@@ -15,6 +15,7 @@ import {
   VALUATION_INVOICE_BINDING,
 } from '../../domain/src/inventory/valuation.js';
 import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
+import { NO_COST_SOURCE } from '../../canonical-model/src/item-costs.js';
 import { commercialReadModel } from './commercial-read-model.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -72,6 +73,7 @@ const BUILT_IN_COSTS = [
   'purchase_order',
   'purchase_order_line',
 ];
+const NO_SOURCE = 'Unstated: no record brings goods in at a cost yet';
 /** Said of stock with a stored cost this answer may not tell. */
 const NOT_TOLD = 'Unstated: a stored cost of this stock is not shown here';
 
@@ -653,13 +655,18 @@ export const inventoryValuationReadModel =
       if (model.binding === VALUATION_ITEM_BINDING)
         return emit((row) => {
           const figures = itemCostFigures(replay.items.get(row.recordId));
-          if (untold.has(row.recordId))
+          const unstated = model.queries[NO_COST_SOURCE]
+            ? NO_SOURCE
+            : untold.has(row.recordId)
+              ? NOT_TOLD
+              : undefined;
+          if (unstated)
             return {
               on_hand: figures.on_hand!,
               average_cost: null,
               inventory_value: null,
-              unvalued_quantity: NOT_TOLD,
-              landed_cost_coverage: NOT_TOLD,
+              unvalued_quantity: unstated,
+              landed_cost_coverage: unstated,
             };
           return {
             ...figures,

@@ -3,6 +3,7 @@ import {
   orderStockLines,
 } from '../../canonical-model/src/order-action.js';
 import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
+import { NO_COST_SOURCE } from '../../canonical-model/src/item-costs.js';
 import {
   stockDocumentMembers,
   stockReceiveMembers,
@@ -218,15 +219,19 @@ export function costQueryReads(
   string,
   { kind: 'queryReference'; schemaVersion: 'v6'; targetId: string }
 > {
+  const reference = (targetId: string) => ({
+    kind: 'queryReference' as const,
+    schemaVersion: 'v6' as const,
+    targetId,
+  });
+  const own = ownCostSources(revision);
+  // Nothing brings goods in at a cost: a read that is not in the release.
+  const nobody = `${revision.package.namespace}:query.no_cost_source`;
+  if (own?.length === 0) return new Map([[NO_COST_SOURCE, reference(nobody)]]);
   return new Map(
-    (ownCostSources(revision) ?? []).map(({ entityId, queryId }) => [
+    (own ?? []).map(({ entityId, queryId }) => [
       entityId!,
-      {
-        kind: 'queryReference',
-        schemaVersion: 'v6',
-        // One that cannot be read leaves the query without a reader.
-        targetId: queryId ?? `${entityId!}`,
-      },
+      reference(queryId ?? nobody),
     ]),
   );
 }

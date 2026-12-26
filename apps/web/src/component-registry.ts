@@ -429,6 +429,7 @@ import {
   type FieldPresenter,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
@@ -812,6 +813,8 @@ export type SurfaceDataRenderState =
         };
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
+        /** COST-HOME-1: nothing brings goods in at a cost yet. */
+        readonly costSourceMissing?: true;
         readonly recordCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
@@ -4220,6 +4223,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt,
     stockAvailable,
     stockCostAvailable,
+    costSourceMissing,
     recordCostAvailable,
     plans = [],
     fieldType = 'text',
@@ -5122,7 +5126,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (stockAvailable && reference && !invalid
           ? (stockCostAvailable || plans.length
               ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take stock · Quantity only</option>` +
-                (stockCostAvailable
+                (stockCostAvailable && !costSourceMissing
                   ? `<option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take stock · Moving average cost</option>`
                   : '') +
                 (plans.includes('receive') && requiredValue && headerReference
@@ -5158,6 +5162,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : '') +
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
+            (costSourceMissing
+              ? `<p>${escapeHtml(LINE_STOCK_SENTENCES.costSource)}</p>`
+              : '') +
             (stock ? `<p>${stockTerms}</p>` : '') +
             (combined && headerReference && money
               ? '<details class="draft-more"' +
