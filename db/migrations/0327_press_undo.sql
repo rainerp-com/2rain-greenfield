@@ -241,10 +241,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     -- for each linked record, shares, a credit for unused time, time that is not
     -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
     -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
-    -- corrected time, which only "Correct time" writes.
+    -- corrected time, which only "Correct time" writes. START-UNDO-1: nor a button that undoes a press.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
-      ? (exists(@.perLinked) || exists(@.share) || @.kind == "unusedTime" || @.kind == "correctedTime"
-        || @.kind == "takeBack")')
+      ? (exists(@.perLinked) || exists(@.share) || @.kind == "takeBack" || @.kind == "unusedTime" || @.kind == "correctedTime")')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
       ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates))')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')

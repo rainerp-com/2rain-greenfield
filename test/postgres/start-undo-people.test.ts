@@ -203,17 +203,20 @@ test('the press a person made, by a person who may', (t) =>
           await gate.query('SELECT pg_advisory_unlock(4242)');
           gate.release();
         }
-        await clocked;
-        assert.match(
-          await undone,
-          /Job “Q11 North” has 0\.00 h clocked\./u,
-          'a job was called off under a clock that runs on it',
-        );
-        assert.deepEqual(await w.stages(q.phases), [
-          'Q11 North new',
-          'Q11 South new',
-        ]);
-        await w.time.settle();
+        try {
+          await clocked;
+          assert.match(
+            await undone,
+            /Job “Q11 North” has 0\.00 h clocked\./u,
+            'a job was called off under a clock that runs on it',
+          );
+          assert.deepEqual(await w.stages(q.phases), [
+            'Q11 North new',
+            'Q11 South new',
+          ]);
+        } finally {
+          await w.time.settle();
+        }
       },
     );
     // From here on the buyer loses one right after the other.

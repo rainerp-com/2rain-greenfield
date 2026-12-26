@@ -1,0 +1,10 @@
+{
+  "packet": "START-UNDO-1",
+  "rationale": {
+    "unobserved": "The way back of an undone action, and what the compiler works out for the runtime (takeBack). No first-party package declares such a button, so the coverage packages do not observe it. takeBackProblem is its one check, called by Customize apply and the compiler, and refuses an authored `made`; test/unit/press-undo.test.ts takes every option through apply, compilation, the refusals and the words, and test/postgres/start-undo.test.ts, start-undo-people, start-undo-stock and start-undo-clicks what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.backOperationId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.made.$presence"
+  ]
+}
