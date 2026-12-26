@@ -1,7 +1,26 @@
-Verdict: REVISE
-350d99eaccc3919e04eac3902d6a0f07269cec6c
+Verdict: ACCEPT
+bb4f54d799b7d086aa14ff52b51ea70faa5a0d4b
 
-# SHOP-PLAN-2, round 2
+# SHOP-PLAN-2, round 3
+Read: only the difference 350d99eac..bb4f54d79 (code eb17bcc32), against the points of round 2. By hand from the code; I ran no test.
+
+| Point | State |
+|---|---|
+| Gap 1, unseen time asked before the stage | done. The end is neither compared nor written, in any stage; the start still says "the work has begun". Test with "Skid" (started, 8 of 12 h) with and without the right; control `sp2-unseen-first` |
+| Gap 2, a date handed on to one that decides money | done. Held along follow rules and the copies of a follower's button, however many there are; a circle ends. A handover whose day decides nothing stays allowed. Tests: a chain of three, a pickup fee of 15.00 a day through the database; control `sp2-fee-behind-follower` |
+| Automations at the press | done. The release's own payload is read, once for each release; none there is answered as none. A real automation holds its date in `workflow-scheduled-field` |
+| Import and colour rule only show a date | done |
+| Report only shows a date | **half done**, below |
+
+## One line before the join, no further read
+`work-plan-binding.ts:51` names `queries.groupedReports`. In the served query payload the reports stand beside `queries`, not in it (`projections.ts:905-908`), so the path at the press is `groupedReports`. My round 2 named the path wrongly, and the lane followed it.
+- "Jobs by planned end" is added as a report. Customize still offers the date, but "Use these dates" leaves the end of every job and says "an amount, a booking or another rule goes by this date". Nothing wrong is written, so this does not block.
+- **Cure:** `groupedReports` in the list in place of `queries.groupedReports`; in the unit test put `groupedReports` beside `queries`, with a column that names the date.
+
+## For the join into batch 279
+As in round 2. In `readWorkPlan` keep both: "not seen" asked first, then `clocking`. The 335 control entries on the files changed since round 2 find their text exactly once. Status still says BUILDING; hosted CI is still to run.
+
+## Round 2: REVISE at 350d99eaccc3919e04eac3902d6a0f07269cec6c
 Read: the difference 285e34c9e..350d99eac only (`ec0318fd5` after it adds one line to the matrix script). By hand from the code; I ran no test.
 **Nearly there.** B2, the three small points and the owed tests are done. B1 and B3 each leave one gap, both small and in few lines. A reread needs only those lines and their tests.
 
@@ -29,7 +48,7 @@ Read: the difference 285e34c9e..350d99eac only (`ec0318fd5` after it adds one li
 
 ## In the same edit, no round of its own
 - **Automations at the press.** `reviewed` (`work-plan-dates.ts:243`) looks at the surface, operation and query payloads. Automations are served in a payload of their own (`appendWorkflowProjection`), which the request view does not carry. One added after the plan ("7 days after Planned end ...") is not held at the press, though Customize, the record and the file head say so. The unit test passes a `workflows` key that no served payload has. Read that payload too, or take the word "automation" out for the press and say that it goes by the new day.
-- **Held although only shown.** A grouped report by Planned end (`surfaces.report`, served also as `queries.groupedReports`), an import that names the field (`surfaces.recordImport`) and a colour rule (`surfaces.presentation`) hold the date. The button then stops for every job and says "an amount, a booking or another rule goes by this date", which is untrue. Add these three to `ONLY_SHOWN`.
+- **Held although only shown.** A grouped report by Planned end (`surfaces.report`, served also as `groupedReports` of the query payload; corrected in round 3), an import that names the field (`surfaces.recordImport`) and a colour rule (`surfaces.presentation`) hold the date. The button then stops for every job and says "an amount, a booking or another rule goes by this date", which is untrue. Add these three to `ONLY_SHOWN`.
 
 ## Money dates: where I looked
 Held, as written and as served: collecting invoice; stored values and totals, also when read through a link; windows and filters of totals; price list by a header date; starting values; billing plans and rhythm; unused and due-again days; tax; open items and posting dates; posting rules; steps that make a document; monthly books; booking periods. An unknown kind is held by default, which is the right way round. Validations are rightly not held: they refuse the edit itself.
