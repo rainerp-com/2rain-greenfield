@@ -3117,6 +3117,9 @@ const operationEffect = z.discriminatedUnion('kind', [
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('setRelationEffect'),
+    // LINK-SET-LATER S3: the owner lets it change on a saved record. What
+    // rests on it is asked first, and a required link may go to another record.
+    later: z.literal(true).optional(),
     relationId: CanonicalIdSchema,
     schemaVersion: nodeVersion,
   }),

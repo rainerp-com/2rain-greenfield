@@ -207,10 +207,40 @@ export function changeHistoryProblem(
   return null;
 }
 
-export function bindChangeHistories(
+export const bindChangeHistories = (
   def: unknown,
+): readonly BoundChangeHistory[] =>
+  bindHistoryTypes(def, changeHistoriesOf(def));
+
+/**
+ * LINK-SET-LATER S3: the same reading of a type for what a change of its link
+ * will do, whether or not its changes are listed on its page.
+ */
+export const bindLinkChangeTypes = (
+  def: unknown,
+  entityIds: readonly string[],
+): readonly BoundChangeHistory[] =>
+  bindHistoryTypes(
+    def,
+    [...new Set(entityIds)]
+      .filter((entityId) => typeOf(def, entityId) !== null)
+      .sort(),
+  );
+export const linkChangeTypeOf = (
+  surfacePayload: unknown,
+  entityId: string,
+): BoundChangeHistory | undefined =>
+  (
+    surfacePayload as {
+      readonly linkChangeTypes?: readonly BoundChangeHistory[];
+    } | null
+  )?.linkChangeTypes?.find((one) => one.entityId === entityId);
+
+function bindHistoryTypes(
+  def: unknown,
+  entityIds: readonly string[],
 ): readonly BoundChangeHistory[] {
-  return changeHistoriesOf(def).map((entityId) => ({
+  return entityIds.map((entityId) => ({
     ...typeOf(def, entityId)!,
     lines: rows(def, 'relations')
       .filter(

@@ -1637,6 +1637,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // asserted in kept-records.test.ts.
   'declareKeptWhile',
   'declareKeptLinks',
+  // LINK-SET-LATER S3: the same form, linked from the Customize page; parity is
+  // asserted in link-later.test.ts.
+  'declareLinkLater',
   // HISTORY-1: the same form, linked from the Customize page; parity is
   // asserted in declare-change-history-customize.test.ts.
   'declareChangeHistory',

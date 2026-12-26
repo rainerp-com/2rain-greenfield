@@ -65,6 +65,7 @@ import { recordChangesRead } from './record-changes-read.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
+import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { createRecordNumberingGateway } from './give-numbers.js';
 import { workLogReadModel } from './work-log.js';
@@ -873,6 +874,14 @@ export function composeServingGateways(
     mediation: operationMediation,
     queryGateway,
   });
+  // LINK-SET-LATER S3: a link of a saved record goes to another one.
+  const linkChanges = createLinkChangeGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // NUMBER-OWN-1: numbers for records from before their type was numbered.
   const recordNumbers = createRecordNumberingGateway({
     pool: runtimePool,
@@ -894,6 +903,7 @@ export function composeServingGateways(
     pressTold,
     recordMerges,
     lineCostMoves,
+    linkChanges,
     recordNumbers,
     operationGateway,
     queryGateway,

@@ -293,6 +293,10 @@ import {
   SET_STOCK_PLACE_OPERATION_READER,
 } from './link-set.js';
 import {
+  declaresLaterLink,
+  LINK_LATER_OPERATION_READER,
+} from './link-later.js';
+import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
@@ -569,6 +573,8 @@ export function postingOperationReaderFloors(
   // and not ask about its stock.
   if (declaresStockPlaceSet(revision))
     declared.push(SET_STOCK_PLACE_OPERATION_READER);
+  // LINK-SET-LATER S3: a runtime below that rung would not ask what rests on it.
+  if (declaresLaterLink(revision)) declared.push(LINK_LATER_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
   // G16-LINKED-READS-S2: a runtime below rung 114 would write a header

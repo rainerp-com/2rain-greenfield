@@ -294,6 +294,8 @@ const suiteDefinitions = [
       'test/unit/line-stock-part-returns.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/linear-text.test.ts',
+      'test/unit/link-later-counted.test.ts',
+      'test/unit/link-later.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',
       'test/unit/link-start.test.ts',

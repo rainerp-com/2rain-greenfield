@@ -206,8 +206,8 @@
       "name": "pla-told-to-a-role",
       "claim": "Who may not see what a supplier asks reads neither the price, its note nor the amount.",
       "file": "packages/canonical-model/src/starting-value-schema.ts",
-      "original": "    rule.sourceFieldId,\n    ...priceReads(rule.prices),",
-      "replacement": "    ...(rule.prices ? [] : [rule.sourceFieldId]),\n    ...priceReads(rule.prices),",
+      "original": "    rule.sourceFieldId,\n    ...(rule.next ?? []).map(({ fieldId }) => fieldId),\n    ...priceReads(rule.prices),",
+      "replacement": "    ...(rule.prices ? [] : [rule.sourceFieldId]),\n    ...(rule.next ?? []).map(({ fieldId }) => fieldId),\n    ...priceReads(rule.prices),",
       "test": {
         "files": ["test/postgres/line-prices-roles.test.ts"]
       },

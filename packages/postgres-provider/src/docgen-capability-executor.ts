@@ -1034,10 +1034,13 @@ function docgenExecutor(
             [JSON.stringify([...scope, company, key])],
           );
         await withModuleRuntimeRole(client, async () => {
+          // LINK-SET-LATER S3: held, as "Bill lines" holds it, so its customer
+          // and prices are those that were read until the new record stands.
           const current = await client.query<{ revision: string }>(
             `SELECT revision::text AS revision FROM ${sourceTable}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-                AND ${companyColumn}=$4 AND archived_at IS NULL`,
+                AND ${companyColumn}=$4 AND archived_at IS NULL
+                FOR SHARE`,
             [...scope, sourceId, company],
           );
           if (Number(current.rows[0]?.revision) !== expectedRevision)

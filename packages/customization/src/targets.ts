@@ -51,6 +51,7 @@ import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js'
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
+import type { LinkLaterOffer } from './change-kinds/declare-link-later.js';
 import type { DocumentEmailOffer } from './document-email-offers.js';
 import type { WorkPlanOffer } from './work-plan-revision.js';
 import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
@@ -517,6 +518,7 @@ export interface CustomizationTargets {
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
+  readonly linkLaterOffers?: readonly LinkLaterOffer[];
   readonly documentEmailOffers?: readonly DocumentEmailOffer[];
   readonly workPlans?: readonly WorkPlanOffer[];
   readonly meterReadingOffers?: readonly MeterReadingOffer[];

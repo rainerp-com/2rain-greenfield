@@ -2644,6 +2644,7 @@ export function validateModuleConformance(
         // it is required; the writer never leaves it empty.
         (relation.required &&
           operation.lifecycle !== 'retired' &&
+          effect.later !== true &&
           !stockPlaceRelations(packageRevision).has(relation.relationId)) ||
         relation.ownership !== 'reference' ||
         relation.sourceEntity.targetId !== effect.entity.targetId ||

@@ -285,6 +285,10 @@ import {
 } from './company-rules.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
 import {
+  LINK_RESTS,
+  type LinkRest,
+} from '../../canonical-model/src/link-later.js';
+import {
   QUERY_BOUNDARY_PERMISSION_ID,
   observePredicateReceiptSafely,
   registeredQueryFromPinnedView,
@@ -376,6 +380,10 @@ export interface RegisteredRecordOperationDefinition extends RegisteredOperation
       | 'updateRecordEffect';
     /** LINK-SET-LATER S1: the one optional link a set operation changes. */
     readonly relationId?: string;
+    /** S3: changed on the record's page, by a person who saw what follows. */
+    readonly later?: true;
+    /** S3: the kinds of thing asked of the record first. */
+    readonly asks?: readonly LinkRest[];
     readonly schemaVersion: string;
   };
   readonly tier: 'o0';
@@ -8844,11 +8852,25 @@ export function assertPinnedOperationDefinition(
     // LINK-SET-LATER S1 (ADR-0052 §4, amended 2026-12-06): one optional link,
     // three inputs, and a person always confirms. A catalog that lowers the
     // confirmation, or widens the input, is refused whole.
+    const { later, asks } = value.effect;
     assertExactKeys(
       value.effect,
-      ['entity', 'kind', 'relationId', 'schemaVersion'],
+      [
+        ...(later === undefined ? [] : ['asks', 'later']),
+        'entity',
+        'kind',
+        'relationId',
+        'schemaVersion',
+      ],
       invalid,
     );
+    if (
+      later !== undefined &&
+      (later !== true ||
+        !Array.isArray(asks) ||
+        asks.some((one) => !(LINK_RESTS as readonly unknown[]).includes(one)))
+    )
+      throw invalid('a link that changes later names what is asked first');
     if (
       value.tier !== 'o0' ||
       !isRecord(value.effect.entity) ||

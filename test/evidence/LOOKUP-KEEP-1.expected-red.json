@@ -84,7 +84,7 @@
       "name": "start-costs-the-save",
       "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        !(fill.made || how.stay) ||\n",
+      "original": "        !(fill.made || how.stay || how.says) ||\n",
       "replacement": "        fill.allowed ||\n",
       "test": {
         "files": ["test/postgres/starting-values-billed.test.ts"]
@@ -529,8 +529,8 @@
       "name": "start-cleared-link-keeps",
       "claim": "A cleared link is a change: the value goes with it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        relinked,\n        evidence,\n",
-      "replacement": "        relinked: (written.linkSet!.target && relinked) as string,\n        evidence,\n",
+      "original": "    ? await again(entity, update, recordId, editCompany, { relinked })",
+      "replacement": "    ? await again(entity, update, recordId, editCompany, {\n        relinked: (written.linkSet!.target && relinked) as string,\n      })",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },

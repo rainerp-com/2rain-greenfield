@@ -502,6 +502,9 @@ export function actionLineOwner(recordId: string): string | undefined {
 const rehearsing = (): boolean =>
   held.getStore()?.attempt?.mode === 'rehearsal';
 
+/** LINK-SET-LATER S3: a look at a change of a link is only ever that. */
+export const rehearsingRecordWrite = rehearsing;
+
 /**
  * STEPS-2: a move whose list posts is approved with its figures, so they are
  * worked out before there is an approval: in a rehearsal, and nowhere else.
