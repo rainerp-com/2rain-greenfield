@@ -165,6 +165,24 @@
           "expected": "the approver does not read which role loses the press"
         }
       ]
+    },
+    {
+      "name": "cost-home-margin-of-withheld-cost",
+      "file": "packages/postgres-provider/src/inventory-valuation-read-model.ts",
+      "claim": "A built-in shipment, order or invoice of goods whose stored cost the person may not read states no cost and no margin, and does not say that there is none.",
+      "original": "untold.has(item) ? { ...state, complete: false } : state,",
+      "replacement": "state,",
+      "test": {
+        "files": ["test/postgres/cost-home-shipment.test.ts"],
+        "namePattern": "^COST-HOME-1: a built-in shipment costs what the owner’s arrivals brought its goods in at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-shipment.test.ts",
+          "name": "who may not read the arrivals sees the documents and no cost or margin",
+          "expected": "the cost on the shipment"
+        }
+      ]
     }
   ]
 }

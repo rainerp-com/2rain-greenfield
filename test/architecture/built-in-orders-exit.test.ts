@@ -125,18 +125,21 @@ test('HOLDS-HOME-1: a change on the list works on the shipped application and fa
   }
 });
 
-test('HOLDS-HOME-1: without the sales module alone every step works and the company compiles', () => {
-  const { authored, failed } = tryStepsOn(
-    withoutBuiltInOrders(shipped, ['sales']).authored,
-  );
-  assert.deepEqual(failed, [], 'a step leans on the sales module again');
-  const compiled = compileRental(
-    authored as never,
-    customPermissionBindings(authored),
-  );
-  assert.equal(
-    compiled.status,
-    'compiled',
-    compiled.status === 'compiled' ? '' : JSON.stringify(compiled.diagnostics),
-  );
-});
+for (const module of ['sales', 'purchasing'] as const)
+  test(`HOLDS-HOME-1: without the ${module} module alone every step works and the company compiles`, () => {
+    const { authored, failed } = tryStepsOn(
+      withoutBuiltInOrders(shipped, [module]).authored,
+    );
+    assert.deepEqual(failed, [], `a step leans on the ${module} module again`);
+    const compiled = compileRental(
+      authored as never,
+      customPermissionBindings(authored),
+    );
+    assert.equal(
+      compiled.status,
+      'compiled',
+      compiled.status === 'compiled'
+        ? ''
+        : JSON.stringify(compiled.diagnostics),
+    );
+  });

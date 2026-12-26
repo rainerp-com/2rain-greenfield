@@ -93,27 +93,12 @@ export async function seedInventoryValuation(
   return { item: f.item, company: f.scope, receipts, effectiveAt };
 }
 
-/** Fully costed stock, four shipped/invoiced units, then a later cost-changing receipt. */
-export async function seedInventoryShipmentValuation(f: Fixture) {
+/** An order at 25.00 each, held, shipped at `at` and invoiced. */
+export async function shipAndInvoice(
+  f: Fixture,
+  { quantity, at }: { readonly quantity: string; readonly at: string },
+) {
   const ns = 'northstar.app';
-  const item = await f.create(
-    'item',
-    {
-      sku: `VAL-COST-${randomUUID().slice(0, 8)}`,
-      name: 'Costed notebook',
-      description: null,
-      base_unit: 'EA',
-      price_cad: '25',
-    },
-    {},
-    false,
-  );
-  const costed = { ...f, item: item.recordId };
-  // Business effective instants distinguish the later receipt even if recorded times tie.
-  const initialAt = new Date(Date.now() - 1000).toISOString();
-  const received = await seedInventoryValuation(costed, {
-    effectiveAt: initialAt,
-  });
   const shipTo = {
     ship_to_name: 'Receiving dock',
     ship_to_street: '100 Industrial Way',
@@ -137,9 +122,9 @@ export async function seedInventoryShipmentValuation(f: Fixture) {
     'sales_order_line',
     {
       line_number: '1',
-      item_id: item.recordId,
+      item_id: f.item,
       unit_id: 'EA',
-      ordered_quantity: '4',
+      ordered_quantity: quantity,
       unit_price: '25',
       list_price: '25',
       discount_percent: null,
@@ -156,9 +141,9 @@ export async function seedInventoryShipmentValuation(f: Fixture) {
     {
       number: randomUUID(),
       state: `${ns}:option.reservation_state_draft`,
-      item_id: item.recordId,
+      item_id: f.item,
       location_id: f.location,
-      quantity: '4',
+      quantity: quantity,
       unit_id: 'EA',
       reason: 'Valuation proof',
     },
@@ -178,7 +163,7 @@ export async function seedInventoryShipmentValuation(f: Fixture) {
     {
       state: `${ns}:option.shipment_state_draft`,
       kind: `${ns}:option.shipment_kind_initial`,
-      effective_at: new Date(Date.parse(initialAt) + 1).toISOString(),
+      effective_at: at,
       location_id: f.location,
       external_reference: null,
       reason_code: 'SHIP',
@@ -194,8 +179,8 @@ export async function seedInventoryShipmentValuation(f: Fixture) {
     'shipment_line',
     {
       line_number: '1',
-      item_id: item.recordId,
-      quantity: '4',
+      item_id: f.item,
+      quantity: quantity,
       unit_id: 'EA',
       reversal_of_movement_id: null,
     },
@@ -231,6 +216,40 @@ export async function seedInventoryShipmentValuation(f: Fixture) {
     ).outcome,
     'succeeded',
   );
+  return {
+    order: order.recordId,
+    orderLine: orderLine.recordId,
+    shipment: shipment.recordId,
+    shipmentLine: shipmentLine.recordId,
+    invoice: invoice.recordId,
+  };
+}
+
+/** Fully costed stock, four shipped/invoiced units, then a later cost-changing receipt. */
+export async function seedInventoryShipmentValuation(f: Fixture) {
+  const ns = 'northstar.app';
+  const item = await f.create(
+    'item',
+    {
+      sku: `VAL-COST-${randomUUID().slice(0, 8)}`,
+      name: 'Costed notebook',
+      description: null,
+      base_unit: 'EA',
+      price_cad: '25',
+    },
+    {},
+    false,
+  );
+  const costed = { ...f, item: item.recordId };
+  // Business effective instants distinguish the later receipt even if recorded times tie.
+  const initialAt = new Date(Date.now() - 1000).toISOString();
+  const received = await seedInventoryValuation(costed, {
+    effectiveAt: initialAt,
+  });
+  const sold = await shipAndInvoice(costed, {
+    quantity: '4',
+    at: new Date(Date.parse(initialAt) + 1).toISOString(),
+  });
   const later = await seedInventoryValuation(costed, {
     costs: ['30'],
     effectiveAt: new Date(Date.parse(initialAt) + 2).toISOString(),
@@ -238,11 +257,7 @@ export async function seedInventoryShipmentValuation(f: Fixture) {
   return {
     item: item.recordId,
     company: f.scope,
-    order: order.recordId,
-    orderLine: orderLine.recordId,
-    shipment: shipment.recordId,
-    shipmentLine: shipmentLine.recordId,
-    invoice: invoice.recordId,
+    ...sold,
     receipts: [...received.receipts, ...later.receipts],
   };
 }

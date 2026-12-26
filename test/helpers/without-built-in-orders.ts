@@ -12,8 +12,8 @@ import {
   ITEM_STOCK_LIST,
 } from '../../packages/domain/src/app/list-declarations.js';
 import {
+  BUILT_IN_COSTS,
   itemCostSources,
-  VALUATION_ITEM_BINDING,
 } from '../../packages/domain/src/inventory/valuation.js';
 import { dropDanglingReadModels } from './drop-dangling-read-models.js';
 
@@ -187,9 +187,12 @@ export function withoutBuiltInOrders(
   for (const query of rows('queries')) {
     const model = query.readModel as
       { binding: string; queries: Row } | undefined;
-    if (model?.binding === VALUATION_ITEM_BINDING)
+    // The value of an item, and the cost of a shipment, an invoice and an order.
+    if (model && 'inventory_movement' in model.queries)
       model.queries = Object.fromEntries(
-        Object.entries(model.queries).filter(([local]) => costs.has(local)),
+        Object.entries(model.queries).filter(
+          ([local]) => costs.has(local) || !BUILT_IN_COSTS.includes(local),
+        ),
       );
   }
   const asked = new Set(rows('queries').map((q) => String(q.queryId)));
