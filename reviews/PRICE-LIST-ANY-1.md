@@ -1,5 +1,58 @@
 Verdict: ACCEPT
-3b1462793dbc94148907fc8bb975327ef74c9557
+9c2843ab5a41aa29beb7838e497ad7afbddd63f7
+
+Last read: only the difference from 3b1462793 to 9c2843ab5, and what the join into BATCH-277 must watch. Read only: nothing was run; the conflicts come from a merge tried in memory with LINK-START-1 at 444142c3c and BATCH-277 at 94e04a752.
+
+## Blocking
+
+None.
+
+**Build-in 1, right.** The exact price and both its notes now say of themselves which price they tell (`fields[].tellsFieldId`), and `hiddenWith` (`role-reads.ts`) follows that wherever the hidden fields of a role are worked out. Nothing is copied at one moment any more. The release holds one list per role, and page, list, search, report, export, history, approval and assistant ask that list; a paper, an email, a customer link or an automatic step that names the exact price is refused beside the hiding, whichever came first.
+
+Orders of steps I tried on paper; none opens it:
+- Hide "Price" before or after the exact one is made; a new role later: hidden, with the amount made of it.
+- Hide, give back: both are seen. If the owner had also ticked "Price exact" itself, that tick stays until it is taken off: closed, not open.
+- Rule taken off, "Price" hidden, rule set again: the mark stands on the field, not on the rule.
+- The exact price given another rule by hand (a mark-up, "show this price without its cost"): the mark still wins.
+- Rollback to a design without the exact price: no page, list or history knows the field. To a design with both: the hiding of that design holds for both. An older server is kept away by reader 254, also when no rule is left.
+- Rename and archive: Customize has no change that renames, retires or removes such a field (a list's column title is only a title).
+- A second price field: it gets an exact field of its own. Two live fields cannot share the name part an exact field is made from.
+
+**Build-in 2, right.** The two notes leave every table that does not show "Price". **Build-in 3, right.** The approver reads "“Amount” is still made of “Price”: ... stays empty until its formula uses “Price exact”".
+
+## Before the join (evidence; the gates would find them)
+
+- **The control of this very point is dead.** `pla-exact-price-shown` still changes `if (hidden.includes(price))`, a line that is gone, and names a test that is gone. Point it at the `tellsFieldId` rows in `hiddenWith` and at "the exact price is hidden with the price, whichever came first".
+- **The language list.** `fields[].tellsFieldId` is a new optional word; `decisions/PRICE-LIST-ANY-1.json` does not name it.
+- **The door test asked for in the ruling is not there.** The new tests read the release's list, which every door uses, so the code is covered by reading. One test on PostgreSQL in `line-prices-roles.test.ts` (a technician reads page, list, export and history of a line with 0.125) would prove it.
+- **The record** is unchanged: `@@CONTROLS@@`, `@@GATES@@`, status, and "hidden when it is made" is now "hidden whenever".
+
+## The join into BATCH-277
+
+**Numbers.** 277 has migrations 0347 to 0349 and readers 254 to 257. This packet's migration becomes the next free one, written from the text of **0349** plus the one row, never from its own 0347: otherwise the rows of LOST-UNIT, BILL-PRICE-1 and PAPER-NAMES-1 open again in the sign-in. The reader becomes the next free one; every control on that function moves to the new file; the worker keeps both words of `addDerivedValue` (`kind=made`, `savedRecords`).
+
+**LINK-START-1 changes the same save** (`module-runtime-interpreter.ts`, twelve conflicts). Taking one side of any of these loses money rules in silence:
+1. **`refillAfterLinkSet`: LINK-START-1 returns early (`if (!update) return null`).** An order that has no starting rule of its own but whose lines have prices would change its customer and keep the prices of the old one: 12 at 9.00 stay 108.00 where the new customer pays 102.00. Return only when no lines are priced by that link either (`linesPricedBy`).
+2. **Links that follow a link.** LINK-START-1 may change the customer because the site changed (`startedLinks`, `relinks`). Lines must be asked again for each link that changed, not only the one a person set; `moved` must look in `relinks` for the item and for the customer; and **`linkedAt` must read `startedLinks` first**, as `currencyAt` already does there, or the price of the old item or customer is taken.
+3. **`fillingWhatMayChange`.** Keep three things of this packet inside the new shape: no further try after `refused`; the try that only writes "Since then: ..." when a quantity was changed, before the one without anything; and the entry for an order whose lines alone are priced.
+4. **Two equal prices.** LINK-START-1 lets a value that cannot follow a changed link stay and say so. For a price the ruling is a refusal: the branch `prices && moved` stands first.
+5. **`stay` goes by field, not by line.** One line whose new price is refused keeps all the lines at the old price. That is no worse than here, but the note must then say so on each of them, and every try writes all the lines again: try it with 100.
+6. **Both options go on**: `reads` and `verifying`, at every call. Without `verifying` a new business cannot start on such a design; if it were always true, a person's save would take the UTC day.
+7. **Order of the rules.** Links come first there; a price must also come after a quantity, day, unit or currency of its own line that starts from somewhere.
+8. **What a value tells.** `startingValueReads` and `startingValueCopies` need the lines of both sides, or a hidden list, quantity or place is told again.
+9. **"Left empty on purpose"** is for links, texts and choices; a price that a person empties is asked again, as ruled for amounts.
+
+Tests for the joined tree: the customer of an order changed directly, and through a site, with priced lines and no rule on the order itself; the item of a line that follows another link; two equal prices on such a change; the first release of a new business; the roles test with both kinds of rule on one line. Then the controls of LOOKUP-KEEP-1, MARKUP-1, LINK-START-1 and this packet again.
+
+**I would read the joined save once more** (points 1 to 4 only) before the batch goes to GitHub.
+
+## Filed
+
+- "Keeps every decimal place" is refused, with words that do not help, where the price has a long name (about 33 letters or more, "Selling price per piece for builders"): names are cut at 40 letters, so the exact field and its notes would share one. Nothing is opened or lost.
+
+---
+
+# Third read: ACCEPT at 3b1462793dbc94148907fc8bb975327ef74c9557
 
 Third read, small: only the difference from aedaf1cad to 3b1462793. Read only: nothing was run.
 
