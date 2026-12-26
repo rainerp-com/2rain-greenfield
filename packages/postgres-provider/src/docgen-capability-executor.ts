@@ -37,7 +37,7 @@ import {
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationExecutionRequest,
   type TakeBackHost,
-  type TakeBackPlan,
+  type PressUndoPlan,
   type TaskStepPreview,
   type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -238,7 +238,7 @@ function docgenExecutor(
     return { ctx, storage, generation };
   };
   /** What the gateway has done, for the receipt written under that plan. */
-  const undone = new AsyncLocalStorage<TakeBackPlan>();
+  const undone = new AsyncLocalStorage<PressUndoPlan>();
 
   return {
     capabilityId: DOCGEN_CAPABILITY,

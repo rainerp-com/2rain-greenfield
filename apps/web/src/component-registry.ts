@@ -346,6 +346,7 @@ import {
   renderCompositionHeader,
   renderCompositionProgression,
   displayFieldValue,
+  resourceLabel,
   isQuietFigure,
   logicalSuffix,
   showAllFields,
@@ -6027,6 +6028,7 @@ function renderRecordChanges(context: SurfaceComponentContext): string {
     context.view,
     data.recordChanges,
     displayFieldValue,
+    (entityId) => resourceLabel(context.view, entityId),
   );
   const record = data.composition?.record ?? data.records[0];
   const heads = ['When', 'Who', 'What', 'From', 'To'];

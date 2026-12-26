@@ -93,7 +93,7 @@
     {
       "name": "mib-place-out-counted",
       "claim": "A unit that is out does not stand at the yard it is kept at.",
-      "file": "db/migrations/0346_move_in_books.sql",
+      "file": "db/migrations/0347_lost_unit.sql",
       "original": " b WHERE b.is_out;",
       "replacement": " b WHERE false;",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "mib-place-out-piece",
       "claim": "The piece of a unit that is out is not free at the place where it is out.",
-      "file": "db/migrations/0346_move_in_books.sql",
+      "file": "db/migrations/0347_lost_unit.sql",
       "original": " h WHERE h.is_out AND h.item_id=$4'",
       "replacement": " h WHERE false AND h.item_id=$4'",
       "test": {
@@ -266,7 +266,7 @@
     {
       "name": "mib-place-closed-for-staff",
       "claim": "A signed-in owner cannot open the change of place before its own review.",
-      "file": "db/migrations/0346_move_in_books.sql",
+      "file": "db/migrations/0347_lost_unit.sql",
       "original": "      ('addBookingSlotTasks','$.**.placeChanges'),\n",
       "replacement": "",
       "test": {

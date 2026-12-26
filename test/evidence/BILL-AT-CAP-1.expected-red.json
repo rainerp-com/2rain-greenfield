@@ -270,8 +270,8 @@
       "name": "bc13-touched-under-lock",
       "claim": "Generate itself leaves a draft a person changed alone on a list’s press (silent harm: a correction by hand written over).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "if (fact.touched) refused(fact.touched);",
-      "replacement": "if (fact.touched && !press) refused(fact.touched);",
+      "original": "if (fact.touched && !step) refused(fact.touched);",
+      "replacement": "if (fact.touched && !step && !press) refused(fact.touched);",
       "test": {
         "files": ["test/postgres/ready-to-bill-refusals.test.ts"]
       },

@@ -13,10 +13,12 @@
  * its own sentence; this member only places or removes the declaration.
  */
 import {
+  belongsTo,
   linkableAction,
   stepTargetOf,
   LINKED_STEP_LIMIT,
 } from '../../../canonical-model/src/linked-step.js';
+import { followBilledStage } from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
 import {
@@ -78,6 +80,21 @@ const makerOf = (step: Json, steps: readonly Json[]): Json | undefined =>
 /** The link a stored step follows: its own, or its maker's. */
 const linkOf = (step: Json, steps: readonly Json[]): unknown =>
   (makerOf(step, steps) ?? step).relationId;
+
+/** LOST-UNIT-1B: what tells a step of its kinds from another by one button. */
+const pressOf = (step: Json | Patch): string =>
+  JSON.stringify(
+    ['booked', 'onDay', 'addLine', 'undoes'].map(
+      (part) => (step as Json)[part] ?? null,
+    ),
+  );
+const pressParts = (patch: Patch): Json =>
+  Object.fromEntries(
+    (['booked', 'onDay', 'addLine', 'undoes', 'whenNothing'] as const).flatMap(
+      (part) => (patch[part] === undefined ? [] : [[part, patch[part]]]),
+    ),
+  );
+const PRESSED = new Set(['endLost', 'moveBooked', 'addLine', 'takeBack']);
 
 /** STEPS-2 (a): the field a stored step sets; two of them share one Edit. */
 const setFieldOf = (step: Json): unknown =>
@@ -145,7 +162,8 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
             step.operationId !== patch.operation ||
             linkOf(step, steps) !== patch.link ||
             makerOf(step, steps)?.operationId !== patch.madeBy ||
-            setFieldOf(step) !== patch.fieldId,
+            setFieldOf(step) !== patch.fieldId ||
+            pressOf(step) !== pressOf(patch),
         )
       : [];
     if (patch.operation && left.length === steps.length)
@@ -164,8 +182,27 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       );
     if (left.length) transition.linkedSteps = left;
     else delete transition.linkedSteps;
+    const above = belongsTo(authored, patch.entity, patch.link) && patch.link;
+    if (!patch.link || above)
+      followBilledStage(
+        authored,
+        patch.entity,
+        patch.operation,
+        String((transition.toState as Json).targetId),
+        above || undefined,
+      );
     return null;
   }
+  // LOST-UNIT-2: said in the change itself, so whoever approves it reads it and
+  // a sign-in that keeps new parts closed knows it by its own word.
+  if (
+    (belongsTo(authored, patch.entity, patch.link) !== undefined) !==
+    (patch.above === true)
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'A step on the record that a line belongs to says so, and no other step does.',
+    );
   const already = (transition.linkedSteps ?? []) as Json[];
   if (
     already.some(
@@ -173,7 +210,8 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
         step.operationId === patch.operation &&
         linkOf(step, already) === patch.link &&
         makerOf(step, already)?.operationId === patch.madeBy &&
-        setFieldOf(step) === patch.setField?.fieldId,
+        setFieldOf(step) === patch.setField?.fieldId &&
+        pressOf(step) === pressOf(patch),
     )
   )
     return unsupported(
@@ -213,17 +251,30 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     ? linkableAction(
         authored as unknown as Parameters<typeof linkableAction>[0],
         patch.operation,
-        maker
-          ? String(made)
-          : patch.link
-            ? String(
-                (
-                  list(authored, 'relations').find(
-                    (relation) => relation.relationId === patch.link,
-                  )?.targetEntity as Json | undefined
-                )?.targetId,
-              )
-            : patch.entity,
+        patch.booked || patch.addLine
+          ? String(
+              stepTargetOf(
+                authored,
+                patch.entity,
+                {
+                  ...pressParts(patch),
+                  ...(patch.link ? { relationId: patch.link } : {}),
+                },
+                [],
+              ),
+            )
+          : maker
+            ? String(made)
+            : patch.link
+              ? String(
+                  (
+                    list(authored, 'relations').find(
+                      (relation) => relation.relationId === patch.link,
+                    )?.targetEntity as Json | undefined
+                  )?.targetId,
+                )
+              : patch.entity,
+        pressParts(patch),
       )
     : null;
   if ((!patch.link && !act) || !patch.operation)
@@ -239,6 +290,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     (candidate) => candidate.operationId === patch.operation,
   );
   const move =
+    !PRESSED.has(String(act?.kind)) &&
     (named?.effect as Json | undefined)?.kind === 'transitionStateEffect';
   if (patch.keeps && !move)
     return refusal(
@@ -258,15 +310,24 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   // later goes before them; among themselves the owner's order stands.
   // STEPS-2 (a): a field is set before the action and every other step.
   // One of a record the list makes: before the step that posts that record.
-  const after = patch.setField
-    ? already.findIndex((step) =>
-        maker ? step.madeBy === maker.stepId && !step.setField : !step.setField,
-      )
-    : act
-      ? already.length
-      : already.findIndex(
-          (step) => step.operationKind === 'action' && !step.setField,
-        );
+  // LOST-UNIT-1B: a booking that ends goes before the action as well.
+  const after =
+    act?.kind === 'endLost'
+      ? already.findIndex((step) => !step.setField && !step.onDay)
+      : patch.setField
+        ? already.findIndex((step) =>
+            maker
+              ? step.madeBy === maker.stepId && !step.setField
+              : !step.setField,
+          )
+        : act
+          ? already.length
+          : already.findIndex(
+              (step) =>
+                step.operationKind === 'action' &&
+                !step.setField &&
+                !step.onDay,
+            );
   const at = after < 0 ? already.length : after;
   transition.linkedSteps = [
     ...already.slice(0, at),
@@ -287,8 +348,18 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       ...(patch.whenRefused ? { whenRefused: patch.whenRefused } : {}),
       ...(patch.setField ? { setField: patch.setField } : {}),
       ...(maker ? { madeBy: String(maker.stepId) } : {}),
+      ...pressParts(patch),
     },
     ...already.slice(at),
   ];
+  const above = belongsTo(authored, patch.entity, patch.link) && patch.link;
+  if (act?.kind === 'billTime' && (!patch.link || above))
+    followBilledStage(
+      authored,
+      patch.entity,
+      patch.operation,
+      String((transition.toState as Json).targetId),
+      above || undefined,
+    );
   return null;
 }

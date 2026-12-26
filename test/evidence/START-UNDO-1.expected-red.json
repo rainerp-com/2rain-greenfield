@@ -75,7 +75,7 @@
       "claim": "Bookings, time and stock: what stands on the records is read again after all of them are held, so nothing that began meanwhile is lost.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "original": "            const plan = await own.plan(asked);\n            if (plan?.refusal)",
-      "replacement": "            const plan: TakeBackPlan | null = before;\n            if (plan?.refusal)",
+      "replacement": "            const plan: PressUndoPlan | null = before;\n            if (plan?.refusal)",
       "test": {
         "files": ["test/postgres/start-undo-people.test.ts"]
       },

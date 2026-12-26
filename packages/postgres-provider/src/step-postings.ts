@@ -120,7 +120,7 @@ export async function readStepPostings(
     }
     for (const step of steps.filter(postsItsRecord)) {
       const maker = steps.find(({ stepId }) => stepId === step.madeBy);
-      const recordId = maker ? await madeBy(maker) : null;
+      const recordId = (maker && (await madeBy(maker))) ?? (await madeBy(step));
       const operation = catalog.find(
         ({ operationId }) => operationId === step.operationId,
       );
@@ -239,7 +239,7 @@ async function invoiceStands(
 }
 
 /** Taken, and some of it not put back yet. */
-async function slipStands(
+export async function slipStands(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   view: RequestRuntimeView,

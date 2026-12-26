@@ -68,6 +68,7 @@ import {
   recordLabelFields,
   UNOPENABLE_RECORD,
 } from './record-labels.js';
+import { readPressHistory, type PressTelling } from './press-history.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 /** How many accepted changes one page tells, and how many when asked for all. */
@@ -114,6 +115,8 @@ export interface ChangeDocument {
     /** Postings of one press are told once. */
     readonly press?: string;
   };
+  /** LOST-UNIT-2: a loss reported, or taken back, with what it did. */
+  readonly press?: PressTelling;
   readonly changes: readonly {
     readonly fieldId: string;
     readonly oldState: StoredState;
@@ -393,6 +396,34 @@ export function changesFrom(input: {
     );
     for (const { subject, fieldId, from } of values)
       current.get(subject.recordId)![fieldId] = from;
+    if (document.press)
+      rows.push({
+        ...base(own),
+        what: {
+          kind: 'press',
+          label: document.press.label,
+          told: document.press.told.flatMap((fieldId) =>
+            own.readable.has(fieldId)
+              ? [
+                  {
+                    fieldId,
+                    label: fieldOf(own.type, fieldId).label,
+                    value: shown(
+                      own.type,
+                      fieldId,
+                      after.get(own.recordId)![fieldId],
+                    ),
+                  },
+                ]
+              : [],
+          ),
+          values: after.get(own.recordId)!,
+          made: document.press.made.map((one) => ({
+            entityId: one.entityId,
+            name: input.linkName(one.entityId, one.recordId),
+          })),
+        },
+      });
     for (const { subject, fieldId, from, to } of values) {
       if (created && subject === own) continue;
       // The press is told, not the choice it moved.
@@ -730,7 +761,7 @@ export function recordChangesRead(options: {
   const readOne = async (
     view: RequestRuntimeView,
     company: string | null,
-    type: HistoryType,
+    type: Pick<HistoryType, 'readQueryId'>,
     recordId: string,
   ): Promise<SemanticRecordDto | undefined> => {
     const scope = registeredSemanticQueryFromPinnedView(
@@ -984,6 +1015,12 @@ export function recordChangesRead(options: {
           company === null
             ? 'UTC'
             : (await companyAccountHorizon(client, company)).zone;
+        const told = await readPressHistory(
+          client,
+          view,
+          shownRows.filter((one) => one.recordId === recordId),
+          new Set(types.map((one) => one.entityId)),
+        );
         const documents = shownRows.map((row): ChangeDocument => {
           const type = types.find((one) => one.entityId === row.entityId)!;
           const posting = postingOf(
@@ -996,6 +1033,7 @@ export function recordChangesRead(options: {
             ...row,
             at: row.at.toISOString(),
             ...(posting && { posting }),
+            ...(told.has(row.id) && { press: told.get(row.id)! }),
           };
         });
         const older = rows.length > limit;
@@ -1127,6 +1165,25 @@ export function recordChangesRead(options: {
         true,
       ))
         labels.set(`${target} ${id}`, label);
+    // An invoice is called by its number, under this person's own read of it.
+    for (const { entityId: of, recordId: id, numbered } of documents.flatMap(
+      ({ press }) => press?.made ?? [],
+    ))
+      if (numbered) {
+        const row = await readOne(
+          view,
+          company,
+          { readQueryId: numbered.queryId },
+          id,
+        );
+        const number = row?.values[numbered.fieldId];
+        if (
+          typeof number === 'string' &&
+          number &&
+          !row?.withheldFieldIds?.includes(numbered.fieldId)
+        )
+          labels.set(`${of} ${id}`, number);
+      }
     const told = tell(
       (target, id) => labels.get(`${target} ${id}`) ?? UNOPENABLE_RECORD,
     );

@@ -652,6 +652,7 @@ import {
 import {
   dependentEntity,
   dependentsSentence,
+  COSTS_NOT_SEEN,
   plainRefusalSentence,
 } from './plain-refusals.js';
 import type {
@@ -662,6 +663,12 @@ import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
 import { setFieldNames, stepActionLine } from './step-actions.js';
+import {
+  meanwhileWords,
+  recordMovedOn,
+  rolesWords,
+  type PressToldGateway,
+} from './press-told.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -776,6 +783,15 @@ import {
   type StatementEdition,
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+import {
+  askedArguments,
+  askedFields,
+  askedName,
+  MOVE_ASKED,
+  wasAsked,
+  type AskedField,
+  type AskedSubmission,
+} from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
   offsetLabel,
@@ -1650,6 +1666,8 @@ export interface SurfaceRuntimeGateways {
   readonly heldRoles?: HeldRolesPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** LOST-UNIT-2: who was faster, and which roles may. */
+  readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
@@ -12312,6 +12330,74 @@ async function submitSurfaceRuntimeIntentInContext(
       told,
     );
   };
+  /**
+   * LOST-UNIT-2: somebody did this, or something else, between the page the
+   * person had and their press. Null: nothing is known of it.
+   */
+  const changedMeanwhile = async (
+    revision: unknown,
+    /** Only where it was this very action. */
+    same = false,
+    reference?: string,
+  ): Promise<SurfaceRuntimeResponse | null> => {
+    // An issue's yes sends back only what was reviewed, with its revision.
+    const read = Number(
+      revision ??
+        submission.expectedRevision ??
+        (input as SurfaceOperationInput | undefined)?.expectedRevision,
+    );
+    if (!submission.recordId || !Number.isSafeInteger(read) || read < 1)
+      return null;
+    const since = await gateways.pressTold
+      ?.changedSince(
+        view,
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+        {
+          entityId: binding.query.sourceEntityId,
+          recordId: submission.recordId,
+        },
+        operation.operationId,
+        read,
+      )
+      .catch(() => null);
+    return since && (since.same || !same)
+      ? {
+          statusCode: 409,
+          html: plainRefusalPage(
+            `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
+            meanwhileWords(since),
+            backHere(requestUrl),
+            reference,
+          ),
+        }
+      : null;
+  };
+  /** A review that could not be drawn: why. That access is denied is said for a
+   * missing right alone. */
+  const reviewRefused = async (
+    error: unknown,
+  ): Promise<SurfaceRuntimeResponse> => {
+    const ref = operationMessageRef(error);
+    if (ref.code === 'OPERATION_PERMISSION_DENIED')
+      return operationDiagnostic(ref.code, 403);
+    const plain = plainRefusalSentence(error);
+    if (plain)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(
+          `${operation.label}: not done`,
+          plain,
+          backHere(requestUrl),
+        ),
+      };
+    return (
+      (await changedMeanwhile(undefined)) ??
+      renderApplicationDiagnostic(422, ref)
+    );
+  };
   // LOT-EXPIRY-1: the lots this document brings in, where the company gives
   // them a day; each is asked for its day beside the yes.
   const lotsArriving = async () => {
@@ -12641,15 +12727,17 @@ async function submitSurfaceRuntimeIntentInContext(
         error instanceof Error &&
         error.message === 'openItem.unavailable'
       )
-        return {
-          statusCode: 422,
-          html: plainRefusalPage(
-            `${operation.label}: not done`,
-            'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
-            backHere(requestUrl),
-          ),
-        };
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+        return (
+          (await changedMeanwhile(undefined)) ?? {
+            statusCode: 422,
+            html: plainRefusalPage(
+              `${operation.label}: not done`,
+              'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
+              backHere(requestUrl),
+            ),
+          }
+        );
+      return reviewRefused(error);
     }
   };
   // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
@@ -12664,6 +12752,25 @@ async function submitSurfaceRuntimeIntentInContext(
     (!issue || linked) && !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
+  // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
+  // for an approval is asked for with its values by the approval's own page.
+  const asks =
+    operation.transition && !approvalMove
+      ? askedFields(view, operation.inputFields, stepFieldLabels(view))
+      : null;
+  const questions = () =>
+    asks
+      ? moveQuestions(asks, operation, submission, backHere(requestUrl))
+      : '';
+  if (
+    asks &&
+    typeof submission.confirmationGrant !== 'string' &&
+    !wasAsked(asks, submission)
+  )
+    return {
+      statusCode: 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${questions()}</main></body></html>`,
+    };
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -12855,6 +12962,11 @@ async function submitSurfaceRuntimeIntentInContext(
       company ?? '',
       targetLabel,
       new Set(ownSteps.flatMap(({ rule, stepId }) => (rule ? [stepId] : []))),
+      new Set(
+        ownSteps.flatMap(({ madeBy, setField, stepId }) =>
+          madeBy || setField ? [] : [stepId],
+        ),
+      ),
     );
     const reviewAt = (at: StatedMoment | undefined) =>
       gateways.operationGateway.prepareMoveReview(
@@ -13161,6 +13273,8 @@ async function submitSurfaceRuntimeIntentInContext(
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This step';
       const kindOf = (line: (typeof actionLines)[number]) =>
+        // LOST-UNIT-1B: what one button does differs by its step.
+        ownSteps.find(({ stepId }) => stepId === line.stepId)?.acts ??
         actionKind(
           {
             ...line,
@@ -13175,6 +13289,53 @@ async function submitSurfaceRuntimeIntentInContext(
             }
           ).documentGenerations,
         );
+      // LOST-UNIT-1B: a note names a record by its ID; the page says its name to
+      // who may open it, and only that there is one to anybody else.
+      const withNames = async (
+        line: (typeof actionLines)[number],
+      ): Promise<(typeof actionLines)[number]> => {
+        const names = async (text: string): Promise<string> => {
+          let said = text;
+          for (const [token, entityId, recordId] of text.matchAll(
+            /\u2039(\S+) ([0-9a-f-]{36})\u203a/gu,
+          )) {
+            const name = await recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              entityId!,
+              recordId!,
+              company ?? '',
+            );
+            said = said.replace(
+              token,
+              name
+                ? `${targetLabel(entityId!)} ${name}`
+                : `a ${targetLabel(entityId!).toLowerCase()} that is not shown to you`,
+            );
+          }
+          return said;
+        };
+        const refusal = line.refusal;
+        if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
+          refusal.message = await names(refusal.message);
+        return line.notes
+          ? { ...line, notes: await Promise.all(line.notes.map(names)) }
+          : line;
+      };
+      /** LOST-UNIT-2: the roles that may do the whole of this press. */
+      const whoMay = (needs: readonly string[] = []) =>
+        company
+          ? gateways.pressTold
+              ?.rolesFor(view, company, [
+                operation.operationId,
+                ...ownSteps.flatMap(({ acts, operationId }) =>
+                  acts === 'takeBack' ? [] : [operationId],
+                ),
+                ...needs,
+              ])
+              .catch(() => undefined)
+          : undefined;
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
@@ -13196,7 +13357,34 @@ async function submitSurfaceRuntimeIntentInContext(
                   line.targetRecordId,
                   company ?? '',
                 );
-          return stepActionLine(line, {
+          // LOST-UNIT-2: which button of an undo was refused, and who may do
+          // the whole of it, by role.
+          const refusedId =
+            line.refusal instanceof Error &&
+            line.refusal.name === 'SemanticOperationPolicyDeniedError'
+              ? String(
+                  (line.refusal as Error & { operationId?: unknown })
+                    .operationId,
+                )
+              : null;
+          const refused =
+            line.needs && refusedId
+              ? catalog.find((op) => op.operationId === refusedId)
+              : undefined;
+          const refusedOn =
+            refused?.readBackQueryId &&
+            registeredSemanticQueryFromPinnedView(view, refused.readBackQueryId)
+              ?.sourceEntityId;
+          const forRight =
+            line.outcome === 'permission' ||
+            plainRefusalSentence(line.refusal) === COSTS_NOT_SEEN;
+          const roles = forRight ? await whoMay(line.needs) : undefined;
+          const said = stepActionLine(await withNames(line), {
+            ...(refused
+              ? {
+                  denied: `“${refused.label ?? 'a button'}”${refusedOn ? ` on ${targetLabel(refusedOn).toLowerCase()}` : ''}`,
+                }
+              : {}),
             kind: kind ?? 'makeRecord',
             step: step?.label ?? 'A step',
             target: own
@@ -13209,7 +13397,14 @@ async function submitSurfaceRuntimeIntentInContext(
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
             ...(actionLines.some(
-              ({ madeBy, sets }) => madeBy === line.stepId && !sets,
+              ({ madeBy, sets, targetEntityId }) =>
+                !sets &&
+                (madeBy === line.stepId ||
+                  // The time stands on the invoice the lines' step issues.
+                  (!!madeBy &&
+                    targetEntityId ===
+                      ownSteps.find(({ stepId }) => stepId === line.stepId)
+                        ?.makes)),
             )
               ? { postedAfter: true as const }
               : {}),
@@ -13259,6 +13454,7 @@ async function submitSurfaceRuntimeIntentInContext(
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),
           });
+          return roles ? `${said} ${rolesWords(roles, operation.label)}` : said;
         }),
       );
       const summary = linkedStepSummary(
@@ -13308,6 +13504,13 @@ async function submitSurfaceRuntimeIntentInContext(
           raised,
         ),
         summary.text,
+        [...prepared.review.lines, ...(prepared.review.moveLines ?? [])].some(
+          ({ outcome }) => outcome === 'permission',
+        )
+          ? await whoMay()?.then(
+              (roles) => roles && rolesWords(roles, operation.label),
+            )
+          : '',
         opens && summary.confirmable ? opens : '',
       ]
         .filter(Boolean)
@@ -13344,10 +13547,12 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       }
       if (!prepared.grant || !summary.confirmable)
-        return {
-          statusCode: 422,
-          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}</main>`,
-        };
+        return (
+          (await changedMeanwhile(undefined, true)) ?? {
+            statusCode: 422,
+            html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}${questions()}</main>`,
+          }
+        );
       // A time that cannot be used is put right before there is a yes.
       if (when?.problem)
         return {
@@ -13389,8 +13594,8 @@ async function submitSurfaceRuntimeIntentInContext(
           (await stillToComeFields(operation.operationId)) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );
-    } catch {
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    } catch (error) {
+      return reviewRefused(error);
     }
   };
   let input: SurfaceOperationInput;
@@ -13410,7 +13615,8 @@ async function submitSurfaceRuntimeIntentInContext(
       let moveArguments:
         | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
         | undefined;
-      if (operation.inputFields?.length) {
+      if (asks) moveArguments = askedArguments(asks, submission);
+      else if (operation.inputFields?.length) {
         try {
           const [company] = legalEntitySelectionForSurface(
             binding,
@@ -13487,6 +13693,11 @@ async function submitSurfaceRuntimeIntentInContext(
       }
       throw error;
     }
+  }
+  // LOST-UNIT-1B: what an action without steps asked goes with it.
+  if (asks && !linked) {
+    const given = askedArguments(asks, submission);
+    if (Object.keys(given).length) input = { ...input, arguments: given };
   }
   // UX-FORM-QUIET: a required text field left blank on create is refused
   // beside the field before anything is invoked; the provider refuses the same
@@ -13687,6 +13898,23 @@ async function submitSurfaceRuntimeIntentInContext(
   }
 
   let result;
+  const invokeReviewed = () =>
+    gateways.operationGateway.invoke(
+      view,
+      semanticOperationRequestFor(
+        operation,
+        input,
+        submission.confirmationGrant ?? null,
+        submission.idempotencyKey ?? '',
+      ),
+      gateways.operationMediation.issueInvocation(
+        view,
+        'UI',
+        undefined,
+        undefined,
+        followsReadOf(submission),
+      ),
+    );
   try {
     const used =
       issue && submission.creditApplyGrant
@@ -13710,22 +13938,20 @@ async function submitSurfaceRuntimeIntentInContext(
             gateways.operationMediation.issueInvocation(view, 'UI'),
           )
         )[0]!
-      : await gateways.operationGateway.invoke(
-          view,
-          semanticOperationRequestFor(
-            operation,
-            input,
-            submission.confirmationGrant ?? null,
-            submission.idempotencyKey ?? '',
-          ),
-          gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
-          ),
-        );
+      : await invokeReviewed().catch((error: unknown) => {
+          // LOST-UNIT-2: the other half of a double click was faster. The same
+          // request again reads the answer of the first; any other press is
+          // refused as before.
+          if (
+            submission.idempotencyKey &&
+            (recordMovedOn(error) ||
+              ['stale', 'tryAgain'].includes(
+                linkedStepRefusalReason(error) ?? '',
+              ))
+          )
+            return invokeReviewed();
+          throw error;
+        });
   } catch (error) {
     // RECORD-FOLLOWS-1: nothing is saved until the person read all of it. A
     // board has no form to come back to: its card says where to do it.
@@ -13973,6 +14199,18 @@ async function submitSurfaceRuntimeIntentInContext(
           ),
         };
     }
+    // LOST-UNIT-2: who did it already, or what they did meanwhile.
+    const meanwhile = [
+      'OPERATION_RECORD_CHANGED',
+      'OPERATION_REFUSED',
+    ].includes(ref.code)
+      ? await changedMeanwhile(
+          input.expectedRevision,
+          false,
+          ref.code === 'OPERATION_RECORD_CHANGED' ? ref.subject : undefined,
+        )
+      : null;
+    if (meanwhile) return meanwhile;
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
@@ -15980,6 +16218,7 @@ function operationDiagnostic(
     OperationDiagnosticCode,
     | 'OPERATION_COST_RECORD_UNAVAILABLE'
     | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+    | 'OPERATION_RECORD_CHANGED'
     | 'OPERATION_REFUSED'
     | 'OPERATION_SLIP_WAITING'
     | 'OPERATION_STOCK_NOT_PREPARED'
@@ -19435,8 +19674,10 @@ function plainRefusalPage(
   title: string,
   sentence: string,
   back?: string,
+  /** LOST-UNIT-2: the refusal's own code, for whoever looks into it. */
+  reference?: string,
 ): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${reference ? `<p class="reference">Reference: <code>${escapeHtml(reference)}</code></p>` : ''}${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
 }
 
 export function renderApplicationDiagnostic(
@@ -22880,6 +23121,46 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
+function askedControl(field: AskedField, value: string): string {
+  const name = ` name="${escapeHtml(askedName(field))}"`;
+  const choices =
+    field.kind === 'booleanFieldType'
+      ? [
+          { id: 'true', label: 'Yes' },
+          { id: 'false', label: 'No' },
+        ]
+      : field.options;
+  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
+    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
+}
+
+/** The form alone: under a refusal, or on a page of its own. */
+export function moveQuestions(
+  fields: readonly AskedField[],
+  operation: { readonly operationId: string; readonly label: string },
+  submission: AskedSubmission,
+  action: string,
+): string {
+  const hidden = {
+    operationId: operation.operationId,
+    recordId: submission.recordId ?? '',
+    expectedRevision: submission.expectedRevision ?? '',
+    idempotencyKey: submission.idempotencyKey ?? '',
+    [MOVE_ASKED]: 'yes',
+  };
+  return `<form method="post" action="${escapeHtml(action)}" data-move-asks>${Object.entries(
+    hidden,
+  )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`,
+    )
+    .join(
+      '',
+    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${askedControl(field, submission[askedName(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
+}
+
 /** The note a late hand-over or return needs, beside its time. */
 const WHEN_NOTE = 'bookingWhenNote';
 /** DELIVER-UNIT-1: the time a refused confirmation carried, to read it again. */
@@ -23151,6 +23432,15 @@ async function stepUndoSection(
       action:
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This action',
+      takenBackBy: catalog.find(
+        ({ effect, lifecycle }) =>
+          lifecycle === 'active' &&
+          effect.kind === 'transitionStateEffect' &&
+          effect.linkedSteps?.some(
+            (step) =>
+              step.acts === 'takeBack' && step.operationId === operationId,
+          ),
+      )?.label,
       posted: records,
     });
   }

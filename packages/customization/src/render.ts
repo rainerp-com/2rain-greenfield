@@ -79,6 +79,12 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
+import { lifecycleActionSentence } from './lifecycle-action.js';
+import {
+  slotLossesSentence,
+  slotLossesStopped,
+  slotLossesTargets,
+} from './booking-slot-losses.js';
 import {
   slotCorrectionsSentence,
   slotCorrectionsTargets,
@@ -884,6 +890,8 @@ export function renderReleaseDiff(input: {
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
   for (const sentence of slotCorrectionsSentences(from, to))
     lines.push(sentence);
+  for (const sentence of slotLossesSentences(from, to)) lines.push(sentence);
+  for (const sentence of askingActionSentences(from, to)) lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
@@ -4543,6 +4551,84 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
         : [
             `What was recorded of the hand-overs and returns of “${t.role}” on a ${t.ownerLabel} can no longer be put right on its page. What was corrected stays.`,
           ],
+    ),
+  ];
+}
+
+/** LOST-UNIT-1B: an added action that asks for fields, or that shares a right
+ * instead of getting its own: who may press it is named authority. An action
+ * with neither reads as it always did. */
+function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
+  const known = new Set(
+    (from.stateMachines ?? []).flatMap((machine) =>
+      (machine.transitions as Json[]).map((t) => String(t.transitionId)),
+    ),
+  );
+  return (to.stateMachines ?? []).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entity = String((machine.entity as Json).targetId);
+    const stateLabel = (ref: unknown) =>
+      String(
+        (machine.states as Json[]).find(
+          (state) => state.stateId === (ref as Json | undefined)?.targetId,
+        )?.label,
+      );
+    return (machine.transitions as Json[]).flatMap((t) => {
+      const id = String(t.transitionId);
+      if (known.has(id) || t.approval) return [];
+      const right = String((t.permission as Json | undefined)?.targetId);
+      const shares = (to.operations ?? []).some(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          (op.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
+          ((op.effect as Json).entity as Json | undefined)?.targetId ===
+            entity &&
+          (op.permission as Json | undefined)?.targetId === right,
+      );
+      if (!t.argumentFields && !shares) return [];
+      return [
+        lifecycleActionSentence(
+          {
+            label: String(
+              to.entities.find((one) => one.entityId === entity)?.label ??
+                entity,
+            ),
+            fields: to.fields.map((field) => ({
+              id: String(field.fieldId),
+              label: String(field.label),
+            })),
+          },
+          {
+            label: String(t.label),
+            from: stateLabel(t.fromState),
+            to: stateLabel(t.toState),
+            asks: ((t.argumentFields ?? []) as Json[]).map((field) =>
+              String(field.targetId),
+            ),
+            ...(shares ? { right } : {}),
+          },
+        ),
+      ];
+    });
+  });
+}
+
+/** LOST-UNIT-1B: what a role books can now be reported lost, or no longer; the
+ * approver reads the form's own sentence. */
+function slotLossesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotLossesTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotLossesSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId) ? [] : [slotLossesStopped(t)],
     ),
   ];
 }

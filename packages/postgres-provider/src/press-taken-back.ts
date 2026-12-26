@@ -26,7 +26,7 @@ import {
   SEMANTIC_OPERATION_RESULT_VERSION,
   type RegisteredCapabilityOperationExecutionRequest,
   type SemanticOperationResultEnvelope,
-  type TakeBackPlan,
+  type PressUndoPlan,
   type TaskStepPreview,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../runtime/src/semantic-query-gateway.js';
@@ -649,7 +649,7 @@ async function namesOf(
   return (recordId) => names.get(recordId) ?? null;
 }
 
-type Told = TakeBackPlan & { readonly rows: readonly string[][] };
+type Told = PressUndoPlan & { readonly rows: readonly string[][] };
 
 /**
  * What the person may read of it and whether it can be done: the words, and
@@ -784,7 +784,7 @@ async function told(asked: Asked, { view }: At, found: Found): Promise<Told> {
       ].join(' '),
     );
   }
-  const records: TakeBackPlan['records'][number][] = [];
+  const records: PressUndoPlan['records'][number][] = [];
   for (const one of standing) {
     const own = target.made?.find((type) => type.entityId === one.entityId);
     const off = moves.find(
@@ -859,7 +859,7 @@ export async function planTakeBack(
   at: At & {
     readonly context: Parameters<typeof withRecordWrite>[1];
   },
-): Promise<(TakeBackPlan & { readonly rows: readonly string[][] }) | null> {
+): Promise<(PressUndoPlan & { readonly rows: readonly string[][] }) | null> {
   const found = await withRecordWrite(asked.ctx.pool, at.context, (client) =>
     find(client, asked, at),
   );
@@ -969,7 +969,7 @@ export async function recordTakeBack(
   { ctx, storage, generation }: Asked,
   r: RegisteredCapabilityOperationExecutionRequest,
   at: At & { readonly company: string },
-  taken: TakeBackPlan | undefined,
+  taken: PressUndoPlan | undefined,
 ): Promise<SemanticOperationResultEnvelope> {
   const { view, company, recordId } = at;
   const reason = reasonOf(r.input);
