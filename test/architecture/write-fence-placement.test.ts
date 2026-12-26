@@ -136,7 +136,9 @@ test('the approval service fences its writing transactions before any pinned rea
   ].map((match) => match[1]);
   // ONE-DOOR-1: the second is the read of an approved action's linked step.
   // APPROVE-BY-AMOUNT-1: the third reads how many approvals an amount asks for.
+  // APPROVED-AMOUNT-1: and one reads whether an approved amount is another now.
   assert.deepEqual(flags, [
+    'false',
     'false',
     'false',
     'false',
@@ -152,6 +154,7 @@ test('the approval service fences its writing transactions before any pinned rea
     ['async review(', 'false'],
     ['async worklist(', 'false'],
     ['async stepsNeeded(', 'false'],
+    ['async #changedSince(', 'false'],
     ['#linkedSteps(\n    view: RequestRuntimeView,', 'false'],
   ] as const)
     assert.match(
