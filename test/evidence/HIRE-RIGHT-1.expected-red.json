@@ -116,8 +116,8 @@
       "name": "hire-right-delete-says-why",
       "claim": "A refused delete of a booked record says so. With the refusal passed on as it came, the person reads a bare failure.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          error.message !== 'booking.activeAllocation'",
-      "replacement": "          error.message !== 'booking.never'",
+      "original": "          error.message !== 'booking.activeAllocation'\n        )\n          throw error;\n        throw failure(",
+      "replacement": "          error.message !== 'booking.never'\n        )\n          throw error;\n        throw failure(",
       "test": {
         "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
