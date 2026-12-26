@@ -26,7 +26,7 @@ export interface PricedWindow extends Occurrence {
   readonly monthDays: number;
   /** PRICE-DAYS-1: the civil midnights of a calendar month. Its days are those
    * that begin between them, counted from the first charged moment of each
-   * unit (`daysOfMonth`); `day` and `next` are not read. */
+   * unit (`daysOf` in `quote.ts`); `day` and `next` are not read. */
   readonly month?: { readonly from: number; readonly to: number };
 }
 /** The calendar months of a service: the first opens with it, every other at

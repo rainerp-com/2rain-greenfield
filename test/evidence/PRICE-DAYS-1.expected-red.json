@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "pd1-share-by-time-used",
-      "claim": "A share of a longer price counts started days (silent harm: 8 days and 12 hours billed 425.00 instead of 450.00).",
+      "claim": "A share of a longer price counts started days (silent harm: 27 days and 12 hours billed 1,400.00 instead of 980.00).",
       "file": "packages/domain/src/billing/cover.ts",
       "original": "    component.partialBy && component.rates.hour === undefined\n      ? startedDays(used)\n      : used;",
       "replacement": "    component.partialBy && component.rates.hour === ''\n      ? startedDays(used)\n      : used;",
