@@ -82,6 +82,10 @@ export type WindowSegment =
       end: string;
       allDay: boolean;
       facts: Record<string, string | null>;
+      /** SCREENS-UPGRADE-1: the record it waits for; without a label, one this
+       * person may not read. */
+      after?:
+        { recordId: string; label: string; end: string | null } | 'hidden';
     };
 export interface ResourceWindowPage {
   endCursor?: string;

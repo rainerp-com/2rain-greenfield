@@ -1,4 +1,9 @@
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
+import {
+  STANDARD_LOOK,
+  companyLookOf,
+} from '../../../packages/canonical-model/src/company-look.js';
 import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
   OLD_TAX_CODES,
@@ -28,6 +33,7 @@ import {
   renderCorrectionForm,
   renderCorrectionReview,
   loadTimeEntries,
+  linePageOf,
 } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -323,7 +329,7 @@ import {
   openItemDetailQueryId,
   openItemUnits,
 } from '../../../packages/canonical-model/src/open-item-detail.js';
-import { calendarSlots } from './calendar.js';
+import { calendarSlots, recordEdit } from './calendar.js';
 import {
   RecordImportRefusal,
   type RecordImportGateway,
@@ -385,6 +391,7 @@ import {
 } from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
+import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
 import { DocumentPostingBinding } from '../../../packages/canonical-model/src/document-posting.js';
 import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
@@ -764,6 +771,9 @@ import {
   voidQuestionHtml,
   voidSaidPanel,
   type ListTotals,
+  ROW_FIELDS,
+  ROW_LIST,
+  type PopupButton,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
@@ -782,7 +792,11 @@ import {
   type RecordSignatures,
   type StatementEdition,
 } from '../../../packages/runtime/src/document-gateway.js';
-import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+import {
+  FONT_STYLESHEET_HREF,
+  brandStylesheetHref,
+  registerStaticAsset,
+} from './surface-assets.js';
 import {
   askedArguments,
   askedFields,
@@ -806,6 +820,7 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { loadRowButtons, type RowButton } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
@@ -2774,7 +2789,9 @@ async function renderSurfaceRuntimeWithDataInContext(
         reportHtml: groupedReportHtml(
           registered,
           url,
-          reportCompany,
+          workspaceContext?.options.find(
+            (option) => option.recordId === reportCompany,
+          )?.label ?? `Company ${reportCompany}`,
           answer,
           canExport,
         ),
@@ -3070,6 +3087,44 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.documentSends,
         gateways.documentEmails,
       );
+      if (data.status === 'READY' && data.declaredList) {
+        // SCREENS-UPGRADE-1: rows are typed into through the Edit form's own
+        // update, so only where this person may use it.
+        const edit = await recordEdit(
+          view,
+          selection.surfaces,
+          selection.selected,
+          legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+          gateways,
+        );
+        if (edit)
+          data = {
+            ...data,
+            declaredList: {
+              ...data.declaredList,
+              edit,
+              cell: url.searchParams.get('cell'),
+              saved: url.searchParams.get('saved'),
+            },
+          };
+        const rowButtons = await loadRowButtons(
+          view,
+          findRelatedSurface(
+            view,
+            selection.selected,
+            selection.surfaces,
+            'record',
+          ),
+          compositionScope ?? null,
+          gateways.operationGateway,
+          !!edit,
+        );
+        if (rowButtons.length && data.declaredList)
+          data = {
+            ...data,
+            declaredList: { ...data.declaredList, rowButtons },
+          };
+      }
       if (gateways.recordNumbers && data.status === 'READY') {
         const unnumbered = await gateways.recordNumbers
           .offer(
@@ -3708,6 +3763,42 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         data.records[0] &&
+        selection.selected.surfaceRole === 'form'
+      ) {
+        const formButtons = await loadRowButtons(
+          view,
+          findRelatedSurface(
+            view,
+            selection.selected,
+            selection.surfaces,
+            'record',
+          ),
+          compositionScope ?? null,
+          gateways.operationGateway,
+          false,
+          'form',
+        );
+        if (formButtons.length) data = { ...data, formButtons };
+      }
+      if (data.status === 'READY' && data.composition) {
+        // SCREENS-UPGRADE-1: a line page's own buttons, on each of its rows.
+        const lineButtons: Record<string, readonly RowButton[]> = {};
+        for (const { definition } of data.composition.children) {
+          const found = await loadRowButtons(
+            view,
+            linePageOf(view, definition),
+            compositionScope ?? null,
+            gateways.operationGateway,
+            false,
+          );
+          if (found.length) lineButtons[definition.datasetId] = found;
+        }
+        if (Object.keys(lineButtons).length)
+          data.composition.rowButtons = lineButtons;
+      }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
         selection.selected.popupActions
       ) {
         data = {
@@ -3802,6 +3893,27 @@ async function renderSurfaceRuntimeWithDataInContext(
         }
         if (layout)
           data = { ...data, addressLayout: layout, addressMaps: maps };
+      }
+      // SCREENS-UPGRADE-1: opened from a timeline bar, with its new dates.
+      const barOf = url.searchParams.get(MOVE_TIMELINE);
+      const moved =
+        barOf &&
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
+        data.records[0] &&
+        !data.records[0].archived
+          ? selection.surfaces.find(
+              (s) => s.surfaceId === barOf && s.lifecycle === 'active',
+            )
+          : undefined;
+      if (moved && data.status === 'READY') {
+        const proposed = proposedDates(
+          moved,
+          data.records[0]!,
+          url.searchParams,
+          formFieldLabels(view, selection.selected, selection.surfaces, 'edit'),
+        );
+        if (proposed) data = { ...data, proposedDates: proposed };
       }
       if (
         data.status === 'READY' &&
@@ -14297,6 +14409,16 @@ async function submitSurfaceRuntimeIntentInContext(
     // a record in the URL and archive responses use the operation read-back.
     return renderSurfaceRuntimeWithData(view, requestUrl, gateways, feedback);
 
+  // SCREENS-UPGRADE-1: a row typed into in a List goes back to that List.
+  const backToList =
+    intent === 'update' && submission[ROW_FIELDS] !== undefined
+      ? listReturn(
+          selection.surfaces,
+          submission[ROW_LIST],
+          result.readBack.recordId,
+        )
+      : null;
+  if (backToList) return { statusCode: 303, location: backToList, html: '' };
   const companyContext =
     selection.selected.surfaceRole === 'form' && !binding.query.legalEntityScope
       ? await landingCompanyContext(
@@ -14306,10 +14428,36 @@ async function submitSurfaceRuntimeIntentInContext(
           request,
         )
       : null;
+  // SCREENS-UPGRADE-1: saved from a timeline bar, so the way back stays.
+  const savedFrom = request.searchParams.get(MOVE_TIMELINE);
+  const savedBack =
+    savedFrom && intent === 'update'
+      ? selection.surfaces.find(
+          (s) => s.surfaceId === savedFrom && s.lifecycle === 'active',
+        )
+      : undefined;
+  const savedDates = savedBack
+    ? proposedDates(
+        savedBack,
+        result.readBack,
+        new URLSearchParams(
+          [...request.searchParams.entries()].filter(
+            ([name]) => !['move', 'by'].includes(name),
+          ),
+        ),
+        String,
+      )
+    : null;
   return renderSelectedSurface(
     view,
     selection,
-    { records: [result.readBack], status: 'READY' },
+    {
+      records: [result.readBack],
+      status: 'READY',
+      ...(savedDates && {
+        proposedDates: { ...savedDates, words: 'The dates are saved.' },
+      }),
+    },
     feedback,
     offeredOperations,
     200,
@@ -14428,8 +14576,8 @@ async function recordPopupButtons(
   scope: string | null,
   gateway: SemanticOperationGateway,
   composition?: CompositionData,
-) {
-  if (!surface.popupActions) return '';
+): Promise<PopupButton[]> {
+  if (!surface.popupActions) return [];
   const offered = await availablePopups(
     view,
     surface.popupActions,
@@ -14438,15 +14586,10 @@ async function recordPopupButtons(
     gateway,
     compositionValueResolver(composition),
   );
-  const buttons = offered
-    .map(
-      ({ revision }) =>
-        `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
-    )
-    .join('');
-  return buttons
-    ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${buttons}</div></details>`
-    : '';
+  return offered.map(({ revision }) => ({
+    actionId: revision.actionId,
+    html: `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
+  }));
 }
 
 function renderImportRefusal(
@@ -15881,6 +16024,27 @@ class InvalidSurfaceSubmissionError extends Error {
  * request still needs runtime validation because it is untrusted bytes; a
  * malformed boolean or empty-intent spelling is refused before invocation.
  */
+/**
+ * Where a row saved in a list leads back to: the list's own address, which the
+ * page posted. Only a list of this release is followed, never another place.
+ */
+function listReturn(
+  surfaces: readonly CompiledSurfaceDefinition[],
+  posted: string | undefined,
+  recordId: string,
+): string | null {
+  if (!posted || posted.length > 4000) return null;
+  const parameters = new URLSearchParams(posted);
+  const list = surfaces.find(
+    (s) => s.surfaceId === parameters.get('surface') && s.list,
+  );
+  if (!list || list.lifecycle !== 'active') return null;
+  parameters.delete('cell');
+  parameters.set('typing', 'on');
+  parameters.set('saved', recordId);
+  return `/?${parameters.toString()}#row-${encodeURIComponent(recordId)}`;
+}
+
 function fieldInput(
   surface: CompiledSurfaceDefinition,
   operation: CompiledSurfaceDataBinding['operations'][number],
@@ -15895,9 +16059,16 @@ function fieldInput(
   const entries: Array<
     readonly [string, RuntimeViewContract.ImmutableJsonValue]
   > = [];
+  // SCREENS-UPGRADE-1: a row typed into in a List names the fields it shows.
+  // The rest are no part of the save, so nothing about them is read or judged.
+  const row =
+    intent === 'update' && submission[ROW_FIELDS] !== undefined
+      ? new Set(submission[ROW_FIELDS].split(' '))
+      : null;
   // An omitted field is never rendered and never read: a submission naming
   // one changes nothing, as a key naming no form field never does.
   for (const fieldId of formFieldIds(surface)) {
+    if (row && !row.has(fieldId)) continue;
     const field = fields.get(fieldId);
     const mutation = formFieldMutation(
       field,
@@ -20526,6 +20697,52 @@ async function firstPageParts(
   return { parts, failed, noCompany };
 }
 
+/** The charts one first page draws; its other reports stay links. */
+const MOST_FIRST_PAGE_CHARTS = 4;
+
+/**
+ * SCREENS-UPGRADE-1: the reports of a first page with their charts, each read
+ * as its own page reads it: with this person's rights, after the page's
+ * snapshot. One that gives no chart now stays the link it was.
+ */
+async function withReportCharts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  parts: readonly FirstPageShown[],
+  company: string | null,
+  gateways: FirstPageGateways,
+): Promise<readonly FirstPageShown[]> {
+  const { groupedReports = [] } = view.projections.query.payload as unknown as {
+    readonly groupedReports?: readonly RegisteredReport[];
+  };
+  const drawn: FirstPageShown[] = [];
+  let left = MOST_FIRST_PAGE_CHARTS;
+  for (const part of parts) {
+    const url = new URL('href' in part ? part.href : '/', 'http://first.page');
+    const registered =
+      part.kind === 'report' && company && left > 0
+        ? groupedReports.find(
+            (one) =>
+              one.surfaceId === url.searchParams.get('surface') &&
+              reportChartOf(one.revision.body),
+          )
+        : undefined;
+    let chart;
+    if (registered && company)
+      try {
+        const answer = await gateways.queryGateway.invokeGrouped(
+          view,
+          reportRequest(registered, url, company),
+        );
+        if (answer.kind === 'page') chart = answer.chart;
+      } catch {
+        // The link says no less, and its page says why.
+      }
+    if (chart) left -= 1;
+    drawn.push(chart && part.kind === 'report' ? { ...part, chart } : part);
+  }
+  return drawn;
+}
+
 /**
  * FIRST-PAGE-1: the page the company made for a role of this person, at `/`
  * and at its own address; null where Today is what opens: no role with a page,
@@ -20593,9 +20810,10 @@ async function renderFirstPage(
   }
   found ??= bare;
   if (!found) return null;
-  const { page, parts } = found;
+  const { page } = found;
   await loadShellMenu(view, gateways);
   await finishReads?.();
+  const parts = await withReportCharts(view, found.parts, company, gateways);
   const href = (roleKey: string) =>
     '/?' +
     new URLSearchParams({
@@ -21928,14 +22146,14 @@ function shellDocument(
   const enhance =
     enhanceTaskDialog || sidebarHtml.includes('class="navigation-group"');
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${lookAttributes(view)}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -21956,6 +22174,7 @@ function shellDocument(
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${dailyStock}
+          <fieldset class="theme-choice" data-theme-choice hidden><legend>Light or dark</legend><button type="button" value="">Standard</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></fieldset>
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -21965,6 +22184,30 @@ function shellDocument(
     ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;
+}
+
+/** SCREENS-UPGRADE-1: the company's look, where it chose one of its own. */
+function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
+  const look = companyLookOf(view.projections.surface.payload);
+  if (!look) return '';
+  return [
+    ['accent', look.accent, STANDARD_LOOK.accent],
+    ['ground', look.ground, STANDARD_LOOK.ground],
+    ['corners', look.corners, STANDARD_LOOK.corners],
+    ['density', look.rows, STANDARD_LOOK.rows],
+    ['theme', look.mode, STANDARD_LOOK.mode],
+  ]
+    .filter(([, chosen, standard]) => chosen !== standard)
+    .map(([name, chosen]) => ` data-${name!}="${escapeHtml(chosen!)}"`)
+    .join('');
+}
+
+/** The sheet of a colour of its own; nothing for one of the listed colours. */
+function brandLink(view: RuntimeViewContract.RequestRuntimeView): string {
+  const brand = companyLookOf(view.projections.surface.payload)?.brand;
+  return brand
+    ? `<link rel="stylesheet" href="${brandStylesheetHref(brand)}">`
+    : '';
 }
 
 /** Up to two capitals from a name's first words: the sidebar's mark. */

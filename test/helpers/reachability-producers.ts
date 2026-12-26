@@ -426,6 +426,9 @@ export const reachabilityProducers = [
     'test/unit/app-size-claim.test.ts',
     'test/unit/exchange-asks-customize.test.ts',
     'test/unit/own-credit-read.test.ts',
+    'test/unit/declare-company-look-customize.test.ts',
+    'test/unit/layout-show-when.test.ts',
+    'test/unit/page-look.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -503,6 +506,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-counts.test.ts',
     'test/unit/exchange-asks-words.test.ts',
     'test/unit/press-undo.test.ts',
+    'test/unit/timeline-chart.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -580,6 +584,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-once.test.ts',
     'test/unit/job-gaps-276.test.ts',
     'test/unit/prices-home.test.ts',
+    'test/unit/list-display-state.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

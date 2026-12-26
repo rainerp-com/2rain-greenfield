@@ -183,6 +183,10 @@ test('two roles: both pages are named, one press changes, and the last one opens
   ]);
   assert.match(await part(PART.roundsList).innerText(), /North round/u);
   assert.match(await part(PART.machines).innerText(), /Machines\s+1/u);
+  // SCREENS-UPGRADE-1: a report with a chart is drawn there, under its name.
+  const drawn = page.locator('section[data-first-page-part^="report "]');
+  assert.match(await drawn.locator('h2').innerText(), /^Rounds by day$/u);
+  assert.ok((await drawn.locator('[data-chart-bar]').count()) > 0);
   // The report opens in the page's company.
   await page.getByRole('link', { name: 'Rounds by day' }).first().click();
   await page.waitForLoadState('load');

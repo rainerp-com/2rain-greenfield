@@ -120,6 +120,7 @@ const ns = 'northstar.app:';
 const read = (path: string) => readFileSync(path, 'utf8');
 const SCREEN = read('apps/web/src/customize-screen.ts');
 const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
+const LOOKS = read('apps/web/src/customize-page-look.ts');
 const REPORT = read('apps/web/src/customize-report.ts');
 const APPROVAL = read('packages/postgres-provider/src/staff-approval-draft.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
@@ -891,6 +892,11 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'addLayoutRevision',
     status: { via: 'layoutCommand' },
   },
+  // SCREENS-UPGRADE-1: “Looks and rules”; page-look.test.ts holds the parity.
+  'screen addPresentationRevision': {
+    kind: 'addPresentationRevision',
+    status: { via: 'presentationMember' },
+  },
   'screen addLink': {
     kind: 'addLink',
     status: measured(async () => {
@@ -1579,7 +1585,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'addRatePlanVersion',
   'declareItemFlow',
   'addUploadCategory',
-  'addPresentationRevision',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',
   // MOVE-IN-1: the declarative descriptor form; parity is asserted in
@@ -1652,6 +1657,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
   // asserted in first-page-customize.test.ts.
   'declareFirstPage',
+  // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.
+  'declareCompanyLook',
   'declareStepDeadline',
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
@@ -1739,7 +1746,7 @@ test('a "via" row: the drafter path calls the builder\'s own function', () => {
     const call = new RegExp(`(?<!function )\\b${fn}\\(`, 'u');
     assert.ok(call.test(sources), `${key}: the drafter never calls ${fn}`);
     assert.ok(
-      call.test(SCREEN + STAFF + REPORT) ||
+      call.test(SCREEN + STAFF + REPORT + LOOKS) ||
         // The drafter's own entry for the screen's two link builders.
         fn === 'draftCustomerLinkFromInput' ||
         // The timeline drafter fills defaults, then calls the screen's builder.

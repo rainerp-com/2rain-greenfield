@@ -312,6 +312,13 @@ function collision(
   return { conflict, change, subject, code };
 }
 const changeSet = (...patches: unknown[]) => ({ kind: 'changeSet', patches });
+const blueLook = {
+  accent: 'blue',
+  ground: 'grey',
+  corners: 'round',
+  rows: 'compact',
+  mode: 'dark',
+};
 const logicBlock = {
   kind: 'saveLogicBlock',
   block: {
@@ -2022,6 +2029,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('surface.custom_repair_order_list'),
+  },
+  // SCREENS-UPGRADE-1: it names no part; a destination that already looks
+  // like this is told so.
+  declareCompanyLook: {
+    conflict: { ...base, companyLook: { schemaVersion: 'v6', ...blueLook } },
+    change: { kind: 'declareCompanyLook', ...blueLook },
+    code: 'RETIRED_TARGET',
+    subject: 'declareCompanyLook',
   },
   declareStepDeadline: {
     source: clockedRepairOrders,

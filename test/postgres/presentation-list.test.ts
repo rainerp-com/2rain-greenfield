@@ -222,6 +222,66 @@ test(
           assert.ok(second);
           assert.equal(second[1], '');
           assert.doesNotMatch(second[2]!, /data-tone-rule/u);
+
+          // SCREENS-UPGRADE-1: the record page's own look on the running
+          // server: a width, a button with its purpose on the page and on
+          // every row, and greyed out, with its reason, while a rule holds.
+          const detail = `${ns}:surface.custom_stock_item_detail`;
+          await activate(
+            presentationMember((await opened.service.targets()).presentation!, {
+              kind: 'addPresentationRevision',
+              surface: detail,
+              fields: [{ fieldId: field('on_hand'), width: 'half' }],
+              buttons: [
+                { button: 'edit', purpose: 'main', icon: 'edit', at: 'rows' },
+              ],
+              rules: [
+                {
+                  effect: 'disable',
+                  target: 'button',
+                  part: 'edit',
+                  fieldId: field('on_hand'),
+                  operator: 'greaterThan',
+                  compareTo: { value: '10' },
+                  reason: 'Count it first',
+                },
+              ],
+            }),
+          );
+          const record = async (recordId: string) => {
+            const url = new URL(app.baseUrl);
+            url.searchParams.set('surface', detail);
+            url.searchParams.set('record', recordId);
+            url.searchParams.set(
+              `${ns}:parameter.custom_stock_item_get_legal_entity_scope`,
+              COMPANY,
+            );
+            const response = await fetch(url, { redirect: 'manual' });
+            const html = await response.text();
+            assert.equal(response.status, 200, html.slice(0, 400));
+            assert.doesNotMatch(html, /COMPONENT_RENDER_FAILED/u);
+            assert.match(html, /<div[^>]* data-span="half"[^>]*><dt>On hand/u);
+            return html;
+          };
+          assert.match(
+            await record(low.recordId),
+            /<button type="button" disabled data-purpose="main">.*?Edit<\/button><small class="button-off__why">Count it first/su,
+          );
+          const open = await record(fine.recordId);
+          assert.match(
+            open,
+            /<a class="secondary-action"[^>]* data-purpose="main">/u,
+          );
+          assert.doesNotMatch(open, /Count it first/u);
+          const rows = await page();
+          assert.match(
+            rows.row(low.recordId)![2]!,
+            /disabled[^>]*>.*?Count it first/su,
+          );
+          assert.match(
+            rows.row(fine.recordId)![2]!,
+            /aria-label="Edit, Nut" data-purpose="main">/u,
+          );
         } finally {
           await opened.close();
           await app.close();

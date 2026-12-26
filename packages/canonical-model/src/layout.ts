@@ -13,6 +13,8 @@ export const REPLAYED_LAYOUT_SURFACE_READER = 34;
 export const REPLAYED_LAYOUT_READER = REPLAYED_LAYOUT_SURFACE_READER;
 /** FILL-FROM-FILE-2: a form layout that hides "Fill from file". */
 export const LAYOUT_FILL_SURFACE_READER = 147;
+/** SCREENS-UPGRADE-1: a form that shows a field only for some answers. */
+export const LAYOUT_SHOW_WHEN_SURFACE_READER = 252;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',
@@ -72,7 +74,59 @@ export const LayoutBodySchema = z.strictObject({
   order: z.array(id).min(1).max(42),
   /** Present only when the owner hid "Fill from file" on this form. */
   fillFromFile: z.literal(false).optional(),
+  /**
+   * SCREENS-UPGRADE-1: optional fields the form shows only while another field
+   * of it has one of these answers. It arranges a form and guards nothing: a
+   * field with a value always shows, and so does every field without a script.
+   */
+  showWhen: z
+    .array(
+      z.strictObject({
+        field: id,
+        on: id,
+        values: z.array(z.string().min(1).max(512)).min(1).max(64),
+      }),
+    )
+    .min(1)
+    .max(64)
+    .optional(),
 });
+export type LayoutShowWhen = NonNullable<
+  z.infer<typeof LayoutBodySchema>['showWhen']
+>[number];
+/** The kinds of field another field may wait on. */
+export const SHOW_WHEN_KINDS = ['enumFieldType', 'booleanFieldType'];
+export const declaresShowWhen = (surfaces: readonly object[]) =>
+  surfaces.some((surface) =>
+    (surface as { layouts?: readonly SurfaceLayout[] }).layouts?.some(
+      (layout) => !!layout.body.showWhen,
+    ),
+  );
+function showWhenProblem(body: LayoutBody): string | null {
+  const rules = body.showWhen;
+  if (!rules) return null;
+  const fields = new Map(
+    body.sections.flatMap((s) => s.fields.map((f) => [f.id, f] as const)),
+  );
+  if (body.mode === 'detail' || [...fields.values()].some((f) => f.editorInput))
+    return 'Only the fields of a plain form can wait for an answer.';
+  if (new Set(rules.map((r) => r.field)).size !== rules.length)
+    return 'A field waits for one other field.';
+  for (const rule of rules) {
+    const field = fields.get(rule.field);
+    const on = fields.get(rule.on);
+    if (!field || !on) return 'Both fields must stand on this form.';
+    if (field.required)
+      return `${field.label.text} must be filled in, so it always shows.`;
+    if (!SHOW_WHEN_KINDS.includes(on.bindingType))
+      return `${on.label.text} is no list of choices and no yes or no.`;
+    if (rules.some((r) => r.field === rule.on))
+      return `${on.label.text} itself shows only sometimes. Choose a field that always shows.`;
+    if (new Set(rule.values).size !== rule.values.length)
+      return 'Choose each answer once.';
+  }
+  return null;
+}
 /** Whether any stored layout says so; the reader that knows it must serve it. */
 export const hidesFillFromFile = (surfaces: readonly object[]) =>
   surfaces.some((surface) =>
@@ -382,6 +436,8 @@ export function layoutProblem(
     return 'The declared slot or protected block bindings differ.';
   if (body.mode === 'detail' && Object.hasOwn(body, 'fillFromFile'))
     return 'Only a form can be filled from a file.';
+  const waiting = showWhenProblem(body);
+  if (waiting) return waiting;
   const ids = body.sections.map((s) => s.id);
   const baseIds = base.sections.map((s) => s.id);
   const order = [...ids, ...body.blocks.map((b) => b.id)];

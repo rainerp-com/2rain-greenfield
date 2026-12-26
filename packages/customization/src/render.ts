@@ -1,3 +1,11 @@
+import type {
+  ButtonLook,
+  ButtonMenu,
+} from '../../canonical-model/src/surface-presentation-schema.js';
+import {
+  pageParts,
+  type PageParts,
+} from '../../canonical-model/src/surface-page-look.js';
 import { resultMarkSentences } from './result-mark-words.js';
 import {
   printsLinkedRecords,
@@ -206,6 +214,7 @@ import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
+import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { readySentence } from './ready-to-bill-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
@@ -233,6 +242,7 @@ import type {
 } from '../../canonical-model/src/document-template-schema.js';
 import { workPlanSentences } from './work-plan-revision.js';
 import {
+  timelineExtraWords,
   timelineLinkLabel,
   timelineNotShown,
 } from './timeline-view-revision.js';
@@ -983,6 +993,7 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   lines.push(...firstPageSentences(from, to));
+  lines.push(...companyLookSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(
     from as unknown as Json,
@@ -1889,10 +1900,18 @@ export function renderReleaseDiff(input: {
         related.relationId,
         rowType,
       );
+      const extra = timelineExtraWords(related, field, (relationId) =>
+        timelineLinkLabel(
+          to as never,
+          rows.body.listSurfaceId,
+          relationId,
+          owner,
+        ),
+      );
       lines.push(
         s.lifecycle === 'retired'
           ? `Removes the timeline “${name}”. The ${owner} records stay.`
-          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
+          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${extra ? extra + ' ' : ''}${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
       );
     } else if (
       rows?.body.sources[0]?.kind === 'plannedWork' &&
@@ -2674,6 +2693,13 @@ export function renderReleaseDiff(input: {
     if (!before || !after) continue;
     const beforeMetrics = ((before.launcher as Json | undefined)?.metrics ??
       []) as Json[];
+    type PresentedTarget = {
+      kind: string;
+      fieldId?: string;
+      tableId?: string;
+      sectionId?: string;
+      buttonId?: string;
+    };
     type Presented = {
       revisionId: string;
       status: string;
@@ -2681,10 +2707,28 @@ export function renderReleaseDiff(input: {
         ruleId: string;
         tone: string;
         reason: { text: string };
-        target: { kind: string; fieldId?: string };
+        target: PresentedTarget;
         when: ValidationPredicate;
       }[];
-      sizing: { kind: string; fieldId?: string; width?: string }[];
+      buttons?: ButtonLook[];
+      menus?: ButtonMenu[];
+      states?: {
+        ruleId: string;
+        effect: string;
+        reason: { text: string };
+        target: PresentedTarget;
+        when: ValidationPredicate;
+      }[];
+      sizing: {
+        kind: string;
+        fieldId?: string;
+        width?: string;
+        bar?: string;
+        span?: string;
+        tableId?: string;
+        order?: string[];
+        hidden?: string[];
+      }[];
       density: string | null;
       viewDensity?: { viewId: string; density: string }[];
     };
@@ -2697,6 +2741,42 @@ export function renderReleaseDiff(input: {
           to.fields.find((entry) => entry.fieldId === fieldId)?.label ??
             fieldId,
         );
+      const choice = (value: unknown) =>
+        to.fields
+          .flatMap(
+            (entry) =>
+              ((entry.fieldType as Json | undefined)?.options ?? []) as {
+                optionId: string;
+                label: string;
+              }[],
+          )
+          .find((one) => one.optionId === value)?.label;
+      const parts = pageParts(to as never, after as never);
+      const named = (
+        among: readonly { readonly id: string; readonly label: string }[],
+        id: string | undefined,
+      ) => among.find((one) => one.id === id)?.label ?? String(id);
+      const part = (target: PresentedTarget) => {
+        const table = named(parts.tables, target.tableId);
+        switch (target.kind) {
+          case 'listRow':
+            return 'whole row';
+          case 'lineRow':
+            return `whole line of ${table}`;
+          case 'lineCell':
+            return `${label(String(target.fieldId))} cell of ${table}`;
+          case 'lineTable':
+            return `lines ${table}`;
+          case 'field':
+            return `field ${named(parts.fields, target.fieldId)}`;
+          case 'formSection':
+            return `section ${named(parts.sections, target.sectionId)}`;
+          case 'button':
+            return `button ${named(parts.buttons, target.buttonId)}`;
+          default:
+            return `${label(String(target.fieldId))} cell`;
+        }
+      };
       if (presented.status === 'retired')
         lines.push(`${on}, retire the colour rules and sizing.`);
       else {
@@ -2710,7 +2790,7 @@ export function renderReleaseDiff(input: {
         const count = presented.toneRules.length;
         for (const [index, rule] of presented.toneRules.entries())
           lines.push(
-            `${on}, rule ${String(index + 1)} of ${String(count)}: show "${rule.reason.text}" as ${rule.tone} on the ${rule.target.kind === 'listRow' ? 'whole row' : `${label(String(rule.target.fieldId))} cell`} when ${describeCondition(rule.when, label)}. An earlier rule that holds wins.`,
+            `${on}, rule ${String(index + 1)} of ${String(count)}: show "${rule.reason.text}" as ${rule.tone} on the ${part(rule.target)} when ${describeCondition(rule.when, label, choice)}. An earlier rule that holds wins.`,
           );
         const sized = new Set(
           presented.sizing.flatMap((entry) =>
@@ -2725,8 +2805,21 @@ export function renderReleaseDiff(input: {
         for (const entry of presented.sizing)
           if (entry.kind === 'listColumn')
             lines.push(
-              `${on}, make column ${label(String(entry.fieldId))} ${String(entry.width)}.`,
+              `${on}, make column ${label(String(entry.fieldId))} ${String(entry.width)}${entry.bar ? ' and draw it as a percent bar' : ''}.`,
             );
+        lines.push(
+          ...pageLookLines(on, parts, was, presented),
+          ...(was?.states ?? [])
+            .filter(
+              (rule) =>
+                !presented.states?.some((one) => one.ruleId === rule.ruleId),
+            )
+            .map((rule) => `${on}, remove the rule "${rule.reason.text}".`),
+          ...(presented.states ?? []).map(
+            (rule) =>
+              `${on}, ${rule.effect === 'hide' ? 'hide' : 'grey out'} the ${part(rule.target)}, saying "${rule.reason.text}", when ${describeCondition(rule.when, label, choice)}. This changes what people see, not what they may do.`,
+          ),
+        );
         const views = new Set(
           (presented.viewDensity ?? []).map((view) => view.viewId),
         );
@@ -2767,6 +2860,23 @@ export function renderReleaseDiff(input: {
             : section.label.text;
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
+        .concat(
+          (body.showWhen ?? []).map((rule) => {
+            const label = (id: string) =>
+              body.sections.flatMap((s) => s.fields).find((f) => f.id === id)!
+                .label.text;
+            const type = [...to.fields, ...from.fields].find(
+              (f) => f.fieldId === rule.on,
+            )?.fieldType as
+              { options?: { optionId: string; label: string }[] } | undefined;
+            const says = rule.values.map(
+              (value) =>
+                type?.options?.find((o) => o.optionId === value)?.label ??
+                (value === 'true' ? 'Yes' : value === 'false' ? 'No' : value),
+            );
+            return `“${label(rule.field)}” shows only when “${label(rule.on)}” is ${says.join(' or ')}`;
+          }),
+        )
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),
@@ -3523,10 +3633,12 @@ const COMPARISON_WORDS: Record<string, string> = {
 function describeCondition(
   when: ValidationPredicate,
   label: (fieldId: string) => string,
+  /** The words of a choice, for a value that is one. */
+  choice: (value: unknown) => string | undefined,
 ): string {
   const operand = (o: ValidationOperand): string =>
     o.kind === 'literal'
-      ? JSON.stringify(o.scalar.value)
+      ? JSON.stringify(choice(o.scalar.value) ?? o.scalar.value)
       : o.kind === 'field'
         ? `${label(o.fieldId)}${o.select === 'textLength' ? ' length' : ''}`
         : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
@@ -3536,11 +3648,13 @@ function describeCondition(
     case 'required':
       return `${operand(when.operand)} has a value`;
     case 'not':
-      return `not (${describeCondition(when.term, label)})`;
+      return when.term.kind === 'required'
+        ? `${operand(when.term.operand)} is empty`
+        : `not (${describeCondition(when.term, label, choice)})`;
     case 'all':
     case 'any':
       return when.terms
-        .map((term) => `(${describeCondition(term, label)})`)
+        .map((term) => `(${describeCondition(term, label, choice)})`)
         .join(when.kind === 'all' ? ' and ' : ' or ');
   }
 }
@@ -3573,6 +3687,13 @@ function describeV2(
     .join('')}record ID.`;
 }
 
+const CHART_WORDS = {
+  bars: 'bars, the largest by name and the others as one',
+  line: 'a line over time',
+  stacked: 'one bar for each first group, divided by the second,',
+  heat: 'a shaded grid of the first group by the second',
+} as const;
+
 /** What a report comes as. A chart says what it draws and that it adds no
  * right: it is made of the rows the same person reads in the table. */
 function outputWords(body: ReportRevision['body']): string {
@@ -3581,7 +3702,7 @@ function outputWords(body: ReportRevision['body']): string {
   return (
     body.outputs.map((o) => o.kind).join(', ') +
     (chart
-      ? ` (${chart.shape === 'line' ? 'a line over time' : 'bars, the largest by name and the others as one'} of ${measure?.kind === 'inline' ? measure.label : 'the approved measure'}, drawn from the rows this person reads in the table)`
+      ? ` (${CHART_WORDS[chart.shape]} of ${measure?.kind === 'inline' ? measure.label : 'the approved measure'}, drawn from the rows this person reads in the table)`
       : '')
   );
 }
@@ -6054,4 +6175,138 @@ export function resourcePlanChangeSentences(
     );
   }
   return lines;
+}
+
+/** SCREENS-UPGRADE-1: what a record page's look changes, in plain words. */
+function pageLookLines(
+  on: string,
+  parts: PageParts,
+  was: PageLookLike | undefined,
+  now: PageLookLike,
+): string[] {
+  const named = (
+    among: readonly { id: string; label: string }[],
+    id?: string,
+  ) => among.find((one) => one.id === id)?.label ?? String(id);
+  const sizes = (look: PageLookLike | undefined) =>
+    new Map(
+      (look?.sizing ?? []).flatMap((entry): [string, string][] => {
+        const table = named(parts.tables, entry.tableId);
+        const columns = parts.tables.find(
+          (one) => one.id === entry.tableId,
+        )?.columns;
+        const column = (id: string | undefined) => named(columns ?? [], id);
+        switch (entry.kind) {
+          case 'formField':
+            return [
+              [
+                `the field ${named(parts.fields, entry.fieldId)}`,
+                `takes ${entry.span === 'full' ? 'the whole row' : `a ${String(entry.span)} of the row`}`,
+              ],
+            ];
+          case 'lineColumn':
+            return [
+              [
+                `column ${column(entry.fieldId)} of ${table}`,
+                `is ${String(entry.width)}`,
+              ],
+            ];
+          case 'lineTable':
+            return [
+              [
+                `the lines ${table}`,
+                [
+                  entry.order?.length
+                    ? `stand in the order ${entry.order
+                        .filter((id) => !entry.hidden?.includes(id))
+                        .map(column)
+                        .join(', ')}`
+                    : '',
+                  entry.hidden?.length
+                    ? `do not show ${entry.hidden.map(column).join(', ')}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' and '),
+              ],
+            ];
+          default:
+            return [];
+        }
+      }),
+    );
+  const place = (
+    at: ButtonLook['place'] | ButtonMenu['place'],
+    menus: readonly ButtonMenu[] | undefined,
+  ): string => {
+    switch (at?.at) {
+      case 'bar':
+        return 'in the bar at the top';
+      case 'menu':
+        return at.menuId
+          ? `in the drop-down "${menus?.find((one) => one.menuId === at.menuId)?.label.text ?? at.menuId}"`
+          : 'in the "…" menu';
+      case 'rows':
+        return at.as === 'menu'
+          ? 'in the "…" menu of every row'
+          : 'on every row that lists these records';
+      case 'section':
+        return `in the section ${named(parts.sections, at.sectionId)}`;
+      case 'field':
+        return 'opens' in at && at.opens
+          ? `behind the field ${named(parts.fields, at.fieldId)}, whose value opens it`
+          : `beside the field ${named(parts.fields, at.fieldId)}`;
+      default:
+        return '';
+    }
+  };
+  const buttons = (look: PageLookLike | undefined) =>
+    new Map([
+      ...(look?.menus ?? []).map((menu): [string, string] => [
+        `the drop-down "${menu.label.text}"`,
+        [
+          `stands ${place(menu.place, look?.menus) || 'in the bar at the top'}`,
+          menu.purpose ? `as ${menu.purpose}` : '',
+          menu.icon ? `with the picture ${menu.icon}` : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      ]),
+      ...(look?.buttons ?? []).map((one): [string, string] => [
+        `the button ${named(parts.buttons, one.buttonId)}`,
+        [
+          one.place ? `stands ${place(one.place, look?.menus)}` : '',
+          one.purpose ? `looks ${one.purpose}` : '',
+          one.icon ? `has the picture ${one.icon}` : '',
+          one.onForm ? 'is also in the "…" menu of the form' : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      ]),
+    ]);
+  return [sizes, buttons].flatMap((of) => {
+    const before = of(was);
+    const after = of(now);
+    return [
+      ...[...before.keys()]
+        .filter((key) => !after.has(key))
+        .map((key) => `${on}, ${key} is as standard again.`),
+      ...[...after]
+        .filter(([key, words]) => before.get(key) !== words)
+        .map(([key, words]) => `${on}, ${key} ${words}.`),
+    ];
+  });
+}
+interface PageLookLike {
+  readonly sizing: readonly {
+    readonly kind: string;
+    readonly fieldId?: string;
+    readonly tableId?: string;
+    readonly width?: string;
+    readonly span?: string;
+    readonly order?: readonly string[];
+    readonly hidden?: readonly string[];
+  }[];
+  readonly buttons?: readonly ButtonLook[];
+  readonly menus?: readonly ButtonMenu[];
 }

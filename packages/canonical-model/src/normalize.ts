@@ -751,6 +751,9 @@ function normalizeParsed(
           compareCodeUnits(left.roleKey, right.roleKey),
         ),
       }),
+    // SCREENS-UPGRADE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.companyLook && { companyLook: { ...authored.companyLook } }),
     ...(authored.languageVersion === 'v6' &&
       authored.stepDeadlines && {
         stepDeadlines: [...authored.stepDeadlines].sort(

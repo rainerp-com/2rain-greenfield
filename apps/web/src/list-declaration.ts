@@ -38,6 +38,12 @@ import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
  * the browser or over a fetched page.
  */
 export interface DeclaredListState {
+  /** SCREENS-UPGRADE-1: the column the rows are grouped by, sorted first. */
+  readonly group?: string | undefined;
+  /** The columns this person chose to see; absent, the List's own. */
+  readonly shown?: readonly string[] | undefined;
+  /** Values are typed into: `on`, or the one row that is open. */
+  readonly typing?: string | undefined;
   readonly filterValues: Readonly<Record<string, string>>;
   readonly referenceScope?: SharedListQueryRequest['referenceScope'];
   readonly includeArchived: boolean;
@@ -74,6 +80,30 @@ export function orderedColumns(
       left.orderKey - right.orderKey ||
       left.columnId.localeCompare(right.columnId),
   );
+}
+
+/** What a List may be grouped by: a sortable value that repeats. */
+export function groupableColumns(
+  columns: readonly DeclaredListColumn[],
+): readonly DeclaredListColumn[] {
+  return columns.filter(
+    (column) =>
+      column.sortable &&
+      column.role !== 'title' &&
+      column.format !== 'money' &&
+      column.format !== 'date' &&
+      !column.total,
+  );
+}
+
+/** The state's order as the server reads it: the groups, then the rows. */
+function groupedSort(state: DeclaredListState): DeclaredListState['sort'] {
+  if (!state.group) return state.sort;
+  const own = state.sort.find((sort) => sort.columnId === state.group);
+  return [
+    { columnId: state.group, direction: own?.direction ?? 'ascending' },
+    ...state.sort.filter((sort) => sort !== own),
+  ].slice(0, 3);
 }
 
 export function orderedViews(list: SurfaceList): SurfaceList['views'] {
@@ -117,6 +147,15 @@ export function readDeclaredListState(
       column.sortable && column.columnId === url.searchParams.get('sort'),
   );
   const page = Number(url.searchParams.get('page') ?? '1');
+  const columns = orderedColumns(list, viewId);
+  const group = groupableColumns(columns).find(
+    (column) => column.columnId === url.searchParams.get('group'),
+  )?.columnId;
+  const chosen = new Set(url.searchParams.getAll('column'));
+  const shown = columns
+    .filter((column) => column.role === 'title' || chosen.has(column.columnId))
+    .map((column) => column.columnId);
+  const typing = url.searchParams.get('typing');
   const relationId = url.searchParams.get('link');
   const recordId = url.searchParams.get('linkedRecord');
   const referenceScope =
@@ -130,6 +169,15 @@ export function readDeclaredListState(
       : undefined;
   return Object.freeze({
     filterValues: Object.freeze(filterValues),
+    ...(group ? { group } : {}),
+    ...(columns.some((column) => chosen.has(column.columnId)) &&
+    shown.length < columns.length
+      ? { shown: Object.freeze(shown) }
+      : {}),
+    ...(typing &&
+    /^(?:on|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/iu.test(typing)
+      ? { typing }
+      : {}),
     ...(referenceScope ? { referenceScope } : {}),
     includeArchived: url.searchParams.get('archived') === 'yes',
     page:
@@ -183,6 +231,11 @@ export function declaredListParameters(
     );
   }
   if (next.page > 1) parameters.set('page', String(next.page));
+  if (next.group) parameters.set('group', next.group);
+  for (const column of next.shown ?? []) parameters.append('column', column);
+  // One row is open at a time, and only on the page it was opened on.
+  if (next.typing)
+    parameters.set('typing', change.typing === undefined ? 'on' : next.typing);
   return parameters;
 }
 
@@ -273,7 +326,7 @@ export function needsWithheldName(
   return (
     state.search.trim() !== '' ||
     (sorted &&
-      state.sort.some((sort) =>
+      groupedSort(state).some((sort) =>
         withheld.some((column) => column.columnId === sort.columnId),
       )) ||
     (state.referenceScope !== undefined &&
@@ -681,7 +734,7 @@ export function declaredListArguments(
   const sort = Object.freeze(
     options.mode === 'count'
       ? []
-      : state.sort.flatMap((entry) => {
+      : groupedSort(state).flatMap((entry) => {
           const column = columns.get(entry.columnId);
           return column
             ? [

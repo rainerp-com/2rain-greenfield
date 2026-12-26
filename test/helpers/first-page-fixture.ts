@@ -101,7 +101,15 @@ export const roundsReport = (authored: Row) => {
         operator: { kind: 'count' },
       },
     ],
-    outputs: [{ kind: 'table' }, { kind: 'csv' }],
+    outputs: [
+      { kind: 'table' },
+      { kind: 'csv' },
+      {
+        kind: 'chart',
+        shape: 'bars',
+        measureId: `${N}measure.custom_count`,
+      },
+    ],
   } as never);
 };
 

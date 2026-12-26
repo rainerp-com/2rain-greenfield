@@ -1127,7 +1127,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     ),
     ...(targets.presentation?.length
       ? [
-          'Lists a colour rule or sizing can present (surface, values its rows read with type and options, columns, current rules):',
+          "Lists and record pages whose look can change (surface, values with type and options, columns or the page's own parts, current rules and drop-downs):",
           ...targets.presentation.map((t) =>
             JSON.stringify({
               surface: t.surfaceId,
@@ -1141,10 +1141,38 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   : {}),
               })),
               columns: t.columns.map((c) => c.fieldId),
+              ...(t.page
+                ? {
+                    page: {
+                      fields: t.page.fields,
+                      sections: t.page.sections,
+                      lineTables: t.page.tables.map((table) => ({
+                        id: table.id,
+                        label: table.label,
+                        columns: table.columns,
+                        values: (t.lines?.[table.id] ?? []).map((o) => ({
+                          fieldId: o.fieldId,
+                          label: o.label,
+                          type: o.type.kind,
+                          ...(o.options
+                            ? { options: o.options.map((x) => x.label) }
+                            : {}),
+                        })),
+                      })),
+                      buttons: t.page.buttons,
+                    },
+                  }
+                : {}),
               current: (t.current?.status === 'active'
-                ? t.current.toneRules
+                ? [...t.current.toneRules, ...(t.current.states ?? [])]
                 : []
               ).map((r) => r.reason.text),
+              ...(t.current?.status === 'active' && t.current.buttons
+                ? {
+                    currentButtons: t.current.buttons,
+                    currentMenus: t.current.menus ?? [],
+                  }
+                : {}),
             }),
           ),
         ]
@@ -1237,6 +1265,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(
+            (t.answers ?? []).map(
+              (one) =>
+                'answers of ' +
+                one.field +
+                ': ' +
+                one.values.map((v) => `${v.value} "${v.label}"`).join(', '),
+            ),
+            (t.body.showWhen ?? []).map(
+              (rule) =>
+                `${rule.field} shows only when ${rule.on} is ${rule.values.join(' or ')}`,
+            ),
+          )
           .join('; '),
     ),
     'Lists you can arrange:',

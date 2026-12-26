@@ -26,6 +26,7 @@ import {
 import {
   normalizeApplicationPackage,
   RESOURCE_TIMELINE_READER,
+  TIMELINE_DETAIL_SURFACE_READER,
   timelineDigest,
   timelineReader,
 } from '../../packages/canonical-model/src/index.js';
@@ -178,6 +179,64 @@ test('timeline applies, writes the related-interval rows and mints nothing', () 
       'Adds the timeline “Shop timeline” to Task: one row per Project, by the link “Project”, each Task a bar from Start date to Finish date (inclusive).',
     ),
     diff,
+  );
+});
+
+// SCREENS-UPGRADE-1: what a bar also says, chosen like the rest.
+test('timeline bars show percent done, what they wait for and overlaps only when chosen', () => {
+  const applied = applyCustomizationPatches(base, [
+    ...SHOP,
+    {
+      kind: 'addField',
+      entity: TASK,
+      field: { label: 'Percent done', type: 'number' },
+    },
+    { kind: 'addLink', label: 'Waits for', entity: TASK, target: TASK },
+  ] as CustomizationPatch[]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const authored = (applied as { authored: Row }).authored;
+  const t = taskTarget(authored);
+  assert.deepEqual(
+    t.progress.map((f) => f.label),
+    ['Percent done'],
+  );
+  assert.deepEqual(
+    t.waits.map((w) => w.label),
+    ['Waits for'],
+  );
+  // Without them the timeline keeps its bytes and its reader.
+  const plain = draft(authored);
+  assert.equal(timelineReader(plain.body), RESOURCE_TIMELINE_READER);
+  assert.ok(!('progress' in plain.body.sources[0]!));
+  const full = draft(authored, {
+    progressFieldId: t.progress[0]!.fieldId,
+    afterRelationId: t.waits[0]!.relationId,
+    warnOverlap: true,
+  });
+  assert.equal(timelineReader(full.body), TIMELINE_DETAIL_SURFACE_READER);
+  const after = apply(authored, full);
+  assert.equal(after.status, 'applied', JSON.stringify(after));
+  const live = (after as { authored: Row }).authored;
+  const words = diffOf(authored, live);
+  assert.match(words, /shows “Percent done” as percent done/u);
+  assert.match(words, /by the link “Waits for”, and when it starts too early/u);
+  assert.match(words, /two bars in one row overlap/u);
+  // A revision keeps what it does not name, and null takes it away.
+  const kept = draft(live, { surface: full.surfaceId });
+  assert.deepEqual(kept.body, full.body);
+  const less = draft(live, { surface: full.surfaceId, progressFieldId: null });
+  assert.ok(!('progress' in less.body.sources[0]!));
+  // A text is no percentage and a link to another type is nothing to wait for.
+  assert.throws(
+    () => draft(authored, { progressFieldId: id('field', 'custom_task_crew') }),
+    /whole or decimal number/u,
+  );
+  assert.throws(
+    () =>
+      draft(authored, {
+        afterRelationId: id('relation', 'custom_task_project'),
+      }),
+    /single link from Task to Task/u,
   );
 });
 

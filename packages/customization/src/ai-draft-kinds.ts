@@ -222,10 +222,13 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'down',
         'hideFill',
         'showFill',
+        'showWhen',
       ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
+      on: id.optional(),
+      values: z.array(z.string().min(1).max(512)).max(64).optional(),
     }),
   }),
   addAddressField: z.strictObject({
@@ -555,7 +558,7 @@ export const DRAFTER_KINDS = {
   addReportRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addReportRevision,
     guidance:
-      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, or line when the one group is a calendar dimension; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
+      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, line when the one group is a calendar dimension, stacked for a count or sum by exactly two groups (a bar for each first one, divided by the second), or heat for a shaded grid of exactly two groups; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
   },
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
@@ -565,7 +568,7 @@ export const DRAFTER_KINDS = {
   addPresentationRevision: {
     input: PresentationDraftSchema,
     guidance:
-      'Colour cells or whole rows of a listed list by a condition, size its columns, or set its density. Compare a listed value (fieldId) with another listed value of the same type (compareTo.fieldId) or a value (compareTo.value; for a choice or status, an option label; for yes/no, yes or no). Rules are judged in order and the earliest rule that holds wins on each cell or row, so list a narrower band before a wider one; an edited rule keeps its place and a new rule goes last. Tones: blocked for danger or red, attention for warning or amber, success for good or green, inProgress for active, neutral for none. reason is the short word shown, such as "Low stock". A row target colours the whole row; a cell target colours cellFieldId (default fieldId). The listed current rules and sizes are kept unless named in remove or replaceCurrent is set. Colour, flashing, icons, CSS and linked records are unsupported.',
+      'Colour cells or whole rows of a listed list by a condition, size its columns, or set its density. Compare a listed value (fieldId) with another listed value of the same type (compareTo.fieldId) or a value (compareTo.value; for a choice or status, an option label; for yes/no, yes or no). Rules are judged in order and the earliest rule that holds wins on each cell or row, so list a narrower band before a wider one; an edited rule keeps its place and a new rule goes last. Tones: blocked for danger or red, attention for warning or amber, success for good or green, inProgress for active, neutral for none. reason is the short word shown, such as "Low stock". A row target colours the whole row; a cell target colours cellFieldId (default fieldId). A column that holds a percentage (a whole or decimal number, 0 to 100) may set bar: percent to show as a small bar beside its number. The listed current rules and sizes are kept unless named in remove or replaceCurrent is set. On a record page (listed with page) set fields for widths, lineTables for the order, hiding and widths of line columns, buttons for purpose, icon and place, menus for named drop-downs, rules to hide or disable (grey out) a part while a condition holds, and tones on a field, section, button, line or lineCell named by part; operators filled and empty take no compareTo. Rules change what people see, never what they may do: for a real restriction draft a validation or a permission instead, and say so. Keep a page tidy: unless the request says where each button goes, leave the one or two most used in sight (at bar, one of them purpose main) and put the others in a drop-down with a short plain name (menus, then at menu with that name) or in the page\'s "…" (at menu without a name). A careful button (purpose danger) goes in a menu unless asked otherwise. On rows leave row out, so the first two show and the rest fold into "…"; set row only when the request says so. A button listed with opens true opens its pop-up wherever it is, and only such a button (or edit) may stand at rows; at field with opens true makes the field\'s own value open it, and onForm true also puts it in the "…" of the edit form. Free colours, positions in pixels, flashing, CSS and linked records are unsupported.',
   },
   addPopupActionRevision: {
     input: z.strictObject({
@@ -588,7 +591,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back. showWhen shows an optional field (member) only while another field of the same create or edit form (on, one listed under answers) has one of the listed values; without on, the field always shows again. Use it for "only ask for X when Y": it arranges the form and is no check. Set it on both the create and the edit form.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),

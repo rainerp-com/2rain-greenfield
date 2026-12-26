@@ -25,6 +25,16 @@ const interval = resource.extend({
   version: z.literal(1),
   relationId: id,
   interval: CalendarSourceSchema.options[2],
+  /**
+   * SCREENS-UPGRADE-1: what a bar also says. Each is absent unless chosen, so
+   * a timeline without them keeps its bytes and its reader.
+   */
+  /** A whole or decimal number read as 0 to 100 percent done. */
+  progress: BoardBodySchema.shape.title.optional(),
+  /** A single link to the type itself: the record this one waits for. */
+  afterRelationId: id.optional(),
+  /** Two bars at the same time in one row are said to overlap. */
+  overlap: z.literal('warn').optional(),
 });
 const stateIds = z.array(id).max(64);
 /**

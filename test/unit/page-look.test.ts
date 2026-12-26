@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  dressButton,
+  pageLook,
+  rowButtonsHtml,
+  type RowButton,
+} from '../../apps/web/src/page-look.js';
+import {
+  lookEditor,
+  lookSubmission,
+} from '../../apps/web/src/customize-page-look.js';
+import { compilePresentation } from '../../packages/canonical-model/src/surface-presentation.js';
+import {
+  canonicalizeAndHash,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  presentationMember,
+  presentationTargets,
+  type PresentationTarget,
+} from '../../packages/customization/src/presentation-revision.js';
+
+type Json = Record<string, unknown>;
+const definition = normalizeApplicationPackage(
+  JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+) as unknown as { surfaces: Json[] };
+const targets = presentationTargets(definition as never);
+const pageOf = (label: string) =>
+  targets.find((one) => one.page && one.label === label)!;
+const order = pageOf('Sales order detail');
+const parts = order.page!;
+const button = (label: string, on: PresentationTarget = order) =>
+  on.page!.buttons.find((one) => one.label === label)!.id;
+const pay = button('Record payment');
+const lines = parts.tables[0]!;
+const draft = (input: Json) =>
+  presentationMember(targets, {
+    kind: 'addPresentationRevision',
+    surface: order.surfaceId,
+    ...input,
+  });
+const values = (fields: Json, archived = false) =>
+  ({ recordId: 'r1', archived, values: fields }) as never;
+/** A drafted member without one of its keys. */
+const bare = (made: object, key = 'kind') =>
+  Object.fromEntries(Object.entries(made).filter(([k]) => k !== key)) as never;
+/** The page with a look on it, as a release compiles it. */
+function shown(input: Json) {
+  const revision = bare(draft(input));
+  const surface = definition.surfaces.find(
+    (one) => one.surfaceId === order.surfaceId,
+  )!;
+  return {
+    ...surface,
+    presentation: compilePresentation(
+      definition as never,
+      { ...surface, presentation: revision },
+      'authoring',
+    ),
+    fieldIds: parts.fields.map((one) => one.id),
+    layouts: undefined,
+    composition: undefined,
+  } as never;
+}
+const plain = (label: string) => `<button class="x">${label}</button>`;
+
+test('several buttons stand under one name, each with its own look, in the order the company gave', () => {
+  const look = pageLook(
+    shown({
+      menus: [{ name: 'Money', icon: 'invoice', purpose: 'main' }],
+      buttons: [
+        { button: pay, at: 'menu', menu: 'Money', icon: 'check' },
+        {
+          button: button('Invoice'),
+          at: 'menu',
+          menu: 'money',
+          purpose: 'danger',
+        },
+        { button: button('Ship'), at: 'menu' },
+      ],
+    }),
+    values({}),
+  )!;
+  look.startBar();
+  for (const label of ['Ship', 'Invoice', 'Record payment'])
+    assert.equal(look.offer(button(label), plain(label)), '');
+  assert.match(
+    look.front,
+    /<summary data-purpose="main">.*Money.*Record payment.*data-purpose="danger">Invoice/su,
+  );
+  assert.equal(look.front.match(/<details/gu)?.length, 1);
+  assert.doesNotMatch(look.front, /Ship/u);
+  assert.match(look.menu, /Ship/u);
+});
+
+test('an empty drop-down is not drawn, and one put on a part the page does not show falls back to the bar', () => {
+  const field = parts.fields[0]!.id;
+  const surface = shown({
+    menus: [{ name: 'Money', at: 'field', beside: field }],
+    buttons: [{ button: pay, at: 'menu', menu: 'Money' }],
+  }) as Json;
+  const drawn = pageLook(surface as never, values({}))!;
+  drawn.startBar();
+  assert.equal(drawn.front + drawn.beside('field', field), '');
+  drawn.offer(pay, plain('Record payment'));
+  assert.match(drawn.beside('field', field), /Record payment/u);
+  const without = pageLook({ ...surface, fieldIds: [] } as never, values({}))!;
+  without.startBar();
+  without.offer(pay, plain('Record payment'));
+  assert.match(without.front, /Money.*Record payment/su);
+});
+
+test('a field opens the pop-up behind it, and a value that is pressed already keeps its own press', () => {
+  const field = parts.fields[1]!.id;
+  const look = pageLook(
+    shown({
+      buttons: [{ button: pay, at: 'field', beside: field, opens: true }],
+    }),
+    values({}),
+  )!;
+  look.startBar();
+  assert.equal(look.offer(pay, plain('Record payment')), '');
+  assert.match(
+    look.fieldValue(field, '120.00'),
+    /<button class="x"><span class="field-opens__value">120\.00<\/span><span class="field-opens__does">Record payment<\/span><\/button>/u,
+  );
+  assert.match(
+    look.fieldValue(field, '<a href="/x">Acme</a>'),
+    /^<a href="\/x">Acme<\/a><div class="placed-buttons"><button/u,
+  );
+  assert.equal(look.fieldValue(parts.fields[0]!.id, 'SO-1'), 'SO-1');
+});
+
+test('a row shows two buttons and folds the others, unless the company says which', () => {
+  const names = ['Record payment', 'Ship', 'Invoice'];
+  const buttons = (as?: RowButton['as']): RowButton[] =>
+    names.map((label) => ({
+      buttonId: button(label),
+      label,
+      ...(as && { as }),
+      refusedBy: () => false,
+    }));
+  const page = shown({ buttons: [{ button: pay, at: 'rows' }] });
+  const draw = (of: readonly RowButton[], archived = false) =>
+    rowButtonsHtml(page, values({}, archived), of, '/r', null, 'SO-1');
+  const folded = draw(buttons());
+  const [before, after] = folded.split('<details');
+  assert.equal(before!.match(/<form/gu)?.length, 2);
+  assert.match(after!, /aria-label="More for SO-1".*Invoice/su);
+  assert.doesNotMatch(draw(buttons('button')), /<details/u);
+  assert.match(draw(buttons('menu')), /^<details/u);
+  // A long name waits in the menu, and a short one after it still shows.
+  const long = draw(
+    buttons().map((one, at) =>
+      at === 0 ? { ...one, label: 'Counter sale: take payment' } : one,
+    ),
+  );
+  assert.match(long.split('<details')[1]!, /Counter sale: take payment/u);
+  assert.equal(long.split('<details')[0]!.match(/<form/gu)?.length, 2);
+  assert.equal(draw(buttons(), true), '');
+  assert.equal(
+    draw(buttons().map((one) => ({ ...one, refusedBy: () => true }))),
+    '',
+  );
+});
+
+test('a greyed-out button says why, a hidden one is not drawn, and a coloured one says its word', () => {
+  const field = order.operands.find((one) => one.type.kind === 'text')!;
+  const rule = (extra: Json) => ({
+    target: 'button',
+    part: pay,
+    fieldId: field.fieldId,
+    operator: 'empty',
+    ...extra,
+  });
+  const dressed = (input: Json, held: Json) =>
+    pageLook(shown(input), values(held))!.dress(pay, plain('Record payment'));
+  const empty = { [field.fieldId]: null };
+  const filled = { [field.fieldId]: 'x' };
+  const off = { rules: [rule({ effect: 'disable', reason: 'Not yet' })] };
+  assert.match(
+    dressed(off, empty),
+    /<button type="button" disabled>Record payment<\/button><small class="button-off__why">Not yet/u,
+  );
+  assert.equal(dressed(off, filled), plain('Record payment'));
+  const gone = { rules: [rule({ effect: 'hide', reason: 'Later' })] };
+  assert.equal(dressed(gone, empty), '');
+  assert.equal(dressed(gone, filled), plain('Record payment'));
+  const red = { tones: [rule({ tone: 'blocked', reason: 'Overdue' })] };
+  assert.match(dressed(red, empty), /data-part-tone="blocked".*Overdue/su);
+  assert.equal(
+    dressButton('no button here', undefined, undefined, 'why'),
+    'no button here',
+  );
+});
+
+test('what cannot stand is refused in plain words', () => {
+  const refused = (input: Json, words: RegExp) =>
+    assert.throws(() => shown(input), words);
+  refused(
+    { buttons: [{ button: pay, at: 'menu', menu: 'Money' }] },
+    /no drop-down named Money/u,
+  );
+  refused({ menus: [{ name: 'Money' }] }, /at least one button in Money/u);
+  refused(
+    {
+      buttons: [
+        { button: pay, purpose: 'main' },
+        { button: button('Ship'), purpose: 'main' },
+      ],
+    },
+    /main/u,
+  );
+  const beside = parts.fields[0]!.id;
+  refused(
+    { buttons: [{ button: 'edit', at: 'field', beside, opens: true }] },
+    /opens a pop-up/u,
+  );
+  refused(
+    {
+      buttons: [
+        { button: pay, at: 'field', beside, opens: true },
+        { button: button('Invoice'), at: 'field', beside, opens: true },
+      ],
+    },
+    /One field opens one/u,
+  );
+  const naming = lines.columns.find((one) => one.names)!.id;
+  refused({ lineTables: [{ table: lines.id, hidden: [naming] }] }, /./u);
+});
+
+test('a drop-down leaves with its last button, and the rules stay when only sizes are drafted', () => {
+  const field = order.operands.find((one) => one.type.kind === 'text')!;
+  const first = draft({
+    menus: [{ name: 'Money' }],
+    buttons: [{ button: pay, at: 'menu', menu: 'Money' }],
+    rules: [
+      {
+        effect: 'hide',
+        target: 'button',
+        part: pay,
+        fieldId: field.fieldId,
+        operator: 'empty',
+        reason: 'Later',
+      },
+    ],
+  });
+  const standing = targets.map((one) =>
+    one === order
+      ? { ...one, current: bare(first), revisionId: first.revisionId }
+      : one,
+  );
+  const next = presentationMember(standing, {
+    kind: 'addPresentationRevision',
+    surface: order.surfaceId,
+    replaceSizing: true,
+    buttons: [{ button: pay }],
+  });
+  assert.equal(next.menus, undefined);
+  assert.equal(next.buttons, undefined);
+  assert.equal(next.states?.length, 1);
+  assert.equal(next.predecessor, first.revisionId);
+});
+
+test('the Customize form drafts what the assistant would, and refuses a page that changed', () => {
+  const at = (of: readonly { readonly id: string }[], id: string) =>
+    String(of.findIndex((one) => one.id === id));
+  const n = at(parts.buttons, pay);
+  const form = {
+    looks: order.surfaceId,
+    look: 'page',
+    source: canonicalizeAndHash(order as never).contentHash,
+    field0: 'half',
+    menu0: 'Money',
+    menuicon0: 'invoice',
+    [`place${n}`]: 'm0',
+    [`form${n}`]: 'yes',
+    hide0_0: 'yes',
+  };
+  const made = lookSubmission(targets, form);
+  const asked = draft({
+    fields: [{ fieldId: parts.fields[0]!.id, width: 'half' }],
+    menus: [{ name: 'Money', icon: 'invoice' }],
+    buttons: [{ button: pay, at: 'menu', menu: 'Money', onForm: true }],
+    lineTables: [{ table: lines.id, hidden: [lines.columns[0]!.id] }],
+  });
+  const same = (made: object) => bare(made, 'revisionId');
+  assert.deepEqual(same(made), same(asked));
+  assert.throws(
+    () => lookSubmission(targets, { ...form, source: 'old' }),
+    /page changed/u,
+  );
+  assert.throws(
+    () => lookSubmission(targets, { ...form, menu0: '' }),
+    /Give drop-down 1 a name/u,
+  );
+  const html = lookEditor(order);
+  assert.match(html, /On every row, in its “…” menu/u);
+  assert.match(html, /Press [^<]+ to open it/u);
+});

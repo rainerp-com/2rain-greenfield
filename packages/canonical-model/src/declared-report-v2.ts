@@ -375,22 +375,29 @@ export function resolveReportChoicesV2(
     const problem = measureOperator(inner.operator);
     if (problem) return problem;
   }
-  const chartProblem = chartChoiceProblem(choices, (measureId) => {
+  const charted = (measureId: string) => {
     const measure = choices.measures.find((m) => m.measureId === measureId);
     const inner =
       measure?.kind === 'inline'
         ? measure
         : offer.measures.find((a) => a.measureId === measureId)?.body
             .measures[0];
-    if (inner?.kind !== 'inline') return false;
-    const { operator } = inner;
-    return (
-      (operator.kind !== 'min' && operator.kind !== 'max') ||
-      ['decimal', 'integer', 'quantity'].includes(
-        fields.get(operandKey(operator))?.type ?? '',
-      )
-    );
-  });
+    return inner?.kind === 'inline' ? inner.operator : undefined;
+  };
+  const chartProblem = chartChoiceProblem(
+    choices,
+    (measureId) => {
+      const operator = charted(measureId);
+      return (
+        operator !== undefined &&
+        ((operator.kind !== 'min' && operator.kind !== 'max') ||
+          ['decimal', 'integer', 'quantity'].includes(
+            fields.get(operandKey(operator))?.type ?? '',
+          ))
+      );
+    },
+    (measureId) => ['count', 'sum'].includes(charted(measureId)?.kind ?? ''),
+  );
   if (chartProblem) return chartProblem;
   // Typed zero rows for finite dimensions count toward the group ceiling
   // (R8 with R3): a declaration that always fills past it is refused while it

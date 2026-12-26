@@ -4,6 +4,7 @@ import {
   baseLayout,
   canonicalize,
   LayoutModeSchema,
+  SHOW_WHEN_KINDS,
   LayoutTextSchema,
   layoutDigest,
   layoutProblem,
@@ -58,6 +59,17 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     shown: z.boolean(),
     expected: expect,
   }),
+  // SCREENS-UPGRADE-1: a field that shows only for some answers of another;
+  // `on` null: it always shows again.
+  z.strictObject({
+    kind: z.literal('showWhen'),
+    schemaVersion: version,
+    id,
+    parent: id,
+    on: id.nullable(),
+    values: z.array(z.string().min(1).max(512)).max(64),
+    expected: expect,
+  }),
 ]);
 export const LayoutRevisionSchema = z.strictObject({
   kind: z.literal('addLayoutRevision'),
@@ -78,6 +90,58 @@ export interface LayoutTarget {
   label: string;
   predecessor: string | null;
   body: LayoutBody;
+  /** The fields of the form another one may wait on, with their answers. */
+  answers?: readonly LayoutAnswers[];
+}
+export interface LayoutAnswers {
+  readonly field: string;
+  readonly values: readonly {
+    readonly value: string;
+    readonly label: string;
+  }[];
+}
+type Named = { readonly text?: string } | string | undefined;
+const named = (value: Named) =>
+  typeof value === 'string' ? value : value?.text;
+function layoutAnswers(def: LayoutDefinition, body: LayoutBody) {
+  const fields = body.sections.flatMap((s) => s.fields);
+  if (body.mode === 'detail' || fields.some((f) => f.editorInput)) return [];
+  return fields
+    .filter((f) => SHOW_WHEN_KINDS.includes(f.bindingType))
+    .map((f): LayoutAnswers => {
+      const type = def.fields.find((field) => field.fieldId === f.id)
+        ?.fieldType as
+        | {
+            readonly options?: readonly {
+              readonly optionId: string;
+              readonly label?: Named;
+            }[];
+          }
+        | undefined;
+      return {
+        field: f.id,
+        values: type?.options
+          ? type.options.map((o) => ({
+              value: o.optionId,
+              label: named(o.label) ?? o.optionId,
+            }))
+          : [
+              { value: 'true', label: 'Yes' },
+              { value: 'false', label: 'No' },
+            ],
+      };
+    });
+}
+/** A field that left the form takes with it what waited on it. */
+function dropMissingShowWhen(body: LayoutBody) {
+  const placed = new Set(
+    body.sections.flatMap((s) => s.fields.map((f) => f.id)),
+  );
+  const kept = body.showWhen?.filter(
+    (rule) => placed.has(rule.field) && placed.has(rule.on),
+  );
+  if (kept?.length) body.showWhen = kept;
+  else delete body.showWhen;
 }
 export function currentLayout(
   def: LayoutDefinition,
@@ -89,10 +153,13 @@ export function currentLayout(
   const current = (surface.layouts as SurfaceLayout[] | undefined)?.find(
     (l) => l.body.mode === mode,
   );
+  const body = current?.body ?? base;
+  const answers = layoutAnswers(def, body);
   return {
     label: String(surface.label),
     predecessor: current?.revisionId ?? null,
-    body: current?.body ?? base,
+    body,
+    ...(answers.length && { answers }),
   };
 }
 /** The document editor declares at least one header input. Ordinary forms bind their own fields. */
@@ -168,6 +235,7 @@ export function reseatAdoptedLayouts(
         else placeAfterBasePredecessor(body, section.fields, index);
       }
     }
+    dropMissingShowWhen(body);
     body.blocks = base.blocks;
     for (const block of base.blocks)
       if (!body.order.includes(block.id)) body.order.push(block.id);
@@ -230,6 +298,9 @@ function expectation(b: LayoutBody, e: LayoutIntent) {
     destination: dest === b.slotId ? b.order : source(b, dest),
     anchor: anchor ? source(b, anchor) : null,
     ...(e.kind === 'fillFromFile' && { shown: b.fillFromFile !== false }),
+    ...(e.kind === 'showWhen' && {
+      showWhen: b.showWhen?.find((rule) => rule.field === e.id) ?? null,
+    }),
   });
 }
 function insertAt(ids: string[], p: z.infer<typeof positionSchema>) {
@@ -255,6 +326,22 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
     return;
   }
   const at = locate(b, e.id);
+  if (e.kind === 'showWhen') {
+    if (!at || at.parent !== e.parent || !('binding' in at.item))
+      throw new Error('Choose a field of this form.');
+    const others = (b.showWhen ?? []).filter((rule) => rule.field !== e.id);
+    if (e.on === null && others.length === (b.showWhen?.length ?? 0))
+      throw new Error(`${at.item.label.text} always shows already.`);
+    if (e.on !== null && !e.values.length)
+      throw new Error('Choose at least one answer.');
+    const next = [
+      ...others,
+      ...(e.on === null ? [] : [{ field: e.id, on: e.on, values: e.values }]),
+    ].sort((x, y) => x.field.localeCompare(y.field, 'en'));
+    if (next.length) b.showWhen = next;
+    else delete b.showWhen;
+    return;
+  }
   if (e.kind === 'createSection') {
     if (at || e.parent !== b.slotId)
       throw new Error('Choose a new section ID in the declared slot.');
@@ -549,11 +636,26 @@ export function applyLayoutRevision(
           contracts,
         );
         applyEdit(original, edit, false);
+        if (
+          edit.kind === 'showWhen' &&
+          edit.on !== null &&
+          !conflict &&
+          !locate(body, edit.on)
+        ) {
+          replay.findings.push({
+            code: 'RETIRED_TARGET',
+            subject: edit.on,
+            expected: edit.values,
+            observed: null,
+            editIndex,
+          });
+          continue;
+        }
         if (blockedBy !== undefined || conflict) {
           if (blockedBy !== undefined)
             replay.blocked.push({ editIndex, blockedBy });
           else replay.findings.push({ ...conflict!, editIndex });
-          if (edit.kind !== 'rename')
+          if (edit.kind !== 'rename' && edit.kind !== 'showWhen')
             failed.set(edit.id, blockedBy ?? editIndex);
           continue;
         }
@@ -603,6 +705,17 @@ export function applyLayoutRevision(
       if (setAside.has(field.id))
         placeAfterBasePredecessor(body, section.fields, index);
   }
+  const answers = layoutAnswers(def, body);
+  for (const edit of patch.edits)
+    if (
+      edit.kind === 'showWhen' &&
+      edit.on !== null &&
+      body.showWhen?.some((rule) => rule.field === edit.id)
+    ) {
+      const known = answers.find((one) => one.field === edit.on)?.values;
+      if (known && edit.values.some((v) => !known.some((k) => k.value === v)))
+        return 'Choose a listed answer of that field.';
+    }
   const layout = {
     body,
     ...(replay ? { placementRuleVersion: 1 as const } : {}),
@@ -627,6 +740,9 @@ export function layoutCommand(
     member?: string | undefined;
     destination?: string | undefined;
     label?: string | undefined;
+    /** showWhen: the field it waits on; none: it always shows. */
+    on?: string | undefined;
+    values?: readonly string[] | undefined;
   },
 ) {
   const b = target.body;
@@ -664,6 +780,17 @@ export function layoutCommand(
         id: member,
         parent: at.parent,
         label: label(),
+      },
+    ]);
+  if (command.action === 'showWhen')
+    return draftLayoutRevision(target, [
+      {
+        kind: 'showWhen',
+        schemaVersion: 'v6',
+        id: member,
+        parent: at.parent,
+        on: command.on ? command.on : null,
+        values: command.on ? [...(command.values ?? [])] : [],
       },
     ]);
   let destination = at.parent;

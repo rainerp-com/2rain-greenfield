@@ -69,7 +69,12 @@ export interface ChangeKindBuilderField {
   readonly name: string;
   readonly label: string;
   /** `ordered`: so many choices, one under the other, kept in that order. */
-  readonly control: 'text' | 'textarea' | 'select' | 'checkboxes' | 'ordered';
+  readonly control:
+    'text' | 'textarea' | 'select' | 'checkboxes' | 'ordered' | 'colour';
+  /** Asked, and handed on, only while another choice has this value. */
+  readonly when?: { readonly field: string; readonly value: string };
+  /** For colour: what the box shows first. */
+  readonly value?: (offer: unknown) => string;
   readonly required?: boolean;
   readonly maxLength?: number;
   /** For select and checkboxes: the listed choices of one target offer. */

@@ -257,6 +257,7 @@ import {
   draftWorkPlan,
   timelineViewChoices,
   timelineViewDefaults,
+  timelineExtraWords,
   timelineNotShown,
   type TimelineViewTarget,
   defaultBoardChoices,
@@ -377,6 +378,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly presentation?: ServiceTargets['presentation'];
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -621,6 +623,11 @@ import {
 } from '../../../packages/customization/src/bill-stage-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  lookEditor,
+  lookPicker,
+  lookSubmission,
+} from './customize-page-look.js';
 import {
   draftSalesTax,
   salesTaxSentences,
@@ -867,6 +874,20 @@ export async function renderCustomizeScreen(
           'Document templates',
           documentTemplateForm(target, url.searchParams.get('revision')),
         );
+      }
+      const looks = url.searchParams.get('looks');
+      if (looks) {
+        const target = (await loadTargets()).presentation?.find(
+          (one) => one.surfaceId === looks,
+        );
+        return target
+          ? page(
+              'Looks and rules',
+              pageHeading(`Looks and rules · ${target.label}`) +
+                lookEditor(target) +
+                backLink(),
+            )
+          : failure('Choose an available page.');
       }
       const layout = url.searchParams.get('layout');
       if (layout) {
@@ -2686,31 +2707,38 @@ export async function renderCustomizeScreen(
                               (await loadTargets()).boards ?? [],
                               submission,
                             )
-                          : submission.kind === 'addLayoutRevision'
-                            ? layoutSubmission(
-                                (await loadTargets()).layouts ?? [],
-                                submission,
+                          : submission.kind === 'addPresentationRevision'
+                            ? lookSubmission(
+                                (await loadTargets()).presentation ?? [],
+                                submission as Readonly<Record<string, string>>,
                               )
-                            : patchFromForm(
-                                submission,
-                                submission.kind === 'addValidation' ||
-                                  submission.kind === 'addRatio'
-                                  ? (
-                                      await loadTargets()
-                                    ).validationTargets?.find(
-                                      ({ entityId }) =>
-                                        entityId === submission.entity,
-                                    )
-                                  : undefined,
-                                submission.kind === 'addCalculatedDisplayField'
-                                  ? (
-                                      await loadTargets()
-                                    ).calculatedDisplayTargets?.find(
-                                      ({ recordSurfaceId }) =>
-                                        recordSurfaceId === submission.surface,
-                                    )
-                                  : undefined,
-                              ),
+                            : submission.kind === 'addLayoutRevision'
+                              ? layoutSubmission(
+                                  (await loadTargets()).layouts ?? [],
+                                  submission,
+                                )
+                              : patchFromForm(
+                                  submission,
+                                  submission.kind === 'addValidation' ||
+                                    submission.kind === 'addRatio'
+                                    ? (
+                                        await loadTargets()
+                                      ).validationTargets?.find(
+                                        ({ entityId }) =>
+                                          entityId === submission.entity,
+                                      )
+                                    : undefined,
+                                  submission.kind ===
+                                    'addCalculatedDisplayField'
+                                    ? (
+                                        await loadTargets()
+                                      ).calculatedDisplayTargets?.find(
+                                        ({ recordSurfaceId }) =>
+                                          recordSurfaceId ===
+                                          submission.surface,
+                                      )
+                                    : undefined,
+                                ),
             'visualBuilder',
             undefined,
             actor,
@@ -3070,6 +3098,7 @@ function overviewGroups(
       title: 'Pages, buttons and calculations',
       content: [
         layoutPicker(targets.layouts ?? []),
+        lookPicker(targets.presentation ?? []),
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
@@ -3166,6 +3195,7 @@ function overviewGroups(
       title: 'Company settings',
       content:
         '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>' +
+        listedChangeKindForms(targets, true) +
         timeRulesForm(targets),
     },
   ].filter(({ content }) => content);
@@ -3193,6 +3223,7 @@ const EDITOR_KINDS: Readonly<Record<string, string>> = Object.freeze({
   documentTemplate: 'addDocumentTemplateRevision',
   formula: 'addDerivedValue',
   layout: 'addLayoutRevision',
+  looks: 'addPresentationRevision',
   map: 'addMapViewRevision',
   metric: 'addMetricCard',
   popup: 'addPopupActionRevision',
@@ -5078,7 +5109,7 @@ function describe(patch: PatchSummary): string {
     case 'addPopupActionRevision':
       return `Record button “${label}”`;
     case 'addPresentationRevision':
-      return 'List colours and sizing';
+      return 'Looks and rules of a page or list';
     case 'addLayoutRevision':
       return 'Arranged form or record page';
     case 'changeSet':
@@ -5303,7 +5334,7 @@ function renderPage(
     ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${body.includes('role="status" hidden') ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${/role="status" hidden|data-show-when/u.test(body) ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
     statusCode,
   });
 }
@@ -5407,6 +5438,34 @@ function timelineEditor(
         `<label><input type="checkbox" name="fact:${h(f.fieldId)}" value="yes"${chosen?.factFieldIds.includes(f.fieldId) ? ' checked' : ''}> ${h(f.label)}</label>`,
     )
     .join('');
+  // SCREENS-UPGRADE-1: what a bar also says. Offered only where it can be.
+  const none = (picked: string | undefined, options: string) =>
+    `<option value=""${picked ? '' : ' selected'}>Not shown</option>` + options;
+  const also =
+    `<fieldset><legend>Bars also show</legend>` +
+    (target.progress.length
+      ? `<label>Percent done <select name="progress">${none(
+          chosen?.progressFieldId,
+          target.progress
+            .map(
+              (f) =>
+                `<option value="${h(f.fieldId)}"${f.fieldId === chosen?.progressFieldId ? ' selected' : ''}>${h(f.label)}</option>`,
+            )
+            .join(''),
+        )}</select></label>`
+      : '') +
+    (target.waits.length
+      ? `<label>Waits for <select name="after">${none(
+          chosen?.afterRelationId,
+          target.waits
+            .map(
+              (w) =>
+                `<option value="${h(w.relationId)}"${w.relationId === chosen?.afterRelationId ? ' selected' : ''}>${h(w.label)}</option>`,
+            )
+            .join(''),
+        )}</select></label>`
+      : `<p>To show what a ${h(target.ownerLabel)} waits for, first add a link from ${h(target.ownerLabel)} to ${h(target.ownerLabel)}.</p>`) +
+    `<label><input type="checkbox" name="overlap" value="warn"${chosen?.overlap ? ' checked' : ''}> Say when two bars in one row overlap</label></fieldset>`;
   const edits = target.views
     .map(
       (v) =>
@@ -5425,7 +5484,7 @@ function timelineEditor(
   return (
     pageHeading(previous ? 'Edit timeline' : 'Add Timeline view') +
     edits +
-    `<form method="post" class="panel">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' timeline')}"></label><label>One row per <select name="relation">${links}</select></label><label>Start <select name="start">${dates(chosen?.startFieldId ?? guess.startFieldId)}</select></label><label>Finish <select name="end">${dates(chosen?.endFieldId ?? guess.endFieldId)}</select></label><p>Two dates: the bar includes the finish day. Two date and times: the bar ends at the finish.</p><p>${h(timelineNotShown(target.links.length === 1 ? target.links[0]!.label : 'link'))}</p><fieldset><legend>Key facts (up to three)</legend>${facts}</fieldset>${target.links.length ? '<button class="primary-action" name="lifecycle" value="active">Draft timeline</button>' : ''}${previous?.lifecycle === 'active' ? '<button name="lifecycle" value="retired">Draft removal</button>' : ''}</form>`
+    `<form method="post" class="panel">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' timeline')}"></label><label>One row per <select name="relation">${links}</select></label><label>Start <select name="start">${dates(chosen?.startFieldId ?? guess.startFieldId)}</select></label><label>Finish <select name="end">${dates(chosen?.endFieldId ?? guess.endFieldId)}</select></label><p>Two dates: the bar includes the finish day. Two date and times: the bar ends at the finish.</p><p>${h(timelineNotShown(target.links.length === 1 ? target.links[0]!.label : 'link'))}</p><fieldset><legend>Key facts (up to three)</legend>${facts}</fieldset>${also}${target.links.length ? '<button class="primary-action" name="lifecycle" value="active">Draft timeline</button>' : ''}${previous?.lifecycle === 'active' ? '<button name="lifecycle" value="retired">Draft removal</button>' : ''}</form>`
   );
 }
 function timelineSubmission(
@@ -5452,6 +5511,9 @@ function timelineSubmission(
       factFieldIds: target.facts
         .filter((f) => form['fact:' + f.fieldId] === 'yes')
         .map((f) => f.fieldId),
+      ...(form.progress && { progressFieldId: form.progress }),
+      ...(form.after && { afterRelationId: form.after }),
+      ...(form.overlap === 'warn' && { overlap: 'warn' as const }),
     },
     previous,
     form.lifecycle === 'retired' ? 'retired' : 'active',
@@ -5468,7 +5530,12 @@ function timelinePreview(
   const label = (id: string) =>
     target.points.find((p) => p.point.fieldId === id)?.label ?? id;
   const link = target.links.find((l) => l.relationId === source.relationId);
-  return `<section class="panel" aria-label="Timeline preview"><h2>Timeline preview</h2><p>One row per ${escapeHtml(link?.rowLabel ?? '')}, by the link “${escapeHtml(link?.label ?? '')}”; each ${escapeHtml(target.ownerLabel)} is a bar from ${escapeHtml(label(source.interval.start.fieldId))} to ${escapeHtml(label(source.interval.end.fieldId))}. ${escapeHtml(timelineNotShown(link?.label ?? 'link'))} It adds no permissions.</p></section>`;
+  const extra = timelineExtraWords(
+    source,
+    (id) => target.progress.find((f) => f.fieldId === id)?.label ?? id,
+    (id) => target.waits.find((w) => w.relationId === id)?.label ?? id,
+  );
+  return `<section class="panel" aria-label="Timeline preview"><h2>Timeline preview</h2><p>One row per ${escapeHtml(link?.rowLabel ?? '')}, by the link “${escapeHtml(link?.label ?? '')}”; each ${escapeHtml(target.ownerLabel)} is a bar from ${escapeHtml(label(source.interval.start.fieldId))} to ${escapeHtml(label(source.interval.end.fieldId))}. ${escapeHtml(extra)} ${escapeHtml(timelineNotShown(link?.label ?? 'link'))} It adds no permissions.</p></section>`;
 }
 function calendarPreview(
   target: CalendarTarget,
@@ -5739,6 +5806,41 @@ function layoutEditor(target: LayoutTarget) {
     }</fieldset></form>`
     );
   };
+  // SCREENS-UPGRADE-1: which optional fields wait for an answer of another.
+  const waitControls = (id: string, label: string, required: boolean) => {
+    const rule = body.showWhen?.find((one) => one.field === id);
+    const offers = (target.answers ?? []).filter(
+      (one) =>
+        one.field !== id &&
+        one.values.length <= 64 &&
+        !body.showWhen?.some((r) => r.field === one.field),
+    );
+    if (
+      required ||
+      (!rule && (!offers.length || body.showWhen?.some((r) => r.on === id)))
+    )
+      return '';
+    const name = (field: string) =>
+      body.sections.flatMap((s) => s.fields).find((f) => f.id === field)?.label
+        .text ?? field;
+    const start =
+      '<form method="post" data-layout-wait>' + source + input('member', id);
+    return `<details class="panel"${rule ? ' open' : ''}><summary>${rule ? `Shows only for some answers of “${escapeHtml(name(rule.on))}”` : 'Show only for some answers'}</summary><p>${escapeHtml(label)} stays out of sight until the answer is chosen. A field that holds something always shows.</p>${offers
+      .map(
+        (offer) =>
+          `${start}${input('on', offer.field)}<fieldset><legend>When “${escapeHtml(name(offer.field))}” is</legend>${offer.values
+            .map(
+              (v) =>
+                `<label><input type="checkbox" name="answer:${escapeHtml(v.value)}" value="yes"${rule?.on === offer.field && rule.values.includes(v.value) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`,
+            )
+            .join(
+              ' ',
+            )}</fieldset><button class="secondary-action" name="edit" value="showWhen">Show only then</button></form>`,
+      )
+      .join(
+        '',
+      )}${rule ? `${start}<button class="secondary-action" name="edit" value="showWhen">Always show</button></form>` : ''}</details>`;
+  };
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
     (body.mode === 'detail'
@@ -5757,16 +5859,17 @@ function layoutEditor(target: LayoutTarget) {
           );
         const fields = arrangeableLayoutFields(body, section);
         return `<section><h2>${escapeHtml(section.label.text)}</h2>${moveControls(id, section.label.text, body.order, false, true)}${fields
-          .map((f) =>
-            moveControls(
-              f.id,
-              f.label.text,
-              fields
-                .filter((entry) => entry.tier === f.tier)
-                .map((entry) => entry.id),
-              true,
-              true,
-            ),
+          .map(
+            (f) =>
+              moveControls(
+                f.id,
+                f.label.text,
+                fields
+                  .filter((entry) => entry.tier === f.tier)
+                  .map((entry) => entry.id),
+                true,
+                true,
+              ) + waitControls(f.id, f.label.text, f.required),
           )
           .join('')}</section>`;
       })
@@ -5793,6 +5896,12 @@ function layoutSubmission(
     member: form.member,
     destination: form.destination,
     label: form.label,
+    on: form.on,
+    values: Object.keys(form).flatMap((key) =>
+      key.startsWith('answer:') && form[key] === 'yes'
+        ? [key.slice('answer:'.length)]
+        : [],
+    ),
   });
 }
 
@@ -6606,7 +6715,7 @@ function chartChoice(
   measures: ReturnType<typeof measureChoices>,
 ) {
   const chart = body && reportChartOf(body);
-  return `<fieldset class="panel"><legend>Chart</legend><label>Chart beside the table<select name="chart">${option('', 'No chart', !chart)}${option('bars', 'Bars, one for each group', chart?.shape === 'bars')}${option('line', 'Line over time (one group, by day, week or month)', chart?.shape === 'line')}</select></label><label>Of the measure<select name="chartMeasure">${option('', 'The first one chosen above', !chart)}${measures.map((m) => option(String(m.value.measureId), m.label, chart?.measureId === m.value.measureId)).join('')}</select></label></fieldset>`;
+  return `<fieldset class="panel"><legend>Chart</legend><label>Chart beside the table<select name="chart">${option('', 'No chart', !chart)}${option('bars', 'Bars, one for each group', chart?.shape === 'bars')}${option('line', 'Line over time (one group, by day, week or month)', chart?.shape === 'line')}${option('stacked', 'Stacked bars (two groups: a bar for each first one, divided by the second)', chart?.shape === 'stacked')}${option('heat', 'Shaded grid (two groups: rows by columns)', chart?.shape === 'heat')}</select></label><label>Of the measure<select name="chartMeasure">${option('', 'The first one chosen above', !chart)}${measures.map((m) => option(String(m.value.measureId), m.label, chart?.measureId === m.value.measureId)).join('')}</select></label></fieldset>`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */
@@ -9235,10 +9344,15 @@ export function formulaSubmission(
  * SERVICE-DUE-1: a way to each declarative form its kind asks to be listed,
  * one choice per record type it can be used on.
  */
-function listedChangeKindForms(targets: CustomizationTargets): string {
+function listedChangeKindForms(
+  targets: CustomizationTargets,
+  /** SCREENS-UPGRADE-1: what is of the whole company, not of a record type. */
+  ofTheCompany = false,
+): string {
   const h = escapeHtml;
   return CHANGE_KINDS.flatMap((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
+    if ((descriptor.kind === 'declareCompanyLook') !== ofTheCompany) return [];
     const { listed, reviewLabel, offerLabel } = descriptor.builder;
     const offers = listed
       ? changeKindOffers(descriptor, targets as ServiceTargets)
@@ -9273,9 +9387,15 @@ export function renderChangeKindForm(
   const h = escapeHtml;
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
+  const waiting = (field: (typeof fields)[number]) =>
+    field.when
+      ? ` data-show-when="${h(field.when.field)}" data-show-values="${h(JSON.stringify([field.when.value]))}"`
+      : '';
   const controls = fields
     .map((field) => {
       const options = field.options?.(offer) ?? [];
+      if (field.control === 'colour')
+        return `<label${waiting(field)}>${h(field.label)} <input type="color" name="${h(field.name)}" value="${h(field.value?.(offer) ?? '')}"></label>`;
       // Nothing to choose from, and nothing that must be chosen.
       if (field.options && !options.length && !field.required) return '';
       if (field.control === 'checkboxes')
