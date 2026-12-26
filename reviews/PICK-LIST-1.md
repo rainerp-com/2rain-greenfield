@@ -1,4 +1,46 @@
-Verdict: REVISE
+Verdict: ACCEPT
+239832c34d1dddab8f439d90dfea73463cfed54c
+
+# PICK-LIST-1, Round 3
+Read: only the difference from 6c980d24b, by reading; I ran no test. B2 is cured and I found no new blocking point.
+
+## B2, point by point
+| Asked | Now |
+|---|---|
+| First only for what is usable | **done**: each named lot counts for the smaller of what the slip names and what is left of it. OLD 3 (expired or gone), NEW 4: Job 1 takes 4 of NEW, Job 2 takes 0 of 3, short 3 |
+| Named lots always looked up | **done**: they are handed to `onHand` as asked numbers, in the same spelling as the stock. Beyond 100 lots, one without a date is used only for the line that chose it, because which came first is not known |
+| Said at the lot | **done**: "expired", "kept for something else" or "not here any more" |
+| Two unit tests | **there**, with these figures, and one on PostgreSQL: B-NEW ends, 7 needed, 5 there, 2 short; Job 1 takes 4, Job 2 takes 1 of 3 |
+
+Checked besides: a line with a hold of its own and an expired lot on its slip still gets its held pieces, from good lots; expired stock is taken off once; "choose the lot" no longer counts an unusable one. Holds of a line carry no lot number, so a line is never told that its own hold keeps the lot from it.
+
+## Still owed before the join
+- The gates on this head with counts. The record still says "running" for unit, compiler, integration and agent.
+- The seven controls ran on 6c980d24b. This change touches none of what they break, so they need no new run.
+
+## Filed
+- Two slips that name the same lot: 3 there, each names 3. The younger one reads "3, not here any more", though they lie there for the older one. The figures are right; "chosen by an older line" would be the better word.
+- The record: its "Filed" still says an expired chosen lot is shown without the word, and its "Review" stops at round 1.
+
+## For the join into batch 277
+Read on KIND-COUNT-1 at 1ed1bceef, LOST-UNIT-2 at b7f5b1c13 and BATCH-277 at 94e04a752. **Points 2 to 4 make the list wrong if they are missed. Nothing in the merge will conflict there, and no present test turns red.**
+
+1. **Number.** Batch 277 already has migrations 0345 to 0349. `0345_pick_list_sources.sql` and `0345_kind_count.sql` both need a new one, each with the tests and controls that name the file. Regenerate `schema.snapshot.json`.
+2. **Asked by kind, nobody picked.** The live answer gives the *kind* as `resourceId`, with a `quantity`. `unitsOut` in `pick-list-read.ts` takes every booking for one chosen unit and writes `take: '1'`. Two small pumps asked for would read "Small pump", 1, "Its kind has no link to a place".
+   - Wanted: "2 small pump, not chosen yet", under "No place known".
+   - Tell it by the role's Hold (`booking.kind` is `class`), never by a missing name. Take the number from `quantity`.
+   - Partly picked: 3 asked, 1 picked reads "P-2" at its place and "2 small pump, not chosen yet". The pick lowers the asked number itself, so nothing is to be subtracted here.
+   - A kind the reader may not open stays "Chosen, you may not see which" or a like sentence without its name; `pl1-hidden-unit-as-known` must still bite.
+3. **Free stock beside what is asked by kind.** What the list takes off for bookings counts units booked by name only. With KIND-COUNT-1 the database also refuses a take that eats into what is asked by kind (`stock.askedByKind`). Example: 2 pumps on the shelf, both asked for by kind, an order line needs 1: the list would say "takes 1", Take refuses. Take the asked ones off too, or say at the item that some are asked for by kind.
+4. **A lost unit.** A later hire that booked it keeps its booking, and the live answer marks it `unitLost`. The list does not read that mark and would send somebody to fetch the lost unit at its old place.
+   - Wanted: the lost unit is never named as something to take. The hire must not vanish in silence (that was B1): "the booked one is lost, choose another", under "No place known".
+   - The hire on which it was lost is right already: its booking has ended. So is the free stock: the database keeps a lost one for nobody (0347).
+5. **Tests to add at the join**, in `pick-sheet-booked`: 2 asked and none picked; 3 asked and 1 picked; an order line beside pumps asked by kind; a lost unit with a later hire. The older one-type list uses the same read, so look at it once in each case.
+6. **Shared files** that several packets change: `booking-binding-schema.ts` (keep both `quantity` and `unitLost`), `surface-composition.ts`, `surface-runtime.ts`, `customize-screen.ts`.
+
+---
+
+Round 2 verdict: REVISE
 6c980d24b15299629abb9106dbd63a79947c3514
 
 # PICK-LIST-1, Round 2
