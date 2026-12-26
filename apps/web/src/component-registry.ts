@@ -3243,7 +3243,8 @@ function priceRuleForm(
           '',
           'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; a fixed amount that repeats, when each period has ended; else once, when it has ended',
         ],
-        ...PRICE_SCHEDULES.map(
+        // FEE-AT-28-1: not open in the real sign-in, whose form this is.
+        ...PRICE_SCHEDULES.filter((key) => key !== 'withTime').map(
           (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
         ),
       ],

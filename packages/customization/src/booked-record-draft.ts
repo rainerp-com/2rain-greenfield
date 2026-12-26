@@ -69,6 +69,7 @@ import {
   PRICE_LENGTH_WORDS,
   PERCENTAGES_REMADE_WORDS,
   PERCENTAGES_WORDS,
+  FIRST_TIME_BILL_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -240,6 +241,7 @@ export const PRICE_SCHEDULES = [
   'month',
   'calendarMonth',
   'quarter',
+  'withTime',
 ] as const;
 export type PriceSchedule = (typeof PRICE_SCHEDULES)[number];
 export const isPriceSchedule = (value: unknown): value is PriceSchedule =>
@@ -253,6 +255,7 @@ export const PRICE_SCHEDULE_WORDS: Record<PriceSchedule, string> = {
   month: 'Every month from the start',
   calendarMonth: 'Every calendar month, on its first day',
   quarter: 'Every 3 months from the start',
+  withTime: 'With the first bill of the time it belongs to',
 };
 const SCHEDULES = {
   end: { kind: 'onServiceEnd' },
@@ -263,6 +266,7 @@ const SCHEDULES = {
   // FORM-GAPS-1: cut at midnight, in the rule's own time zone.
   calendarMonth: { kind: 'calendarMonth', boundaryMinutes: 0 },
   quarter: { kind: 'anniversary', months: 3 },
+  withTime: { kind: 'onServiceEnd', orWith: 'firstTimeBill' },
 } as const satisfies Record<PriceSchedule, object>;
 
 export const EARLY_RETURNS = ['actualEnd', 'agreedEnd'] as const;
@@ -1109,6 +1113,10 @@ export function draftPriceRule(
     return sentence(
       `The price is ${PRICE_UNIT_WORDS[choice.unit]}, so it is billed ${PRICE_SCHEDULE_WORDS[REPEATS[choice.unit]].toLowerCase()}, or once, when it has ended.`,
     );
+  if (choice.schedule === 'withTime' && choice.unit !== 'atStart')
+    return sentence(
+      `Only an amount charged ${PRICE_UNIT_WORDS.atStart} is billed with the first bill of the time it belongs to. Choose that price, or choose another time to bill.`,
+    );
   if (
     choice.schedule === 'days28Reached' &&
     (priceRuleUnits(choice).length < 2 ||
@@ -1591,7 +1599,9 @@ export function priceRuleSentences(
     ...rhythmOfRule(authored, choice, record),
     ...(choice.schedule === 'days28Reached'
       ? [PRICE_REACHED_WORDS, PERCENTAGES_REMADE_WORDS]
-      : []),
+      : choice.schedule === 'withTime'
+        ? [FIRST_TIME_BILL_WORDS]
+        : []),
     ...pricePlan(choice).components.flatMap((component) =>
       // Only the time has rates, whatever percentages stand beside it.
       'rates' in component

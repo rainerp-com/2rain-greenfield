@@ -29,6 +29,9 @@ export const EACH_PERIOD_WORDS =
   'New prices then count from the next month, or the next 4 weeks, on; the total can be higher than the cheapest combination of the whole time.';
 /** BILL-AT-CAP-1: billing a period as soon as its price is reached, in one
  * wording for the form, the preview, the approver and the drafter. */
+/** FEE-AT-28-1: a fee charged once that goes with its time (`orWith`). */
+export const FIRST_TIME_BILL_WORDS =
+  'The amount is billed once for each record, on the same invoice as the first bill of the time it belongs to, whenever that is made: when a longer price is reached, when a period has ended, ahead, or at the end. That time is every price for time, and every amount that repeats, that the same Generate charges bills for the record; for a record that is billed with its lines, also that of any of its lines. The fee never makes a bill of its own before the time has ended; when nothing is charged for the time, it is billed at the end. A credit does not bring it back; after an invoice is voided it is billed again with the time.';
 export const PRICE_REACHED_WORDS =
   'As soon as the time so far costs what the whole period costs, its price can no longer change, and the whole period can be billed then instead of at its end, also before an agreed end. Coming back later in that period costs nothing more and gives nothing back. A period whose price is not reached earlier is billed when it ends. The first period begins at the agreed start. When a period is a number of days, one also ends each time that many days have been charged, counted from the first moment that is charged, so a late hand-over does not hold its price back.';
 /** FEE-28-1: percentages of the time beside such prices, for the form and its

@@ -249,6 +249,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'within',
       'rhythm',
       'closingDay',
+      // FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+      'orWith',
     ],
     // SEVERAL-UNITS-1: lines billed together with their record.
     bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
@@ -387,7 +389,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
- * drafts, a price on a line, a rhythm a customer or a record says, a bill's cost
+ * drafts, a price on a line, a rhythm a customer or a record says, a fee that goes
+ * with the first bill of its time (FEE-AT-28-1), a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276). No name opens them
@@ -427,7 +430,8 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
-        (one.kind === 'addRatePlanVersion' && carries(one, 'closingDay')) ||
+        (one.kind === 'addRatePlanVersion' &&
+          (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         (one.kind === 'declareOpenItemPosting' &&
           (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||

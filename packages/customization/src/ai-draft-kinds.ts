@@ -80,6 +80,7 @@ import {
 import {
   CALENDAR_MONTH_WORDS,
   CALENDAR_PRICE_WORDS,
+  FIRST_TIME_BILL_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
   STARTED_DAYS_WORDS,
@@ -416,7 +417,9 @@ export const DRAFTER_KINDS = {
       CALENDAR_MONTH_WORDS.within.fourWeek +
       ' With the cheapest combination, billed in arrears: ' +
       CALENDAR_MONTH_WORDS.together +
-      ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
+      ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.' +
+      ' A fixed amount charged once beside the time (a delivery, a set-up) is a rate plan of its own: one fixed component with occurrence {kind: "oneOff", at: "serviceStart"} and schedule {kind: "onServiceEnd"}, which bills it at the end. When the business asks for it on the first invoice, or together with the rent whenever that is billed, the schedule is {kind: "onServiceEnd", orWith: "firstTimeBill"} instead; it is for such amounts only. Tell the person: ' +
+      FIRST_TIME_BILL_WORDS,
   },
   addRecordType: {
     input: member('addRecordType'),

@@ -156,6 +156,7 @@ import {
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
+  billedWithTime,
   hasBillingPriceReached,
   type BillingPlan,
   type BillingSchedule,
@@ -258,6 +259,7 @@ import {
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
+  FIRST_TIME_BILL_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -819,7 +821,7 @@ export function renderReleaseDiff(input: {
         const fee = c.occurrence;
         terms =
           fee.kind === 'oneOff'
-            ? `One charge from “${c.amount}” at ${fee.at}.`
+            ? `One charge from “${c.amount}” at ${fee.at}.${billedWithTime(plan) ? ` ${FIRST_TIME_BILL_WORDS}` : ''}`
             : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.` +
               (c.minimumTerm
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
@@ -3560,7 +3562,9 @@ function billingScheduleText(schedule: BillingSchedule): string {
     return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
-      return 'at service end';
+      return schedule.orWith
+        ? 'at service end, or sooner with the first bill of the time it belongs to'
+        : 'at service end';
     case 'anniversary':
       return `every ${schedule.months} month(s) from the original anniversary`;
     case 'fixedDays':
