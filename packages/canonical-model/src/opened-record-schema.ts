@@ -12,6 +12,9 @@ import { z } from 'zod';
 /** A lower runtime would make the step and open nothing. Operation family;
  * next above the base's top, renumbered at merge. */
 export const OPENED_RECORD_OPERATION_READER = 188;
+/** MADE-UNIT-1: a lower runtime would put a finished piece into stock without
+ * its record. */
+export const FINISHED_PIECE_OPERATION_READER = 248;
 /** Most lines one opened record is given. */
 export const OPENED_RECORD_LINE_CAP = 100;
 

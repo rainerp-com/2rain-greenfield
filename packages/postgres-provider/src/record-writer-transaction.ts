@@ -228,6 +228,7 @@ async function join<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: Write<T>,
+  inPlace = false,
 ): Promise<T> {
   if (!writer.active || writer.pool !== pool || writer.context !== context)
     throw new Error('Record writer transaction belongs to a different request');
@@ -237,7 +238,7 @@ async function join<T>(
   // SET LOCAL ROLE before the gateway records the denial or reads the next row.
   const runChild = async () => {
     const { client } = writer;
-    if (writer.attempt?.whole) return run(client);
+    if (inPlace || writer.attempt?.whole) return run(client);
     await client.query('SAVEPOINT record_writer_child');
     try {
       const value = await run(client);
@@ -398,6 +399,26 @@ export function recordWriterAttempt(
   return writer?.active && writer.pool === pool && writer.context === context
     ? writer.attempt
     : undefined;
+}
+
+/** MADE-UNIT-1: whether this request already writes inside one press: a list,
+ * or a step and the record that goes with it. */
+export const insidePress = (
+  pool: Pool,
+  context: TrustedRequestContext,
+): boolean => recordWriterPolicyClient(pool, context) !== undefined;
+
+/** A posting that is one part of such a press: on the press's connection and
+ * without a savepoint, because the checks of a posting compare a row's writer
+ * with the transaction itself. If it fails, the press fails with it. */
+export function withPressWrite<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  run: Write<T>,
+): Promise<T> {
+  const writer = held.getStore();
+  if (!writer) throw new Error('A part of a press needs its transaction');
+  return join(writer, pool, context, run, true);
 }
 
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the

@@ -256,7 +256,10 @@ export function plainRefusalSentence(error: unknown): string | null {
   // booked. Fixed sentences: the record's own field and role labels only.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    (code === 'MODULE_BOOKED_DATE_KEPT' || code === 'MODULE_ARCHIVE_BOOKED')
+    (code === 'MODULE_BOOKED_DATE_KEPT' ||
+      code === 'MODULE_ARCHIVE_BOOKED' ||
+      // MADE-UNIT-1: what stands on a finished piece, as this person may read.
+      code === 'MODULE_PIECE_STAYS')
   )
     return message;
   // JOB-RIGHT-1: a record that stays as it was agreed; the sentence names the

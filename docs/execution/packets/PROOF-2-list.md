@@ -28,6 +28,8 @@ MARKUP-1 cured REPAIR S14 and S33, marked in their rows and not in the counts ab
 
 HIRE S38 changed with CREDIT-FREES-1, marked in its row; the counts above are from before it.
 
+MAKE 41 is cured by MADE-UNIT-1 and marked in its row; the counts above are from before it. The choice stays closed in the real sign-in.
+
 At the join of batch 270 eight rows moved up, because its pieces cure them: HIRE S34, MAKE 35, REPAIR S2, S8, S15, S21, S22 and S24. What cures them is a choice in Customize that stays closed in the real sign-in until its own opening.
 
 "Whole": the program itself does it, and no part is known that differs or was not run. "With a gap": a part is different, is done or typed by hand, or was not run; its row says which. "Wrong today" wins over the others. The line between whole and gap is a judgement.
@@ -127,7 +129,7 @@ A row's "passes" means: run on PostgreSQL, set up only by the drafts of Customiz
 | 38 cancelling a work order | reason, clock and parts pass; a charge **fails** | expected refused while its section has a charge, got cancelled; `proof2-make-build`, `proof2-make-contract` |
 | 39 back to a quote | work order and deposit pass; a charge **fails** | expected refused with 3,200.00 billed, got a quote again; `proof2-make-contract` |
 | 40 who may do what | passes | signed in: the office opens and changes jobs, has no "Bill up to", and bills and payments (deposits) by address answer "Company access required" or "Access denied"; the workshop opens its work order, clocks its task, and gets no job, section, bill or payment by address and no price; a role taken away ends at the next press ("Back to quote"), and the job stays agreed. Changing a pay rate was not tried; `proof2-make-staff` |
-| 41 units are made once | numbers pass; the unit records **fail** | without a number: INVENTORY_TRACKING_NUMBER_REQUIRED; a number used twice is refused; a third is refused. Expected two unit records from the finish, got none: a person makes them; `proof2-make-build` |
+| 41 units are made once | passes since MADE-UNIT-1 | a choice on "Put into stock": SN-1 and SN-2 finished are two records, with number, item, place, work order and day; pressed again, a used number and a third are refused and make none; without a number: INVENTORY_TRACKING_NUMBER_REQUIRED, no record. SN-2 archived: SN-1 stays, a press makes no SN-2. Undo archives the record, or names what stands on it; `proof2-make-build`, `made-unit`, `made-unit-undo` |
 
 ## SCENARIOS-REPAIR
 

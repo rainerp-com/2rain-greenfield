@@ -90,19 +90,31 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       (candidate.entity as Json).targetId === patch.entity &&
       candidate.lifecycle !== 'retired',
   );
-  if (!machine)
+  // MADE-UNIT-1: a Return, or finished goods that go into stock, is no action
+  // of a lifecycle: what it opens stands on its operation alone.
+  const own = () =>
+    patch.remove && patch.operation && !patch.link
+      ? openedRecord(authored, patch)
+      : undefined;
+  if (!machine) {
+    const done = own();
+    if (done !== undefined) return done;
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `There is no record type with a lifecycle ${patch.entity}.`,
     );
+  }
   const transition = (machine.transitions as Json[]).find(
     (candidate) => slug(String(candidate.label)) === slug(patch.action),
   );
-  if (!transition)
+  if (!transition) {
+    const done = own();
+    if (done !== undefined) return done;
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `This lifecycle has no action named ${patch.action}.`,
     );
+  }
   // An opened record stands on the step's own operation, a move or a Return; a
   // step of the list without a link is an engine action, never one of those.
   if (

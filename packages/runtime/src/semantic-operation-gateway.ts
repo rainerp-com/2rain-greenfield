@@ -151,7 +151,12 @@ import {
 } from './request-context.js';
 import {
   firstMoveRefusal,
+  finishesPiece,
   openedRecordKey,
+  pieceComes,
+  pieceGoes,
+  pieceNotAllowed,
+  undoesFinish,
   openedRecordRefusal,
   partRefusal,
   openingOf,
@@ -3153,8 +3158,12 @@ export class SemanticOperationGateway {
       company,
     });
     if (!rendered) return { review: read, grant: '' };
-    const review = dueWords
-      ? { ...read, summary: `${read.summary} ${dueWords}` }
+    const more = [
+      ...(dueWords ? [dueWords] : []),
+      ...(await this.#piecesAhead(view, definition, recordId, company)),
+    ];
+    const review = more.length
+      ? { ...read, summary: [read.summary, ...more].join(' ') }
       : read;
     return {
       review,
@@ -3168,6 +3177,54 @@ export class SemanticOperationGateway {
         ),
       ),
     };
+  }
+
+  /** MADE-UNIT-1: the records that go with goods taken out of stock again. */
+  async #piecesAhead(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    recordId: string,
+    company: string,
+  ): Promise<readonly string[]> {
+    const host = this.executor?.openedRecords;
+    const step = definition.label ?? 'This step';
+    if (host && definition.opens && finishesPiece(definition)) {
+      const { label, made, create } = await host.pieceAhead({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        opens: definition.opens,
+        recordId,
+      });
+      if (
+        made &&
+        (await this.previewTaskEligibility(view, [create], company)) !==
+          'eligible'
+      )
+        throw partRefusal(
+          step,
+          label,
+          'add',
+          new SemanticOperationPolicyDeniedError(create, view),
+        )!;
+      return [pieceComes(label, made)];
+    }
+    if (!host || !undoesFinish(readPinnedOperationCatalog(view), definition))
+      return [];
+    const pieces = await host.pieces({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId,
+      company,
+    });
+    for (const piece of pieces)
+      if (
+        (await this.previewTaskEligibility(view, [piece.archive], company)) !==
+        'eligible'
+      )
+        throw pieceNotAllowed(step, piece);
+    return pieces.map(pieceGoes);
   }
 
   /**
@@ -4219,6 +4276,11 @@ export class SemanticOperationGateway {
       return this.#invokeOpening(view, requestInput, invocation, definition, [
         { step: definition, opens: definition.opens },
       ]);
+    if (
+      definition?.lifecycle === 'active' &&
+      undoesFinish(readPinnedOperationCatalog(view), definition)
+    )
+      return this.#invokeWithPieces(view, requestInput, invocation, definition);
     // DELIVER-UNIT-1: a linked Return opens its record with this very press.
     const openings = definition ? this.#linkedOpenings(view, definition) : [];
     if (openings.length)
@@ -4296,7 +4358,10 @@ export class SemanticOperationGateway {
         return [
           {
             opens,
-            key: request.idempotencyKey,
+            // MADE-UNIT-1: one finish, one piece, whoever presses it.
+            key: finishesPiece(definition)
+              ? String(input.recordId)
+              : request.idempotencyKey,
             bookingRevision: args.bookingRevision,
             of: {
               ...base,
@@ -4331,18 +4396,23 @@ export class SemanticOperationGateway {
     const named =
       LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
       (asked.length === 1 && sameOpening(asked[0]!.opens, invocation.opening));
-    try {
+    return this.#asOnePress(view, invocation, pressed.operationId, async () => {
       if (invocation.channel === 'AGENT' && !named)
         throw openedRecordRefusal(
           `${step} was not recorded: it also opens another record, which nobody has said yes to. A person confirms it on the record's page. Nothing was changed.`,
         );
-      return await host.together(context, async () => {
+      return host.together(context, async () => {
         // DELIVER-UNIT-1: the keys of all of them at once, in one order; each
         // is asked for again below and waits for nobody then.
         if (asked.length > 1) await host.lockKeys(asked.map(({ of }) => of));
-        const before = [];
+        const before: OpeningBefore[] = [];
+        // A finished piece holds and passes on nothing: its stock comes first.
         for (const { of, bookingRevision } of asked)
-          before.push(await host.before({ ...of, bookingRevision }));
+          before.push(
+            finishesPiece(of.definition)
+              ? { had: [], stands: {} }
+              : await host.before({ ...of, bookingRevision }),
+          );
         const result = await this.#invokeOne(
           view,
           requestInput,
@@ -4367,12 +4437,127 @@ export class SemanticOperationGateway {
         if (others.length) OPENED.set(answer, others);
         return answer;
       });
+    });
+  }
+
+  /**
+   * MADE-UNIT-1: goods of a finish go out of stock again and the record made of
+   * that piece is archived by its own type's action, as the person who
+   * confirmed: both, or neither.
+   */
+  async #invokeWithPieces(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.openedRecords;
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = isRecord(request.input) ? request.input : {};
+    const args = isRecord(input.arguments) ? input.arguments : {};
+    if (
+      !host ||
+      typeof input.recordId !== 'string' ||
+      typeof args.company !== 'string' ||
+      // Who may not take them out is refused as anywhere, and told no more.
+      (await this.previewTaskEligibility(
+        view,
+        [definition.operationId],
+        args.company,
+      )) !== 'eligible'
+    )
+      return this.#invokeOne(view, requestInput, invocation);
+    const asked = {
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId: input.recordId,
+      company: args.company,
+    };
+    const step = definition.label ?? 'This step';
+    return this.#asOnePress(
+      view,
+      invocation,
+      definition.operationId,
+      async () => {
+        if (!(await host.pieces(asked)).length)
+          return this.#invokeOne(view, requestInput, invocation, true);
+        return host.together(asked.context, async () => {
+          const result = await this.#invokeOne(
+            view,
+            requestInput,
+            invocation,
+            true,
+          );
+          if (result.outcome !== 'succeeded') return result;
+          // Read again behind the stock: what stands on it by now refuses.
+          for (const piece of await host.pieces(asked))
+            await host.child(view, async (child) => {
+              const values = {
+                recordId: piece.recordId,
+                expectedRevision: piece.revision,
+              };
+              const archive = readPinnedOperationCatalog(child).find(
+                (op) => op.operationId === piece.archive,
+              );
+              const gone = await this.#invokeOne(
+                child,
+                {
+                  confirmationGrant:
+                    archive?.confirmation === 'humanRequired'
+                      ? this.mediation.issueOrdinaryGrant(
+                          child,
+                          piece.archive,
+                          values,
+                        )
+                      : null,
+                  idempotencyKey: openedRecordKey(
+                    request.idempotencyKey,
+                    `archive-${piece.recordId}`,
+                  ),
+                  input: values,
+                  operationId: piece.archive,
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                },
+                this.mediation.issueInvocation(
+                  child,
+                  invocation.channel,
+                  asked.company,
+                ),
+                true,
+              ).catch((error: unknown) => {
+                throw error instanceof SemanticOperationPolicyDeniedError
+                  ? pieceNotAllowed(step, piece)
+                  : error;
+              });
+              if (gone.outcome !== 'succeeded')
+                throw openedRecordRefusal(
+                  `${step} was not recorded: ${piece.words} could not be archived. Nothing was changed.`,
+                );
+            });
+          return result;
+        });
+      },
+    );
+  }
+
+  /** One press of several parts; a refused one is written after the whole
+   * rolled back, so it is kept. */
+  async #asOnePress(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    pressedId: string,
+    work: () => Promise<SemanticOperationResultEnvelope>,
+  ): Promise<SemanticOperationResultEnvelope> {
+    try {
+      return await work();
     } catch (error) {
       if (this.executor)
         await this.#recordNonAccepted(
           view,
           invocation,
-          pressed.operationId,
+          pressedId,
           error instanceof SemanticOperationPolicyDeniedError
             ? 'DENIED'
             : 'FAILED',
@@ -4477,7 +4662,8 @@ export class SemanticOperationGateway {
         null,
       ),
     );
-    await host.takeOver({ ...of, opens, openedId, before });
+    if (!finishesPiece(of.definition))
+      await host.takeOver({ ...of, opens, openedId, before });
     for (const [index, line] of (plan.lines?.inputs ?? []).entries())
       await part('line', (child) =>
         record(

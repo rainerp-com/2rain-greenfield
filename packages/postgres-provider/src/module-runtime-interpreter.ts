@@ -491,13 +491,20 @@ import {
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
-import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
+import {
+  undoesFinish,
+  type MadePiece,
+  type OpenedRecordHost,
+} from '../../runtime/src/opened-record-run.js';
 import {
   aheadOfOpening,
   beforeOpening,
   lockOpeningKeys,
   openedRecordRevision,
+  pieceAhead,
+  piecesOfUndo,
   planOpenedRecord,
+  standsOnPiece,
   takeOver,
 } from './opened-records.js';
 import {
@@ -2627,6 +2634,15 @@ export class PostgresModuleRuntimeInterpreter
           request,
         ),
       ),
+    pieceAhead: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        pieceAhead(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    pieces: (request) => this.#madePieces(request),
     revision: (request) =>
       withRecordWrite(this.pool, request.context, async (client) =>
         openedRecordRevision(
@@ -2636,6 +2652,122 @@ export class PostgresModuleRuntimeInterpreter
         ),
       ),
   } satisfies OpenedRecordHost);
+
+  /**
+   * MADE-UNIT-1: what a finish made of the piece this undo takes out, refused
+   * in words while a record names it or it is booked. Names are the person's
+   * own to read. The archive asks the same again.
+   */
+  #madePieces(
+    request: Parameters<OpenedRecordHost['pieces']>[0],
+  ): Promise<readonly MadePiece[]> {
+    const { view, context, company } = request;
+    const step = request.definition.label ?? 'This step';
+    return withRecordWrite(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const { pieces, gone, merged } = await piecesOfUndo(
+        client,
+        storage,
+        request,
+      );
+      const refuse = (why: string): never => {
+        throw failure(
+          'MODULE_PIECE_STAYS',
+          `${step} is not possible: ${why} Nothing was changed.`,
+        );
+      };
+      if (gone)
+        refuse(
+          'a record was made of this piece, of a kind this application no longer has. Bring that kind back first.',
+        );
+      const catalog = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      );
+      /** Type and title of each, as this person may read them. */
+      const said = async (
+        ones: readonly { entityId: string; recordId: string }[],
+      ): Promise<string[]> => {
+        const reads = new Map<string, string>();
+        const permissions = new Map<string, string>();
+        for (const { entityId } of ones) {
+          const get = catalog.find(
+            ({ lifecycle, effect }) =>
+              lifecycle !== 'retired' &&
+              effect.kind === 'createRecordEffect' &&
+              effect.entity.targetId === entityId,
+          )?.readBackQueryId;
+          const query = get && registeredSemanticQueryFromPinnedView(view, get);
+          if (!query) continue;
+          reads.set(entityId, query.queryId);
+          permissions.set(query.queryId, query.permissionId);
+        }
+        const readable = await withRecordCompanyPolicyClient(
+          this.pool,
+          client,
+          context,
+          () => this.#grantedReads(view, permissions, company, null, new Set()),
+        );
+        return withModuleRuntimeRole(client, async () => {
+          const names = recordNames(client, storage, reads, readable);
+          const words: string[] = [];
+          for (const { entityId, recordId } of ones) {
+            const title = await names.title(entityId, recordId);
+            words.push(`${names.type(entityId)}${title ? ` “${title}”` : ''}`);
+          }
+          return words;
+        });
+      };
+      if (merged) {
+        const [from, into] = await said([merged.from, merged.into]);
+        refuse(
+          `${from!} was made of this piece and was merged into ${into!}, which stands for it now. Restore the first one, then take the goods out.`,
+        );
+      }
+      // One that would follow it is asked for too: it stays with nobody here.
+      const stays = keptAfterArchive(view.projections.operation.payload);
+      const made: MadePiece[] = [];
+      for (const piece of pieces) {
+        const on = await standsOnPiece(client, storage, piece, stays);
+        const [words, named] = await said(on ? [piece, on] : [piece]);
+        if (named)
+          refuse(
+            `${words!} was made of this piece, and ${named} still names it. Archive that one first; if it has to stay, the piece stays in stock too.`,
+          );
+        const archive = catalog.find(
+          ({ lifecycle, effect }) =>
+            lifecycle === 'active' &&
+            effect.kind === 'archiveRecordEffect' &&
+            effect.entity.targetId === piece.entityId,
+        );
+        if (!archive)
+          return refuse(
+            `${words!} was made of this piece, and records of that kind cannot be archived.`,
+          );
+        await client.query('SAVEPOINT piece_bookings');
+        try {
+          await withModuleRuntimeRole(client, () =>
+            client.query(
+              'SELECT north_star_internal.require_record_archivable($1,$2)',
+              [piece.entityId, piece.recordId],
+            ),
+          );
+          await client.query('RELEASE SAVEPOINT piece_bookings');
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            error.message !== 'booking.activeAllocation'
+          )
+            throw error;
+          await client.query('ROLLBACK TO SAVEPOINT piece_bookings');
+          refuse(
+            `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
+          );
+        }
+        made.push({ ...piece, archive: archive.operationId, words: words! });
+      }
+      return made;
+    });
+  }
 
   /**
    * COMPANY-RULES-1: one short read of the pressed record, then the rules, with
@@ -23497,6 +23629,8 @@ export async function loadPinnedStorageTarget(
         operation.lifecycle !== 'retired' &&
         // GREEN-TAG-1: and of a step whose opened record is refused.
         (operation.opens !== undefined ||
+          // MADE-UNIT-1: and of a finish that is undone.
+          undoesFinish(catalog, operation) ||
           (operation.effect as { conditions?: unknown }).conditions !==
             undefined ||
           sendsWhereLaterIsBooked(catalog, operation.effect) ||

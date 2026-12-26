@@ -527,6 +527,9 @@ const ADMITTED = new Set([
   'documentGenerations.target.header.to',
   'recordFollowers.date.from',
   'recordFollowers.date.to',
+  // MADE-UNIT-1: a finished piece's record takes the civil day of the saved
+  // capture; `openedRecordProblem` admits it into a date and nothing else.
+  'operations.opens.header.from',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
