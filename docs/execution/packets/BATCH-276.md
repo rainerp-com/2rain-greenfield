@@ -1,8 +1,8 @@
 # BATCH-276 — accepted pieces joined, and their crossings with batch 275
 
-Status: BUILDING (fourteen pieces joined; three still to come)
+Status: BUILDING (sixteen pieces joined; LOST-UNIT-2 to come)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `5c234d349`. Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `70131d039`. Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -21,9 +21,11 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | EXCHANGE-ASKS-1 | `8c9dd61dd` | 0343, operation 252 | An exchange can ask for a reason and allow only a unit of the same kind. It can be written down as a record of its own, with its own delivery and collection. |
 | SCAN-CLEAN-2 | `6b38cb614` | none | Nothing new to see. Very long typed numbers can no longer slow the server down. |
 | ASSET-VOID-GUARD-1 | `e78757cb8` | 0344, none | The bill of a machine that was sold or scrapped can no longer be voided, so its cost cannot leave the books twice. The page says how to put it right. |
+| PRICES-HOME-1 | `4fa16250d` | none | The price finder, the customer's page and what a customer owes work without the ready-made orders. |
+| MOVE-IN-BOOKS-1 | `cdf2db538` | 0346, operation 253 | A transfer by hand works in a company with stock in its books, and moves no value. “Kept at” can be put right on a saved record, after its stock has moved. |
 
 ## Where they meet
-1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0343. The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
+1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0346 (MOVE-IN-BOOKS-1's `placeChanges`; the ruling's `eachAccount` in 0345). The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
 2. **“Bill it again?” (CREDIT-FREES-1) is asked of our own bills alone.** CREDIT-LINE-ACCOUNT-1 gives suppliers a credit line by line; its Issue does not ask and sets nothing free (`open-item-capability-executor.ts`, `billedByUs`). Test: a supplier's bill credited whole in `credit-line-accounts`.
 3. **`ledger_mark_copied`:** 0338 renames and wraps 0331's text, so the proofs of SHOP-RESULT-2 and STOCK-SPEED-1 stay whole. A later piece must not state it again in full.
 4. **PROOF-3 turned over:** more than 55 record types (APP-SIZE-1); shares onto a bill of two accounts, and 30.00 and 15.00 credited off 4000 and 4500 (CREDIT-LINE-ACCOUNT-1). JOB-GAPS-276 leaves its refusals as they are.
@@ -35,12 +37,24 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 10. **The live answer of a booking** is one text for a record and for a page since CHARGE-FAST-1 (`booking_live_answer`, 0336). EXCHANGE-ASKS-1 had restated the older function: its reasons of an exchange stand in the one text now, so page and record cannot differ.
 11. **COST-HOME-1 after STOCK-SPEED-1:** 0342 renames 0331's fast text to `inventory_valued_route_reads` and wraps it, so the protection stays; `cost-home-rights` is red in the other order.
 12. **A press opens records of two kinds:** the finished piece (MADE-UNIT-1) and the exchange that is written down (EXCHANGE-ASKS-1) go through one door, each with a key of its own.
+13. **The ruling on “New credit note”** (join review, 0345): in the real sign-in a supplier's bill, and an invoice whose lines choose their account, are not credited line by line until a ruling names them. The change says it by a word of its own (`creditsLines.eachAccount`), refused in one sentence at the page, at the press and in SQL. Against one account, and line by line where all went to one account, the form does what it did on main. Test `credit-accounts-closed`, control `b276-credit-accounts-wait`.
+14. **PROOF-3 and MARKUP-1 (both 275):** MARKUP-1 renamed two steps that PROOF-3's company replaces by name, so its own cost list was left out and the long run was red on 275's tip too. The helper goes by the new names; the long run is whole again (21).
+
+## The crossings the join owed (PostgreSQL, figures by hand)
+| Test | Result |
+|---|---|
+| `batch-276-rhythm`: exchanged for a reason and back, billed every 28 days, or by the month | 840.00 + 840.00 + 330.00, and 1,020.00 + 990.00: 2,010.00 each, as with one pump all along |
+| the same file: time on 4000 and a fee on 4500, the time credited whole and billed again by the month | 4000: 840.00, 0.00, 1,020.00, 2,010.00; 4500: 120.55 throughout; receivables agree |
+| `batch-276-undo-order`: one press orders the parts, and the undo | ordered 120.00, 216.50, 120.00; once the order is sent the undo is refused and 216.50 stays |
+| `batch-276-undo-choice`: two buttons of one type, told apart by a choice | the delivery is undone and the collection stays, and the other way round |
+| `batch-276-finish-rollback`: a unit made of parts of two arrival types, one rolled back | the undo of the finish takes the unit and its 60.00 together; the books agree to the cent |
+| `batch-276-exchange-scrap`: written off after an exchange, then the exchange back | refused, 1/1 stays, the Swap and its two trips stay open; a third pump takes the place |
 
 ## The general rule: does a compile check become stricter for something that could be live?
-No, for all fourteen. Each new refusal needs the piece's own new choice; APP-SIZE-1 widens limits, CREDIT-LINE-ACCOUNT-1 allows what was refused, CHARGE-FAST-1, LOT-EXPIRY-1, SCAN-CLEAN-2 and ASSET-VOID-GUARD-1 change no check. COST-HOME-1 refuses a take at cost only where no record brings goods in at one and the built-in ones are gone, which no shipped design is.
+No, for all sixteen. Each new refusal needs the piece's own new choice; APP-SIZE-1 widens limits, CREDIT-LINE-ACCOUNT-1 allows what was refused, CHARGE-FAST-1, LOT-EXPIRY-1, SCAN-CLEAN-2 and ASSET-VOID-GUARD-1 change no check. COST-HOME-1 refuses a take at cost only where no record brings goods in at one and the built-in ones are gone, which no shipped design is.
 
 ## Migrations, readers, shards
-0335 to 0344; operation readers 246 to 252, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 652 of their own.
+0335 to 0346; operation readers 246 to 253, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 662 of their own.
 
 ## Still to come
-MOVE-IN-BOOKS-1, PRICES-HOME-1, LOST-UNIT-2 (last).
+LOST-UNIT-2 (last).

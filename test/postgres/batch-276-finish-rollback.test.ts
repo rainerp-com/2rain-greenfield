@@ -27,7 +27,7 @@ import {
 const EVEN = [{ difference: '0', first: null }];
 
 test(
-  'with a type of arrival rolled back, the undo of a finish takes record and goods, or neither',
+  'with a type of arrival rolled back, the undo of a finish takes record and goods together',
   { timeout: 900_000 },
   async (t) => {
     const authored = withPurchases(unitsDesign());
@@ -80,20 +80,12 @@ test(
             'rolled back: SN-1 and its 60.00 go together, once',
             async () => {
               const document = await w.undone(first, '1');
-              const before = await stands();
-              const said = await w.takeOut(document).then(
-                () => 'done',
-                (error: Error) => error.message,
-              );
-              const after = await stands();
-              t.diagnostic(said);
-              if (said === 'done')
-                assert.deepEqual(after, {
-                  units: ['SN-2'],
-                  carts: ['1', '60.00'],
-                  parts: ['78', '4680.00'],
-                });
-              else assert.deepEqual(after, before, 'refused, and it moved');
+              await w.takeOut(document);
+              assert.deepEqual(await stands(), {
+                units: ['SN-2'],
+                carts: ['1', '60.00'],
+                parts: ['78', '4680.00'],
+              });
               assert.deepEqual(await w.reconciled(), EVEN);
             },
           );
@@ -105,7 +97,6 @@ test(
             assert.equal(Number(carts[0]), units.length);
             assert.equal(Number(carts[1]), units.length * 60);
             assert.deepEqual(await w.reconciled(), EVEN);
-            assert.ok(UNIT);
           });
         } finally {
           await service.close();
