@@ -1,3 +1,4 @@
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import { randomUUID } from 'node:crypto';
 
 import type {
@@ -134,6 +135,8 @@ interface Base {
   readonly today: string;
   /** False: the company's calendar could not be read; the UTC day. */
   readonly ownDay: boolean;
+  /** LOST-SAYS-1: the zone of the company's own calendar. */
+  readonly zone: string | null;
   readonly principalId: string;
   readonly alert: string | null;
 }
@@ -221,8 +224,8 @@ export const versionWords = (settings: TaxSettings, version: TaxVersion) =>
 /** Whose hand it was; no other person's name can be read here. */
 export const whoWords = (by: string, principalId: string) =>
   by === principalId ? 'you' : `another person (ID ends ${by.slice(-6)})`;
-export const whenWords = (at: string) =>
-  `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+export const whenWords = (at: string, zone: string | null) =>
+  companyMomentWords(at, zone);
 
 export const accountOf = (
   settings: TaxSettings,
@@ -1192,6 +1195,8 @@ export interface TaxPageDeps {
     readonly day: string;
     readonly own: boolean;
   }>;
+  /** LOST-SAYS-1: the zone of a company's own calendar. */
+  zone?(company: string): Promise<string | null>;
   /** SALES-TAX-T5: customers of these types by part of their name, first 25. */
   customers(
     types: readonly string[],
@@ -1382,6 +1387,7 @@ export async function taxSettingsPage(
     settings: await screens.readSettings(view, company.recordId),
     today,
     ownDay,
+    zone: (await deps.zone?.(company.recordId)) ?? null,
     principalId: view.principalId,
     alert,
   });

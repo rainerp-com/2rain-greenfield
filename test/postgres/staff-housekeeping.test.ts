@@ -256,7 +256,7 @@ test('the staff worker reverses a journal only when its deployment names it', as
           );
           await worker.stop();
           const why =
-            /The system tried to post it on \d{4}-\d\d-\d\d at \d\d:\d\d UTC and could not\. A fixed asset in service was registered from this entry\. Withdraw that asset first, or ask your bookkeeper/u;
+            /The system tried to post it on \d{1,2} \w+ \d{4}, \d\d:\d\d and could not\. A fixed asset in service was registered from this entry\. Withdraw that asset first, or ask your bookkeeper/u;
           const page = journalPage(f.company, blocked);
           for (const [where, text] of [
             [

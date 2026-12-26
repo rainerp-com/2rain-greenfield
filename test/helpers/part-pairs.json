@@ -423,7 +423,19 @@
     ["record.links","stage.plain","books.bill","raise.bill","step.bills","step.ownField"],
     ["record.links","stage.plain","paper.template","paper.signature","rule.signed","step.order"],
     ["booking.tracked","booking.stock","record.links","step.return"],
-    ["record.links","time.job","calc.totalTime","step.clock"]
+    ["record.links","time.job","calc.totalTime","step.clock"],
+    ["booking.tracked","booking.blocked","link.changes","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.notBooked","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","rule.linkedHere","approval.unit"],
+    ["booking.tracked","booking.exchange","link.changes","stage.locked","approval.order","approval.job","booking.line","booking.job","booking.stages","booking.period","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.job","rule.clocksStopped","time.jobStages","time.jobCorrect","time.day","time.order","time.task","time.log","raise.once","books.bill"],
+    ["link.changes","cost.job","books.lineJob","booking.scheduled","booking.set","stock.lines","raise.lines","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.days","owed.payment","owed.held","owed.heldPrice","cost.order","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total"],
+    ["link.changes","time.job","calc.totalTime","stock.partBack","raise.perLine","books.lineAccount","raise.billTaken","raise.billTime","owed.credit","calc.jobCount","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","view.budget","view.books","view.arrange","step.unit"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","link.changes","rule.partsTaken","approval.edits","stock.plannedLeft","books.order","books.orderEnds","auto.moved","stage.late","view.board","step.unitIfItCan","step.field","step.ownField","step.takes","step.opens","record.starts","record.links"],
+    ["link.changes","stage.plain","paper.template","paper.email","approval.values","books.overTime","role.new","approval.role","role.own"],
+    ["link.changes","booking.tracked","step.handOver","booking.stock","view.rows","step.return"],
+    ["books.bill","booking.tracked","price.booked","link.changes","view.charge"],
+    ["link.changes","stage.plain","paper.template","paper.decideDays","paper.decide"],
+    ["paper.template","paper.signature","paper.consent","link.changes","paper.sign"],
+    ["link.changes","stage.plain","step.agree","stock.hold","step.order"],
+    ["link.changes","stage.plain","raise.once","step.makes","step.follows"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1440,7 +1452,19 @@
     ["step.clock","record.links"],
     ["step.takes","record.links"],
     ["record.links","cost.labour"],
-    ["cost.labour","record.links"]
+    ["cost.labour","record.links"],
+    ["due.use","link.changes"],
+    ["link.changes","stock.cost"],
+    ["view.plan","link.changes"],
+    ["raise.credit","link.changes"],
+    ["step.clock","link.changes"],
+    ["link.changes","view.map"],
+    ["link.changes","rule.signed"],
+    ["approval.lines","link.changes"],
+    ["calc.totalLinked","link.changes"],
+    ["link.changes","step.bills"],
+    ["link.changes","paper.retired"],
+    ["link.changes","cost.labour"]
   ],
   "differs": [
     ["stage.plain","record.field"],

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-696 (estimate 150 s)
+// postgres-suite: postgres-696 (estimate 230 s)
 /**
  * BATCH-277: PRICE-LIST-ANY-1 and BILL-PRICE-1 in one company. The order starts
  * from what this supplier asks (12.00), the goods come in at that, and the bill

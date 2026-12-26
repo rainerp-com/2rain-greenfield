@@ -171,13 +171,13 @@
       "original": "(maker && (await made(maker))) ?? own;",
       "replacement": "(maker && (await made(maker))) ?? null;",
       "test": {
-        "files": ["test/postgres/batch-276-lost-free.test.ts"],
-        "namePattern": "^a loss that is not charged bills the rent alone, once, and its undo voids that invoice$"
+        "files": ["test/postgres/lost-unit.test.ts"],
+        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
       },
       "kills": [
         {
-          "file": "test/postgres/batch-276-lost-free.test.ts",
-          "name": "a loss that is not charged bills the rent alone, once, and its undo voids that invoice",
+          "file": "test/postgres/lost-unit.test.ts",
+          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
           "expected": "cannot be found"
         }
       ]
@@ -562,19 +562,19 @@
     },
     {
       "name": "lu1b-repeated-press-called-changed",
-      "claim": "The same request again, where no line of the loss was billed, is answered as it was.",
+      "claim": "Money: the same request again is answered as it was, and bills nothing that it did not bill the first time.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "                    ? { before: true }\n                    : {}),\n                };",
-      "replacement": "                    ? {}\n                    : {}),\n                };",
+      "original": "          if (before)\n            return Object.freeze({",
+      "replacement": "          if (before && !steps.length)\n            return Object.freeze({",
       "test": {
-        "files": ["test/postgres/batch-276-lost-free.test.ts"],
-        "namePattern": "^a loss that is not charged bills the rent alone, once, and its undo voids that invoice$"
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:a press that found nothing to bill bills nothing when it is sent again, though there is something by then)$"
       },
       "kills": [
         {
-          "file": "test/postgres/batch-276-lost-free.test.ts",
-          "name": "a loss that is not charged bills the rent alone, once, and its undo voids that invoice",
-          "expected": "stale"
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "a press that found nothing to bill bills nothing when it is sent again, though there is something by then",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -600,8 +600,8 @@
       "name": "lu1b-changed-steps-unseen",
       "claim": "An undo is refused where the press did more than the steps of today.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "  if (!pressed || ran.length)",
-      "replacement": "  if (!pressed)",
+      "original": "    ran.length ||\n    [...ended.values()]",
+      "replacement": "    [...ended.values()]",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:an undo refuses when the press did more than the steps of today)$"

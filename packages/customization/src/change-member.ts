@@ -157,6 +157,7 @@ const KIND_EFFECTS: Readonly<
   // MONEY-ASKS-1: more than the price is refused, or shown.
   declareHeldMoney: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
+  declareLinkLater: LIFECYCLE,
   // READ-SCOPE-1: what a role of the company does not see.
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
@@ -264,6 +265,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareDayClock: 'Adds a clock for the whole day',
   declareHeldMoney: 'Says whether held money is part of the price',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',

@@ -17,6 +17,7 @@ import {
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
+  heldForRelationId,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_CARRY_IN_CAPABILITY,
@@ -183,6 +184,7 @@ import {
   recordWriterAttempt,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -3156,6 +3158,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           money: { currency, total },
           columns,
           rows,
+          // LOST-SAYS-1: the code each line gets, where the rules give it.
+          ...(binding.tax?.rules && binding.tax.lineTaxCodeFieldId
+            ? {
+                lineCells: {
+                  fieldId: binding.tax.lineTaxCodeFieldId,
+                  values: Object.fromEntries(
+                    draft.taxLines.map(({ lineId, code }) => [lineId, code]),
+                  ),
+                },
+              }
+            : {}),
         };
       },
     );
@@ -3612,6 +3625,43 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * legs. The source's own posting is checked at commit (the apply leg's
    * deferred end check, once the store resolves this binding's legs).
    */
+  /**
+   * LINK-SET-LATER S3: the record money is held for, before the hold and the
+   * payment: whose it is and what it is worth stay as they were read until the
+   * hold stands, and who changes its customer meanwhile finds the hold.
+   */
+  async #holdHeldFor(
+    client: PoolClient,
+    request: Execution,
+    hold: ItemStorage,
+    prepared: Prepared,
+  ): Promise<void> {
+    const { entities, relations } = this.context.projection(
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    const link = relations.find(
+      (one) =>
+        one.relationId === heldForRelationId(hold.binding.entityId) &&
+        one.sourceEntityId === hold.binding.entityId,
+    );
+    const heldFor = entities.find(
+      (one) => one.entityId === link?.targetEntityId,
+    );
+    if (!link || !heldFor) return;
+    await client.query(
+      `SELECT FROM ${fulfillmentTable(heldFor)} r
+        WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id=
+          (SELECT h.${quoteFulfillmentIdentifier(link.relationColumn.physicalName)} FROM ${hold.table} h
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3)
+        FOR SHARE`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        prepared.recordId,
+      ],
+    );
+  }
+
   async #issueTarget(
     client: PoolClient,
     request: Execution,
@@ -3632,12 +3682,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     /** MONEY-ASKS-1: the figures of a hold above what its record bills. */
     let above: string | null | undefined;
     await withModuleRuntimeRole(client, async () => {
+      // BATCH-278: the customer's turn first, as a list of steps takes it before
+      // its rows; who changes the customer of that record never waits for it.
       const counterparty = await this.#counterparty(
         client,
         request,
         target,
         prepared,
       );
+      await this.#holdHeldFor(client, request, target, prepared);
       const ends = [
         { id: prepared.recordId, item: target },
         { id: end.recordId, item: source },

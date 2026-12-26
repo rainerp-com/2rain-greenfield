@@ -18,8 +18,12 @@ import {
   linkableAction,
 } from '../../canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
-import { storedPressNotes, type PressSentence } from './press-notes.js';
-import { operationFaultOf } from './operation-fault.js';
+import { sayFor, storedPressNotes, type PressSentence } from './press-notes.js';
+import {
+  operationFaultOf,
+  passingCauseOf,
+  type PassingCause,
+} from './operation-fault.js';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
 
 /** The refusal of a list, whichever step raised it: everything is undone. */
@@ -36,6 +40,7 @@ export class StepActionRefusal extends Error {
     override readonly cause?: unknown,
   ) {
     super(`linkedStep.${reason}`);
+    const passing = reason === 'tryAgain' ? passingCauseOf(cause) : null;
     this.details = Object.freeze({
       reason,
       stepId: step.stepId,
@@ -43,9 +48,34 @@ export class StepActionRefusal extends Error {
       ...(cause instanceof StepOutcomeChanged
         ? { message: cause.message }
         : {}),
+      ...(passing ? { passing } : {}),
     });
   }
 }
+
+/**
+ * LOST-SAYS-1: the true reason why a list stopped that may be tried again, or
+ * null where something changed: that keeps the words of its page. The list is
+ * one commit, so nothing of it was done.
+ */
+export const passingWords = (
+  cause: PassingCause | null | undefined,
+): string | null =>
+  cause === 'time'
+    ? 'This took too long, so nothing was done; try again.'
+    : cause === 'busy'
+      ? 'Somebody else is working on the same records at this moment, so nothing was done; try again.'
+      : cause === 'other'
+        ? 'This could not be finished just now, so nothing was done; try again.'
+        : null;
+/** What a refused list says of that, whichever side raised it. */
+export const refusedPassing = (error: unknown): PassingCause | null => {
+  const { passing } =
+    (error as { details?: { passing?: unknown } } | null)?.details ?? {};
+  return passing === 'time' || passing === 'busy' || passing === 'other'
+    ? passing
+    : null;
+};
 
 /** STEPS-2: what a step drafts or posts is no longer what the person read. */
 export class StepOutcomeChanged extends Error {
@@ -205,6 +235,35 @@ const sentencesOf = (
   );
 };
 
+/** LOST-SAYS-1: the record types that stored notes tell about, and those notes
+ * as one who may read these types reads them; anybody else reads the plain ones. */
+export const notesAbout = (result: ImmutableJsonValue | undefined) =>
+  sentencesOf(result).flatMap(({ about }) => about);
+export const notesFor = (
+  result: ImmutableJsonValue,
+  readable: ReadonlySet<string>,
+): ImmutableJsonValue =>
+  isRecord(result) && notesAbout(result).length
+    ? ({
+        ...result,
+        ...storedPressNotes(sayFor(sentencesOf(result), readable)),
+      } as unknown as ImmutableJsonValue)
+    : result;
+/** A press that was sent again and no longer stands: that is said first. */
+export const withTakenBack = (
+  result: ImmutableJsonValue,
+  takenBack: string | undefined,
+): ImmutableJsonValue =>
+  takenBack === undefined
+    ? result
+    : ({
+        ...storedPressNotes([
+          { text: takenBack, plain: takenBack, about: [] },
+          ...sentencesOf(result),
+        ]),
+        takenBack: true,
+      } as unknown as ImmutableJsonValue);
+
 /** What the page says after the list: each action by name, then its notes. */
 export function joinedStepNotes(
   own: ImmutableJsonValue | undefined,
@@ -261,6 +320,11 @@ export interface StepFigures {
   readonly lines?: StepDraftLines;
   /** The company's day they were worked out on; they hold for that day. */
   readonly day?: string | null;
+  /** LOST-SAYS-1: `OperationReview.lineCells`. */
+  readonly lineCells?: {
+    readonly fieldId: string;
+    readonly values: Readonly<Record<string, string>>;
+  };
 }
 
 /** STEPS-2 (c): a date the person's own read withholds from them. */
@@ -374,7 +438,7 @@ export function figuresDigest(
     .update(
       JSON.stringify([
         summary.replace(
-          /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/gu,
+          /\d{1,2} \p{L}+ \d{4}, \d{2}:\d{2}(?: UTC)?/gu,
           'at the press',
         ),
         columns,

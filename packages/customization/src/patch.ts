@@ -67,6 +67,7 @@ import { MonthlyBooksPatch } from './change-kinds/declare-monthly-books.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
+import { LinkLaterPatch } from './change-kinds/declare-link-later.js';
 import { DocumentEmailPatch } from './change-kinds/declare-document-email.js';
 import { WorkPlanPatch } from './work-plan-revision.js';
 import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
@@ -937,6 +938,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingSetPatch,
   KeptWhilePatch,
   KeptLinksPatch,
+  LinkLaterPatch,
   DocumentEmailPatch,
   WorkPlanPatch,
   StockCostsPatch,

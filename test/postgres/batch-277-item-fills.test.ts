@@ -1,4 +1,4 @@
-// postgres-suite: postgres-702 (estimate 200 s)
+// postgres-suite: postgres-702 (estimate 230 s)
 /**
  * BATCH-277: PRICE-LIST-ANY-1 and LINK-START-1 on one record. The price list
  * decides the price and the item fills in the words; another item changes both,

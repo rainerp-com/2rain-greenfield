@@ -246,6 +246,13 @@ never read as a clear (confirm2 B3). Built in LINK-SET-LATER-S1. Optional-link s
 lets start from it, and that no person chose, follows in the same transaction, with its own audit row. No other edit writes a link,
 and a link that decides something (`packages/canonical-model/src/link-start.ts`) never follows.
 
+**AMENDED 2026-12-26 (LINK-SET-LATER-S3).** The owner may say of a link of their own record type, required or not, that it may be
+changed later (`effect.later`). It is then changed only on the page of the record, by a person who read what follows: the review runs
+the write and undoes it, and the confirmed write does exactly that or nothing. A required one goes to another record and is never
+cleared. What rests on the link is asked of the record, under its lock, for every kind the design says rests there; a use of a link
+that nobody has ruled on closes it. A deciding link that starts from it is offered with it and set by the same yes, by its own
+operation.
+
 **But an operator must not discover the freeze by editing a draft and finding no
 control.** The update form states it: the relation is named, and the sentence says
 it is set at creation and cannot be changed there. A limit that is declared is a

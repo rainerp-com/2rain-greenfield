@@ -19,7 +19,7 @@ const booked = (sentence: string) =>
   new RegExp(
     '^' +
       sentence.replaceAll('.', '\\.') +
-      ' Counted \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC, booked on the day you post it\\.$',
+      ' Counted \\d{1,2} \\w+ \\d{4}, \\d{2}:\\d{2}, booked on the day you post it\\.$',
     'u',
   );
 

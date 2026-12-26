@@ -1,4 +1,4 @@
-// postgres-suite: postgres-715 (estimate 200 s)
+// postgres-suite: postgres-715 (estimate 510 s)
 /**
  * BATCH-277: KIND-COUNT-1 beside MOVE-IN-BOOKS-1 and PICK-LIST-1, where some of
  * a kind are asked for and nobody said which. Goods of the same item on the

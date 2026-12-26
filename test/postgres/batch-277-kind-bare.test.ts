@@ -1,4 +1,4 @@
-// postgres-suite: postgres-711 (estimate 150 s)
+// postgres-suite: postgres-711 (estimate 360 s)
 /**
  * BATCH-277: KIND-COUNT-1 beside LOST-UNIT-2 where nothing is stock and the
  * machine has no stage that keeps it from being booked. One of three is lost:
