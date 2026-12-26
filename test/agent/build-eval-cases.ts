@@ -256,6 +256,10 @@ export type Expectation =
         readonly field: string;
         readonly widths: readonly string[];
       }[];
+      /** SCREENS-UPGRADE-1: button locals that must stand in a drop-down. */
+      readonly tucked?: readonly string[];
+      /** Button locals that must not stand in a drop-down. */
+      readonly inSight?: readonly string[];
     }
   | {
       readonly outcome: 'board';
@@ -2201,6 +2205,36 @@ export const BUILD_CASES: readonly BuildCase[] = [
     base: [rentalBase],
     request: 'Highlight rentals that are overdue: return date before today.',
     expect: { outcome: 'unsupported', capabilities: ['today'] },
+  },
+  // SCREENS-UPGRADE-1: buttons that do not fit go in a drop-down unless the
+  // request says where they stand.
+  {
+    id: 'P06',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'There are too many buttons on the sales order page. Tidy up both counter sale buttons and record payment.',
+    expect: {
+      outcome: 'presentation',
+      list: 'sales_order_detail',
+      tucked: [
+        'counter_sale_paid',
+        'counter_sale_account',
+        'order_record_payment',
+      ],
+    },
+  },
+  {
+    id: 'P07',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'On the sales order page keep the record payment button at the top as the main button, not in a drop-down.',
+    expect: {
+      outcome: 'presentation',
+      list: 'sales_order_detail',
+      inSight: ['order_record_payment'],
+    },
   },
   // CUSTOMIZE-6 slice 1 (rule 12): decimal, money (fixed and stored),
   // quantity and long text, across rentals, logistics, clinics and

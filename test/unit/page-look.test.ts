@@ -44,9 +44,12 @@ const draft = (input: Json) =>
   });
 const values = (fields: Json, archived = false) =>
   ({ recordId: 'r1', archived, values: fields }) as never;
+/** A drafted member without one of its keys. */
+const bare = (made: object, key = 'kind') =>
+  Object.fromEntries(Object.entries(made).filter(([k]) => k !== key)) as never;
 /** The page with a look on it, as a release compiles it. */
 function shown(input: Json) {
-  const { kind: _, ...revision } = draft(input);
+  const revision = bare(draft(input));
   const surface = definition.surfaces.find(
     (one) => one.surfaceId === order.surfaceId,
   )!;
@@ -113,7 +116,9 @@ test('an empty drop-down is not drawn, and one put on a part the page does not s
 test('a field opens the pop-up behind it, and a value that is pressed already keeps its own press', () => {
   const field = parts.fields[1]!.id;
   const look = pageLook(
-    shown({ buttons: [{ button: pay, at: 'field', beside: field, opens: true }] }),
+    shown({
+      buttons: [{ button: pay, at: 'field', beside: field, opens: true }],
+    }),
     values({}),
   )!;
   look.startBar();
@@ -187,7 +192,10 @@ test('a greyed-out button says why, a hidden one is not drawn, and a coloured on
 test('what cannot stand is refused in plain words', () => {
   const refused = (input: Json, words: RegExp) =>
     assert.throws(() => shown(input), words);
-  refused({ buttons: [{ button: pay, at: 'menu', menu: 'Money' }] }, /no drop-down named Money/u);
+  refused(
+    { buttons: [{ button: pay, at: 'menu', menu: 'Money' }] },
+    /no drop-down named Money/u,
+  );
   refused({ menus: [{ name: 'Money' }] }, /at least one button in Money/u);
   refused(
     {
@@ -218,20 +226,22 @@ test('what cannot stand is refused in plain words', () => {
 
 test('a drop-down leaves with its last button, and the rules stay when only sizes are drafted', () => {
   const field = order.operands.find((one) => one.type.kind === 'text')!;
-  const { kind: _, ...first } = draft({
-    menus: [{ name: 'Money' }],
-    buttons: [{ button: pay, at: 'menu', menu: 'Money' }],
-    rules: [
-      {
-        effect: 'hide',
-        target: 'button',
-        part: pay,
-        fieldId: field.fieldId,
-        operator: 'empty',
-        reason: 'Later',
-      },
-    ],
-  });
+  const first = bare(
+    draft({
+      menus: [{ name: 'Money' }],
+      buttons: [{ button: pay, at: 'menu', menu: 'Money' }],
+      rules: [
+        {
+          effect: 'hide',
+          target: 'button',
+          part: pay,
+          fieldId: field.fieldId,
+          operator: 'empty',
+          reason: 'Later',
+        },
+      ],
+    }),
+  );
   const standing = targets.map((one) =>
     one === order
       ? { ...one, current: first as never, revisionId: first.revisionId }
@@ -271,7 +281,7 @@ test('the Customize form drafts what the assistant would, and refuses a page tha
     buttons: [{ button: pay, at: 'menu', menu: 'Money', onForm: true }],
     lineTables: [{ table: lines.id, hidden: [lines.columns[0]!.id] }],
   });
-  const same = ({ revisionId: _, ...rest }: typeof made) => rest;
+  const same = (made: object) => bare(made, 'revisionId');
   assert.deepEqual(same(made), same(asked));
   assert.throws(
     () => lookSubmission(targets, { ...form, source: 'old' }),

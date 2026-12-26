@@ -45,6 +45,9 @@ ADR-0086 is amended: a drop prefills, never saves.
 Decision — new readers 240 to 245, so an older runtime refuses these designs.
 Other open branches hold 235 to 238; 236 also changes `resource-timeline.ts`.
 Decision — staff may not open `declareCompanyLook` until it is ruled on.
+Decision — any button that opens a task may stand on a row, a form or behind a
+field; a link to another record stays on the page that names it.
+Owed — AI cases P06 and P07 score the drop-down default; no live run was made.
 Left out — a logo picture (it needs file storage and its own checks), a running
 total while typing (the server computes money), and free days shown under a date.
 
@@ -59,6 +62,5 @@ node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-sta
 
 ## Evidence
 
-The tests above, `test/postgres/board-policy.test.ts` and
-`test/postgres/first-page-clicks.test.ts`. The full CI run has not been made: this
+The tests above, and `test/postgres/{board-policy,first-page-clicks,presentation-list}.test.ts`. The full CI run has not been made: this
 branch is not pushed.

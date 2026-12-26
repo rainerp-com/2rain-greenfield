@@ -1898,11 +1898,21 @@ export async function runBuildCase(
               want.widths.includes(entry.width),
           ),
         );
-        const found = !!current && tonesOk && columnsOk;
+        const placed = (button: string) =>
+          current?.buttons?.find((one) => localOf(one.buttonId) === button);
+        const buttonsOk =
+          (expect.tucked ?? []).every(
+            (button) => placed(button)?.place?.kind === 'menu',
+          ) &&
+          (expect.inSight ?? []).every((button) => {
+            const one = placed(button);
+            return !!one && one.place?.kind !== 'menu';
+          });
+        const found = !!current && tonesOk && columnsOk && buttonsOk;
         result.e2e = found;
         result.behaviour = found;
         if (!found)
-          result.reasons.push('the list presentation is not the requested one');
+          result.reasons.push('the presentation is not the requested one');
       }
     }
     if (expect.outcome === 'board') {

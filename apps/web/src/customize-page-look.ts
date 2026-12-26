@@ -432,6 +432,16 @@ function newRule(target: PresentationTarget, source: string): string {
 }
 
 /** The draft a submitted editor stands for, on the page it was opened on. */
+/** What a revision says, whatever it is called and whatever it follows. */
+const lookHash = (revision: object) =>
+  canonicalizeAndHash(
+    Object.fromEntries(
+      Object.entries(revision).filter(
+        ([key]) => !['revisionId', 'predecessor', 'kind'].includes(key),
+      ),
+    ) as never,
+  ).contentHash;
+
 export function lookSubmission(
   targets: readonly PresentationTarget[],
   form: Form,
@@ -452,16 +462,9 @@ export function lookSubmission(
     surface: target.surfaceId,
     ...draft,
   });
-  const { revisionId: _, predecessor: __, kind: ___, ...next } = member;
   const now = active(target);
-  if (now) {
-    const { revisionId: _r, predecessor: _p, ...was } = now;
-    if (
-      canonicalizeAndHash(next as never).contentHash ===
-      canonicalizeAndHash(was as never).contentHash
-    )
-      throw new Error('Nothing on this page would change.');
-  }
+  if (now && lookHash(member) === lookHash(now))
+    throw new Error('Nothing on this page would change.');
   return member;
 }
 
