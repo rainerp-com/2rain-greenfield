@@ -28,11 +28,11 @@ import {
   PARTS,
   PRICE_RULES,
   PRICE_SETUP,
-  pricesWorld,
   relation,
   REPAIRS,
   worksOut,
 } from './line-prices-fixture.js';
+import { pricesWorld } from './line-prices-world.js';
 import { linkLaterPages, mayChange } from './link-later-world.js';
 import * as follow from './record-follows-fixture.js';
 import type { ProofWorld } from './proof-world.js';
