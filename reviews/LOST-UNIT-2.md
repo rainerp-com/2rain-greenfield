@@ -1,0 +1,46 @@
+Verdict: REVISE
+0b8c985c774c83cefddcf0658f6e7f0f5a824314
+Step 3 (one unit of several, a line that acts on its record) is not in this read. The branch has since moved to 0f1d472266 with it; that is a second read. The diff to that commit does not touch either blocking place.
+
+Read only: nothing was run (no test, build or CI). What follows is from the code. Base 610cd3762, join 8c302d9d28, repairs 507baa6eb, aba67aa4d, d1338cc3d, 33178b4c0, 0b8c985c7. All figures are invented.
+
+## Blocking
+
+### B1. The undo's refusal tells invoice and credit numbers, amounts and days to a person who may not read them
+`packages/postgres-provider/src/press-steps.ts`, `refuseUsed` (from l.1296) and `refuseCredited` (from l.1395), called at l.1146-1147 of `takeBackPlan`; reached from `#takeBack` in `packages/runtime/src/semantic-operation-gateway.ts` (about l.5338) before any button of the undo, and so before any of their rights, is asked. The cells are read under the module's own role. The sentence becomes a `StepNothingToPost`, which `apps/web/src/step-actions.ts` l.95 prints as it is.
+- Scenario: a loss was reported and invoiced at 11,825.00. The bookkeeper then credits 100.00 of the rent. A yard worker holds the right of "Undo report lost", but no right to read invoices or credits, and opens the undo. He reads "Invoice INV-7 cannot be made void: credit CR-2 takes back CAD 100.00 of 8 to 14 June". The other path tells him "credit CR-2 gave back CAD 100.00 of invoice INV-5" with its days, and a payment's number is told the same way.
+- Numbers were told in 1B already; the amounts and days are new in aba67aa4d. Everywhere else in this branch the same facts are hidden: Generate's words have a plain form for who may not read the type, and the history says "a record you cannot open".
+- Cure: before the sentence is built, ask that person's own read, in that company, of the invoice type and of each credit or payment type (`readableRecordTypes`, `packages/runtime/src/press-notes.ts` l.29). Who may not read one gets a plain sentence without number, amount or day, for example "What this action billed was used or credited since. Ask somebody who may read invoices and credits." Test both paths, and a payment, with a person who has the undo's right and lacks those reads; add one permission control.
+
+### B2. A credit given before the loss blocks the undo once anybody touches it afterwards
+`press-steps.ts`, `refuseCredited`: a credit counts as "since then" when ANY change of its record is later than the press (`recorded_at>$5` on `trust_business_change_documents`), not when the credit was issued later. Applying a credit writes such a change on the credit (`open-item-capability-executor.ts` l.1243 and l.4249-4431: new applied amount, balance and stage). The test covers only a credit issued after the press.
+- Scenario: INV-5 bills a week, 700.00. CR-1 gives back 100.00 of it on Monday. On Tuesday the unit is reported lost. On Wednesday the bookkeeper uses CR-1 on INV-5, or on any other invoice. On Thursday the unit is found and the report is taken back. It is refused: "since then credit CR-1 gave back CAD 100.00 ... Void credit CR-1 first." That is untrue: the 100.00 was given back before the loss, and the undo would restore exactly that state. Whoever follows the advice must release and void a right credit, and the customer owes 100.00 too much again.
+- The condition came with 1B and was missed in that read.
+- Cure: compare the moment the credit took the line back. `platform.open_item_credited_claims.credited_at` (0262) holds it per credit line; if the runtime may not read that table, use the change that moved the credit out of draft. Test: a credit before the loss, applied after it, and the undo goes through to the cent; a credit issued after the loss still refuses.
+
+## Checked and found right, by reading
+1. Migration 0327: every restated function was compared by script with its last text on the base (0293, 0254, 0292, 0325). Only the loss's own lines are added. `search_path`, owner checks, revokes and grants stand; the new functions are bound to the trusted tenant and environment. Against both parents, the join lost no line of batches 264 to 274.
+2. Numbers: the number comes from the hand-over's own record, not from the unit's present name. The issue and the return must carry the same number, and a lot works too. A number that is unknown is refused by name. One that moved since is stopped at commit.
+3. Money: too much billed is named with invoice, days and amount and never netted; tax follows the line's own setting; the undo's entries are the opposite ones to the cent; a double press reads one answer.
+4. Bookings: a completed booking counts like the others, later bookings are named by the reader's right, and a lost unit no longer holds stock.
+5. Other rights: missing costs, missing roles, the history's numbers and names of other records follow the reader.
+6. Lock order (stock, counterparty, records) and the second read under the locks are in place; a stale review is refused.
+7. The new parts are closed in the real sign-in, in SQL and in the program.
+8. No industry word found in the general code. 9. Each repair has a test of its own, except the cases in B1 and B2. That each is red without its repair was not run and is not confirmed here.
+
+## Filed (no round)
+- A 0.00 line stands on the invoice only when the same press drafted charges (`docgen-bill.ts` l.1787-1791). With the rent already billed up to the loss and another line billed, the review says "is charged at 0.00" but that line is left off. No money is wrong. Decide after the loop whether any other line stands.
+- Two places know only the loss: `press-history.ts` tells "done with it" only for lists with `endLost` or `takeBack`, and an unknown cost is refused only in a list with `endLost`. Any list of steps has both needs.
+- A number moved elsewhere since: the review says it is not in stock and nothing is taken, then the yes is refused. Safe; the review could say so first.
+- `roles_holding` does not leave out excluded roles or look at a right limited to one resource, so a named role may not help.
+- 33178b4c0 removes one control, `loser-at-the-invoice` of LEDGER-ENTRIES-1. It guards a wording, not a sum; the test itself stays. Say so in the record.
+
+## To run and keep at the join
+Compared by `git merge-tree` and by reading only.
+- All five branches have a 0327 of their own and restate `staff_member_closed_part`. The loss's migration takes the next free number after them, and the last text must hold the rows of all. Reader rungs 240 and 241 must still be free. Generate schema snapshot, test lists and CI lists again; do not merge them by hand.
+- BATCH-275: `packages/domain/src/billing/quote.ts` merges WITHOUT a conflict but declares `floorOf` twice (merged l.828 and l.861), and the second one uses `rating`, which is no longer in scope there. Make one: 275's `term ?? calendar`, with the loss's `noMinimum` and `durationEnd`. In `billing-generate.ts` keep `declaredPlan`, the rhythm and the started days beside the loss's words. Run a loss with a started day, a calendar month, a closing day, a minimum term and rent in advance. With 0333 ("bill it again" after a credit): run the undo when a credited line was freed and billed again, and what is said to be billed too far.
+- EXCHANGE-ASKS-1: its 0328 restates `booking_fulfil`, `booking_owner_live` and `booking_linked_state`. Whichever comes later must hold both texts. Run: a unit exchanged and then lost leaves with the second number, and the undo brings back that one; the exchange's questions are not asked at a loss.
+- MOVE-IN-BOOKS-1: conflicts in `module-runtime-interpreter.ts` and `staff-review-kinds.ts`; keep its `staff_part_waits`. Run: a unit moved between places and then lost leaves from where it stands, and returns there with the same sums.
+- SELL-HOME-1: run a sold unit that is reported lost, and a lost unit that somebody wants to sell; each is refused in words and the stock leaves once.
+- START-UNDO-1: run its undo beside "Take back": one press is never undone twice, by either button or by two people at once.
+- On every join: the lost-unit files (plain, bare, dates, ahead, taxed, numbers, pages, told), several units on one order, credits, step posting locks, and the real sign-in's closed parts.
