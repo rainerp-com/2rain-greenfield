@@ -237,8 +237,8 @@
       "name": "declined-approval-line-holds",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "After a declined approval a saved line holds nothing: were it to hold, the approved move would find a live hold and hold nothing for the other lines, whose parts another record could take.",
-      "original": "    !(await declinePending(client, cols, scope, company, hostId))\n",
-      "replacement": "    (Date.now() > 0 || !(await declinePending(client, cols, scope, company, hostId)))\n",
+      "original": ")) && !(await declinePending(client, cols, scope, company, hostId))\n",
+      "replacement": "))\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },

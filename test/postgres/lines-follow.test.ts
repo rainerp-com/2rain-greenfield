@@ -20,6 +20,11 @@ import {
 } from '../helpers/lines-follow-designs.js';
 import { linesFollowWorld, refusal } from '../helpers/lines-follow-world.js';
 import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
+import { comesIn, itemsOf, ledger } from '../helpers/tracked-documents.js';
+import {
   changed,
   entity,
   field,
@@ -219,6 +224,48 @@ test(
                 });
               },
             );
+
+            await t.test(
+              `${type}: only what a line does not need itself helps, also when both lines are on one slip`,
+              async () => {
+                const cap = await sku('CAP');
+                await w.shelve(cap, '4');
+                const a = await r.open('One slip', [[cap, '4']]);
+                const line = a.lines[0]!;
+                const second = await r.add(a.recordId, cap, '2', '2');
+                const table = w.table(entity(`${type}_lines`));
+                const needed = table.column(field(`${type}_lines_needed`));
+                const asks = (quantity: string) =>
+                  pool.query(
+                    `UPDATE ${table.name} SET ${needed} = $2::numeric WHERE record_id = $1`,
+                    [line, quantity],
+                  );
+                // It holds 4 and needs 3: 1 to spare, and 2 are wanted.
+                await asks('3');
+                const slip = await r.slip(a.recordId, { [second]: '2' });
+                assert.match(
+                  await refusal(r.tryTake(slip)),
+                  /RESERVATION_SHORTAGE|held|reserved/iu,
+                  'a line gave what it needs itself',
+                );
+                assert.equal(await w.heldFor(line), 4);
+                w.succeeded(
+                  await w.world.invoke(`${r.slipType}_action_discard`, {
+                    recordId: slip,
+                    expectedRevision: (await w.world.read(r.slipType, slip))
+                      .revision,
+                  }),
+                );
+                // It needs 1: both lines on one slip, 3 leave and 1 stays held.
+                await asks('1');
+                await r.take(a.recordId, { [line]: '1', [second]: '2' });
+                assert.deepEqual(await w.shelf(cap), {
+                  here: 1,
+                  held: 1,
+                  free: 0,
+                });
+              },
+            );
           }
 
           await t.test(
@@ -271,6 +318,132 @@ test(
                 // Whoever came second: saved once more it holds what is free.
                 await jobs.need(high.lines[0]!, '8');
                 assert.equal(await w.heldFor(high.lines[0]!), 8);
+              }
+            },
+          );
+          await t.test(
+            'lots L-1 and L-2, and the serial S-4 alone, come back as themselves',
+            async () => {
+              const [tenantId, environmentId, company] = w.scope as [
+                string,
+                string,
+                string,
+              ];
+              await switchStockTracking(
+                pool,
+                { tenantId, environmentId },
+                await seatStaffAccount(
+                  pool,
+                  { tenantId, environmentId },
+                  'staff-owner',
+                ),
+                company,
+              );
+              const tracked = itemsOf({
+                world: w.world,
+                item: await w.item('PLAIN'),
+                succeeded: w.succeeded,
+              } as never);
+              for (const type of TRADES) {
+                const r = w.of(type);
+                const mark = type === JOB ? 'R' : 'S';
+                const oil = await tracked('batch', `OIL-${mark}`);
+                await comesIn(w.world, oil, w.main, [
+                  ['L-1', '3'],
+                  ['L-2', '4'],
+                ]);
+                const a = await r.open('Lots', []);
+                const line = await r.add(a.recordId, oil, '5', '1');
+                w.succeeded(
+                  await w.press(r.stock.takeOperationId, {
+                    recordId: a.recordId,
+                    quantities: [
+                      { lineId: line, quantity: '3', trackingNumber: 'L-1' },
+                      { lineId: line, quantity: '2', trackingNumber: 'L-2' },
+                    ],
+                  }),
+                );
+                const newest = async (record: string) => {
+                  const slips = w.table(entity(r.slipType));
+                  const { rows } = await pool.query<{ id: string }>(
+                    `SELECT record_id::text AS id FROM ${slips.name} WHERE ${slips.link(
+                      w.storage.relations.find(
+                        (one) =>
+                          one.sourceEntityId === entity(r.slipType) &&
+                          one.targetEntityId === entity(type),
+                      )!.relationId,
+                    )} = $1`,
+                    [record],
+                  );
+                  assert.equal(rows.length, 1);
+                  return rows[0]!.id;
+                };
+                await r.confirm(await newest(a.recordId));
+                assert.deepEqual(await ledger(pool, oil, w.main), {
+                  'L-2': '2',
+                });
+                const ask = (await r.ask(line, '2'))!;
+                assert.deepEqual(ask.rows.map((row) => row.number).sort(), [
+                  'L-1',
+                  'L-2',
+                ]);
+                const rows = (back: Readonly<Record<string, string>>) =>
+                  ask.rows.map((row) => ({
+                    slipLineId: row.slipLineId,
+                    quantity: back[row.number!] ?? '0',
+                    place: null,
+                  }));
+                w.succeeded(
+                  await r.answer(
+                    line,
+                    '2',
+                    ask,
+                    rows({ 'L-1': '2', 'L-2': '1' }),
+                  ),
+                );
+                assert.deepEqual(await ledger(pool, oil, w.main), {
+                  'L-1': '2',
+                  'L-2': '3',
+                });
+                assert.equal(await r.needs(line), 2);
+
+                const drill = await tracked('unit', `DRILL-${mark}`);
+                const serials = ['S-1', 'S-2', 'S-3', 'S-4', 'S-5'];
+                await comesIn(
+                  w.world,
+                  drill,
+                  w.main,
+                  serials.map((one) => [one, '1'] as const),
+                );
+                const b = await r.open('Serials', []);
+                const five = await r.add(b.recordId, drill, '5', '1');
+                w.succeeded(
+                  await w.press(r.stock.takeOperationId, {
+                    recordId: b.recordId,
+                    quantities: serials.map((trackingNumber) => ({
+                      lineId: five,
+                      quantity: '1',
+                      trackingNumber,
+                    })),
+                  }),
+                );
+                await r.confirm(await newest(b.recordId));
+                const which = (await r.ask(five, '4'))!;
+                w.succeeded(
+                  await r.answer(
+                    five,
+                    '4',
+                    which,
+                    which.rows.map((row) => ({
+                      slipLineId: row.slipLineId,
+                      quantity: row.number === 'S-4' ? '1' : '0',
+                      place: null,
+                    })),
+                  ),
+                );
+                assert.deepEqual(await ledger(pool, drill, w.main), {
+                  'S-4': '1',
+                });
               }
             },
           );

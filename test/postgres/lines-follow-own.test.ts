@@ -277,6 +277,15 @@ test(
                   [copied, mine],
                 );
                 assert.match(await refusal(change(BEN, copied, '2')), NOT_OWN);
+                // That he changed it once, as the office, makes it no line of his.
+                await roles([HELPER, company], ['office', company]);
+                await change(BEN, copied, '3');
+                await roles([HELPER, company]);
+                assert.match(
+                  await refusal(change(BEN, copied, '2')),
+                  NOT_OWN,
+                  'who changed a line is taken for who made it',
+                );
                 // The office here as well: every line.
                 await roles([HELPER, company], ['office', company]);
                 await change(BEN, eva, '2');

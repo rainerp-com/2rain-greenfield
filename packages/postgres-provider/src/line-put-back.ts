@@ -526,10 +526,9 @@ async function outOnSlips(
             WHERE k.tenant_id = $1 AND k.environment_id = $2 AND k."${lock.legalEntity!.column}" = $3::uuid AND k.archived_at IS NULL)`
         : 'NULL::date'
     }, north_star_internal.stock_books_closed_through($3::uuid) + 1)::text AS open,
-       north_star_internal.inventory_business_period($1, clock_timestamp())::text AS today`,
-    lock
-      ? [context.tenantId, context.environmentId, company]
-      : [context.tenantId, null, company],
+       north_star_internal.inventory_business_period($1, clock_timestamp())::text AS today
+      WHERE $2::uuid IS NOT NULL`,
+    [context.tenantId, context.environmentId, company],
   );
   return {
     ...closed.rows[0]!,

@@ -213,8 +213,8 @@
       "name": "pbs-a9-others",
       "claim": "No other link of a line gets an action that sets it (A9).",
       "file": "packages/compiler/src/conformance.ts",
-      "original": "(sourceIsLine && !setsWhatALineIsFor)",
-      "replacement": "(sourceIsLine && false && !setsWhatALineIsFor)",
+      "original": "(sourceIsLine && !setsALineLink)",
+      "replacement": "(sourceIsLine && false && !setsALineLink)",
       "test": {
         "files": ["test/unit/parts-by-section.test.ts"]
       },
@@ -230,8 +230,8 @@
       "name": "pbs-same-right",
       "claim": "The move of a line asks for the right that edits it, and no other.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "target(setter.permission) !== target(edit.permission)",
-      "replacement": "false",
+      "original": "target(setter.permission) === target(edit.permission)",
+      "replacement": "true",
       "test": {
         "files": ["test/unit/parts-by-section.test.ts"]
       },
@@ -247,8 +247,8 @@
       "name": "pbs-slip-waits",
       "claim": "While a slip of the work order waits, its line does not go to another section, as no edit of it is made.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  await requireNothingWaiting(client, storage, catalog, asEdit, refuse);\n",
-      "replacement": "",
+      "original": "  await requireNothingWaiting(client, storage, catalog, asEdit, refuse);\n  await requireNotInvoiced(\n",
+      "replacement": "  await requireNotInvoiced(\n",
       "test": {
         "files": ["test/postgres/parts-by-section-button.test.ts"]
       },

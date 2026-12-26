@@ -167,7 +167,11 @@ test(
                   JSON.stringify(pressed),
                   /does not come from stock/u,
                 );
-                assert.equal(Number(await billLines(type)), before + 1);
+                assert.equal(
+                  Number(await billLines(type)),
+                  before + 1,
+                  'a line nobody chose an item for was billed',
+                );
                 assert.deepEqual(await toBill(type, a.recordId), {
                   status: 'open',
                   amount: null,
