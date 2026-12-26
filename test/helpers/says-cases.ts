@@ -425,18 +425,22 @@ export const CODE_CASES: readonly LostCase[] = [
       } = await w.admin.query<{ t: string; e: string }>(
         'SELECT tenant_id::text AS t,environment_id::text AS e FROM platform.active_release_pointers LIMIT 1',
       );
-      await taxCatalog(w.admin, [scope!.t, scope!.e, w.company]);
-      const rules = taxRules({
-        app: w.world,
-        pool: w.admin,
-        world: w.world,
-      } as never);
-      for (const [kind, code] of [
-        ['Rent', 'BOTH'],
-        ['Delivery', 'ONLY-A'],
-        ['Replacement', 'NONE'],
-      ] as const)
-        await rules.enter(kind, code);
+      // The case before it in the same company may have entered them.
+      if (!(await w.admin.query('SELECT FROM platform.tax_places')).rowCount) {
+        await taxCatalog(w.admin, [scope!.t, scope!.e, w.company]);
+        const rules = taxRules({
+          app: w.world,
+          pool: w.admin,
+          world: w.world,
+        } as never);
+        for (const [kind, code] of [
+          ['Rent', 'BOTH'],
+          ['Delivery', 'ONLY-A'],
+          ['Replacement', 'NONE'],
+        ] as const)
+          await rules.enter(kind, code);
+      }
+      const known = new Set((await w.bills()).map(({ id }) => id));
       const rental = await w.out(
         'Codes',
         await w.unit('Loader W1'),
@@ -474,7 +478,12 @@ export const CODE_CASES: readonly LostCase[] = [
         assert.equal(done.status, 200, done.said);
         // What Issue kept beside the invoice is what was read.
         const { rows: kept } = await w.admin.query<{ code: string }>(
-          'SELECT rule_code AS code FROM platform.document_tax_line_rules ORDER BY 1',
+          'SELECT rule_code AS code FROM platform.document_tax_line_rules WHERE line_id=ANY($1::uuid[]) ORDER BY 1',
+          [
+            (await w.bills(known)).flatMap(({ lines }) =>
+              lines.map((l) => l.id),
+            ),
+          ],
         );
         assert.deepEqual(
           kept.map(({ code }) => code),
