@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 300 s)
+// postgres-suite: postgres-676 (estimate 500 s)
 /**
  * LINES-MOVE-1 on PostgreSQL, with stock in the books: what is held for a part
  * goes with it and the sum stays; what was taken stays where it was booked, to
@@ -11,7 +11,7 @@ import { STOCK_MOVE_STEPS } from '../helpers/lines-move-stock-steps.js';
 import { stockMoves } from '../helpers/lines-move-stock-world.js';
 import { JOB, PART, TASK } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
-import { workshop } from '../helpers/proof2-make-world.js';
+import { refused, workshop } from '../helpers/proof2-make-world.js';
 
 test('what is held goes with a line, and what was booked stays', (t) =>
   withMakeWorld('lines-move-stock', STOCK_MOVE_STEPS, async (company) => {
@@ -25,7 +25,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
         )
       ).rows[0]!.n;
     const hose = await w.item('HOSE');
-    await (await w.buy([[hose, '40', '7.25']])).receive();
+    await (await w.buy([[hose, '90', '7.25']])).receive();
     /** Two tasks with 4 and 2 hoses, open: 6 held. */
     const two = async (name: string, open = true) => {
       const { id } = await w.job(name, [], {}, {}, false);
@@ -139,6 +139,28 @@ test('what is held goes with a line, and what was booked stays', (t) =>
         /a slip for it is waiting\. Nothing was moved\./u,
       );
       assert.equal(await m.heldSum(one.id), 6);
+    });
+    await t.test('a take or a receipt at the same time', async () => {
+      for (let round = 0; round < 3; round += 1) {
+        const one = await two(`Q-${String(round)}`);
+        const other = await two(`R-${String(round)}`);
+        const more = await w.buy([[hose, '1', '7.25']]);
+        const said = await Promise.all([
+          m.move(one.id, { lines: [one.tasks[0]!], into: other.id }),
+          refused(w.take(one.id)),
+          refused(more.receive()),
+        ]);
+        // Whoever is second reads what the first did, never a deadlock.
+        assert.equal(said[2], 'done', said.join(' | '));
+        assert.doesNotMatch(said.join(' '), /deadlock|40P01/iu);
+        const held = (await m.heldSum(one.id)) + (await m.heldSum(other.id));
+        // 12 were held; what was taken of them is not held any more.
+        assert.ok(
+          [12, 10, 6].includes(held),
+          `${String(held)} ${said.join(' | ')}`,
+        );
+        await w.move(JOB, other.id, 'close');
+      }
     });
     await t.test(
       'the kept plans: together what was planned before the move',

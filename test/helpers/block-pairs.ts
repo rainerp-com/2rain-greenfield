@@ -2269,6 +2269,8 @@ export const CHOICES = {
     unusedTime: ['raise+price', 'raise+owed'],
     // START-UNDO-1: calls off what a press made, while nothing stands on it.
     takeBack: ['record+raise', 'stage+raise', 'raise+owed', 'stock+raise'],
+    // LINES-MOVE-1: chosen lines go to another record of the type.
+    moveLines: ['line+raise', 'stage+raise', 'stock+raise', 'record+raise'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
     // The page of what a button has not billed yet.

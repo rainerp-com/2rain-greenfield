@@ -208,5 +208,40 @@ const makes: readonly Json[] = [
 ];
 export const linesMoveRelease = (more: readonly Json[] = []) =>
   followsRelease([...linesMoveTypes(), moveButton(), moveGoods, ...more]);
+/** An amount of a line that is worked out with a value of its record. */
+const amounts: readonly Json[] = [
+  {
+    kind: 'addField',
+    entity: entity(DELIVERY),
+    field: number('Part charged', 2),
+  },
+  { kind: 'addField', entity: entity(GOODS), field: number('Price', 2) },
+  { kind: 'addField', entity: entity(GOODS), field: number('Amount', 2) },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(GOODS),
+    value: {
+      kind: 'derived',
+      fieldId: id('field', `${GOODS}_amount`),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: id('field', `${GOODS}_price`) },
+        right: {
+          kind: 'path',
+          relationIds: [id('relation', `${GOODS}_parent`)],
+          fieldId: id('field', `${DELIVERY}_part_charged`),
+        },
+      },
+    },
+  },
+];
 export const linesMadeRelease = () =>
-  followsRelease([...linesMoveTypes(true), ...makes, moveButton()]);
+  followsRelease([
+    ...linesMoveTypes(true),
+    ...makes,
+    ...amounts,
+    moveButton(),
+    moveGoods,
+  ]);

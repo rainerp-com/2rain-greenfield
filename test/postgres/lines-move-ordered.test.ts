@@ -1,4 +1,4 @@
-// postgres-suite: postgres-906 (estimate 240 s)
+// postgres-suite: postgres-681 (estimate 310 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: what was ordered for a line goes with it, until
  * a bill names both the order and the record it was for. Each time the cost of

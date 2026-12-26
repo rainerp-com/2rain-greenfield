@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 120 s)
+// postgres-suite: postgres-675 (estimate 120 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: 5 tasks of 326.50 together, 2 of them, 101.25,
  * split off into a new work order or put into one that is open, and taken back.

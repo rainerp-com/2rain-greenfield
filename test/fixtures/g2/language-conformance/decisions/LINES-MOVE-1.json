@@ -1,0 +1,12 @@
+{
+  "packet": "LINES-MOVE-1",
+  "rationale": {
+    "unobserved": "A button that moves chosen lines to another record of the type, or into a new one: which lines go along, what both records must agree in and what a new one copies. No first-party package declares such a button, so the coverage packages do not observe it. lineMoveProblem is its one check, called by Customize apply and the compiler, and refuses an authored `agreeIds`; test/unit/line-move.test.ts takes every option through apply, compilation, the refusals and the words, and the lines-move tests on PostgreSQL what it does. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.agreeIds.$presence",
+    "authoredLanguage:$.documentGenerations[].target.along.$presence",
+    "authoredLanguage:$.documentGenerations[].target.copyIds.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sameIds.$presence"
+  ]
+}

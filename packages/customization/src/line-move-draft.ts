@@ -12,6 +12,7 @@ import {
   lineTablesOf,
   movableStages,
 } from '../../canonical-model/src/line-move.js';
+import { relationLabels } from './relation-labels.js';
 import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
@@ -59,6 +60,7 @@ export const LineMoveDraft = z.strictObject({
 export const lineMoveName = 'Move chosen lines';
 
 export function lineMoveTargets(definition: unknown): LineMoveTarget[] {
+  const named = relationLabels(definition);
   return rows(definition, 'entities')
     .filter(
       ({ entityId, lifecycle }) =>
@@ -75,7 +77,7 @@ export function lineMoveTargets(definition: unknown): LineMoveTarget[] {
           r.lifecycle !== 'retired' &&
           r.ownership === 'reference' &&
           ref(r.sourceEntity) === entityId
-            ? [{ id: String(r.relationId), label: String(r.label ?? 'Link') }]
+            ? [{ id: String(r.relationId), label: named(String(r.relationId)) }]
             : [],
         ),
         ...rows(definition, 'fields').flatMap((f) =>
@@ -85,7 +87,7 @@ export function lineMoveTargets(definition: unknown): LineMoveTarget[] {
         ),
       ];
       return tables.flatMap((table) => {
-        const links = alongLinks(definition, entityId, table.relationId);
+        const links = alongLinks(definition, entityId, table.relationId, named);
         const along = links.filter(
           (one, at) =>
             links.findIndex((l) => l.entityId === one.entityId) === at,

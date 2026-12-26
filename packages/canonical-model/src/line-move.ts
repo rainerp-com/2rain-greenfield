@@ -110,11 +110,26 @@ const createOf = (def: unknown, entityId: string) =>
       ref((op.effect as Row).entity) === entityId,
   );
 
+/** A link has no name of its own: its pages carry it, and whoever reads those
+ * hands it in (`relationLabels` of Customize); else what it leads to. */
+export type LinkNames = (relationId: string) => string;
+const leadsTo =
+  (def: unknown): LinkNames =>
+  (relationId) =>
+    labelOf(
+      def,
+      ref(
+        rows(def, 'relations').find((r) => r.relationId === relationId)
+          ?.targetEntity,
+      ),
+    );
+
 /** Links by which one line table names a line of another of the same record. */
 export const alongLinks = (
   def: unknown,
   entityId: string,
   linesRelationId: string,
+  named: LinkNames = leadsTo(def),
 ) => {
   const tables = lineTablesOf(def, entityId);
   const moved = tables.find((one) => one.relationId === linesRelationId);
@@ -135,7 +150,7 @@ export const alongLinks = (
             byRelationId: String(r.relationId),
             entityId: table.entityId,
             label: table.label,
-            byLabel: String(r.label ?? 'link'),
+            byLabel: named(String(r.relationId)),
           })),
   );
 };
@@ -201,13 +216,13 @@ const unfit = (sentence: string): never => {
   throw new Unfit(sentence);
 };
 
-function bindOne(def: unknown, one: LineMoveDeclaration) {
+function bindOne(def: unknown, one: LineMoveDeclaration, named?: LinkNames) {
   const { sourceEntityId, gateStateIds, target, label } = one;
   const source = labelOf(def, sourceEntityId);
   const tables = lineTablesOf(def, sourceEntityId);
   const moved = tables.find((t) => t.relationId === target.linesRelationId);
   if (!moved) return unfit(`Choose a line table of ${source} to move.`);
-  const links = alongLinks(def, sourceEntityId, target.linesRelationId);
+  const links = alongLinks(def, sourceEntityId, target.linesRelationId, named);
   const seen = new Set<string>();
   for (const along of target.along ?? []) {
     const link = links.find(
@@ -297,11 +312,12 @@ function bindOne(def: unknown, one: LineMoveDeclaration) {
 export function lineMoveProblem(
   def: unknown,
   one: LineMoveDeclaration,
+  named?: LinkNames,
 ): string | null {
   if (one.target.agreeIds !== undefined)
     return 'What two records must agree in is worked out by the program and not declared.';
   try {
-    bindOne(def, one);
+    bindOne(def, one, named);
     return null;
   } catch (error) {
     if (error instanceof Unfit) return error.message;
@@ -335,13 +351,14 @@ export const boundLineMoves = (
 export function lineMoveSentence(
   def: unknown,
   one: LineMoveDeclaration,
+  named: LinkNames = leadsTo(def),
 ): string {
-  const { moved, along, source, stages } = bindOne(def, one);
+  const { moved, along, source, stages } = bindOne(def, one, named);
   const nameOf = (id: string) =>
     String(
-      [...rows(def, 'relations'), ...rows(def, 'fields')].find(
-        (x) => x.relationId === id || x.fieldId === id,
-      )?.label ?? id,
+      rows(def, 'fields').find((x) => x.fieldId === id)?.label ??
+        rows(def, 'logicalFields').find((x) => x.fieldId === id)?.label ??
+        named(id),
     );
   const same = [
     ...new Set([

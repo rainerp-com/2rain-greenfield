@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 200 s)
+// postgres-suite: postgres-679 (estimate 200 s)
 /**
  * LINES-MOVE-1 on PostgreSQL, with a credit limit and bills: the record that
  * the lines go into is asked as if they were added there. The customer may owe

@@ -5244,7 +5244,7 @@ function documentGenerationSentence(
     return takeBackSentence(to, { ...generation, target });
   // LINES-MOVE-1: which lines, what goes with them, where to and whose right.
   if (target.kind === 'moveLines')
-    return lineMoveSentence(to, { ...generation, target });
+    return lineMoveSentence(to, { ...generation, target }, relationLabels(to));
   // CREDIT-AHEAD-1: the same, for time billed ahead.
   if (givesTimeBack(target))
     return (

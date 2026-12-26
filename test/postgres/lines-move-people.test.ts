@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 150 s)
+// postgres-suite: postgres-682 (estimate 150 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: who may move a line and what they are told, a
  * second company, two people at once, and until when a move is taken back.

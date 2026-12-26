@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 120 s)
+// postgres-suite: postgres-677 (estimate 120 s)
 /**
  * LINES-MOVE-1 on PostgreSQL: a record that a button made keeps its source
  * while lines that left it stand on another one, so nothing is made twice.
@@ -7,13 +7,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  DELIVERY,
+  GOODS,
   linesMadeRelease,
   MAKE,
+  MOVE_GOODS,
   STAGE,
   UNDO,
   WO,
 } from '../helpers/lines-move-fixture.js';
 import { linesMoveWorld } from '../helpers/lines-move-world.js';
+import { id } from '../helpers/record-follows-fixture.js';
 
 test('what a button made is not made again while its lines stand elsewhere', (t) =>
   linesMoveWorld(
@@ -100,6 +104,55 @@ test('what a button made is not made again while its lines stand elsewhere', (t)
           await w.move(WO, one.order, 'cancel');
           await press(one.stage);
           assert.equal(await count(one.stage), 1);
+        },
+      );
+      await t.test(
+        'worked out with a value of its record: 108.00 is not left as 120.00',
+        async () => {
+          const at = { type: DELIVERY, operationId: MOVE_GOODS };
+          const make = async (name: string, charged: string) => {
+            const { recordId } = await w.add(
+              DELIVERY,
+              { name, part_charged: charged },
+              { customer },
+            );
+            const line = await w.add(
+              GOODS,
+              { line_number: '1', goods: 'Bolts', price: '120' },
+              { parent: recordId },
+            );
+            return { recordId, line: line.recordId };
+          };
+          const amount = async (line: string) =>
+            Number(
+              (await w.stored(GOODS, line)).values[
+                id('field', `${GOODS}_amount`)
+              ],
+            ).toFixed(2);
+          const [ninety, full, same] = [
+            await make('D-90', '0.9'),
+            await make('D-100', '1'),
+            await make('D-91', '0.9'),
+          ];
+          assert.equal(await amount(ninety.line), '108.00');
+          assert.match(
+            await w.moveLines(
+              ninety.recordId,
+              { lines: [ninety.line], into: full.recordId },
+              at,
+            ),
+            /not open for these lines\. .*whatever else both must have alike/u,
+            'a line kept an amount that its new record does not give',
+          );
+          assert.equal(
+            await w.moveLines(
+              ninety.recordId,
+              { lines: [ninety.line], into: same.recordId },
+              at,
+            ),
+            'Moved: 1 line to D-91.',
+          );
+          assert.equal(await amount(ninety.line), '108.00');
         },
       );
     },
