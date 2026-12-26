@@ -1,6 +1,6 @@
 # BATCH-276 — accepted pieces joined, and their crossings with batch 275
 
-Status: BUILDING (all seventeen pieces joined; the gates are running)
+Status: CODE FINAL (all 17 pieces joined; types, the real build and the quick checks green; the last PostgreSQL files are running)
 CI tier: pending full
 Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green), and main at `2d971abc5`, which is the same tree. Integrator lane: no new feature.
 
