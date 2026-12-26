@@ -1510,7 +1510,8 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
         AND x.reason_code=CASE WHEN NEW.undoes IS NULL THEN 'openItem.issue' ELSE 'openItem.void' END) THEN
     RAISE EXCEPTION 'stockCost.additionUnavailable'; END IF;
   RETURN NEW; END $$;
-CREATE TRIGGER bill_price_with_its_bill BEFORE INSERT ON platform.stock_cost_additions
+-- Its name comes after standing_never_a_person: that no robot stands there is asked first.
+CREATE TRIGGER with_its_bill_price BEFORE INSERT ON platform.stock_cost_additions
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.bill_price_with_its_bill();
 
 -- "Undo cost added to stock" neither offers nor plans one (0299, 0261; their bodies unchanged).
