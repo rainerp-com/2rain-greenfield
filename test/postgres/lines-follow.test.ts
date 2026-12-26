@@ -81,7 +81,7 @@ test(
                   free: 0,
                 });
                 const [short] = await w.runtime.entry.run(w.manager, (view) =>
-                  w.runtime.heldInPart(view, w.scope[2]!, {
+                  w.runtime.orderedFor.heldInPart(view, w.scope[2]!, {
                     entityId: entity(type),
                     recordId: a.recordId,
                   }),
