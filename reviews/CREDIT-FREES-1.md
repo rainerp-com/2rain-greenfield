@@ -1,5 +1,25 @@
-Verdict: REVISE
-34cdc1b44d76d04089c654b4bee2e485e2cc4ec3
+Verdict: ACCEPT
+45a17629f6fcde88dbfa080cff69334200a61cb3
+
+Reread after REVISE at 34cdc1b44. By reading only: nothing was run by me, so "red" and "green" below are read from the tests, not measured. Both points are cured at the cause. No new fault in money, rights, data or behaviour blocks.
+
+## B1 and B2
+- **B1 cured** (`db/migrations/0327_credit_frees.sql:171-229`). Live charges for the same days are now looked for on the record, on its lines and on the record a line belongs to. The same rule and part is the same work. Another part counts where the design that drafted it no longer bills the old part (`billing_part_drafted`, read from that release's own design). Test `credit-frees-rules.test.ts`: 270.00 credited, 240.00 billed under version 2 with the part renamed; the void of the credit is refused and only 240.00 stands. The old text finds nothing there and leaves 510.00, so the test is red without the cure. Beside it: a version that keeps `days` and adds a fee of 10.00 holds nothing (10.00 and 270.00 stand after the void).
+- **A rule moved from the order to its lines** (filed before) is cured too: refused both ways round, 270.00 stands. The old text compared the record, so this is red without the cure.
+- **B2 cured** (`apps/web/src/surface-runtime.ts:11978`, `dueLines?.length`). The page of a 60.00 part credit must not contain `data-void-due`; the old line prints it, so the assertion is red without the cure.
+
+## Read and right
+All product code and SQL since 34cdc1b44 is that one line and 0327. The new function is closed to PUBLIC and reads only the own company's releases. Sibling lines of one order are not taken for each other. A credit of a part, a second credit and the undo go through the same comparison; nothing else in them changed.
+
+## Filed
+- **The new control declares one kill that will not happen (the lane's gate will say so).** `newer-rule-bills-the-days-twice` replaces the HAVING condition by `false`. The renamed case goes red. The moved case does not: its rule has the same ID (`Daily rate`) and the same part (`days`) on order and line, so line 224 (`m.rule AND m.part`) already answers yes. Cure: take the second kill out of `CREDIT-FREES-1.expected-red.json`, or move the rule under another ID in the test. The product is right either way.
+- Two people at once, a moved or replaced rule: the void locks the coverage rows of the records named on the credited line (the order), Generate by the new rule locks those of the order's lines. Pressed in the same moment, a draft of 240.00 can stand beside the 270.00 taken back. Before, this was filed only for a replaced rule; for a moved one the lines' rows are not locked even if they exist. Very narrow. I did not check whether Issue would stop that draft.
+- Too strict: a version that renames the part AND has a fee of its own: that fee alone (10.00) holds the void of the days' credit. No money is lost, the days stay billable by the button.
+- The filed lines of the first review below stay, except the one on the moved rule.
+- The packet's record does not yet name these filed lines or the new state.
+
+---
+# First review, at 34cdc1b44d76d04089c654b4bee2e485e2cc4ec3 (REVISE; both points cured above)
 
 Code review against packet/BATCH-274 at 2d55460ef. By reading only: nothing was run. Two points block. Both cures are small. No question goes back to the owner.
 
