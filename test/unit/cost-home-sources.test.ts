@@ -33,7 +33,7 @@ import {
   DELIVERY,
   withoutOrders,
   withPurchases,
-} from '../helpers/cost-home-world.js';
+} from '../helpers/cost-home-designs.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   ARRIVAL,

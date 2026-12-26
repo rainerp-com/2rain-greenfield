@@ -5,9 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import type { Pool } from 'pg';
-import { draftLinkedDocument } from '../../packages/customization/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredQueryFromPinnedView,
@@ -15,60 +13,9 @@ import {
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { COMPANY } from '../agent/agent-world.js';
-import {
-  changed,
-  entity,
-  field,
-  type Json,
-  ns,
-} from './part-for-record-designs.js';
+import { field, ns } from './part-for-record-designs.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
-import { withoutBuiltInOrders } from './without-built-in-orders.js';
-
-export const DELIVERY = 'custom_deliveries';
-export const withoutOrders = () =>
-  withoutBuiltInOrders(
-    JSON.parse(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
-    ) as Json,
-  ).authored;
-
-export const PURCHASE = 'custom_purchases';
-/** A second kind of order, whose goods come by a type of arrival of its own. */
-export const withPurchases = (authored: Json): Json =>
-  changed(
-    authored,
-    draftLinkedDocument(
-      authored,
-      entity('location'),
-      'Purchases',
-      'exactDecimal',
-      {
-        linesLabel: 'Entries',
-        valueLabel: 'Requested',
-        columns: [{ label: 'Unit', format: 'shortCode' }],
-        headerReference: { label: 'Supplier', target: entity('party') },
-        reference: { label: 'Product', target: entity('item') },
-        stock: 'supply',
-      },
-    ),
-  );
-
-/** A second record type that brings goods in at a cost, as the form drafts it. */
-export const deliveriesChange = (authored: Json) =>
-  draftLinkedDocument(
-    authored,
-    entity('location'),
-    'Deliveries',
-    'exactDecimal',
-    {
-      linesLabel: 'Entries',
-      valueLabel: 'Arrived',
-      headerReference: { label: 'Source', target: entity(PURCHASE) },
-      reference: { label: 'Product', target: entity('item') },
-      stock: 'receiveAgainstSupplyWithCost',
-    },
-  );
+import { DELIVERY, PURCHASE } from './cost-home-designs.js';
 
 type World = Pick<PartForRecordWorld, 'runtime' | 'world' | 'move' | 'post'> &
   Pick<PartForRecordWorld, 'main' | 'now' | 'supplier'>;

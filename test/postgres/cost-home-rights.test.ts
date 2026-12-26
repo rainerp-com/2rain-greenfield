@@ -15,11 +15,15 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
+  deliveriesChange,
+  DELIVERY,
+  withoutOrders,
+  withPurchases,
+} from '../helpers/cost-home-designs.js';
+import {
   centsOf,
   costsToldTo,
   deliver,
-  deliveriesChange,
-  DELIVERY,
   PEOPLE,
   press,
   recordOf,
@@ -28,8 +32,6 @@ import {
   roleOf,
   STANDARD_COST,
   valueOf,
-  withoutOrders,
-  withPurchases,
 } from '../helpers/cost-home-world.js';
 import {
   ARRIVAL,
