@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConfig } from 'pg';
-import { resultMarkSources } from '../../packages/customization/src/apply/declare-result-mark.js';
-import {
-  deriveLineStockIds,
-  draftRecordAdditions,
-} from '../../packages/customization/src/index.js';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { countBooks } from './count-books-world.js';
-import { finishDesign, finishWorld, FINISHED, IDS } from './finish-world.js';
-import { OUTSIDE } from './part-for-record-bills.js';
+import { goodsMarksDesign, SHOP, shopLink } from './goods-marks-design.js';
+import { finishWorld, FINISHED, IDS } from './finish-world.js';
 import {
-  changed,
   entity,
   field,
   JOB,
@@ -20,61 +15,8 @@ import {
   type Json,
 } from './part-for-record-designs.js';
 
-/**
- * SHOP-RESULT-2: the business of MAKE-STOCK-1 (parts taken for a job at cost, a
- * bill for work outside, later costs, finished goods, counts), whose owner keeps
- * its costs apart. A shop is only an example: a repair business has two shops,
- * a hire company its depots.
- */
-export const SHOP = entity('custom_shop');
-const link = (paper: string) =>
-  relation(`${paper.startsWith('custom_') ? paper : `custom_${paper}`}_shop`);
-export const PLACE_SHOP = link('location');
-export const JOB_SHOP = link(JOB);
-export const BILL_SHOP = link(OUTSIDE);
+export * from './goods-marks-design.js';
 const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
-
-/** What was taken for a job can come back in parts. */
-function partsBack(design: Json): Json {
-  const change = draftRecordAdditions(design, entity(JOB), {
-    partReturns: true,
-  });
-  assert.ok(change, 'returns in parts are not offered');
-  return changed(design, change);
-}
-
-/** `plain` leaves the kind out: the same lists and links, and nothing else. */
-export function goodsMarksDesign(
-  plain = false,
-  base = partsBack(finishDesign()),
-): Json {
-  const linked = [
-    {
-      kind: 'addRecordType',
-      label: 'Shop',
-      companyOwnership: 'tenantShared',
-      fields: [{ type: 'text', label: 'Name' }],
-    },
-    ...[entity('location'), entity(JOB), entity(OUTSIDE)].map((from) => ({
-      kind: 'addLink',
-      entity: from,
-      label: 'Shop',
-      target: SHOP,
-    })),
-  ].reduce<Json>((design, patch) => changed(design, patch), base);
-  if (plain) return linked;
-  const sources = resultMarkSources(linked).filter((s) => s.list === SHOP);
-  assert.deepEqual(
-    [...new Set(sources.map((s) => s.id))].sort(),
-    [BILL_SHOP, JOB_SHOP, PLACE_SHOP].sort(),
-  );
-  return changed(linked, {
-    kind: 'declareResultMark',
-    entity: SHOP,
-    name: 'Shop',
-    sources: [...new Set(sources.map((s) => s.id))],
-  });
-}
 
 /** Net debit of income and cost in cents by shop; `-` is not marked. After every
  * step all shops and what is not marked are the books, and no balance line has
@@ -145,7 +87,7 @@ export async function goodsMarksWorld(
   /** Which shop a stored record names, past every page. */
   const names_ = (type: string, record: string, to: string | null) =>
     pool.query(
-      `UPDATE ${w.table(entity(type)).name} SET ${w.table(entity(type)).link(link(type))}=$2 WHERE record_id=$1`,
+      `UPDATE ${w.table(entity(type)).name} SET ${w.table(entity(type)).link(shopLink(type))}=$2 WHERE record_id=$1`,
       [record, to],
     );
   const shelfOf = async (code: string, to: string | null) => {

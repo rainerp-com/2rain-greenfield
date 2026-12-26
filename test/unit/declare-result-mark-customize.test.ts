@@ -39,7 +39,7 @@ import {
   markedDesign,
   POST_JOURNAL,
   SHOP,
-} from '../helpers/result-marks-world.js';
+} from '../helpers/result-marks-design.js';
 
 type Json = Record<string, unknown>;
 type Request = Parameters<customization.DraftingModel['next']>[0];

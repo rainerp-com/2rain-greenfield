@@ -2,20 +2,66 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/SHOP-RESULT-2` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: money, one migration (0326, provisional). Design: SHOP-RESULT-1, slice 2. "Shop" is only an example. No question is open; no role, permission, account kind or tax rule is new.
+Branch `packet/SHOP-RESULT-2` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: money, one migration (0326, provisional). Design: SHOP-RESULT-1, slice 2, whole. "Shop" is only an example; the company names its own kind. No question is open here; no role, permission, account kind, table or tax rule is new. One new question of the stock pages is granted to the runtime: `platform.stock_marks_shown`, which answers only names this person may read.
+
+## What a person gets
+1. **Customize, "Result by..."** also offers what goods name: a link the owner added to the lines of a stock document, to the document, to the record the goods are for (a job, an order), or to a place ("Goods of each Location, when nothing else says it"). They decide in that order. A place can only name a list all companies share.
+2. **The cost of goods stands on that shop**: sold, used, delivered, back whole or in part, counted, corrected, scrapped, a cost that arrives later, the price difference of a supplier's credit, a job finished into stock. What nothing names is "Not marked" and stops nobody.
+3. **It stays as it was when the goods went**, also when the shelf is another shop's by the time the books take it, the goods come back or freight is added.
+4. **The page says it before the yes**: a column "Shop" for a take, a count, scrap and a supplier's credit; in the sentences of a later cost and of a finish. Who may not see shops reads "a shop you may not see".
 
 ## How
-- **One place fixes the mark.** Each stock posting writes one row into `stock_accounting_obligations` before it books, also when it has to wait. A trigger there reads the marks once and keeps them on that row, by movement: the line's own link, else its paper's, else that of the record the goods are for, else the place's. A movement that takes an earlier one back copies its marks. Release, part back and later cost read that row and never the shelf again (H9).
-- The company names those links in "Result by..." (`ledgerDimensions[].goodsLinks`); without them the trigger returns at once and every plan and entry keeps its bytes.
-- **Copied, not asked again** (the repair of 1a): `stock_cost_claims` says what a cost is taken from; `ledger_mark_copied` proves each mark on those lines or goods.
+- **One place fixes the mark.** Each stock posting writes one row into `stock_accounting_obligations` before it books, also when it has to wait. A trigger there works out the marks of its movements once and keeps them (`marks`). What takes a movement back copies that movement's. Release, later cost and price difference read the row, never the place again (H9). No lock is taken on the shop (H7).
+- **The repair of 1a.** `stock_cost_claims.taken_from` says what a cost is taken from; `ledger_mark_copied` finds each mark on that bill line, on goods the cost follows, or on the lines that name the job. A job is copied there too and no longer asked again.
 
 | Door that books income or cost | Stated again from its last text | Mark |
 |---|---|---|
-| Goods sold, used, delivered; a held one released | `stock_books_write` 0202 | fixed on the movement; the job stays asked as before |
+| Goods sold, used, delivered; a held one released | `stock_books_write` 0202 | fixed on the movement; the job is asked as before |
 | Goods back, whole, part, held | none | the original entry's |
-| Count, correction, scrap, damage | `stock_book_difference` 0309 | fixed; its undo copies (trap b) |
-| Later cost, its undo | `stock_cost_plan`, `_add`, `_journal` 0261 | goods gone: by job and mark; the bill's line: its own |
-| Finished goods, their undo | `stock_finish_lines`, `_plan`, `_book` 0288 | the lines the cost stood on, counted per set (H1); the guard asks for the job (H2) |
-| Price difference on a supplier's credit | `open_item_post_credit_plan` 0317, `supplier_credit_void`, `supplier_credit_complete` 0251 | that of the goods when they came in; one line a mark; its undo copies (trap d) |
-| Proof of a copy, of a derived mark | `ledger_mark_copied`, `ledger_mark_derived` 0325 | the writer itself is not touched |
-| Goods in, sent back, moved, merged, opening stock | none | none: balance accounts only |
+| Count, correction, scrap, damage | `stock_book_difference` 0309 | fixed; its undo claims them too (trap b) |
+| Later cost, its undo | `stock_cost_plan`, `_journal`, `_add` 0261 | goods gone: by job and mark; the bill's line: its own |
+| Finished goods, their undo | `stock_finish_lines`, `_plan`, `_book` 0288 | the lines the cost stood on, each line its own goods (H1); the guard asks for the job (H2) |
+| Price difference on a supplier's credit | `open_item_post_credit_plan` 0317, `supplier_credit_void`, `supplier_credit_complete` 0251 | that of the goods when they came in, one line for each; the void claims them too (trap d) |
+| The proofs | `ledger_mark_copied`, `ledger_mark_derived` 0325; `ledger_write_entry` is not touched | |
+| Words only | `stock_cost_charged_on`, `stock_cost_review` 0261, `stock_finish_review` 0288 | |
+| Goods in, sent back, moved, merged, opening stock | none | none: balance accounts |
+
+- Without such a link the trigger returns after one read, and nothing else changes: `goods-marks-same` asks each plan and writer twice in one database, with today's text and the earlier one, digests included. Reader 236 (provisional) only with `ledgerDimensions[].goodsLinks`.
+- **Company B**: release, offers, prompt, schemas and approver's text are the same; the assistant's description of the kind has new words (one pin of `company-rule-pins.json`).
+
+## Where the code differs from the design
+- H6 says "later cost, finish: not asked again". True only from this packet on; the kernel note and 1a's record are corrected. The design's own text stands on `packet/SHOP-RESULT-1` and was not edited.
+- The mark is kept on the obligation of the posting, by movement, not on the movement's row: that row exists for every booking, before it, and cannot change.
+- The order has one step more, the record the goods are for, because a take names its job and not a shop.
+- Two marks of one credit can cancel out (10.00 and -10.00). The check at the end of a credit refused that; it now leaves an account at 0.00 out.
+
+## Limits, listed
+- What went before the link was chosen has no mark, nor has what comes back of it; the same for the price difference of goods that came in before.
+- A place is asked itself, not the place above it: each shelf names its shop.
+- A slip does not follow its order's shop unless the order is the record the goods are for. The company's own places cannot be the kind themselves.
+- The shop shown before the yes is not part of the yes: moved to another shop in that moment, the goods count for the new one.
+- Built-in shipments (`shipment_post`) in the books use the same writer and row; no test here ships one with a mark.
+
+## Controls
+`test/evidence/SHOP-RESULT-2.expected-red.json`, ten, all run red for their declared reason and restored: `goods-kept-as-they-went`, `goods-record-before-place`, `goods-finished-once` (it shows the 200.00), `goods-finish-asks-for-the-job`, `goods-finish-not-asked`, `goods-count-undone-whole`, `goods-credit-undone-whole`, `goods-credit-by-shop`, `goods-later-cost-follows`, `goods-copied-not-asked` (it shows 1a's refusal).
+33 older controls follow their function to 0326; none was deleted. Three have new text and ran red and restored: `count-books-mirror`, `late-cost-closed-month`, `job-chosen-is-still-asked`. The other 30 were NOT run red here, for the orchestrator: MAKE-STOCK-1 (9), FREIGHT-COST-1 (9), SUPPLIER-CREDIT-1 (3), COST-OBJECT-SOURCES-1 (2), SALES-TAX-T7A (2), one each of BUILDER-ISSUE-BOOKS-1, COUNT-BOOKS-1, INV-BOOKS-RECEIVE, JOB-MARK-1, OWNER-REPAIR-1.
+
+## Gates
+Sandbox, Node 22.24.0 (the pin is 22.22.2), PostgreSQL 16, en_US.UTF-8.
+- New: `goods-marks-taken` 9, `-finished` 4, `-later-cost` 4, `-counted` 4, `-credit` 3, `-same` 7 (with the tests that hold them); unit `goods-marks-customize` 5.
+- 75 PostgreSQL files around it, all green: `stock-finish*`, `stock-cost*`, `count-books*`, `supplier-credit*`, `result-marks-*`, `migrations`, both grant lists, three in a real browser and others. 64 of them ran before the last small change of 0326 (a shop is looked up once a posting, not once a line); the new six, `count-books`, `stock-cost-additions`, `document-stock-issue`, `shop-stock-pick`, `result-marks-bill`, `-credit`, the grant lists and the three browser files ran after it.
+- All unit and compiler files. Red, and red on the base too: `link-set-later` 1, `declare-held-money` 1, `part-pairs` 1, "stage 1 is under 16,384 B" (16,877 B as before), and with this Node `determinism` 1, `pause-rent-amounts` 1, `zone-data-entries` 3. `compile-perf-combined` and `performance-budget` ran out of time on the busy machine and are green alone.
+- Architecture: green but for what needs Docker or a user who is not root: `dependency-boundaries` (it hung and was stopped), the four "ephemeral PostgreSQL is removed after ..." tests, `repository-hygiene` 9, `tenant-completeness` 8, `test-lock-observability` 8 and 20. All but the first were seen red on the base or say "docker" themselves.
+- Typecheck, eslint, prettier, boundaries, app release, `regen-shared --check`, static check of all 7,745 controls: green. `db/schema.snapshot.json` made again.
+- Time to work out the marks of one posting, on a loaded machine: 7 ms without a kind, 35 ms with one, for 1 line or 100.
+**Not verified:** full CI; the form clicked in a browser; the fresh-tenant picture (after the join); a built-in shipment with a mark.
+
+## Repaired on the way
+`scripts/new-change-kind.mjs` found no place for a new change since 1a (its test was red on the base). 1a's unit test took a helper that can start a database, so `test-lock-observability` 16 and 17 were red; the designs now stand in files of their own.
+
+## Join
+Migration 0326, reader 236 and PostgreSQL shards 556 to 561 are provisional. Whoever restates a function of the table starts from 0326. Both pictures of the database again after the join.
+
+## Test it yourself
+1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/goods-marks-taken.test.ts` (three minutes), then `-finished`, `-later-cost`, `-counted`, `-credit`, `-same`: every amount of the brief.
+2. In the local demo: add a shared list "Shop", a link to it on Location, then Customize, "Result by...", and tick the place. Take a part for a job: the review shows the shop of the shelf beside it.

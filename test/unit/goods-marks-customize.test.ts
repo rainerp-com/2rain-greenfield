@@ -28,7 +28,7 @@ import {
   JOB_SHOP,
   PLACE_SHOP,
   SHOP,
-} from '../helpers/goods-marks-world.js';
+} from '../helpers/goods-marks-design.js';
 import { entity, JOB, type Json } from '../helpers/part-for-record-designs.js';
 
 const plain = goodsMarksDesign(true);
