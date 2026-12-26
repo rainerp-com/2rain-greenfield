@@ -1183,6 +1183,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'ledger_intercompany_reversals.principal_id',
   'ledger_intercompany_transactions.principal_id',
   'ledger_recognition_runs.principal_id',
+  // Who saved the line that then stood there: a run may move one, as a person
+  // may who edits it; no cost is booked by it (PARTS-BY-SECTION-1).
+  'line_cost_places.principal_id',
   'record_import_artifacts.principal_id',
   'record_import_attempts.principal_id',
   'record_import_jobs.principal_id',
