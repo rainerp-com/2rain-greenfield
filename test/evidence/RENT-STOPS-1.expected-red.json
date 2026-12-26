@@ -38,6 +38,11 @@
           "file": "test/postgres/rent-stops-moments.test.ts",
           "name": "the page prices the stop that counts again, while it is out and once it is back",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "a mistaken collection or return is always taken back; a stop comes back only where no other stands",
+          "expected": "strictly equal"
         }
       ]
     },
@@ -166,6 +171,21 @@
         {
           "file": "test/postgres/rent-stops-moments.test.ts",
           "name": "a planned stop is never lost, in whichever order the mistake is taken back",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "a planned stop that a collection took off counts again without it",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "the page prices the stop that counts again, while it is out and once it is back",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "a mistaken collection or return is always taken back; a stop comes back only where no other stands",
           "expected": "strictly equal"
         }
       ]
