@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { ILSE, OMAR, PRIYA, THEO } from './tasks-books-company.js';
 import { giveRole, takeRole } from './owner-clicks-repair.js';
 import type { OwnerClicks } from './owner-clicks.js';
+import { startBlindCount } from './owner-clicks-count.js';
+import { companyTask, companyToday } from './owner-clicks-journey.js';
 import {
+  buyTogether,
   invitePerson,
   move,
   newItem,
@@ -40,6 +43,7 @@ export async function fourPeople(shop: Shop) {
   const { o, page, f } = shop;
   const company = await setUpCompany(shop, []);
   await newItem(o, { sku: 'PUMP', name: 'Fuel pump' });
+  await newParty(o, 'S-01', 'Supplier A');
   await newParty(o, 'C-01', 'Casey Lund');
   await newParty(o, 'W-01', 'Ilse Crane');
   await o.sidebar('Customers and suppliers');
@@ -128,6 +132,60 @@ export async function fourPeople(shop: Shop) {
   await priya.sidebar('Customers and suppliers');
   assert.match(await priya.text(), /Casey Lund/u);
   assert.ok(!(await priya.offers('New')));
+
+  // She orders goods. TODAY WRONG: she cannot write that they arrived. The rule
+  // of a received line reads the unit of the item, which no role of one company
+  // may; she reads a code, and the arrival stays without its line.
+  let refused = '';
+  await priya.refused(async () => {
+    await buyTogether(priya, 'Lot 1', [
+      { item: 'Fuel pump', quantity: '2', cost: '52' },
+    ]).catch(async () => {
+      refused = await priya.text();
+    });
+  });
+  assert.match(
+    refused,
+    /Operation refused The provider refused this operation for a reason this application cannot yet present in plain language\. .*MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+  );
+  assert.match(refused, /Goods receipts/u);
+  // Omar starts a count of the store.
+  await startBlindCount(omar);
+  shop.mark('what the office and the shop floor write');
+
+  // TODAY WRONG, words only, as on the pages of `tasks-books`: the month cannot
+  // be closed on its last day, and a bill or an invoice in a closed month is
+  // refused without the month.
+  const companyPage = async () => {
+    await o.home();
+    await o.sidebar('Companies');
+    await o.open('DEFAULT');
+  };
+  const through = 'Close books through (YYYY-MM-DD)';
+  await companyPage();
+  await o.press('Close books through');
+  await o.fill(through, companyToday());
+  await o.press('Review Close books through');
+  await o.press('Confirm Close books through');
+  assert.match(
+    await o.text(),
+    /Save unavailable The semantic operation could not be completed safely\. .* Earlier steps may have committed\. The latest operation could not be verified\./u,
+  );
+  await companyPage();
+  const closed = { [through]: '2025-12-31' };
+  await companyTask(o, 'Close books through', closed, closed);
+  await o.visit(invoice);
+  await o.press('Edit');
+  await o.fill('Document date', '2025-12-15');
+  await o.press('Save draft');
+  const late = await o.pressRefused('Issue');
+  assert.match(
+    late,
+    /Save unavailable The semantic operation could not be completed safely\./u,
+  );
+  assert.doesNotMatch(late, /closed|2025/iu);
+  await o.home();
+  shop.mark('a closed month');
 
   // Undo: the role taken away; her next page is refused. Then given again.
   await ilse.visit(job);

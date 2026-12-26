@@ -202,6 +202,7 @@ export const ILSE = {
 } as const;
 export const THEO = {
   name: 'Desk',
+  ticks: ['customers', 'items'],
   permissions: [
     ...NAMES,
     ...may('party', 'create', 'update'),
@@ -212,6 +213,7 @@ export const THEO = {
 } as const;
 export const OMAR = {
   name: 'Shop floor',
+  ticks: ['items', 'locations'],
   permissions: [
     ...NAMES,
     ...may(ORDER, ...written, 'action_open'),
@@ -223,6 +225,7 @@ export const OMAR = {
 } as const;
 export const PRIYA = {
   name: 'Office',
+  ticks: ['customers', 'items', 'locations'],
   permissions: [
     ...NAMES,
     ...may('party', 'create', 'update', 'archive'),
@@ -242,17 +245,17 @@ export const PRIYA = {
   ],
 } as const;
 
-/** Each as the role form makes it, with its box "Sees the names of items,
- * contacts and locations shared by every company". */
-export const ROLE_STEPS: readonly Step[] = [ILSE, THEO, OMAR, PRIYA].map(
-  (one) => {
-    const step = roleStep(one);
-    return {
-      name: step.name,
-      draft: (authored) => {
-        const change = step.draft(authored) as { role: Json };
-        return { ...change, role: { ...change.role, sharedNames: true } };
-      },
-    };
+/** Each as the role form makes it. Who only reads has its box "Sees the names
+ * of items, contacts and locations shared by every company"; who writes a
+ * document has the ticks for those lists, because with the names alone its form
+ * offers no place ("Access denied"). */
+export const ROLE_STEPS: readonly Step[] = [
+  {
+    name: 'Staff role Technician',
+    draft: (authored) => {
+      const change = roleStep(ILSE).draft(authored) as { role: Json };
+      return { ...change, role: { ...change.role, sharedNames: true } };
+    },
   },
-);
+  ...[THEO, OMAR, PRIYA].map(roleStep),
+];

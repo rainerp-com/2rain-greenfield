@@ -1211,7 +1211,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
   });
 
   const run = { fixed_asset_run_month: day(1).slice(0, 7) };
-  await t.test('task 40: a month of the two loaders', async () => {
+  await t.test('task 40: a month of the two loaders', async (s) => {
     const before = await w.books();
     await w.did('fixed_asset_accounts', {
       fixed_asset_accounts_accumulated_account_code: '1590',
@@ -1227,6 +1227,30 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
         fixed_asset_register_life_months: '48',
         fixed_asset_register_residual: '0',
       });
+    await s.test(
+      'TODAY WRONG: two machines on one bill are one line of the journal, so the second has no line of its own',
+      async () => {
+        const { id } = await o.bill(shop.parties.machines!, 'Two', LAST, [
+          { item: 'Machine A', amount: '100', account: 'fixed_asset' },
+          { item: 'Machine B', amount: '100', account: 'fixed_asset' },
+        ]);
+        const [entry] = await w.entriesOf(id);
+        const second = await w.task('fixed_asset_register', {
+          fixed_asset_register_description: 'Machine B',
+          fixed_asset_register_entry_number: entry!,
+          fixed_asset_register_line_number: '2',
+          fixed_asset_register_in_service: LAST,
+          fixed_asset_register_life_months: '48',
+          fixed_asset_register_residual: '0',
+        });
+        assert.match(
+          second.review,
+          /No such line: type the journal entry number and the line number of a debit on a fixed asset account\./u,
+        );
+        assert.equal(await w.voided(BILL, id), 'succeeded');
+        assert.deepEqual(await w.books(), before);
+      },
+    );
     const review = await w.did('fixed_asset_run', run);
     assert.match(
       review,
