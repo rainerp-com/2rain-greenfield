@@ -93,22 +93,22 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the customer follows the place, and the lines the customer",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be|The input did not match"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the check refuses the new price of one line: all keep theirs and say so",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be|The input did not match"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "a place whose customer has two equal prices is refused whole",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be|The input did not match"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "30 lines ask again when the place is changed",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be|The input did not match"
         }
       ]
     },
