@@ -465,7 +465,8 @@ export async function longRun(t: TestContext, c: Company) {
       const drain = await s.create(JOB_TASK, { name: 'Drain' }, { job: id });
       const weld = await s.create(JOB_TASK, { name: 'Weld' }, { job: id });
       await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
-      const asked = await text(JOB, id);
+      // The question stands above the part that `text` reads.
+      const asked = await s.recordPage(JOB, id);
       assert.match(
         asked,
         /goes on its Job tasks while one is open\. Which one do you work on\? Open it to clock in there: (?:Drain Weld|Weld Drain)/u,
