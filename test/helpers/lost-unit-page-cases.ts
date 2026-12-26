@@ -11,7 +11,7 @@ import pg from 'pg';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import { NS } from '../agent/agent-world.js';
 import type { LostCase } from './lost-unit-cases.js';
-import { lostPages, type LostPages } from './lost-unit-pages.js';
+import { lostPages, pageWords, type LostPages } from './lost-unit-pages.js';
 import type { LostWorld } from './lost-unit-world.js';
 import { TYPES } from './three-in-one-setup.js';
 
@@ -24,9 +24,10 @@ type Page = Awaited<ReturnType<LostPages['send']>>;
 async function named(w: LostWorld): Promise<void> {
   await w.admin.query(
     `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
-     SELECT m.tenant_id,m.environment_id,m.principal_id,decode($1,'hex')||decode(md5(r.role_key),'hex'),
+     SELECT DISTINCT ON (m.principal_id) m.tenant_id,m.environment_id,m.principal_id,decode($1,'hex')||decode(md5(m.principal_id::text),'hex'),
             CASE r.role_key WHEN 'local-demo-manager' THEN 'Mona Manager' ELSE 'Bo Buyer' END,'attended handoff','active'
        FROM platform.current_policy_memberships m JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      ORDER BY m.principal_id,r.role_key DESC
      ON CONFLICT (tenant_id,environment_id,principal_id) DO NOTHING`,
     [randomBytes(16).toString('hex')],
   );
@@ -318,6 +319,57 @@ export const PAGE_CASES: readonly LostCase[] = [
             'u',
           ),
         );
+      });
+    },
+  },
+  {
+    name: 'the record’s history tells the loss and its undo: day, reason, who, and the numbers of what was made, each to who may read it',
+    async run(w) {
+      const rental = await w.out('History', await w.unit('Loader P9'), 10);
+      const known = new Set((await w.bills()).map(({ id }) => id));
+      await pages(w, async ({ p, review, yes }) => {
+        const day = new Intl.DateTimeFormat('en', {
+          dateStyle: 'medium',
+          timeZone: 'UTC',
+        }).format(new Date(w.day(-3)));
+        const rows = async () =>
+          [
+            ...(await p.send(RENTAL, rental)).html.matchAll(
+              /<tr role="row" data-record-change>([\s\S]*?)<\/tr>/gu,
+            ),
+          ]
+            .map(([, row]) => pageWords(row!).trim())
+            .filter((row) => row.includes('Done with it'));
+        await yes(rental, await review(rental, 'report_lost'));
+        const [bill] = await w.bills(known);
+        const reported = new RegExp(
+          `Mona Manager Report lost[.] Lost on: ${day}[.] Why: Stolen[.] Done with it: [^.]*Loader P9; [^.]*slip: [^;]+; Customer invoices: ${bill!.number!}[.]`,
+          'u',
+        );
+        const first = await rows();
+        assert.equal(first.length, 1, first.join('\n'));
+        assert.match(first[0]!, reported);
+        await yes(
+          rental,
+          await review(rental, 'undo_report_lost', 'buyer'),
+          'buyer',
+        );
+        const both = await rows();
+        assert.equal(both.length, 2, both.join('\n'));
+        assert.match(
+          both[0]!,
+          new RegExp(
+            `Bo Buyer Undo report lost[.] Lost on: ${day}[.] Why: Found[.] Done with it: [^.]*return: [^;]+; Customer invoices: ${bill!.number!}; [^.]*Loader P9[.]`,
+            'u',
+          ),
+        );
+        assert.match(both[1]!, reported);
+        // Who may not read invoices reads that there is one, and no number.
+        await managerWithout(w, 'custom_customer_invoices_read', async () => {
+          const told = (await rows()).join(' ');
+          assert.match(told, /Customer invoices: a record you cannot open/u);
+          assert.ok(!told.includes(bill!.number!), told);
+        });
       });
     },
   },

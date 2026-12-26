@@ -52,7 +52,7 @@ const GenerationsSchema =
   documentGenerationSchemas(CanonicalIdSchema).documentGenerations;
 
 /** The record type an action drafts, and the header fields it copies into it. */
-function draftedType(
+export function draftedType(
   view: RequestRuntimeView,
   kind: StepActionKind,
   operationId: string,
