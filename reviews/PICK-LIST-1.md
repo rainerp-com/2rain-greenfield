@@ -1,0 +1,55 @@
+Verdict: REVISE
+397b9bacc222d50b6bc3407e9ee7d8bb82a7eb99
+
+# PICK-LIST-1, Round 1
+Read: the difference from cbb12a54e, by reading only; I ran no test. One blocking point, with a small cure. The sums for lines, the rights to lines and stock, company separation and the migration are right.
+
+**The list has no press "take".** It reads and links to the record; the brief excludes a tick. So a double press, two people at once and part refused all stay with the record's own Take, which this branch does not change. No lock is taken, so ADR-0094 point 9 is not touched.
+
+## Blocking
+### B1. A booked unit without a readable place disappears, and the page says "Nothing is to be taken"
+Where: `packages/postgres-provider/src/pick-sheet-read.ts` 788-793 and 805-807; `pick-list-read.ts` 553 and 557-575; `apps/web/src/daily-stock.ts` 653.
+
+A line without a place is counted when one place is asked for (`noPlace`, 562). A booked unit is not: it goes into `units` with `placeId` null, and the loop over places then skips it. Nothing counts it.
+
+| Monday, asked for one shop | The list says | True |
+|---|---|---|
+| Hire 9 booked Trailer 1, whose place is empty; no other lines | North: "Nothing is to be taken." South: the same | 1 trailer goes out, and neither shop's printed page has it |
+| The same, Trailer 1 lies in Yard; the reader may read hires and stock, not trailers (a type that is not itself stock) | Yard: "Nothing is to be taken." Every place: "No place named: Trailer, **not chosen yet**" | Trailer 1 is chosen and lies in Yard |
+| The trailer type has two links to a place (home, now at), so `placeOf` answers null | Not on the list, even for every place, and no word | 1 trailer goes out |
+
+Row 2: `booking_live_resource` (0129) leaves the ID out only when the reader has no right to the unit, so "not chosen yet" is untrue there. This breaks the record's own point 3, "It never shows a part as the whole".
+
+Cure:
+1. With a place asked for, count units of these days without a place, as lines are counted, and say so. "Nothing is to be taken" only when that count is 0 too. Do the same for units of records with no day or an earlier day (791).
+2. No ID, or a unit the reader cannot open: put the record's name in `unitsUnread`, or refuse the whole list as for lines. Do not say "not chosen yet".
+3. A unit type without one clear place (553): show it under "No place named".
+4. Tests: a unit with an empty place, asked by shop and for all; a reader without the right to the unit's type. One control for the second (permissions).
+
+## Build in (no extra round for these)
+1. **A line in "ea" where the item says "EA".** `other` (580) ignores upper and lower case; Take does not (`line-stock-draft.ts` 726). The list says "takes 4", Take refuses "Line 1 is in ea". The older list warned. Keep the sum, but set `inUnit` by Take's exact comparison.
+2. **A chosen lot and the turn disagree** (`pick-sheet.ts` 61-96). A-NEW 2, B-NEW 3; Job 1 (older) needs 4, Job 2 needs 3 and its slip names 3 of B-NEW. The list says: Job 1 takes 4 (2 of A-NEW, choose the lot of the rest), Job 2 takes 1 of 3 (3 of B-NEW, chosen). The rest of Job 1 can only be Job 2's lot. Give a line its chosen lot first, then share out: Job 1 2 of 4, Job 2 3.
+3. **A stage in which Take is not offered.** Counting it is the company's choice and right. But the page says "Take with the buttons of each record", and there is none yet. Say it at the line, or mark such stages on the choice page (`binding.host.takeIn`), also those after the taking, such as Done.
+4. **More than 60 hires** (786, 796). Hires with an earlier day count too: with 200 old ones in a chosen stage, every Monday says that what 140 of them booked "could not be read here". Name only those of these days. A firm with 75 hires on one day misses 15 units (it is said); read them in further groups.
+5. **Not one moment.** Lines, free stock and lots are read in separate transactions. If 4 of 5 filters are posted between the first two, the page says 7 needed, 1 there, 6 short. True is 3 needed, 1 there, 2 short. Read all in one snapshot, as record pages can.
+6. **Company separation has one hole in the tests:** `pick_list_sources_on` also asks `stock_part_person(c)`. No test asks as a person who does not work in that company, and no control removes it. Add both. Let the second company have its own choice and stock, so that a whole list of B is compared, not only its empty choice.
+7. **Missing on PostgreSQL:** a hold for the younger line, an expired lot, and 500 lines with followed items (each shelf with lots costs several reads, with no upper limit below 2,000).
+
+## Filed
+- A refusal names a record type the reader may not read ("made of “Repair orders”"). It tells no record and no figure.
+- A person with only their own records loses the older list once the owner makes a choice; the brief asks for that.
+- A timestamp's day is asked of the tenant's calendar, "today" of the company's. No door makes a company calendar yet, so they are the same. Use `business_day` with the company when one does.
+- A new stage in the design is not on the list until the owner ticks it; nothing says so.
+- A lot that a slip of a record outside the list names is still offered to others.
+- A chosen lot past its date is shown without the word expired.
+- Two doc comments stand before `withPickChoice` (`customize-screen.ts`).
+
+## Looked for and found right
+- **Sums:** 101 needs 4, 102 needs 3, 5 there: 4, then 1 of 3, 2 short. 3 of 4 taken leaves 1; returned is owed again unless it is not sent again; dropped-off goods are 0; a prepared slip still counts. What is held for a line is its own, the rest is nobody else's. The last piece goes to the older line. 2 boxes and 1 box are 36 pieces; an unknown unit stands apart as "Not known".
+- **The older list:** its reads moved into `neededLines` unchanged; it still leaves out stages in which Take is not offered.
+- **Rights:** own records only, no right to lines, slips, returns, reservations, balances or movements, and a hidden day, quantity or stage each give one sentence and no figure. No price, cost or customer is read. Only the owner chooses, asked by page and database.
+- **Company:** every read of records, holds, balances and movements asks for the company; the table has row security, no grant, only new rows, and no robot stands behind one.
+- **Design:** stages are named by the company; a cancelled, removed or changed one stops the list with a sentence, and a removed type can be taken off. Two trades are shown.
+- **Closed:** both functions stand behind the word `pickList`; reading goes through `stock_parts_on`, which asks it too.
+- **Late stock:** the sentence comes only for the one code, on both task paths; the limit stays.
+- **Controls:** by reading, the four each fail for their own reason.
