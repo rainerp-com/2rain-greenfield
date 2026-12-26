@@ -9,9 +9,7 @@
       "original": "    if (COPIED.test(path) || LINK_ONLY_A_NAME.some((one) => one.test(path)))\n      continue;",
       "replacement": "    if (path) continue;",
       "test": {
-        "files": [
-          "test/unit/link-start.test.ts"
-        ]
+        "files": ["test/unit/link-start.test.ts"]
       },
       "kills": [
         {
@@ -38,9 +36,7 @@
       "original": "    if (!below.has(to)) {",
       "replacement": "    if (below.has(to)) {",
       "test": {
-        "files": [
-          "test/unit/link-start.test.ts"
-        ]
+        "files": ["test/unit/link-start.test.ts"]
       },
       "kills": [
         {
@@ -57,9 +53,7 @@
       "original": "    if (answer.why === 'unseen')\n",
       "replacement": "    if (answer.why === 'long')\n",
       "test": {
-        "files": [
-          "test/postgres/link-start-rights.test.ts"
-        ]
+        "files": ["test/postgres/link-start-rights.test.ts"]
       },
       "kills": [
         {
@@ -76,9 +70,7 @@
       "original": "  const asks = rule.referenceValueFieldId === undefined;",
       "replacement": "  const asks = false as boolean;",
       "test": {
-        "files": [
-          "test/postgres/link-start-rights.test.ts"
-        ]
+        "files": ["test/postgres/link-start-rights.test.ts"]
       },
       "kills": [
         {
@@ -95,15 +87,18 @@
       "original": "    !(saysChosen(said) || (said === null && current !== null)) &&\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/link-start.test.ts",
           "name": "what a person chose stays, and so does what a person left empty",
           "expected": "x"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before",
+          "expected": "Mine"
         }
       ]
     },
@@ -114,9 +109,7 @@
       "original": "  relinks.add(fieldId);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -133,9 +126,7 @@
       "original": "(!isAmount || (!emptied && !(await fillable())))",
       "replacement": "(!emptied && !(await fillable()))",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -152,9 +143,7 @@
       "original": "  if (prior && rule.once) return input;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -171,9 +160,7 @@
       "original": "  if (rule.suggest) {",
       "replacement": "  if (rule.suggest && prior) {",
       "test": {
-        "files": [
-          "test/postgres/link-start.test.ts"
-        ]
+        "files": ["test/postgres/link-start.test.ts"]
       },
       "kills": [
         {
@@ -190,9 +177,7 @@
       "original": "    declared.push(START_PLACES_OPERATION_READER);",
       "replacement": "    void START_PLACES_OPERATION_READER;",
       "test": {
-        "files": [
-          "test/unit/link-start.test.ts"
-        ]
+        "files": ["test/unit/link-start.test.ts"]
       },
       "kills": [
         {

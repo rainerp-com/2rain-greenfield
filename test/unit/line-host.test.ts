@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { START_PLACES_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -328,6 +329,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     MOVE_NUMBERING_OPERATION_READER,
     // PARTS-BY-SECTION-1.
     LINE_COST_OPERATION_READER,
+    START_PLACES_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
