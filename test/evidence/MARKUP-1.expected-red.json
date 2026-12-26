@@ -67,6 +67,11 @@
           "file": "test/unit/mark-up.test.ts",
           "name": "so many percent on top of a cost, or off it, rounded once to the cent",
           "expected": "180"
+        },
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "what the price would be now is said beside it, once",
+          "expected": "202"
         }
       ]
     },
@@ -117,7 +122,7 @@
         {
           "file": "test/unit/mark-up.test.ts",
           "name": "only the new forms ask for a newer runtime",
-          "expected": "false"
+          "expected": "MARKED_UP_OPERATION_READER"
         }
       ]
     }
