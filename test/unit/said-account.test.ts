@@ -14,6 +14,7 @@ import {
   LINE_ACCOUNT_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { startingValueOffers } from '../../packages/customization/src/starting-value-offers.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { openItemAuthored } from '../helpers/open-item-fixture.js';
 
@@ -123,6 +124,44 @@ test('the form of a posting type sends exactly its roles, and is gone afterwards
   const done = apply(posting, sent);
   assert.ok(done.status === 'applied', JSON.stringify(done));
   assert.equal(offered(done.authored as Authored), undefined);
+});
+
+test('the approver reads what changes; of a bill’s lines only the account may start from a linked record', () => {
+  const party = openItemAuthored({ posting: true }).authored;
+  const done = customization.applyCustomizationPatches(party, [
+    customization.CustomizationPatchSchema.parse(choice),
+    customization.CustomizationPatchSchema.parse({
+      kind: 'addField',
+      entity: 'northstar.app:entity.custom_account',
+      field: { type: 'text', label: 'Usual account' },
+    }),
+  ]);
+  assert.ok(done.status === 'applied', JSON.stringify(done));
+  const after = done.authored as Authored;
+  const lines = `${NOTE}_lines`;
+  const offers = startingValueOffers(after).filter(
+    ({ entityId }) => entityId === lines,
+  );
+  assert.deepEqual(
+    offers.map(({ fieldId }) => fieldId),
+    ['northstar.app:field.custom_fee_note_lines_account_number'],
+    'another field of an invoice line starts by itself',
+  );
+  assert.ok(
+    offers[0]!.sources.some(({ value }) =>
+      value.endsWith('field.custom_account_usual_account'),
+    ),
+  );
+  const text = customization.renderReleaseDiff({
+    from: posting as never,
+    to: after as never,
+    diff: { changes: [] } as never,
+    storage: [],
+  }).text;
+  assert.match(
+    text,
+    /Each line of Fee note can say in "Account number" which account it goes to, .*\(Other income, Revenue\).*Documents issued already keep their entries\./u,
+  );
 });
 
 test('a line is asked only where a silent one would go nowhere', () => {

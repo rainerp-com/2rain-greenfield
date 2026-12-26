@@ -617,6 +617,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   PERFORM north_star_internal.open_item_post_scheduled(grant_key, released, operation, item_id);
   SELECT * INTO d FROM platform.open_item_post_dispositions x
     WHERE (x.tenant_id,x.environment_id,x.entity_id,x.record_id,x.reason_code,x.grant_id)=(t,e,item->>'entityId',item_id,'openItem.issue',grant_key);
+  -- The entry was planned from its own read: a number given to another account in
+  -- between would keep a line, and its months, on an account the entry never named.
+  IF jsonb_path_exists(facts, '$.lines[*].account') AND facts->'lines' IS DISTINCT FROM
+      north_star_internal.open_item_line_accounts(binding, storage, item_id, company, facts || jsonb_build_object('lines',
+        (SELECT jsonb_agg(l - 'account' ORDER BY n) FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n))))->'lines' THEN
+    RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;
   IF d.entry_id IS NOT NULL THEN
     INSERT INTO platform.open_item_line_accounts (tenant_id, environment_id, company_id, entry_id, line_id, account_id)
       SELECT t, e, d.company_id, d.entry_id, (l->>'lineId')::uuid, (l->>'account')::uuid
