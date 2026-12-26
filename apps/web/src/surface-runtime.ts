@@ -661,13 +661,17 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import {
+  blockedBySentence,
+  blockingLinks,
   dependentEntity,
   dependentsSentence,
   COSTS_NOT_SEEN,
   plainRefusalSentence,
   refusalSentence,
 } from './plain-refusals.js';
+import { presentedField } from './field-value-format.js';
 import { refusalWords } from './refusal-words.js';
+import { closedLists, linkedRecords, openCompanies } from './linked-records.js';
 import type {
   HousekeepingShown,
   JournalReversalsGateway,
@@ -2198,6 +2202,8 @@ async function renderSurfaceRuntimeWithDataInContext(
     ).catch(() => null);
   if (entry?.redirect)
     return { html: '', statusCode: 303, location: entry.redirect };
+  if (entry?.closed && !names)
+    return notYoursPage(view, selection, gateways, url);
   if (entry?.invalid && !names)
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
@@ -11449,6 +11455,11 @@ async function submitSurfaceRuntimeIntentInContext(
           new URL(requestUrl, 'http://surface-runtime.local'),
           gateways.queryGateway,
         );
+  if (entry && 'closed' in entry && entry.closed)
+    return {
+      statusCode: 403,
+      html: plainRefusalPage('Not yours to open', notYours(selection)),
+    };
   if (entry?.invalid)
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
@@ -14333,8 +14344,38 @@ async function submitSurfaceRuntimeIntentInContext(
         .catch(() => 'ineligible')) === 'eligible'
         ? resourceLabel(view, dependent)
         : null;
+    // CLOSED-WORDS-1: which kinds stand in the way, and the first of each that
+    // this person may see.
+    const links = submission.recordId ? blockingLinks(error) : [];
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    const companies = !links.length
+      ? []
+      : company
+        ? [company]
+        : ((await openCompanies(
+            view,
+            gateways.queryGateway,
+            selection.surfaces,
+          )) ?? []);
+    const inTheWay = [];
+    for (const link of links)
+      inTheWay.push({
+        ...link,
+        label: resourceLabel(view, link.entityId),
+        found: await linkedRecords(
+          view,
+          gateways.queryGateway,
+          { ...link, recordId: submission.recordId! },
+          companies,
+          (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
+        ),
+      });
     const plainSentence =
       plainRefusalSentence(error) ??
+      blockedBySentence(inTheWay) ??
       dependentsSentence(error, named === 'unit' ? null : named);
     if (plainSentence) {
       const title = ledgerRefusalSentence(error)
@@ -15360,6 +15401,31 @@ function legalEntitySelectionForSurface(
 }
 
 /** The landing launcher's company, for a page that has none of its own. */
+/** CLOSED-WORDS-1: the page is there and the person's company too, only the
+ * right is not. It names the page, and tells of no record. */
+const notYours = (selection: SelectedSurface): string =>
+  `You may not open ${selection.selected.label}. Ask who gives out roles here.`;
+
+async function notYoursPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  selection: SelectedSurface,
+  gateways: SurfaceRuntimeGateways,
+  url: URL,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  return {
+    statusCode: 403,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      selection.selected,
+      `<section class="panel" role="alert" data-not-yours><h1>Not yours to open</h1><p>${escapeHtml(notYours(selection))}</p></section>`,
+      await landingCompanyContext(view, selection, gateways.queryGateway, url),
+    ),
+  };
+}
+
 async function landingCompanyContext(
   view: RuntimeViewContract.RequestRuntimeView,
   selection: SelectedSurface,
@@ -22829,6 +22895,8 @@ interface ShellMenu {
   readonly taxReport: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
+  /** CLOSED-WORDS-1: the lists this person may not open. */
+  readonly closedLists: ReadonlySet<string>;
   /** SHOP-STOCK-1: absent where neither is open. */
   readonly dailyStock?: DailyStockShown;
 }
@@ -22850,6 +22918,7 @@ export async function loadShellMenu(
   const dailyStock = await gateways.dailyStock
     ?.shown(view as never)
     .catch(() => undefined);
+  const manifest = readCompiledSurfaceManifest(view);
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
     salesTax:
@@ -22860,6 +22929,12 @@ export async function loadShellMenu(
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
       : null,
+    closedLists: await closedLists(
+      view,
+      gateways.queryGateway,
+      manifest.surfaces,
+      menuSurfaces(manifest.navigation?.entries ?? []),
+    ).catch(() => new Set<string>()),
     ...(dailyStock && { dailyStock }),
   });
 }
@@ -22907,19 +22982,34 @@ async function unusedTaxCodes(
   return null;
 }
 
+const menuSurfaces = (
+  entries: readonly CompiledNavigationEntry[],
+): ReadonlySet<string> =>
+  new Set(
+    entries.flatMap((entry): string[] =>
+      entry.kind === 'navigationSurface'
+        ? [entry.surfaceId]
+        : [...menuSurfaces(entry.children)],
+    ),
+  );
+
 /** The menu without the lists that are left out of it. */
 function withoutUnusedList(
   view: object,
   entries: readonly CompiledNavigationEntry[],
 ): readonly CompiledNavigationEntry[] {
-  const unused = loadedShellMenus.get(view)?.unusedList ?? null;
-  if (unused === null) return entries;
+  const menu = loadedShellMenus.get(view);
+  if (!menu || (menu.unusedList === null && menu.closedLists.size === 0))
+    return entries;
   const read = (
     list: readonly CompiledNavigationEntry[],
   ): CompiledNavigationEntry[] =>
     list.flatMap((entry): CompiledNavigationEntry[] => {
       if (entry.kind === 'navigationSurface')
-        return entry.surfaceId === unused ? [] : [entry];
+        return entry.surfaceId === menu.unusedList ||
+          menu.closedLists.has(entry.surfaceId)
+          ? []
+          : [entry];
       const children = read(entry.children);
       return children.length > 0 ? [{ ...entry, children }] : [];
     });

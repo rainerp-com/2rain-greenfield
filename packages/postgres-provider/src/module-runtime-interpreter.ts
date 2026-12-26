@@ -17523,15 +17523,23 @@ async function assertNoActiveDependents(
           AND ${quoted(source.archive.archivedAtColumn)} IS NULL
         LIMIT 1`;
   // HIRE-RIGHT-1: which type still names it; the page says it in words.
-  const restricted = (relation: StorageRelation) =>
+  // CLOSED-WORDS-1: and every other link by which something still does.
+  const restricted = (relations: readonly StorageRelation[]) =>
     failure(
       'MODULE_ARCHIVE_RESTRICTED',
       'record has active dependent records',
-      relation.relationId,
+      relations[0]!.relationId,
       {
-        dependentEntityId: relation.sourceEntityId,
+        dependentEntityId: relations[0]!.sourceEntityId,
         dependentKind:
-          relation.ownership === 'parentScopedChild' ? 'line' : 'record',
+          relations[0]!.ownership === 'parentScopedChild' ? 'line' : 'record',
+        dependents: JSON.stringify(
+          relations.map(({ relationId, sourceEntityId, ownership }) => ({
+            entityId: sourceEntityId,
+            relationId,
+            line: ownership === 'parentScopedChild',
+          })),
+        ),
       },
     );
   if (
@@ -17552,13 +17560,15 @@ async function assertNoActiveDependents(
         'MODULE_ARCHIVE_RESTRICTED',
         'the dependent-record check did not answer for every relation',
       );
-    const first = active.findIndex((value) => value !== false);
-    if (first !== -1) throw restricted(checks[first]!.relation);
+    const still = checks.filter((_, at) => active[at] !== false);
+    if (still.length) throw restricted(still.map(({ relation }) => relation));
   } else {
+    const still: StorageRelation[] = [];
     for (const check of checks) {
       const result = await client.query(dependentSql(check), [recordId]);
-      if (result.rowCount === 1) throw restricted(check.relation);
+      if (result.rowCount === 1) still.push(check.relation);
     }
+    if (still.length) throw restricted(still);
   }
   if (missing !== undefined) throw missing;
 }

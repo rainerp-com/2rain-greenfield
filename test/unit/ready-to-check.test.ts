@@ -37,6 +37,7 @@ const charge = (over: Partial<PreparedCharge> = {}): PreparedCharge => ({
   currency: 'CAD',
   earnedThrough: '2026-01-31',
   draftedAt: '2026-02-01T12:00:00.000Z',
+  billed: 'end',
   prepared: true,
   ...over,
 });
@@ -75,10 +76,23 @@ test('a draft says which period, why now, by whom and for which rule', () => {
     whyNow(draft([charge({ earnedThrough: '2026-01-15' })])),
     'The price of its whole period was reached on 15 Jan.',
   );
-  const early = draft([charge({ draftedAt: '2026-01-01T12:00:00.000Z' })]);
+  const early = draft([
+    charge({ draftedAt: '2026-01-01T12:00:00.000Z', billed: 'start' }),
+  ]);
   assert.equal(
     whyNow(early),
     'Its period began on 1 Jan and is billed at its start.',
+  );
+  // CLOSED-WORDS-1: a month that is billed when it has ended never says that it
+  // is billed at its start; a rule that is gone says neither.
+  const drafted = { draftedAt: '2026-01-20T12:00:00.000Z' };
+  assert.equal(
+    whyNow(draft([charge({ ...drafted, billed: 'end' })])),
+    'Its period ends on 1 Feb and is billed at its end.',
+  );
+  assert.equal(
+    whyNow(draft([charge({ ...drafted, billed: null })])),
+    'Its period is 1 Jan to 1 Feb.',
   );
   assert.equal(
     madeByWords(draft([charge()])),

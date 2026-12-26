@@ -139,6 +139,23 @@ export function preparedRules(view: RequestRuntimeView, generate: string) {
   };
 }
 
+/** CLOSED-WORDS-1: at the start or the end of a period, as the rule says it. */
+export function billedWhen(
+  rules: ReturnType<typeof preparedRules>['rules'],
+  { plan, component }: { readonly plan: string; readonly component: string },
+): 'start' | 'end' | null {
+  const priced = rules
+    .find((rule) => rule.id === plan)
+    ?.components.find((one) => one.id === component);
+  if (
+    !priced ||
+    (priced.kind !== 'time' &&
+      !(priced.kind === 'fixed' && priced.occurrence.kind === 'recurring'))
+  )
+    return null;
+  return priced.timing?.when === 'advance' ? 'start' : 'end';
+}
+
 const generateOf = (payload: unknown) => {
   const generate = (payload as { generateOperationId?: unknown } | null)
     ?.generateOperationId;
@@ -574,6 +591,9 @@ export interface PreparedCharge {
   /** The last day it is earned by: an invoice dated before it is refused. */
   readonly earnedThrough: string | null;
   readonly draftedAt: string;
+  /** When its price rule bills a period, as the rule says it; null when the
+   * rule is gone, or bills this once and not by periods. */
+  readonly billed: 'start' | 'end' | null;
   /** Prepared, by the run or by "Prepare what is due"; else a person's own. */
   readonly prepared: boolean;
 }
@@ -833,6 +853,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
                 currency: line.currency,
                 earnedThrough: line.earned,
                 draftedAt: line.drafted_at.toISOString(),
+                billed: billedWhen(rules, line),
                 prepared: line.prepared,
               })),
             })),
@@ -1045,6 +1066,7 @@ interface LineRow {
   readonly service_entity: string;
   readonly service_record: string;
   readonly plan: string;
+  readonly component: string;
   readonly period_start: Date;
   readonly period_end: Date;
   readonly cents: string;

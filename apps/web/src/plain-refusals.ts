@@ -332,6 +332,64 @@ const dependentOf = (error: unknown) =>
 export const dependentEntity = (error: unknown): string | null =>
   dependentOf(error).dependentEntityId ?? null;
 
+export interface BlockingLink {
+  readonly entityId: string;
+  readonly relationId: string;
+  /** Lines of the record itself, not records of their own. */
+  readonly line: boolean;
+}
+/** CLOSED-WORDS-1: every link by which something still names the record. */
+export function blockingLinks(error: unknown): readonly BlockingLink[] {
+  const { dependents } = dependentOf(error);
+  return dependents === undefined
+    ? []
+    : (JSON.parse(dependents) as readonly BlockingLink[]);
+}
+
+/**
+ * CLOSED-WORDS-1: the kinds of record that stand in the way of an archive, and
+ * the first three of each. `found` is null for a kind the person may not read:
+ * it is not named, only that something is there. Null when none may be read.
+ */
+export function blockedBySentence(
+  inTheWay: readonly {
+    readonly label: string;
+    readonly line: boolean;
+    readonly found: {
+      readonly names: readonly string[];
+      readonly more: boolean;
+    } | null;
+  }[],
+): string | null {
+  const seen = inTheWay.filter(
+    ({ found, label }) => found !== null && label !== 'unit',
+  );
+  if (!seen.length) return null;
+  const kinds = new Map<string, { names: string[]; more: boolean }>();
+  for (const { label, found } of seen) {
+    const kind = kinds.get(label) ?? { names: [], more: false };
+    const fresh = found!.names.filter((name) => !kind.names.includes(name));
+    kinds.set(label, {
+      names: [...kind.names, ...fresh].slice(0, 3),
+      more: kind.more || found!.more || kind.names.length + fresh.length > 3,
+    });
+  }
+  const said = [...kinds]
+    .map(([label, { names, more }]) =>
+      names.length
+        ? `${label} ${names.join(', ')}${more ? ' and more' : ''}`
+        : label,
+    )
+    .join('; ');
+  const hidden =
+    seen.length < inTheWay.length
+      ? ' Something that you may not see is in the way too.'
+      : '';
+  return seen.every(({ line }) => line)
+    ? `This record still has lines: ${said}.${hidden} Archive its lines first, then the record. Nothing was changed.`
+    : `This record is still used by: ${said}.${hidden} Archive those first. If one of them has to stay, because it was issued, posted or finished, this record stays too: close or void it instead. Nothing was changed.`;
+}
+
 /**
  * HIRE-RIGHT-1: a record that is still named by another one, in words: the
  * type that names it (never which record) and what to do. `label` is null for
