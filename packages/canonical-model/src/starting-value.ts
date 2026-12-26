@@ -323,7 +323,7 @@ const INSTEAD = `${CHOSEN}, not `;
 export const LEFT_EMPTY = 'Left empty by a person';
 
 /** Why a place that holds something gives nothing. */
-export type PlaceRefusal = 'unseen' | 'archived' | 'company';
+export type PlaceRefusal = 'unseen' | 'archived' | 'company' | 'long';
 /** What one place gave; a null value without a reason: nothing is there. */
 export interface PlaceAnswer {
   readonly value: Value | Readonly<Record<string, unknown>>;
@@ -335,6 +335,10 @@ export const chosenByPerson = (
   names: readonly string[],
 ): string =>
   found === null ? CHOSEN : fitting([`${INSTEAD}“${found}”`, CHOSEN], names);
+
+/** The form suggests such a value; nobody else fills it in. */
+export const ONLY_SUGGESTED =
+  'Not filled in: a person chooses this on the form';
 
 /** Whether a person chose what the field holds, or its emptiness. */
 export const saysChosen = (basis: unknown): boolean =>
@@ -361,7 +365,9 @@ export function nothingInPlaces(
       [
         refused.why === 'archived'
           ? `Not filled in: the record in “${refused.name}” is archived`
-          : `Not filled in: what is in “${refused.name}” belongs to another company`,
+          : refused.why === 'long'
+            ? `Not filled in: what is in “${refused.name}” is too long for this field`
+            : `Not filled in: what is in “${refused.name}” belongs to another company`,
         'Not filled in',
       ],
       names,

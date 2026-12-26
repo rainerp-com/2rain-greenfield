@@ -83,16 +83,17 @@ const address = (of: string, label: string) => ({
   required: false,
 });
 
+/** The built-in customers take a link once they have a field of their own: a
+ * change of its own, before. */
+export const CUSTOMER_FIELD = {
+  kind: 'addField',
+  entity: entity('party'),
+  field: { label: 'Phone at night', type: 'text' },
+};
 /** People, customers with a salesperson, sites, contracts and jobs. A contract
  * has more choices than a site has. */
 export const LINK_START_TYPES = changeSet([
   type('People', [], 'tenantShared'),
-  // The page of customers gets its list with the first field added to it.
-  {
-    kind: 'addField',
-    entity: entity('party'),
-    field: { label: 'Phone at night', type: 'text' },
-  },
   link('party', PEOPLE, 'Salesperson'),
   type('Sites', kindFields()),
   link(SITES, 'party', 'Owner'),

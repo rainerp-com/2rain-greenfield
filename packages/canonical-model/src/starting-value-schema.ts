@@ -75,6 +75,11 @@ function shared(id: z.ZodType<string>) {
       .optional(),
     percent: PERCENT.optional(),
     atLeastFieldId: id.optional(),
+    /**
+     * LINK-START-1: the form offers it, already chosen, and a person saves it;
+     * nothing is filled in without one. For a link that is more than a name.
+     */
+    suggest: z.literal(true).optional(),
     basisFieldId: id,
     referenceValueFieldId: id.optional(),
     /** The words of the evidence, as the owner's labels read when it was set. */
@@ -122,6 +127,8 @@ export function startingValueSchemas(id: z.ZodType<string>) {
       .optional(),
     /** The record type the link points to, where the field is one. */
     linkTo: id.optional(),
+    /** The most characters the field holds, where a place may have more. */
+    longest: z.int().min(1).optional(),
     /** Fixed at creation: it is looked up then, and never again. */
     once: z.literal(true).optional(),
     /**
@@ -243,7 +250,7 @@ export function startingEvidence(rule: {
 export function startsByPlaces(
   rule: Pick<
     StartingValueDeclaration,
-    'referenceValueFieldId' | 'next' | 'through' | 'otherwise'
+    'referenceValueFieldId' | 'next' | 'through' | 'otherwise' | 'suggest'
   >,
 ): boolean {
   return (
@@ -253,6 +260,23 @@ export function startsByPlaces(
     (rule.otherwise?.kind === 'linked' && rule.otherwise.through !== undefined)
   );
 }
+/**
+ * The key of a new record's input that names what a person left empty on
+ * purpose: blank means "fill it in". Amounts keep their promise that an empty
+ * one is looked up.
+ */
+export const LEFT_EMPTY_INPUT = 'leftEmpty';
+export const mayBeLeftEmpty = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly string[] =>
+  (startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[])
+    .filter(
+      ({ places, referenceValueFieldId }) =>
+        places !== undefined && referenceValueFieldId === undefined,
+    )
+    .map(({ fieldId }) => fieldId);
+
 export const START_PLACES_OPERATION_READER = 246;
 export function declaresStartPlaces(definition: unknown): boolean {
   const rules = (definition as { resolvedValues?: unknown } | null)

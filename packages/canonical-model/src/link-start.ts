@@ -1,113 +1,117 @@
 /**
- * LINK-START-1: whether a link is no more than a name, so that it may start
- * from a linked record. A link may decide who sees a record, who is billed,
- * what is booked or taken from stock; such a one is chosen by a person.
+ * LINK-START-1: whether a link is no more than a name, so that it may be
+ * filled in by itself from a linked record. A link may decide who sees a
+ * record, who is billed, what is booked or taken from stock; such a one is
+ * chosen by a person.
  *
- * As for a change of a link (`link-set-dependents.ts`), the whole design is
- * walked for the link's ID, and the list of harmless places is closed: a place
- * nobody has ruled on closes the link. Both are asked on every later change
- * too, by the binder of the starting values.
+ * The question is not the one of `link-set-dependents.ts` (may this link be
+ * changed later): there "whose records a role sees" is harmless, because a
+ * person changes it. So the verdicts are a table of their own. The whole
+ * design is walked for the link's ID, and the list of harmless places is
+ * closed: a place nobody has ruled on closes the link. It is asked of every
+ * change of the design, whichever came last.
  */
-import { collectLinkReferencePaths } from './link-set-dependents.js';
 import type { StartingValueDeclaration } from './starting-value-schema.js';
 
-/** Pages, lists, reports and saved views that show or follow it. */
-const ONLY_A_NAME: readonly RegExp[] = [
+type Json = Readonly<Record<string, unknown>>;
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const rowsOf = (definition: unknown, section: string): readonly Json[] => {
+  const rows = isObject(definition) ? definition[section] : undefined;
+  return Array.isArray(rows) ? rows.filter(isObject) : [];
+};
+const live = (row: Json) => row.lifecycle !== 'retired';
+
+/** Only a name: it is shown, found by, counted by or followed, and what may be
+ * read stays what the reader may read anyway. */
+export const LINK_ONLY_A_NAME: readonly RegExp[] = [
+  // The link itself, forms and the record page, also as somebody arranged them.
+  /^surfaces\[\]\.(?:form|layouts?)\b/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
-  /^surfaces\[\]\.composition\.children\[\]\.(?:columns\[\]\.field|parent\.relationId)$/u,
-  /^surfaces\[\]\.composition\.actions\[\]\.navigate\.record\.field$/u,
+  /^surfaces\[\]\.composition\.children\[\]\./u,
+  /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)Relations\[\]\.fieldId$/u,
-  /^surfaces\[\]\.form\.(?:fields|relations)\[\]\./u,
-  /^surfaces\[\]\.layouts?\b/u,
-  /^surfaces\[\]\.list\.(?:columns|views|searchChildren|figures)\b/u,
-  /^surfaces\[\]\.report\.body\./u,
+  // The filter of another picker, which only a person's choice goes through.
+  /\.(?:eligibility|within)\.relationId$/u,
+  // Lists, saved views ("mine" too), search, columns, figures, metric cards.
+  /^surfaces\[\]\.list\.(?!progress\b)/u,
+  /^surfaces\[\]\.(?:launcher|map|measure|report|timeline|board|calendar)\b/u,
+  /^(?:changeHistories|firstPages|documentTemplateRevisions)\[\]\./u,
   /^queries\[\]\.(?:selections|sorts?|search|filter)\b/u,
+  // Totals and counts, worked out at each read.
+  /^(?:rollups|derivedTotals)\[\]\./u,
+  // Checks that can only refuse, asked after it was filled in.
+  /^formulaRules\[\]\./u,
+  /\.conditions\[(?:linkedIn|linkedActive|linksAgree)\]\./u,
   // The change of this link itself, by a person, with a yes.
   /^operations\[\]\.effect\.relationId$/u,
   // Another value that starts through it, and this one itself.
   /^resolvedValues\[\]\./u,
+  // What the platform tries on a new release, on records of its own.
+  /^assertions\[\]\./u,
 ];
 
-/** Why not, for the places an owner is likely to meet. */
-const MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
+/** More than a name, with why, as part of a sentence. */
+export const LINK_MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
   [/^roleReads\[\]\./u, 'it decides whose records a role sees'],
   [
-    /^(?:entities\[\]\.accountLinkTarget|permissions|staffRoles)\b/u,
+    /^(?:entities\[\]\.accountLinkTarget|permissions|staffRoles|operationRoleNarrowings)\b|\.conditions\[ownWork\]/u,
     'it decides what a person may see or do',
   ],
   [
-    /^(?:openItems|openItemPostings|openItemApplications|postingRules|ledgerDimensions|orderedCosts|creditLimits)\b|\.(?:documentPosting|openItem|openItemApplication)\b/u,
-    'bills or the books read it',
-  ],
-  [
-    /^operations\[\]\.(?:lineStock|custody|stockCost|progress|structure)\b|^(?:progressLinks|progressMeasures|quantityEntries|structures)\b/u,
-    'stock is counted by it',
-  ],
-  [/\.booking\b|^booking/u, 'bookings read it'],
-  [
-    /(?:changeApproval|\.approval\b|approver)/u,
+    /(?:changeApproval|\.approval\b|approver|^workflows)/u,
     'it decides who approves, or what',
   ],
-  [/^(?:customerLinks|documentEmails)\b/u, 'something is sent by it'],
+  [/^(?:customerLinks|documentEmails)\b/u, 'it decides who is sent something'],
+  [/\.booking\b|^booking|[bB]ookingSet/u, 'bookings are made by it'],
   [
-    /^(?:formulaRules|derivedDecimals|calculatedDisplayFields)\b/u,
-    'a rule or a calculation reads through it',
+    /^operations\[\]\.(?:lineStock|custody|stockCost|structure|progress)\b|^(?:progressLinks|progressMeasures|quantityEntries)\b|\.list\.progress\b/u,
+    'stock or what was delivered is counted by it',
   ],
   [
-    /\.reference\.(?:eligibility|within)\b|\.eligibility\b/u,
-    'only some records may be chosen, and that is judged when a person chooses',
+    /^(?:openItems|openItemPostings|openItemApplications|openItemCarryIns|postingRules|ledgerDimensions|costObjects|documentTaxes|documentMatches|billingPlans)\b|\.(?:documentPosting|openItem|openItemApplication)\b/u,
+    'bills or the books go by it',
+  ],
+  [
+    /^(?:orderedCosts|companyBudgets?|costPlans?|recordFollowers|dueRules|meterReadings|stepDeadlines)\b|creditLimit/u,
+    'costs, limits or what is due are worked out by it',
+  ],
+  [
+    /^(?:derivedDecimals|calculatedDisplayFields|logicBlocks|lineFills)\b/u,
+    'a calculation reads through it',
   ],
   [
     /^documentGenerations\b|^operations\[\]\.opens\b/u,
-    'the system writes it, or bills are made by it',
+    'the system writes it, or prices and bills are made by it',
   ],
 ];
 
-interface Generation {
-  readonly target?: {
-    readonly header?: readonly {
-      readonly from?: unknown;
-      readonly to?: unknown;
-    }[];
-  };
-}
-
-/** The links a button copies this one into; one that is itself more than a
- * name makes this one so. */
-function copiedInto(definition: unknown, relationId: string): string[] {
-  const { documentGenerations = [], operations = [] } = (definition ?? {}) as {
-    readonly documentGenerations?: readonly Generation[];
-    readonly operations?: readonly { readonly opens?: Generation['target'] }[];
-  };
-  return [
-    ...documentGenerations.map(({ target }) => target),
-    ...operations.map(({ opens }) => opens),
-  ].flatMap((made) =>
-    (made?.header ?? [])
-      .filter(({ from }) => from === relationId)
-      .map(({ to }) => String(to)),
-  );
-}
-const COPIED =
-  /^(?:documentGenerations\[\]\.target|operations\[\]\.opens)\.header\[\]\.(?:from|to)$/u;
-
-/** The places of every link of a design, by one walk: a design is asked for
- * all of its links when a person opens the form. */
+/**
+ * The places of every link of a design, by one walk: the form asks for all of
+ * its links at once. An entry of `conditions` is told by its kind, for some of
+ * them only check and others decide who may act.
+ */
 export function linkUses(
   definition: unknown,
 ): (relationId: string) => readonly string[] {
-  const { relations = [] } = (definition ?? {}) as {
-    readonly relations?: readonly { readonly relationId: string }[];
-  };
   const found = new Map(
-    relations.map(({ relationId }) => [relationId, new Set<string>()]),
+    rowsOf(definition, 'relations').map((row) => [
+      String(row.relationId),
+      new Set<string>(),
+    ]),
   );
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
       if (path !== 'relations[].relationId') found.get(value)?.add(path);
     } else if (Array.isArray(value))
-      for (const one of value) walk(one, `${path}[]`);
-    else if (value !== null && typeof value === 'object')
+      for (const one of value)
+        walk(
+          one,
+          path.endsWith('.conditions') && isObject(one)
+            ? `${path}[${String(one.kind)}]`
+            : `${path}[]`,
+        );
+    else if (isObject(value) && live(value))
       for (const [key, one] of Object.entries(value))
         walk(one, path ? `${path}.${key}` : key);
   };
@@ -115,20 +119,37 @@ export function linkUses(
   return (relationId) => [...(found.get(relationId) ?? [])].sort();
 }
 
+/** The links a button or a step copies this one into; one that is itself more
+ * than a name makes this one so. */
+const copiedInto = (definition: unknown, relationId: string): string[] =>
+  [
+    ...rowsOf(definition, 'documentGenerations')
+      .filter(live)
+      .map(({ target }) => target),
+    ...rowsOf(definition, 'operations')
+      .filter(live)
+      .map(({ opens }) => opens),
+  ].flatMap((made) =>
+    rowsOf(made, 'header')
+      .filter(({ from }) => from === relationId)
+      .map(({ to }) => String(to)),
+  );
+const COPIED =
+  /^(?:documentGenerations\[\]\.target|operations\[\]\.opens)\.header\[\]\.(?:from|to)$/u;
+
 /** Null: it is no more than a name. Otherwise why it is not, as part of a
  * sentence ("..., because it decides whose records a role sees"). */
 export function linkIsMoreThanAName(
   definition: unknown,
   relationId: string,
-  uses: (relationId: string) => readonly string[] = (id) =>
-    collectLinkReferencePaths(definition, id),
+  uses: (relationId: string) => readonly string[] = linkUses(definition),
   asked: ReadonlySet<string> = new Set(),
 ): string | null {
   for (const path of uses(relationId)) {
-    if (COPIED.test(path) || ONLY_A_NAME.some((one) => one.test(path)))
+    if (COPIED.test(path) || LINK_ONLY_A_NAME.some((one) => one.test(path)))
       continue;
     return (
-      MORE_THAN_A_NAME.find(([one]) => one.test(path))?.[1] ??
+      LINK_MORE_THAN_A_NAME.find(([one]) => one.test(path))?.[1] ??
       'another part of the application works by it'
     );
   }
@@ -137,15 +158,40 @@ export function linkIsMoreThanAName(
     if (!below.has(to)) {
       const why = linkIsMoreThanAName(definition, to, uses, below);
       if (why)
-        return `a button or a step copies it to a record where ${why.replace(/^it /u, 'that link ')}`;
+        return `a button or a step copies it into a link of which this holds: ${why}`;
     }
   return null;
 }
 
-/**
- * Parts of an action that book, count or post. A field one of them names is
- * given by a person: a date there is when something is out, not a note.
- */
+/** Parts of a design that show a field, find records by it or only check it. */
+const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
+  'assertions',
+  'calculatedDisplayFields',
+  'changeHistories',
+  'connectorBindings',
+  'createOnlyFields',
+  'customerLinks',
+  'dateTimeFields',
+  'derivedDecimals',
+  'derivedTotals',
+  'documentGenerations',
+  'documentTemplateRevisions',
+  'entities',
+  'fields',
+  'firstPages',
+  'formulaRules',
+  'logicalFields',
+  'mapPlacements',
+  'permissions',
+  'queries',
+  'resolvedValues',
+  'roleReads',
+  'rollups',
+  'stateMachines',
+  'storageMappings',
+  'surfaces',
+]);
+/** Parts of an action that book, count or post. */
 const ENGINES = [
   'booking',
   'custody',
@@ -158,49 +204,88 @@ const ENGINES = [
   'structure',
 ] as const;
 
-/** Why this field, of a kind that is no amount, is not filled in by itself. */
+/**
+ * The same of a field that is no amount: a lot, a reason that decides a tax,
+ * the hour a booking begins. Null: nothing works with it but people.
+ */
 export function fieldIsWorkedWith(
   definition: unknown,
   fieldId: string,
 ): string | null {
-  const {
-    operations = [],
-    openItems = [],
-    postingRules = [],
-    stateMachines = [],
-  } = (definition ?? {}) as Readonly<
-    Record<string, readonly Readonly<Record<string, unknown>>[] | undefined>
-  >;
   const names = (tree: unknown) =>
     (JSON.stringify(tree) ?? '').includes(`"${fieldId}"`);
   if (
-    stateMachines.some(
+    rowsOf(definition, 'stateMachines').some(
       ({ stateField }) =>
-        (stateField as { readonly fieldId?: unknown } | undefined)?.fieldId ===
-        fieldId,
+        isObject(stateField) && stateField.fieldId === fieldId,
     )
   )
     return 'it is the stage of the record';
   if (
-    operations.some((operation) =>
-      ENGINES.some((engine) => names(operation[engine])),
-    )
+    rowsOf(definition, 'operations')
+      .filter(live)
+      .some((operation) => ENGINES.some((engine) => names(operation[engine])))
   )
     return 'bookings, stock or the books work with it';
-  return names(openItems) || names(postingRules)
-    ? 'bills or the books read it'
+  for (const section of Object.keys(isObject(definition) ? definition : {}))
+    if (
+      section !== 'operations' &&
+      !FIELD_ONLY_SHOWN.has(section) &&
+      rowsOf(definition, section).some((row) => live(row) && names(row))
+    )
+      return 'another part of the application works by it';
+  return holdsAnId(definition, fieldId)
+    ? 'it holds the ID of a record a person picks'
     : null;
 }
 
+/** A text that a record picker fills (BUILTIN-LINKS-2): no line of text. */
+export const holdsAnId = (definition: unknown, fieldId: string): boolean =>
+  rowsOf(definition, 'surfaces').some(({ documentEditor }) =>
+    ['headerFields', 'lineFields'].some((key) =>
+      rowsOf(documentEditor, key).some(
+        (one) => one.fieldId === fieldId && one.reference !== undefined,
+      ),
+    ),
+  );
+
+/** Every link that is filled in by itself and may not be (any more), with why
+ * and with both ways out. Asked of each change that is saved. */
+export function startedLinkProblem(
+  definition: unknown,
+  nameOf: (relationId: string) => string,
+): string | null {
+  const starts = rowsOf(definition, 'resolvedValues').filter(
+    (row) => row.kind === 'start' && row.suggest !== true,
+  );
+  if (!starts.length) return null;
+  const links = new Set(
+    rowsOf(definition, 'relations').map((row) => String(row.relationId)),
+  );
+  const uses = linkUses(definition);
+  for (const { fieldId } of starts) {
+    const id = String(fieldId);
+    const why = links.has(id)
+      ? linkIsMoreThanAName(definition, id, uses)
+      : null;
+    if (why) return moreThanAName(nameOf(id), why);
+  }
+  return null;
+}
+export const moreThanAName = (name: string, why: string): string =>
+  `“${name}” cannot be filled in by itself from a linked record, because ${why}. Take that rule off (“What a field starts as”) or let it only suggest a value on the form; or leave this change out.`;
+
 /**
  * The links that start, each after those it is looked up through, so that a
- * value that starts through a link finds it filled. A text: the link at which
- * they go round in a circle.
+ * value that starts through a link finds it filled. `circle`: the links that
+ * wait for each other.
  */
 export function startingLinksInOrder(
   starts: readonly StartingValueDeclaration[],
   isLink: (id: string) => boolean,
-): readonly StartingValueDeclaration[] | string {
+):
+  | readonly StartingValueDeclaration[]
+  | { readonly circle: readonly StartingValueDeclaration[] } {
   const links = new Map(
     starts
       .filter(({ fieldId }) => isLink(fieldId))
@@ -208,10 +293,13 @@ export function startingLinksInOrder(
   );
   const done = new Set<string>();
   const order: StartingValueDeclaration[] = [];
-  const visit = (id: string, above: readonly string[]): string | null => {
+  const visit = (
+    id: string,
+    above: readonly string[],
+  ): readonly string[] | null => {
     const start = links.get(id);
     if (!start || done.has(id)) return null;
-    if (above.includes(id)) return id;
+    if (above.includes(id)) return above.slice(above.indexOf(id));
     for (const { relationId } of [
       start,
       ...(start.next ?? []),
@@ -227,7 +315,7 @@ export function startingLinksInOrder(
   };
   for (const id of [...links.keys()].sort()) {
     const circle = visit(id, []);
-    if (circle) return circle;
+    if (circle) return { circle: circle.map((one) => links.get(one)!) };
   }
   return order;
 }

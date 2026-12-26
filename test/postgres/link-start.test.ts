@@ -1,0 +1,289 @@
+/**
+ * LINK-START-1 on PostgreSQL: a link, a choice, a text, an address, a date
+ * with a time and a currency start from linked records; what a person chose
+ * stays, what a person left empty stays empty, and what nobody chose follows.
+ *
+ * Contracts and jobs are a test case only (rule 17).
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  changeSet,
+  CONTRACTS,
+  EVERY_LOCAL,
+  field,
+  fromSite,
+  JOBS,
+  leadRule,
+  PEOPLE,
+  relation,
+  SALESPERSON,
+  salesRule,
+  SITES,
+} from '../helpers/link-start-fixture.js';
+import { openLinkStartShop } from '../helpers/link-start-shop.js';
+
+const OF_CUSTOMER = 'Salesperson of Customer';
+let shared: ReturnType<typeof openLinkStartShop> | undefined;
+const shop = () =>
+  (shared ??= openLinkStartShop('link-start', [
+    changeSet([salesRule, leadRule, ...EVERY_LOCAL.map(fromSite)]),
+  ]));
+
+test('a contract gets the salesperson of its customer, or says why not', async () => {
+  const s = await shop();
+  const ida = await s.person('Ida North');
+  const sold = await s.customer(ida);
+  const plain = await s.customer();
+  const contract = await s.create(CONTRACTS, {}, { customer: sold });
+  assert.deepEqual(await s.linkOf(CONTRACTS, contract, 'salesperson'), [
+    ida,
+    OF_CUSTOMER,
+  ]);
+  assert.deepEqual(
+    await s.linkOf(
+      CONTRACTS,
+      await s.create(CONTRACTS, {}, { customer: plain }),
+      'salesperson',
+    ),
+    [null, `Nothing in “${OF_CUSTOMER}”`],
+  );
+  // The customer's salesperson changes later: the saved contract stays.
+  const kim = await s.person('Kim Vale');
+  const { revision } = await s.read(CONTRACTS, contract);
+  await s.edit(CONTRACTS, contract, { access_note: 'Ring twice' });
+  assert.equal(
+    (await s.linkOf(CONTRACTS, contract, 'salesperson'))[0],
+    ida,
+    `revision ${String(revision)}`,
+  );
+  // Another customer: what nobody chose follows, and is empty where the new
+  // one has nobody.
+  const other = await s.customer(kim);
+  await s.relink(CONTRACTS, contract, 'customer', other);
+  assert.deepEqual(await s.linkOf(CONTRACTS, contract, 'salesperson'), [
+    kim,
+    OF_CUSTOMER,
+  ]);
+  await s.relink(CONTRACTS, contract, 'customer', plain);
+  assert.deepEqual(await s.linkOf(CONTRACTS, contract, 'salesperson'), [
+    null,
+    `Nothing in “${OF_CUSTOMER}”`,
+  ]);
+  await s.relink(CONTRACTS, contract, 'customer', null);
+  assert.equal((await s.linkOf(CONTRACTS, contract, 'salesperson'))[0], null);
+});
+
+test('what a person chose stays, and so does what a person left empty', async () => {
+  const s = await shop();
+  const [ida, kim, lee] = [
+    await s.person('Ida'),
+    await s.person('Kim'),
+    await s.person('Lee'),
+  ];
+  const [a, b] = [await s.customer(ida), await s.customer(kim)];
+  const chosen = await s.create(
+    CONTRACTS,
+    {},
+    { customer: a, salesperson: lee },
+  );
+  const said = `Chosen by a person, not “${OF_CUSTOMER}”`;
+  assert.deepEqual(await s.linkOf(CONTRACTS, chosen, 'salesperson'), [
+    lee,
+    said,
+  ]);
+  await s.relink(CONTRACTS, chosen, 'customer', b);
+  assert.deepEqual(await s.linkOf(CONTRACTS, chosen, 'salesperson'), [
+    lee,
+    said,
+  ]);
+  // "None" on the form of a new one.
+  const none = await s.create(
+    CONTRACTS,
+    {},
+    { customer: a },
+    { leftEmpty: [SALESPERSON, field(`${CONTRACTS}_terms`)] },
+  );
+  const empty = [null, 'Left empty by a person'];
+  assert.deepEqual(await s.linkOf(CONTRACTS, none, 'salesperson'), empty);
+  await s.edit(CONTRACTS, none, { access_note: 'Later' });
+  await s.relink(CONTRACTS, none, 'customer', b);
+  assert.deepEqual(await s.linkOf(CONTRACTS, none, 'salesperson'), empty);
+  // Chosen, or taken away, on the saved record itself.
+  const looked = await s.create(CONTRACTS, {}, { customer: a });
+  await s.relink(CONTRACTS, looked, 'salesperson', lee);
+  assert.deepEqual(await s.linkOf(CONTRACTS, looked, 'salesperson'), [
+    lee,
+    said,
+  ]);
+  await s.relink(CONTRACTS, looked, 'customer', b);
+  assert.equal((await s.linkOf(CONTRACTS, looked, 'salesperson'))[0], lee);
+  await s.relink(CONTRACTS, looked, 'salesperson', null);
+  await s.relink(CONTRACTS, looked, 'customer', a);
+  assert.deepEqual(await s.linkOf(CONTRACTS, looked, 'salesperson'), empty);
+  // The history names the link that was filled in, as a chosen one.
+  await assert.rejects(
+    s.create(CONTRACTS, {}, {}, { leftEmpty: [field(`${CONTRACTS}_name`)] }),
+    /left empty on purpose/u,
+  );
+});
+
+test('the first place that has one, the last two links away', async () => {
+  const s = await shop();
+  const [ida, kim, lee] = [
+    await s.person('Ida'),
+    await s.person('Kim'),
+    await s.person('Lee'),
+  ];
+  const [sold, plain] = [await s.customer(ida), await s.customer()];
+  const kept = await s.site({}, { keyholder: kim, owner: sold });
+  const far = await s.site({}, { owner: await s.customer(lee) });
+  const lead = async (links: Record<string, string>) =>
+    s.linkOf(JOBS, await s.create(JOBS, {}, links), 'lead');
+  assert.deepEqual(await lead({ customer: sold, site: kept }), [
+    ida,
+    OF_CUSTOMER,
+  ]);
+  assert.deepEqual(await lead({ customer: plain, site: kept }), [
+    kim,
+    'Keyholder of Site',
+  ]);
+  assert.deepEqual(await lead({ customer: plain, site: far }), [
+    lee,
+    'Salesperson of Owner of Site',
+  ]);
+  assert.deepEqual(await lead({ customer: plain }), [
+    null,
+    `Nothing in “${OF_CUSTOMER}” or “Keyholder of Site” or “Salesperson of Owner of Site”`,
+  ]);
+  // The place after the one it came from moves nothing; its own does.
+  const job = await s.create(JOBS, {}, { customer: sold, site: kept });
+  await s.relink(JOBS, job, 'site', far);
+  assert.equal((await s.linkOf(JOBS, job, 'lead'))[0], ida);
+  await s.relink(JOBS, job, 'customer', plain);
+  assert.deepEqual(await s.linkOf(JOBS, job, 'lead'), [
+    lee,
+    'Salesperson of Owner of Site',
+  ]);
+});
+
+test('an archived person is not filled in: the next place, or empty with why', async () => {
+  const s = await shop();
+  const [ida, kim] = [await s.person('Ida Gone'), await s.person('Kim')];
+  const sold = await s.customer(ida);
+  await s.archived(PEOPLE, ida);
+  const contract = await s.create(CONTRACTS, {}, { customer: sold });
+  const [link, why] = await s.linkOf(CONTRACTS, contract, 'salesperson');
+  assert.equal(link, null);
+  assert.equal(
+    why,
+    `Not filled in: the record in “${OF_CUSTOMER}” is archived`,
+  );
+  const job = await s.create(
+    JOBS,
+    {},
+    { customer: sold, site: await s.site({}, { keyholder: kim }) },
+  );
+  assert.equal((await s.linkOf(JOBS, job, 'lead'))[0], kim);
+});
+
+const option = (of: string, words: string) =>
+  `northstar.app:option.${of}_terms_${words}`;
+const SITE_VALUES = {
+  access_note: 'Ring at the blue gate',
+  days_to_pay: '14',
+  valid_until: '2027-03-31',
+  needs_a_call_first: true,
+  terms: option(SITES, 'weekly'),
+  discount: '2.5',
+  day_price: '85',
+  usual_load: '12.5',
+  directions: 'Past the mill.\nThen left.',
+  paid_in: 'CAD',
+  opens: {
+    schemaVersion: 'northstar.date-time-value/v1',
+    civil: '2027-03-01T07:30',
+  },
+  gate: {
+    schemaVersion: 'northstar.address-value/v1',
+    text: '1 Test Road, Testville',
+    lines: ['1 Test Road'],
+    city: 'Testville',
+    country: 'CA',
+    pin: { kind: 'user', latitude: '45.5', longitude: '-75.25' },
+  },
+};
+
+test('every kind of field is filled from the site, exactly', async () => {
+  const s = await shop();
+  const site = await s.site(SITE_VALUES);
+  const contract = await s.create(CONTRACTS, {}, { site });
+  const [from, to] = [
+    (await s.read(SITES, site)).values,
+    (await s.read(CONTRACTS, contract)).values,
+  ];
+  for (const local of EVERY_LOCAL) {
+    const [theirs, ours] = [
+      from[field(`${SITES}_${local}`)],
+      to[field(`${CONTRACTS}_${local}`)],
+    ];
+    assert.ok(theirs !== null && theirs !== undefined, local);
+    const plain = (value: unknown) => {
+      if (local === 'terms') return String(value).split('_').at(-1);
+      if (typeof value !== 'object' || value === null) return value;
+      const { revision: _own, ...rest } = value as Record<string, unknown>;
+      void _own;
+      return rest;
+    };
+    assert.deepEqual(plain(ours), plain(theirs), local);
+    assert.match(
+      String(to[field(`${CONTRACTS}_${local}_comes_from`)]),
+      / of Site$/u,
+      local,
+    );
+  }
+  // Another site: all of them follow, but the currency, which stays.
+  const next = await s.site({
+    ...SITE_VALUES,
+    access_note: 'No bell',
+    terms: option(SITES, 'monthly'),
+    paid_in: 'USD',
+    day_price: '90',
+  });
+  await s.relink(CONTRACTS, contract, 'site', next);
+  const { values } = await s.read(CONTRACTS, contract);
+  const at = (local: string) => values[field(`${CONTRACTS}_${local}`)];
+  assert.equal(at('access_note'), 'No bell');
+  assert.equal(at('terms'), option(CONTRACTS, 'monthly'));
+  assert.equal(Number(at('day_price')), 90);
+  assert.equal(at('paid_in'), 'CAD');
+});
+
+test('an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before', async () => {
+  const s = await shop();
+  const bare = await s.site();
+  const contract = await s.create(CONTRACTS, {}, { site: bare });
+  await s.edit(SITES, bare, SITE_VALUES);
+  await s.edit(CONTRACTS, contract, { name: 'Edited' });
+  const at = async (id: string, local: string) =>
+    (await s.read(CONTRACTS, id)).values[field(`${CONTRACTS}_${local}`)] ??
+    null;
+  assert.equal(await at(contract, 'access_note'), null);
+  assert.equal(await at(contract, 'terms'), null);
+  assert.equal(Number(await at(contract, 'day_price')), 85);
+  const full = await s.create(CONTRACTS, {}, { site: bare });
+  await s.edit(CONTRACTS, full, { terms: null, day_price: null });
+  for (const note of ['Once', 'Twice']) {
+    await s.edit(CONTRACTS, full, { name: note });
+    assert.equal(await at(full, 'terms'), null);
+    assert.equal(await at(full, 'terms_comes_from'), 'Left empty by a person');
+  }
+  assert.equal(Number(await at(full, 'day_price')), 85);
+  // Typed over, and then another site: it stays.
+  await s.edit(CONTRACTS, full, { access_note: 'Mine' });
+  await s.relink(CONTRACTS, full, 'site', await s.site(SITE_VALUES));
+  assert.equal(await at(full, 'access_note'), 'Mine');
+  assert.equal(await at(full, 'terms'), null);
+  assert.ok(relation && SALESPERSON);
+});

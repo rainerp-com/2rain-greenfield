@@ -16,6 +16,7 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
   fieldIsWorkedWith,
+  holdsAnId,
   linkIsMoreThanAName,
   linkUses,
 } from '../../canonical-model/src/link-start.js';
@@ -117,6 +118,9 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
     };
   if (logical) return null;
   switch (type.kind) {
+    // A decimal that only a line table has.
+    case 'exactDecimalFieldType':
+      return own(fieldId) ? { text: 'decimal', added: null } : null;
     case 'integerFieldType':
       return { text: 'number', added: { type: 'number' } };
     case 'textFieldType':
@@ -267,6 +271,15 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       entities.has(ref(r.targetEntity)),
   );
   const linksOf = Map.groupBy(links, (r) => ref(r.sourceEntity));
+  /** LINK-START-1: the record a line stands on is a place to read from. */
+  const parents = rows(def, 'relations').filter(
+    (r) =>
+      active(r) &&
+      r.ownership === 'parentScopedChild' &&
+      entities.has(ref(r.sourceEntity)) &&
+      entities.has(ref(r.targetEntity)),
+  );
+  const parentsOf = Map.groupBy(parents, (r) => ref(r.sourceEntity));
   const uses = linkUses(def);
   const written = writtenFields(def);
   const nameOfLink = relationLabels(def);
@@ -295,7 +308,10 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
   ]);
   /** The linked records of a type, and those one link further on. */
   const placesOf = (entityId: string) =>
-    (linksOf.get(entityId) ?? []).flatMap((r) => {
+    [
+      ...(linksOf.get(entityId) ?? []),
+      ...(parentsOf.get(entityId) ?? []),
+    ].flatMap((r) => {
       const link = String(r.relationId);
       const to = ref(r.targetEntity);
       return [
@@ -387,6 +403,9 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
                   !evidence.has(String(f.fieldId)) &&
                   f.classification !== 'restricted' &&
                   starts(kind, source) &&
+                  !(
+                    kind.text === 'text' && holdsAnId(def, String(f.fieldId))
+                  ) &&
                   (value === link || !named(source?.text ?? ''))
                 );
               })
@@ -414,7 +433,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
         const sources = [...linked, ...beside];
         if (!sources.length) return [];
         const rule = now.get(fieldId);
-        const closed = kind.added ? null : whyClosed(def, field, kind);
+        const closed = kind.added ? null : whyClosed(def, field);
         return [
           {
             entityId,
@@ -435,22 +454,10 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
 }
 
 /** Why a field that is no amount does not start by itself. */
-function whyClosed(def: Row, field: Row, kind: StartingKind): string | null {
-  if (kind.text === 'text' && isPickedRecord(def, String(field.fieldId)))
-    return 'a person picks a record in it';
-  return field.businessKey === undefined
+const whyClosed = (def: Row, field: Row): string | null =>
+  field.businessKey === undefined
     ? fieldIsWorkedWith(def, String(field.fieldId))
     : 'it must be different on every record';
-}
-/** A text that holds the ID of a record a person picks (BUILTIN-LINKS-2). */
-const isPickedRecord = (def: Row, fieldId: string): boolean =>
-  rows(def, 'surfaces').some((surface) =>
-    ['headerFields', 'lineFields'].some((key) =>
-      rows((surface.documentEditor as Row | undefined) ?? {}, key).some(
-        (one) => one.fieldId === fieldId && one.reference !== undefined,
-      ),
-    ),
-  );
 
 /** "plus 25 %", "less 10 %". */
 const percentWords = (percent: string) =>

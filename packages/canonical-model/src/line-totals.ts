@@ -11,7 +11,9 @@ import {
 } from './starting-value-schema.js';
 import {
   fieldIsWorkedWith,
+  holdsAnId,
   linkIsMoreThanAName,
+  moreThanAName,
   startingLinksInOrder,
 } from './link-start.js';
 import { givesTimeBack } from './document-generation-schema.js';
@@ -3530,7 +3532,8 @@ export function bindLineTotals(
       );
       if (
         !relation ||
-        relation.ownership !== 'reference' ||
+        // LINK-START-1: or the record a line stands on.
+        !['reference', 'parentScopedChild'].includes(relation.ownership) ||
         relation.cardinality !== 'manyToOne' ||
         relation.sourceEntity.targetId !== entityId
       )
@@ -3740,12 +3743,12 @@ export function bindLineTotals(
     const { entityId, fieldId, names } = start;
     const live = (id: string) =>
       activeEntity(id) ? entities.get(id) : undefined;
-    const link = (id: string, of: string) =>
+    const link = (id: string, of: string, ownership = ['reference']) =>
       v6.relations.find(
         (one) =>
           one.relationId === id &&
           one.lifecycle === 'active' &&
-          one.ownership === 'reference' &&
+          ownership.includes(one.ownership) &&
           one.cardinality === 'manyToOne' &&
           one.sourceEntity.targetId === of,
       );
@@ -3761,13 +3764,16 @@ export function bindLineTotals(
     const label = target
       ? String(target.label)
       : `The link to ${String(live(own!.targetEntity.targetId)?.label ?? 'another record')}`;
-    const closed = own
-      ? linkIsMoreThanAName(v6, fieldId)
-      : target && !decimalTypeOf(v6, target)
+    const more =
+      own && !start.suggest ? linkIsMoreThanAName(v6, fieldId) : null;
+    if (more)
+      return moreThanAName(`${label}, which starts as ${names.source}`, more);
+    const worked =
+      target && start.referenceValueFieldId === undefined
         ? fieldIsWorkedWith(v6, fieldId)
         : null;
-    if (closed)
-      return `${label} is given by a person and does not start by itself, because ${closed}.`;
+    if (worked)
+      return `${label} is given by a person and does not start by itself, because ${worked}.`;
     if (own && owned(live(own.targetEntity.targetId) ?? owner) && !owned(owner))
       return `${label} belongs to one company, and ${String(owner.label)} is shared by all of them.`;
     if (target && 'businessKey' in target && target.businessKey !== undefined)
@@ -3823,6 +3829,7 @@ export function bindLineTotals(
     const shows = new Map<string, string>();
     const seen = new Set<string>();
     const places: NonNullable<CompiledStartingValue['places']> = [];
+    let longer = false;
     const words = (text: string) =>
       text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
     for (const [place, name] of [
@@ -3845,7 +3852,10 @@ export function bindLineTotals(
       const key = `${relationId} ${through ?? ''} ${place.fieldId}`;
       if (seen.has(key)) return `“${name}” is named twice.`;
       seen.add(key);
-      const first = link(relationId, entityId);
+      const first = link(relationId, entityId, [
+        'reference',
+        'parentScopedChild',
+      ]);
       const via = first && live(first.targetEntity.targetId);
       if (!first || !via || relationId === fieldId)
         return `${label} can only start from a record this one links to.`;
@@ -3873,6 +3883,8 @@ export function bindLineTotals(
           : amount
             ? `“${name}” is not in the currency or unit of ${label}; nothing is converted.`
             : `“${name}” and ${label} are different kinds of field.`;
+      if (from && holdsAnId(v6, from.fieldId))
+        return `“${name}” holds the ID of a record, not a text.`;
       if (
         from &&
         from.classification !== 'public' &&
@@ -3934,6 +3946,10 @@ export function bindLineTotals(
         if (problem) return problem;
       }
       if (from) shows.set(from.fieldId, last.entityId);
+      longer ||=
+        from?.fieldType.kind === 'textFieldType' &&
+        target?.fieldType.kind === 'textFieldType' &&
+        from.fieldType.maximumLength > target.fieldType.maximumLength;
       places.push({
         relationId,
         ...(through === undefined ? {} : { through }),
@@ -3967,6 +3983,10 @@ export function bindLineTotals(
         places,
         ...(own ? { linkTo: own.targetEntity.targetId } : {}),
         ...(currencyCode ? { once: true as const } : {}),
+        ...(start.suggest ? { suggest: true as const } : {}),
+        ...(longer && target?.fieldType.kind === 'textFieldType'
+          ? { longest: target.fieldType.maximumLength }
+          : {}),
         basisFieldId: start.basisFieldId,
         ...(start.referenceValueFieldId === undefined
           ? {}
@@ -4045,16 +4065,23 @@ export function bindLineTotals(
   const linksFirst = startingLinksInOrder(starts, (id) =>
     v6.relations.some(({ relationId }) => relationId === id),
   );
-  if (typeof linksFirst === 'string')
+  if ('circle' in linksFirst)
     return refuse(
       '$.resolvedValues',
-      linksFirst,
-      'This link starts from a link that starts from this one, round in a circle. Take one of the rules off.',
+      linksFirst.circle[0]!.fieldId,
+      `These wait for each other, round in a circle: ${linksFirst.circle.map(({ names }) => `what starts as “${names.source}”`).join(', ')}. Take one of the rules off.`,
     );
   const isLink = new Set(linksFirst);
+  // A currency before the amounts that are in it.
+  const isCurrency = (one: StartingValueDeclaration) =>
+    createOnlyIds.has(one.fieldId);
   for (const start of [
     ...linksFirst,
-    ...starts.filter((one) => one.relationId !== undefined && !isLink.has(one)),
+    ...starts.filter((one) => !isLink.has(one) && isCurrency(one)),
+    ...starts.filter(
+      (one) =>
+        one.relationId !== undefined && !isLink.has(one) && !isCurrency(one),
+    ),
     ...starts.filter(({ relationId }) => relationId === undefined),
   ]) {
     const { entityId } = start;

@@ -1,3 +1,7 @@
+import {
+  LEFT_EMPTY_INPUT,
+  mayBeLeftEmpty,
+} from '../../canonical-model/src/starting-value-schema.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { datedOwner, ownerDatesInput } from './booking-dates.js';
@@ -6543,6 +6547,13 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
+  // LINK-START-1: a new record names what a person left empty on purpose. The
+  // writer checks every entry.
+  if (
+    definition.effect.kind === 'createRecordEffect' &&
+    mayBeLeftEmpty(contract).length
+  )
+    admitted.add(LEFT_EMPTY_INPUT);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)

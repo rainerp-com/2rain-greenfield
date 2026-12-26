@@ -11,7 +11,10 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
-import { linkIsMoreThanAName } from '../../packages/canonical-model/src/link-start.js';
+import {
+  linkIsMoreThanAName,
+  startedLinkProblem,
+} from '../../packages/canonical-model/src/link-start.js';
 import { CUSTOM_FIELD_TYPES } from '../../packages/canonical-model/src/record-members.js';
 import { FieldTypeSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
@@ -37,6 +40,7 @@ import {
 import {
   changeSet,
   CONTRACTS,
+  CUSTOMER_FIELD,
   entity,
   EVERY_LOCAL,
   field,
@@ -66,6 +70,7 @@ let typed: Json | undefined;
 const apply = (...changes: unknown[]) => {
   if (!typed) {
     const made = customization.applyCustomizationPatches(base, [
+      parse(CUSTOMER_FIELD),
       parse(LINK_START_TYPES),
     ]);
     assert.equal(made.status, 'applied', JSON.stringify(made).slice(0, 500));
@@ -275,23 +280,179 @@ test('a link that is more than a name is closed, and says why', () => {
     startingValueKind.builder.offerLabel!(offer),
     /^Lead of Jobs: does not start by itself, because it decides whose/u,
   );
-  // A place nobody has ruled on closes it as well.
-  assert.equal(
-    linkIsMoreThanAName({ somethingNew: [{ by: LEAD }] }, LEAD),
-    'another part of the application works by it',
-  );
-  assert.match(
-    linkIsMoreThanAName(
+});
+
+test('each use of a link: only a name, or more than one, and why', () => {
+  const relations = [{ relationId: LEAD }, { relationId: 'other' }];
+  const why = (definition: Json) =>
+    linkIsMoreThanAName({ relations, ...definition }, LEAD);
+  const list = (body: Json) => ({ surfaces: [{ list: body }] });
+  const move = (kind: string) => ({
+    stateMachines: [
+      { transitions: [{ conditions: [{ kind, relationId: LEAD }] }] },
+    ],
+  });
+  const OPEN: Readonly<Record<string, Json>> = {
+    'a list column': list({ columns: [{ field: LEAD }] }),
+    'a saved view, "mine" too': list({
+      views: [{ filters: [{ field: LEAD, op: 'mine' }] }],
+    }),
+    'a report grouped by it': {
+      surfaces: [{ report: { body: { links: [{ via: [LEAD] }] } } }],
+    },
+    'the filter of another picker': {
+      surfaces: [
+        {
+          documentEditor: {
+            headerFields: [{ reference: { within: { relationId: LEAD } } }],
+          },
+        },
+      ],
+    },
+    'a printed paper': { documentTemplateRevisions: [{ rows: [LEAD] }] },
+    'a total': { rollups: [{ relationId: LEAD }] },
+    'a check that refuses': {
+      formulaRules: [{ predicate: { left: { relationIds: [LEAD] } } }],
+    },
+    'two links agree': move('linksAgree'),
+    'a button copies it to a plain link': {
+      documentGenerations: [
+        { target: { header: [{ from: LEAD, to: 'other' }] } },
+      ],
+    },
+    'another value starts through it': {
+      resolvedValues: [{ relationId: LEAD }],
+    },
+  };
+  for (const [use, definition] of Object.entries(OPEN))
+    assert.equal(why(definition), null, use);
+  const CLOSED: Readonly<Record<string, readonly [Json, RegExp]>> = {
+    'own records': [
+      { roleReads: [{ ownRelationId: LEAD }] },
+      /whose records a role sees/u,
+    ],
+    'own work': [move('ownWork'), /what a person may see or do/u],
+    'an approval': [
+      { operations: [{ approval: { byRelationId: LEAD } }] },
+      /who approves/u,
+    ],
+    'who signs': [
+      { customerLinks: [{ contactRelationId: LEAD }] },
+      /who is sent something/u,
+    ],
+    'who is mailed': [
+      { documentEmails: [{ customerRelationId: LEAD }] },
+      /who is sent something/u,
+    ],
+    'a booking': [
+      { operations: [{ booking: { of: LEAD } }] },
+      /bookings are made/u,
+    ],
+    stock: [{ operations: [{ lineStock: { from: LEAD } }] }, /stock/u],
+    'the billed customer': [
+      { openItems: [{ counterpartyRelationId: LEAD }] },
+      /bills or the books/u,
+    ],
+    'a shop that marks the books': [
+      { ledgerDimensions: [{ goodsLinks: [LEAD] }] },
+      /bills or the books/u,
+    ],
+    'an ordered cost': [
+      { orderedCosts: [{ relationId: LEAD }] },
+      /costs, limits/u,
+    ],
+    'a follower': [
+      { recordFollowers: [{ above: { relationId: LEAD } }] },
+      /costs, limits or what is due/u,
+    ],
+    'a due rule': [{ dueRules: [{ aboutRelationId: LEAD }] }, /what is due/u],
+    'a stored formula': [
+      { derivedDecimals: [{ expression: { relationId: LEAD } }] },
+      /a calculation reads through it/u,
+    ],
+    'an hour rate of a bill button': [
       {
         documentGenerations: [
-          { target: { header: [{ from: LEAD, to: 'x' }] } },
+          { target: { lines: { rate: { relationId: LEAD } } } },
         ],
-        openItems: [{ counterpartyRelationId: 'x' }],
       },
-      LEAD,
-    )!,
-    /copies it to a record where bills or the books read that link|copies it to a record where bills/u,
+      /prices and bills are made by it/u,
+    ],
+    'a button copies it to the billed customer': [
+      {
+        documentGenerations: [
+          { target: { header: [{ from: LEAD, to: 'other' }] } },
+        ],
+        openItems: [{ counterpartyRelationId: 'other' }],
+      },
+      /copies it into a link of which this holds: bills or the books/u,
+    ],
+    'a credit limit': [move('creditLimit'), /another part|costs, limits/u],
+    'something new': [
+      { somethingNew: [{ by: LEAD }] },
+      /another part of the application works by it/u,
+    ],
+  };
+  for (const [use, [definition, words]] of Object.entries(CLOSED))
+    assert.match(why(definition) ?? 'open', words, use);
+});
+
+test('a use added after the rule is refused, and both ways out are named', () => {
+  const design = structuredClone(authored(leadRule));
+  design.customerLinks = [{ contactRelationId: LEAD }];
+  const said = startedLinkProblem(design, () => 'Lead')!;
+  assert.match(said, /“Lead” cannot be filled in by itself/u);
+  assert.match(said, /because it decides who is sent something/u);
+  assert.match(said, /Take that rule off .* or let it only suggest a value/u);
+  assert.match(said, /or leave this change out/u);
+  // The compiler says the same of a design that holds both.
+  delete design.customerLinks;
+  const both = normal(design) as unknown as Json;
+  const bound = bindLineTotals({
+    ...both,
+    dueRules: [{ aboutRelationId: LEAD }],
+  } as never);
+  assert.equal(bound.status, 'refused');
+  assert.match(JSON.stringify(bound), /what is due are worked out by it/u);
+});
+
+test('a line starts from the record it stands on, and from one link further', () => {
+  const LINES = `${CONTRACTS}_lines`;
+  const lines = {
+    kind: 'addLineTable',
+    entity: entity(CONTRACTS),
+    label: 'Units',
+    fields: [
+      { label: 'What', type: 'text' },
+      { label: 'Discount', type: 'decimal', scale: 2 },
+    ],
+  };
+  const parent = relation(`${LINES}_parent`);
+  const design = authored(lines);
+  const what = offerOf(design, field(`${LINES}_what`))!;
+  assert.ok(
+    what.sources.some(
+      ({ value }) => value === `${parent} ${field(`${CONTRACTS}_access_note`)}`,
+    ),
+    JSON.stringify(what),
   );
+  const discount = {
+    kind: 'declareStartingValue',
+    entity: entity(LINES),
+    fieldId: field(`${LINES}_discount`),
+    from: `${parent} ${field(`${CONTRACTS}_discount`)}`,
+  };
+  const far = {
+    ...discount,
+    fieldId: field(`${LINES}_what`),
+    from: `${parent} ${relation(`${CONTRACTS}_site`)} ${field(`${SITES}_access_note`)}`,
+  };
+  assert.equal(
+    rulesOf(authored(lines, discount), LINES)[0]!.places,
+    undefined,
+    'an amount from the record of the line needs no new reader',
+  );
+  assert.equal(rulesOf(authored(lines, far), LINES).length, 1);
 });
 
 test('a circle of links, a unique text and a picked record are refused in words', () => {
