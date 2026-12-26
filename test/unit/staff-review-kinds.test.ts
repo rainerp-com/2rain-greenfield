@@ -160,6 +160,23 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     true,
     'a credit for corrected time is taken',
   );
+  // SMALL-GAPS-275: what is still to bill of many records, on one list.
+  assert.equal(
+    waits(
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'declareDocumentGeneration',
+            target: { kind: 'ready', button: 'b', states: ['s'] },
+          },
+        ],
+      },
+      ...all,
+    ),
+    true,
+    'the list of what is ready to bill is taken',
+  );
   for (const choice of ['corrections', 'dates'])
     assert.equal(
       waits(

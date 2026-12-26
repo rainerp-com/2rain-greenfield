@@ -98,7 +98,8 @@ export function oneOfSeveral() {
     /“Number” must always be filled in, so this rule would never refuse anything\. Leave it out of the rule\./u,
   );
 }
-/** S5: a link is no value a rule compares. */
+/** S5: a link is no value a condition compares. Two links are compared by a rule
+ * on an action, also at every save (SMALL-GAPS-275, `links-agree`). */
 export function twoLinks() {
   const through = (one: string) => ({
     schemaVersion: 'v6',

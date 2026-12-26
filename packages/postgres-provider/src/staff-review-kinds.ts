@@ -211,7 +211,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
     extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
-    declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
+    declareDocumentGeneration: [
+      'perLinked',
+      'share',
+      'kind=unusedTime',
+      // SMALL-GAPS-275: what is still to bill of many records, on one list.
+      'kind=ready',
+    ],
+    // SMALL-GAPS-275: a number that an action gives.
+    declareNumbering: ['onMoves'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
     // PRICE-KIND-1: prices that differ by what is billed.
@@ -321,8 +329,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
  * drafts, a price on a line, a bill's cost or an invoice's income spread over
- * months, a customer link that stays open for days. No name opens them inside a
- * set.
+ * months, a customer link that stays open for days, the list of what is ready to
+ * bill (SMALL-GAPS-275). No name opens them inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -331,9 +339,13 @@ const onNoForm = (change: unknown): boolean => {
     patches.some(
       (one: { kind?: unknown }) =>
         (one.kind === 'declareDocumentGeneration' &&
-          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(
-            (part) => carries(one, part),
-          )) ||
+          [
+            'perLinked',
+            'share',
+            'kind=unusedTime',
+            'kind=correctedTime',
+            'kind=ready',
+          ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
             carries(one, part),

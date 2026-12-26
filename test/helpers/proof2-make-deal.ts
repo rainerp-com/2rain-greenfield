@@ -303,9 +303,11 @@ export function office(w: MakeWorld, customer: string) {
     const page = await visit(list);
     assert.match(words(page.html), /Sections/u, 'the list was not shown');
     list.searchParams.set('ready', '1');
+    const ready = await visit(list);
     return {
       offered: /Ready to bill/u.test(page.html),
-      asked: (await visit(list)).status,
+      asked: ready.status,
+      page: words(ready.html),
     };
   };
 

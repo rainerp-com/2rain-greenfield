@@ -163,6 +163,17 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
         }
       });
 
+      await t.test('another company reads nothing of it', async () => {
+        const other = await w.secondCompany('Southfield', 'SF');
+        assert.match(await list(ORDER, { ready: '1' }), /Job Alpha/u);
+        const page = await list(ORDER, {
+          ready: '1',
+          [`${N}parameter.${ORDER}_list_legal_entity_scope`]: other,
+        });
+        assert.match(page, /Nothing that is done is left to bill\./u);
+        assert.doesNotMatch(page, /Job \w+|CAD/u);
+      });
+
       await t.test('hours that run ahead of the work', async () => {
         const { id } = await job(ORDER, 'Job Hours', '1');
         for (const at of [1, 2, 3, 4, 5])
