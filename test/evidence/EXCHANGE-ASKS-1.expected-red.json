@@ -11,7 +11,18 @@
       "test": {
         "files": ["test/postgres/exchange-asks.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/exchange-asks.test.ts",
+          "name": "before the hand-over too: only the same size and with a reason; nothing is written down yet, and the page says why",
+          "expected": "exchangeOtherKind"
+        },
+        {
+          "file": "test/postgres/exchange-asks.test.ts",
+          "name": "a Large, one without a size, no reason or blanks: refused at every door, and nothing moved",
+          "expected": "exchangeOtherKind"
+        }
+      ]
     },
     {
       "name": "ea1-reason-not-asked",
@@ -22,7 +33,18 @@
       "test": {
         "files": ["test/postgres/exchange-asks.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/exchange-asks.test.ts",
+          "name": "before the hand-over too: only the same size and with a reason; nothing is written down yet, and the page says why",
+          "expected": "exchangeReasonRequired"
+        },
+        {
+          "file": "test/postgres/exchange-asks.test.ts",
+          "name": "a Large, one without a size, no reason or blanks: refused at every door, and nothing moved",
+          "expected": "exchangeReasonRequired"
+        }
+      ]
     },
     {
       "name": "ea1-review-leaves-an-approval",

@@ -253,7 +253,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
     // that asks what found stock cost.
-    '<button class="secondary-action" name="taskStage" value="edit">': 7,
+    '<button class="secondary-action" name="taskStage" value="edit">': 8,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
