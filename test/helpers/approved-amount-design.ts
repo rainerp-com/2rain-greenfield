@@ -12,6 +12,11 @@ import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-fil
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { NS } from '../agent/agent-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import {
+  BILLABLE,
+  billableTypes,
+  collectBillable,
+} from './billable-fixture.js';
 import { firstPartyAuthored } from './customization-fixture.js';
 import { changed } from './part-for-record-designs.js';
 
@@ -181,9 +186,108 @@ export const design: readonly (readonly object[])[] = [
   ],
 ];
 
-/** The design, applied to the shipped application. */
-export function approvedAmountAuthored(): Record<string, unknown> {
-  return design.reduce<Record<string, unknown>>(
+/** Time entries and jobs with lines, approved by amount and billed on invoices:
+ * a time entry by Collect, the lines of a job by a bill button. */
+export const JOB = 'custom_job';
+export const TIME = 'custom_time_entry';
+export const LINE = `${JOB}_lines`;
+export const billing: readonly (readonly object[])[] = [
+  ...billableTypes().map(({ patches }) => patches),
+  [
+    {
+      kind: 'addField',
+      entity: BILLABLE.time,
+      field: { label: 'Fee', type: 'decimal', scale: 2 },
+    },
+    recordType('Job', [{ label: 'Currency', type: 'currency' }]),
+    link(JOB, 'Client', 'custom_client'),
+  ],
+  [
+    lifecycle(JOB),
+    {
+      kind: 'addLineTable',
+      entity: entity(JOB),
+      label: 'Lines',
+      fields: [
+        { label: 'Item', type: 'text' },
+        { label: 'Price', ...cad, required: true },
+      ],
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: BILLABLE.time,
+      value: {
+        kind: 'derived',
+        fieldId: BILLABLE.field('time_entry_fee'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: BILLABLE.field('time_entry_hours') },
+          right: { kind: 'field', fieldId: BILLABLE.field('time_entry_rate') },
+        },
+      },
+    },
+  ],
+  [
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(JOB),
+      value: {
+        kind: 'total',
+        label: 'Total',
+        relationId: relation(`${LINE}_parent`),
+        operator: 'sum',
+        aggregandFieldId: field(`${LINE}_price`),
+      },
+    },
+    collectBillable(),
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Bill lines',
+      source: entity(JOB),
+      target: {
+        kind: 'bill',
+        document: BILLABLE.invoice,
+        counterparty: relation(`${JOB}_client`),
+        currency: { code: 'CAD' },
+        lines: {
+          kind: 'relation',
+          relation: relation(`${LINE}_parent`),
+          amount: field(`${LINE}_price`),
+          role: { roleId: 'northstar.ledger:role.revenue' },
+        },
+        earned: { kind: 'pressDay' },
+      },
+    },
+    approval(JOB),
+    approval(TIME),
+  ],
+  [
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: 'lead',
+        label: 'Lead',
+        applicationPermissions: [
+          ...[JOB, TIME].flatMap((of) => [
+            may(`${of}_approve_approve`),
+            may(`${of}_read`),
+          ]),
+          may(`${LINE}_read`),
+          may('legal_entity_read'),
+        ],
+      },
+    },
+  ],
+  [approval(JOB, `${JOB}_total`), approval(TIME, `${TIME}_fee`)],
+];
+
+/** A design applied to the shipped application, as the one release installed. */
+export function approvedAmountRelease(changes = design) {
+  const authored = changes.reduce<Record<string, unknown>>(
     (now, patches) =>
       changed(
         now,
@@ -191,11 +295,6 @@ export function approvedAmountAuthored(): Record<string, unknown> {
       ),
     firstPartyAuthored as Record<string, unknown>,
   );
-}
-
-/** The one release the world installs. */
-export function approvedAmountRelease() {
-  const authored = approvedAmountAuthored();
   authored.package = (firstPartyAuthored as Record<string, unknown>).package;
   return nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),

@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "APPROVED-AMOUNT-1",
+  "entries": [
+    {
+      "name": "apa-written-value",
+      "claim": "No writer of a stored value changes an amount while its approval stands: page, assistant, import, system (money, permission).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  requireMutation(result.rowCount);\n  await amountKept();\n}\n\n/**\n * LINK-SET-LATER S1 refusals",
+      "replacement": "  requireMutation(result.rowCount);\n  void amountKept;\n}\n\n/**\n * LINK-SET-LATER S1 refusals",
+      "test": {
+        "files": ["test/postgres/approved-amount.test.ts"],
+        "namePattern": "^an approved amount changes only after the approval is taken back$|^page, assistant, import, the system itself: 980\\.00 stays, up or down; other fields stay open$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "page, assistant, import, the system itself: 980.00 stays, up or down; other fields stay open",
+          "expected": "APPROVED-AMOUNT-1 UI: an approval of 980.00 stood on another amount"
+        }
+      ]
+    },
+    {
+      "name": "apa-move-writes",
+      "claim": "A button that asks for a value does not write another amount in the move itself (money).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await amountKept();\n    // LINKED-STEP S1 (A3)",
+      "replacement": "    void amountKept;\n    // LINKED-STEP S1 (A3)",
+      "test": {
+        "files": ["test/postgres/approved-amount.test.ts"],
+        "namePattern": "^an approved amount changes only after the approval is taken back$|^a button that writes the amount$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "a button that writes the amount",
+          "expected": "APPROVED-AMOUNT-1 button: a move wrote 1,020.00 over 980.00"
+        }
+      ]
+    },
+    {
+      "name": "apa-below-limit",
+      "claim": "A record that went through where nobody had to approve does not get an amount that needs somebody (permission).",
+      "file": "packages/postgres-provider/src/approved-amount.ts",
+      "original": "needsNobody(move, now)",
+      "replacement": "needsNobody(move, now) || true",
+      "test": {
+        "files": ["test/postgres/approved-amount.test.ts"],
+        "namePattern": "^an approved amount changes only after the approval is taken back$|^where nobody had to approve, an amount that needs somebody is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "where nobody had to approve, an amount that needs somebody is refused",
+          "expected": "APPROVED-AMOUNT-1 below the limit: 1,020.00 went past everybody"
+        }
+      ]
+    },
+    {
+      "name": "apa-last-passage",
+      "claim": "The last time a record went through its approval counts: approved again after it was taken back, it is held again (money).",
+      "file": "db/migrations/0353_approved_amount.sql",
+      "original": "ORDER BY o.occurrence_order DESC LIMIT 1) last",
+      "replacement": "ORDER BY o.occurrence_order LIMIT 1) last",
+      "test": {
+        "files": ["test/postgres/approved-amount.test.ts"],
+        "namePattern": "^an approved amount changes only after the approval is taken back$|^taken back it is open again, 1,020\\.00 asks the owner, and stays one stage on$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "taken back it is open again, 1,020.00 asks the owner, and stays one stage on",
+          "expected": "APPROVED-AMOUNT-1 later stage: an approved amount changed one stage on"
+        }
+      ]
+    },
+    {
+      "name": "apa-order-amend",
+      "claim": "An amendment of a line does not take a released order past what was approved (money, permission).",
+      "file": "packages/postgres-provider/src/purchasing-order-lifecycle.ts",
+      "original": "  await amountKept?.();\n",
+      "replacement": "  void amountKept;\n",
+      "test": {
+        "files": ["test/postgres/approved-amount.test.ts"],
+        "namePattern": "^an approved amount changes only after the approval is taken back$|^a released purchase order: whoever may amend a line does not move its total$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "a released purchase order: whoever may amend a line does not move its total",
+          "expected": "APPROVED-AMOUNT-1 order: 900.00 became 1,800.00 by an amendment"
+        }
+      ]
+    },
+    {
+      "name": "apa-next-raise",
+      "claim": "No order is made from an amount that was changed after its approval (money).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          await requireAmountAsApproved(",
+      "replacement": "          void (() => requireAmountAsApproved)(",
+      "test": {
+        "files": ["test/postgres/approved-amount.test.ts"],
+        "namePattern": "^an approved amount changes only after the approval is taken back$|^changed before this version: it is shown, no order is made from it, and taken back it is asked again$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "changed before this version: it is shown, no order is made from it, and taken back it is asked again",
+          "expected": "APPROVED-AMOUNT-1 next step: an order was made at 1,020.00 on an approval of 980.00"
+        }
+      ]
+    },
+    {
+      "name": "apa-next-collect",
+      "claim": "No invoice collects a record at an amount that was changed after its approval (money).",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "            await requireAmountAsApproved(",
+      "replacement": "            void (() => requireAmountAsApproved)(",
+      "test": {
+        "files": ["test/postgres/approved-amount-billing.test.ts"],
+        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^the button that collects records$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount-billing.test.ts",
+          "name": "the button that collects records",
+          "expected": "APPROVED-AMOUNT-1 collect: 1,020.00 was billed on an approval of 980.00"
+        }
+      ]
+    },
+    {
+      "name": "apa-next-bill",
+      "claim": "No invoice bills the lines of a record whose total was changed after its approval (money).",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        await requireAmountAsApproved(",
+      "replacement": "        void (() => requireAmountAsApproved)(",
+      "test": {
+        "files": ["test/postgres/approved-amount-billing.test.ts"],
+        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^the button that bills lines$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount-billing.test.ts",
+          "name": "the button that bills lines",
+          "expected": "APPROVED-AMOUNT-1 bill: 1,020.00 was billed on an approval of 980.00"
+        }
+      ]
+    },
+    {
+      "name": "apa-line-changes",
+      "claim": "A line that is changed or taken off does not move the total its record was approved by (money).",
+      "file": "packages/postgres-provider/src/approved-amount.ts",
+      "original": "new Set([line?.value, write.into])",
+      "replacement": "new Set([write.into])",
+      "test": {
+        "files": ["test/postgres/approved-amount-billing.test.ts"],
+        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^a line in, changed, off, or moved$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount-billing.test.ts",
+          "name": "a line in, changed, off, or moved",
+          "expected": "APPROVED-AMOUNT-1 line: a line took a job from 980.00 to 1,020.00"
+        }
+      ]
+    },
+    {
+      "name": "apa-line-joins",
+      "claim": "A line that joins an approved record does not move its total (money).",
+      "file": "packages/postgres-provider/src/approved-amount.ts",
+      "original": "new Set([line?.value, write.into])",
+      "replacement": "new Set([line?.value])",
+      "test": {
+        "files": ["test/postgres/approved-amount-billing.test.ts"],
+        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^a line in, changed, off, or moved$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approved-amount-billing.test.ts",
+          "name": "a line in, changed, off, or moved",
+          "expected": "APPROVED-AMOUNT-1 line in: a line that joined an approved job was not asked about"
+        }
+      ]
+    },
+    {
+      "name": "apa-figure-told",
+      "claim": "Whoever may not read the amount is refused without the figure (permission).",
+      "file": "packages/postgres-provider/src/approved-amount.ts",
+      "original": "        !record.withheldFieldIds?.includes(amount.fieldId) &&\n        Object.hasOwn(record.values, amount.fieldId)\n",
+      "replacement": "        amount.fieldId !== recordId\n",
+      "test": {
+        "files": ["test/unit/approved-amount.test.ts"],
+        "namePattern": "the figure is told"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approved-amount.test.ts",
+          "name": "the figure is told only where the person’s own read shows the amount",
+          "expected": "APPROVED-AMOUNT-1 told: a person who may not read the amount was told it"
+        }
+      ]
+    }
+  ]
+}

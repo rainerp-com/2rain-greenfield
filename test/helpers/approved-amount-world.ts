@@ -51,6 +51,8 @@ type Values = Readonly<Record<string, ImmutableJsonValue>>;
 export interface ApprovedAmountWorld {
   readonly app: Awaited<ReturnType<typeof startComposedApplication>>;
   readonly pool: pg.Pool;
+  /** The connection the server itself writes with. */
+  readonly runtimePool: pg.Pool;
   readonly world: AgentWorld;
   readonly manager: Run;
   readonly lea: Run;
@@ -84,12 +86,13 @@ export interface ApprovedAmountWorld {
 export async function withApprovedAmounts(
   name: string,
   work: (company: ApprovedAmountWorld) => Promise<void>,
+  changes?: Parameters<typeof approvedAmountRelease>[0],
 ): Promise<void> {
   await withEphemeralPostgres(
     name,
     async ({ connection, pool }) => {
       const app = await startComposedApplication({
-        compiledApplication: approvedAmountRelease(),
+        compiledApplication: approvedAmountRelease(changes),
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         tenantSlug: name,
         port: 0,
@@ -217,6 +220,7 @@ export async function withApprovedAmounts(
             await work({
               app,
               pool,
+              runtimePool,
               world,
               manager,
               lea: asLea,

@@ -265,8 +265,8 @@
       "name": "freeze-refusal-reaches-page",
       "claim": "Ruling 4: MODULE_POSTED_VALUE_FROZEN reaches the page as its sentence, through the one plain-refusal mechanism.",
       "file": "apps/web/src/plain-refusals.ts",
-      "original": "    code === 'MODULE_POSTED_VALUE_FROZEN'",
-      "replacement": "    code === 'MODULE_POSTED_VALUE_NEVER'",
+      "original": "    (code === 'MODULE_POSTED_VALUE_FROZEN' ||",
+      "replacement": "    (code === 'MODULE_POSTED_VALUE_NEVER' ||",
       "test": {
         "files": ["test/integration/surface-data-binding.test.ts"]
       },
