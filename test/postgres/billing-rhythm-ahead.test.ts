@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 300 s)
+// postgres-suite: postgres-596 (estimate 400 s)
 /**
  * RHYTHM-CUSTOMER-1 on PostgreSQL: a customer who is billed ahead, on the same
  * kind of hire as one who is not. 90.00 a day, 330.00 a week, 840.00 for 28
