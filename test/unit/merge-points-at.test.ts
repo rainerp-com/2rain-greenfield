@@ -87,6 +87,9 @@ const HISTORY: Answers = {
     supplier_credit_claims`),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
     words('cost_plans'),
+  'where a line stood from which day, and the cents of a later cost its parts took; the link of the line itself is asked, and both keep the names they had':
+    words(`
+    line_cost_places stock_cost_taken`),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
     booking_class_membership_changes booking_history booking_use_revisions

@@ -23,8 +23,8 @@
       "name": "pbs-only-where-one",
       "claim": "With two sections no line is put on one of them unasked.",
       "file": "db/migrations/0327_line_cost_places.sql",
-      "original": "  RETURN CASE WHEN cardinality(near)=1 THEN near[1] END; END $$;",
-      "replacement": "  RETURN near[1]; END $$;",
+      "original": "  RETURN CASE WHEN cardinality(near)=1 THEN near[1] END; END ",
+      "replacement": "  RETURN near[1]; END ",
       "test": {
         "files": ["test/postgres/parts-by-section.test.ts"]
       },
