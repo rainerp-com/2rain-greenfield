@@ -341,6 +341,35 @@ test('a credit lowers the account each of its lines was billed to', async () => 
           /It is asset #7 in the register: withdraw that asset first\./u,
           'a credit left the asset register behind its account',
         );
+      // A sold or scrapped one is never withdrawn, nor its bill voided (a storage
+      // step stands for the sale; only the sentence reads it).
+      const sold = (on: string) =>
+        c.tamper(
+          `UPDATE platform.fixed_assets SET disposed_on=${on},disposal_entry_id=CASE WHEN ${on} IS NULL THEN NULL ELSE source_entry_id END,
+             disposal_proceeds=CASE WHEN ${on} IS NULL THEN NULL ELSE 0 END,disposal_gain=CASE WHEN ${on} IS NULL THEN NULL ELSE 0 END,
+             disposed_by=CASE WHEN ${on} IS NULL THEN NULL ELSE registered_by END
+            WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)`,
+          scope,
+        );
+      await sold('in_service');
+      await w.supplierRefused(
+        onAsset,
+        /The bill of a sold or scrapped asset is put right by the bookkeeper\./u,
+        'a credit took a sold asset off its account',
+      );
+      await sold('NULL::date');
+      // Who may not see the register is told to ask, never the number.
+      for (const right of ['assets_configure', 'assets_depreciate'])
+        await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+            WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL`,
+          [...scope.slice(0, 2), `northstar.ledger:permission.${right}`],
+        );
+      await w.supplierRefused(
+        onAsset,
+        /It may be in the asset register: ask whoever keeps it\./u,
+        'the number of an asset was told to who may not see it',
+      );
       const other30 = await w.supplierCredit(both, [[oil, '30']]);
       await b.issue(SUPPLIER_CREDIT, other30);
       assert.deepEqual(await accounts(other30), ['2000 D 3000', '6000 C 3000']);

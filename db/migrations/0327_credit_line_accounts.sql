@@ -101,9 +101,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- The asset register keeps what a machine cost by itself, whether it is registered
   -- already or later: its account is never lowered beside it.
   IF EXISTS (SELECT FROM jsonb_each_text(taken) l WHERE lines#>>ARRAY[l.value, 'role'] = 'northstar.ledger:role.fixed_asset') THEN
-    RAISE EXCEPTION 'openItemPost.creditAssetLine: %', coalesce((SELECT string_agg('#' || n.asset_number, ', ' ORDER BY n.asset_number)
-      FROM platform.fixed_assets a JOIN platform.fixed_asset_numbers n USING (tenant_id, environment_id, company_id, asset_id)
-      WHERE (a.tenant_id, a.environment_id, a.company_id, a.source_entry_id) = (t, e, company, entry) AND a.withdrawn_at IS NULL), ''); END IF;
+    -- Only the sentence asks the register: a sold or scrapped asset is never withdrawn,
+    -- and its number is told to who may see the register.
+    RAISE EXCEPTION 'openItemPost.creditAssetLine: %', (SELECT CASE WHEN bool_or(a.disposed_on IS NOT NULL) THEN 'disposed'
+        WHEN NOT (north_star_internal.ledger_may(company, 'northstar.ledger:permission.assets_depreciate', 'northstar.ledger:capability.fixed_assets')
+          OR north_star_internal.ledger_may(company, 'northstar.ledger:permission.assets_configure', 'northstar.ledger:capability.fixed_assets')) THEN 'ask'
+        ELSE coalesce(string_agg('#' || n.asset_number, ', ' ORDER BY n.asset_number), '') END
+      FROM platform.fixed_assets a LEFT JOIN platform.fixed_asset_numbers n USING (tenant_id, environment_id, company_id, asset_id)
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.source_entry_id) = (t, e, company, entry) AND a.withdrawn_at IS NULL); END IF;
   -- A line of another invoice keeps the credit's own role; the plan refuses it.
   RETURN facts || jsonb_build_object('lines', (SELECT coalesce(jsonb_agg(l || jsonb_build_object('role',
         coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')) ORDER BY n), '[]')

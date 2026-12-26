@@ -490,6 +490,15 @@ test('CREDIT-LINE-ACCOUNT-1: a refusal about a supplier’s bill speaks of a bil
   );
   assert.doesNotMatch(said('creditAssetLine: '), /register/u);
   assert.ok(said('creditAssetLine: #7').length <= 600);
+  assert.match(
+    said('creditAssetLine: ask'),
+    /It may be in the asset register: ask whoever keeps it\./u,
+  );
+  assert.match(
+    said('creditAssetLine: disposed'),
+    /The bill of a sold or scrapped asset is put right by the bookkeeper\. The other lines/u,
+  );
+  assert.doesNotMatch(said('creditAssetLine: disposed'), /withdraw|void/u);
   // A name somebody typed stays as it was typed.
   assert.match(
     said('creditAccountRetired: 6000 Late invoice fees'),

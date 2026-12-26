@@ -256,7 +256,17 @@ function creditLineWords(error: unknown): readonly (string | undefined)[] {
   }
   if (key === 'creditAssetLine')
     return [
-      `A line of this credit takes back an invoice line that was booked as a fixed asset. A credit would lower that account and not the asset, which keeps its cost.${detail ? ` It is asset ${detail} in the register: withdraw that asset first.` : ''} To change what it cost, void the invoice and enter it again with the right amount. The other lines of the invoice can be credited.`,
+      'A line of this credit takes back an invoice line that was booked as a fixed asset. A credit would lower that account and not the asset, which keeps its cost. ' +
+        (detail === 'disposed'
+          ? 'The invoice of a sold or scrapped asset is put right by the bookkeeper.'
+          : `${
+              detail === 'ask'
+                ? 'It may be in the asset register: ask whoever keeps it. '
+                : detail
+                  ? `It is asset ${detail} in the register: withdraw that asset first. `
+                  : ''
+            }To change what it cost, void the invoice and enter it again with the right amount.`) +
+        ' The other lines of the invoice can be credited.',
     ];
   if (key === 'creditAccountRetired')
     return [
