@@ -360,6 +360,19 @@ test('a first number that is taken is refused, with the next free one', () => {
     startProblem('No', { ...numbering, scope: 'tenant' }, [150n], true)!,
     /J-0150 is already/u,
   );
+  // Given by an action and written over since: no record shows it any more.
+  assert.match(
+    startProblem('No', numbering, [3n], false, [150n])!,
+    /J-0150 was given in “No” before, and no number is given a second time.*Start at 0151 or higher, or choose other letters\./u,
+  );
+  assert.match(
+    startProblem('No', numbering, [160n], false, [150n])!,
+    /J-0160 is already in “No”/u,
+  );
+  assert.match(
+    startProblem('No', numbering, [3n], true, [150n])!,
+    /^A number from J-0101 on was given in “No” in one of your companies/u,
+  );
 });
 
 test('the approver reads what does not count and what only the digits change', () => {

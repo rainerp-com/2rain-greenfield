@@ -5,6 +5,10 @@
  * by phone”, also when a visit's own action makes that move. Test words only
  * (rule 17).
  */
+import { randomUUID } from 'node:crypto';
+
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import type { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { N, entity, relation } from './proof-names.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
@@ -113,3 +117,36 @@ export const APPROVAL_NUMBER: Step = {
     ),
   }),
 };
+
+/** A visit's own action, reviewed with its step and then confirmed, as on the
+ * page: it approves the job of the visit. */
+export const finishVisit = (
+  runtime: Awaited<ReturnType<typeof startComposedApplication>>['runtime'],
+  company: string,
+  recordId: string,
+) =>
+  runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    async (view) => {
+      const { operationGateway, operationMediation } = runtime;
+      const operationId = `${N}operation.${VISIT}_action_finish`;
+      const reviewed = await operationGateway.prepareMoveReview(
+        view,
+        operationMediation.issueInvocation(view, 'UI'),
+        operationId,
+        recordId,
+        company,
+      );
+      return operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: reviewed.input ?? null,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: reviewed.grant ?? null,
+        },
+        operationMediation.issueInvocation(view, 'UI'),
+      );
+    },
+  );

@@ -287,19 +287,29 @@ export function changedNumberings(
  * Why a first number is not the next one, in words; null when it is. Where
  * several companies count apart it says only that a number is taken, not which
  * one: whoever drafts this may know one company and not the other.
+ * SMALL-GAPS-275: `writtenOver` are numbers an action gave that no record shows
+ * any more; they are taken all the same.
  */
 export function startProblem(
   label: string,
   numbering: OwnNumbering,
   highest: readonly bigint[],
   severalCompanies = false,
+  writtenOver: readonly bigint[] = [],
 ): string | null {
-  const top = highest.reduce((a, b) => (b > a ? b : a), 0n);
+  const most = (of: readonly bigint[]) =>
+    of.reduce((a, b) => (b > a ? b : a), 0n);
+  const top = most([...highest, ...writtenOver]);
   if (top < BigInt(numbering.start)) return null;
   const show = (n: bigint) =>
     `${numbering.prefix}-${n.toString().padStart(numbering.minimumDigits, '0')}`;
+  const gone = top > most(highest);
   if (severalCompanies && numbering.scope === 'legalEntity')
-    return `A number from ${show(BigInt(numbering.start))} on is already in “${label}” in one of your companies (archived records count too), so the numbers cannot start there. Choose a higher first number or other letters than ${numbering.prefix}.`;
+    return `A number from ${show(BigInt(numbering.start))} on ${gone ? 'was given' : 'is already'} in “${label}” in one of your companies (archived records count too), so the numbers cannot start there. Choose a higher first number or other letters than ${numbering.prefix}.`;
+  if (gone)
+    return top + 1n > 999_999_999n
+      ? `${show(top)} was given in “${label}” before, and no number can follow it. Choose other letters than ${numbering.prefix}.`
+      : `${show(top)} was given in “${label}” before, and no number is given a second time, so the numbers cannot start at ${show(BigInt(numbering.start))}. Start at ${show(top + 1n).slice(numbering.prefix.length + 1)} or higher, or choose other letters.`;
   return top + 1n > 999_999_999n
     ? `${show(top)} is already in “${label}”, and no number can follow it. Choose other letters than ${numbering.prefix}, or correct that number first.`
     : `${show(top)} is already in “${label}” (archived records count too), so the numbers cannot start at ${show(BigInt(numbering.start))}. Start at ${show(top + 1n).slice(numbering.prefix.length + 1)} or higher, choose other letters, or correct that number first if it is a mistake.`;

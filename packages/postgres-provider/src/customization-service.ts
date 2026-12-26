@@ -7241,6 +7241,7 @@ export class PostgresCustomizationService {
         numbering,
         there.highest,
         there.severalCompanies,
+        there.writtenOver,
       );
       if (problem) return { problem, notCounted };
       if (there.notCounted > 0)

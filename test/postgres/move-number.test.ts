@@ -7,13 +7,12 @@
  * action makes the move. Each company counts for itself. Also in a workshop.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   APPROVAL_NUMBER,
   CONTRACT_NUMBER,
+  finishVisit,
   HIRE,
   JOB,
   QUOTE_NUMBER,
@@ -21,14 +20,11 @@ import {
   TYPES,
   VISIT,
 } from '../helpers/move-number-fixture.js';
-import { N } from '../helpers/proof-names.js';
 import {
   said,
   withRepairWorld,
   type CompanyWorld,
 } from '../helpers/proof2-repair-world.js';
-
-const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 test('a number that an action gives', { timeout: 900_000 }, (t) =>
   withRepairWorld(
@@ -40,31 +36,6 @@ test('a number that an action gives', { timeout: 900_000 }, (t) =>
         await on.value(HIRE, id, 'quote_number'),
         await on.value(HIRE, id, 'contract_number'),
       ];
-
-      /** Reviewed with its step, then confirmed, as on the page. */
-      const finishVisit = (recordId: string) =>
-        w.world.runtime.entry.run(manager, async (view) => {
-          const { operationGateway, operationMediation } = w.world.runtime;
-          const operationId = `${N}operation.${VISIT}_action_finish`;
-          const reviewed = await operationGateway.prepareMoveReview(
-            view,
-            operationMediation.issueInvocation(view, 'UI'),
-            operationId,
-            recordId,
-            w.company,
-          );
-          return operationGateway.invoke(
-            view,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId,
-              input: reviewed.input ?? null,
-              idempotencyKey: randomUUID(),
-              confirmationGrant: reviewed.grant ?? null,
-            },
-            operationMediation.issueInvocation(view, 'UI'),
-          );
-        });
 
       await t.test('Q-1, then C-1, then C-2 for a new agreement', async () => {
         const id = await hire();
@@ -143,7 +114,7 @@ test('a number that an action gives', { timeout: 900_000 }, (t) =>
           await w.move(JOB, a!, 'approve');
           await w.move(JOB, b!, 'approve_by_phone');
           const visit = await w.create(VISIT, { name: 'Visit' }, { job: c! });
-          await finishVisit(visit);
+          await finishVisit(w.app.runtime, w.company, visit);
           assert.equal(await w.state(JOB, c!), 'approved');
           assert.deepEqual(
             [await approval(a!), await approval(b!), await approval(c!)],
