@@ -1,3 +1,26 @@
+Verdict: ACCEPT
+957d6ca5588714894a1893dee852f9809a151c2b
+
+Third reread, of the difference from 782c504a3 only, by git reads; nothing was run, figures by hand. Nothing blocks. The join into batch 277 may take this head; the seven points "For the join into batch 277" in the read of 782c504a3 below stay binding for it.
+
+## Checked and right
+- **L1.** `booking_kind_unstocked` (`db/migrations/0345_kind_count.sql`) gives each number its own pieces: lying of it, less reserved of it, plus what this slip or reservation is about to take. The things of that number stand in line for these, booked by name first, stopped last; who finds none is out. Then all stand in line for the pieces of the item, as before.
+  - L-7, 10 pieces, three things: 4 reserved leaves 6, three free; 8 reserved leaves 2, two free. With 1 asked under "stop", reserving 1 goes through (9 left). With 2 asked and 8 reserved, one more reserved, or a slip of 1, leaves 1 for two: refused.
+  - The other way round is cured too: 1 piece of L-7 beside 5 of L-8 is one free thing of L-7, not three.
+- **Serials as before.** P-2 reserved: 1 less 1 is 0, out. P-2 sold: before 0 and 1, after 0: refused where it is asked for. P-2 shipped from its own reservation: `booking_kind_moved` now takes the reserved pieces off number by number, 1 less 1, so it was not free before either and goes. S-9 beside the three machines: reserved without touching them.
+- **A slip of a lot, partly from its reservation:** 4 reserved and 2 free pieces of L-7 on one slip count as 2, not as nothing and not as 6.
+- **Tests and control.** `ten of one lot, three of them in the kind` has these figures through the real doors; `kc1-lot-out-with-one-piece` breaks exactly the old fault (one reserved piece takes all) and falls there.
+- **Frequency and speed are in the record.** 50 things: unproved 0 of 295 answers below 65 % in use, 16 of 143 from 65 to 75 %, 92 of 202 above. 200 things: 0 of 236 below 75 %, 151 of 184 above. An answer takes 10 to 40 ms with 50, 0.16 s with 200, 0.7 s when these are full.
+
+## Filed (no round)
+- What the figures mean: a well used fleet of 50 (65 to 75 %) meets "too many different bookings" about once in nine, a full one nearly every second time. For 23 of 58 let in so, the long search found no full plan either: no day is too full, but somebody may have to change machines half way. That is as ruled; the sentence on the list should say this rather than "more may be missing", and a longer search in the background would be the cure.
+- 1 piece of L-7 beside 5 of L-8 has no test of its own; the same line of SQL gives it.
+- Record: RERUN_NOTE and GATES_NOTE are still open. Owed before BUILT.
+
+---
+
+# Second reread, at 782c504a3
+
 Verdict: REVISE
 782c504a363e21f11fd1b2f9a024e4ee8508bf34
 
