@@ -96,6 +96,13 @@ export interface FollowHost<V> {
       /** START-UNDO-1: records an earlier press made, which this one calls
        * off: the keys under which they book and make others, too. */
       readonly made?: readonly FollowRecord[];
+      /** SHOP-PLAN-2: the edits confirmed together, the press itself among
+       * them: the stock and the key of each is taken before any record. */
+      readonly edits?: readonly {
+        readonly operationId: string;
+        readonly idempotencyKey: string;
+        readonly record: FollowRecord;
+      }[];
     },
   ): Promise<'new' | 'done'>;
   /** The first records these records are, or are above of. */
@@ -631,6 +638,13 @@ export function pressAllWithFollowers<V, R extends FollowResult>(
         named: reached.flatMap(({ named }) => named),
         steps: [],
         entries: doors.entries,
+        edits: requests.flatMap(({ operationId, idempotencyKey }, n) =>
+          reached[n]!.records.slice(0, 1).map((record) => ({
+            operationId,
+            idempotencyKey,
+            record,
+          })),
+        ),
       });
       const results: R[] = [];
       for (const request of requests) {

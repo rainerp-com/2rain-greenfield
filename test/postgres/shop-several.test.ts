@@ -833,6 +833,29 @@ test('two people press at once: the dates are written once, and the other reads 
   assert.ok(twice.some((one) => one.status === 'written'));
   assert.ok(twice.every((one) => one.status !== 'refused'));
   assert.equal(await revisionOf(w, 'job', ids[0]!), 5);
+  // One presses both, another only the second, at the same moment, five times:
+  // each ends with an answer, never with a lock that nobody gives back.
+  for (let n = 0; n < 5; n += 1) {
+    for (const one of ids)
+      await edit(w, 'job', one, { planned_start: null, planned_end: null });
+    const [all, second] = [
+      await use(w, ids),
+      await use(w, [ids[1]!], null, shop.revision, 'buyer'),
+    ];
+    const answers = await Promise.all([
+      use(w, ids, yesTo(all)),
+      use(w, [ids[1]!], yesTo(second), shop.revision, 'buyer'),
+    ]);
+    assert.ok(
+      answers.some((one) => one.status === 'written'),
+      JSON.stringify(answers),
+    );
+    assert.ok(
+      answers.every((one) => one.status !== 'refused'),
+      JSON.stringify(answers),
+    );
+    assert.deepEqual(await dates(w, 'job', ids[1]!), [MONDAY, MONDAY]);
+  }
 });
 
 test('what follows a repair follows its planned day with the same yes', async () => {

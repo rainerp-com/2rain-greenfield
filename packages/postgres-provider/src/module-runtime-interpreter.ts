@@ -2719,7 +2719,23 @@ export class PostgresModuleRuntimeInterpreter
             context,
           ),
         );
-      if (
+      // SHOP-PLAN-2: what each of the records holds in stock, in one plan.
+      if (press.edits)
+        await withModuleRuntimeRole(client, () =>
+          lineStockHoldIdentities(
+            client,
+            storage,
+            view.projections.operation.payload,
+            press.edits!.map(({ operationId, record }) => ({
+              operationId,
+              effectKind: 'updateRecordEffect' as const,
+              entityId: record.entityId,
+              recordId: record.recordId,
+            })),
+            context,
+          ),
+        );
+      else if (
         own &&
         (definition?.effect.kind === 'transitionStateEffect' ||
           definition?.effect.kind === 'updateRecordEffect')
@@ -2759,10 +2775,14 @@ export class PostgresModuleRuntimeInterpreter
             ),
           );
       }
-      await lockIdempotencyBinding(client, context, {
-        actionId: press.operationId,
-        idempotencyKey: press.idempotencyKey,
-      });
+      // In one order, whichever others are written with them.
+      for (const { operationId, idempotencyKey } of [
+        ...(press.edits ?? [press]),
+      ].sort((a, b) => (a.idempotencyKey < b.idempotencyKey ? -1 : 1)))
+        await lockIdempotencyBinding(client, context, {
+          actionId: operationId,
+          idempotencyKey,
+        });
       const before = await client.query(
         `SELECT 1 FROM platform.semantic_operation_receipts
           WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
