@@ -1190,7 +1190,7 @@ export async function closedParts(r: Rental) {
   assert.deepEqual(closed, CLOSED);
 }
 
-type Task = (r: Rental, d: Days) => Promise<unknown>;
+type Task = (r: Rental, d: Days) => Promise<void>;
 export const TASKS: readonly (readonly [string, Task])[] = [
   ['5 buy two loaders and put them in use', buyLoaders],
   ['6 set up hires and their prices', prices],
