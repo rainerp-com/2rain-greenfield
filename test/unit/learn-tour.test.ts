@@ -235,7 +235,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action">': 2,
     // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
     // step of a declared Task.
-    '<button type="submit" class="primary-action">': 2,
+    // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
+    '<button type="submit" class="primary-action">': 3,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,

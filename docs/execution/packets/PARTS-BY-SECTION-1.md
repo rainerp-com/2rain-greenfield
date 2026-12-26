@@ -54,7 +54,7 @@ Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: 
 - **LINE-LIST-WITHIN-1:** the line editor's list of sections shows other jobs' too (refused in words, nothing saved); `reference.within` narrows only lists a parent owns, so the shared editor has to change.
 
 ## Controls (`test/evidence/PARTS-BY-SECTION-1.expected-red.json`, 14)
-@@CONTROLS@@
+Nine from the first session (red there; not run again but `pbs-into-closed-month`, whose text moved): `pbs-other-job-refused`, `pbs-only-where-one`, `pbs-later-cost-forgotten`, `pbs-return-forgotten`, `pbs-move-rewrites-months`, `pbs-into-closed-month`, `pbs-cost-told`, `pbs-margin-without-parts`, `pbs-linked-counted-twice`. Five new, red and restored: `pbs-other-door`, `pbs-agreed-again` (the work order changes while the writer waits for its lock), `pbs-a9-others`, `pbs-same-right`, `pbs-slip-waits`. All 7,772 entries still name live text.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
 @@GATES@@
