@@ -7,11 +7,15 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import { lineAnswersOf } from '../../canonical-model/src/move-condition.js';
 import {
+  copiesDay,
   firstMovesOf,
   hasEngineStep,
+  isPostedPaper,
   LIST_AND_OPENED_RECORD,
   openingStep,
+  openingSources,
   opensOf,
+  type FinishedPiece,
   type OpenedRecordDefinition,
 } from '../../canonical-model/src/opened-record.js';
 import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
@@ -46,6 +50,8 @@ interface Named {
 export interface OpenedRecordFill extends Named {
   readonly required: boolean;
   readonly from: readonly Named[];
+  /** MADE-UNIT-1: where this type's own stock setting names the piece. */
+  readonly suggested?: string;
 }
 export interface OpenedRecordLines {
   /** `<of> <through or -> <their link> <the new lines' link>`: one choice. */
@@ -76,6 +82,8 @@ export interface OpenedRecordTarget {
   readonly moves: readonly Named[];
   /** STEPS-1: the action makes a draft or uses the clock; it opens nothing. */
   readonly engineStep?: true;
+  /** MADE-UNIT-1: one record of each finished piece that has a number. */
+  readonly piece?: true;
 }
 /** A step that opens a record today, which the owner may take off. */
 export interface OpenedRecordRemoval {
@@ -137,6 +145,8 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
     froms: readonly string[],
     to: string,
     skip: ReadonlySet<string>,
+    /** MADE-UNIT-1: a date may take the day of a date-time. */
+    days = false,
   ): OpenedRecordFill[] => {
     const parts = (entityId: string) => [
       ...fields
@@ -179,18 +189,46 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
         from: sources
           .filter(
             (one) =>
-              one.kind === part.kind &&
-              documentGenerationCopyProblem(
-                revision,
-                { from: one.id, to: part.id },
-                holder(one.entityId),
-                holder(to),
-                skip,
-              ) === null,
+              (days &&
+                copiesDay(
+                  source,
+                  { from: one.id, to: part.id },
+                  [one.entityId],
+                  to,
+                )) ||
+              (one.kind === part.kind &&
+                documentGenerationCopyProblem(
+                  revision,
+                  { from: one.id, to: part.id },
+                  holder(one.entityId),
+                  holder(to),
+                  skip,
+                ) === null),
           )
           .map(({ id, label }) => ({ id, label })),
       }))
       .filter((part) => part.required || part.from.length);
+  };
+  /** What a booked unit of this type names in stock, and the finished line's
+   * own answer to it. */
+  const pieceOf = (entityId: string, piece: FinishedPiece) => {
+    const block = rows(source, 'operations')
+      .filter(active)
+      .map((op) => op.documentPosting as Row | undefined)
+      .find(
+        (one) =>
+          one?.custody !== undefined && (one.header as Row).entity === entityId,
+      );
+    const roles = (block?.roles ?? {}) as Record<string, string | undefined>;
+    return new Map(
+      (
+        [
+          [roles.item, piece.item],
+          [roles.location, piece.place],
+          [roles.trackingNumber, piece.number],
+        ] as const
+      ).flatMap(([to, from]) => (to && from ? [[to, from] as const] : [])),
+    );
   };
   return rows(source, 'operations')
     .flatMap((operation): OpenedRecordTarget[] => {
@@ -204,6 +242,9 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
           !back.length ||
           entityId === step.record ||
           entityId === step.booked ||
+          (step.piece &&
+            (entityId === step.piece.madeOn ||
+              isPostedPaper(source, entityId))) ||
           relations.some(
             (r) =>
               r.ownership === 'parentScopedChild' &&
@@ -236,7 +277,7 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
               label: `${relationLabel(String(r.relationId))} of the ${named(entity).label}`,
             })),
         ]);
-        const lines = holders.flatMap((holder) =>
+        const lines = (step.piece ? [] : holders).flatMap((holder) =>
           lineTables(holder.entity).flatMap((from) =>
             lineTables(entityId).map((to): OpenedRecordLines => {
               const fromId = targetOf(from.sourceEntity);
@@ -286,10 +327,18 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
             links: back,
             bookedLinks,
             header: fills(
-              step.booked ? [step.record, step.booked] : [step.record],
+              openingSources(step),
               entityId,
               own,
-            ),
+              step.piece !== undefined,
+            ).map((fill) => {
+              const suggested =
+                step.piece && pieceOf(entityId, step.piece).get(fill.id);
+              return fill.from.some((one) => one.id === suggested)
+                ? { ...fill, suggested: suggested! }
+                : fill;
+            }),
+            ...(step.piece ? { piece: true as const } : {}),
             // A table whose needed columns nothing can fill is no offer.
             lines: lines.filter(
               (table) =>
@@ -571,6 +620,42 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       firstMovesOf(source, opens.entityId).find((m) => m.operationId === move)
         ?.label ?? move,
   );
+  const linesOf = (label: string) => `the lines of ${label}`;
+  const partFrom = (partId: string, to: string) => {
+    const owner = targetOf(
+      (rows(source, 'fields').find((f) => f.fieldId === partId) ??
+        rows(source, 'relations').find((r) => r.relationId === partId))?.[
+        rows(source, 'fields').some((f) => f.fieldId === partId)
+          ? 'entity'
+          : 'sourceEntity'
+      ],
+    );
+    const of =
+      owner === step.piece?.line
+        ? linesOf(label(step.record))
+        : owner === step.piece?.madeOn
+          ? `the ${label(owner)}`
+          : null;
+    const day = copiesDay(
+      source,
+      { from: partId, to },
+      openingSources(step),
+      opens.entityId,
+    );
+    return `${day ? 'the day of ' : ''}${partLabel(partId)}${of ? ` of ${of}` : ''}`;
+  };
+  if (step.piece)
+    return [
+      `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}, the same confirmation also makes one ${opened} record of the finished piece, linked to it. That is for an item followed by unit, where each piece has a serial number; other goods go into stock without one.`,
+      `Copied onto it: ${(opens.header ?? []).map((pair) => `${partFrom(pair.from, pair.to)} into ${partLabel(pair.to)}`).join(', ')}. Whoever may open the ${opened} record reads them there.`,
+      ...(moves.length
+        ? [
+            `It then makes its own move ${stagesInWords(moves)}${moves.length > 1 ? ', the first that is possible' : ''}.`,
+          ]
+        : []),
+      `When those goods are taken out of stock again, the record is archived with them. While it is booked or another record names it, they stay in stock.`,
+      `If the ${opened} record cannot be made whole, nothing goes into stock. The person needs their own permission for every part: to add ${opened} records, and to archive them when the goods are taken out again. Nothing is posted for the record.`,
+    ].join(' ');
   return [
     `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}${exchange ? `, and the ${label(step.booked!)} booked so far was handed over` : ''}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that came back` : ''}.`,
     ...(opens.header?.length

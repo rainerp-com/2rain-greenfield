@@ -521,6 +521,9 @@ const ADMITTED = new Set([
   'workflows.trigger.fieldId',
   // SUPPLIER-CREDIT-1: a Raise enters the moment it is pressed, a whole value.
   'documentGenerations.target.stampFieldIds',
+  // MADE-UNIT-1: a finished piece's record takes the civil day of the saved
+  // capture; `openedRecordProblem` admits it into a date and nothing else.
+  'operations.opens.header.from',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

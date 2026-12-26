@@ -55,6 +55,17 @@ export interface OpeningBefore {
   readonly returned?: string | null;
 }
 
+/** MADE-UNIT-1: the record a finish made of its piece, as it stands. */
+export interface MadePiece {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly revision: number;
+  /** Its own type's archive, by which it goes with the goods. */
+  readonly archive: string;
+  /** Its type and title, as this person may read them. */
+  readonly words: string;
+}
+
 export interface OpenedRecordHost {
   /** Everything `work` writes through the gateway commits together. */
   together<T>(
@@ -109,6 +120,15 @@ export interface OpenedRecordHost {
     readonly createKey: string;
     readonly before: OpeningBefore;
   }): Promise<OpenedRecordPlan>;
+  /** The records that finish made which this step takes out of stock again;
+   * refused in words while something stands on one. None for any other step. */
+  pieces(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<readonly MadePiece[]>;
   /** The new record's revision now, for its first move. */
   revision(request: {
     readonly view: RequestRuntimeView;
@@ -151,9 +171,12 @@ export function openedRecordSentence(
   );
   const opens = step?.opens;
   if (!opens) return null;
-  const exchange =
-    (step as { readonly booking?: { readonly operation: string } }).booking
-      ?.operation === 'swap';
+  const { booking: booked } = step as {
+    readonly booking?: { readonly operation: string };
+  };
+  const exchange = booked?.operation === 'swap';
+  // MADE-UNIT-1: a finished piece; only one with a number of its own.
+  const piece = finishesPiece(step);
   const find = (operationId: string) =>
     catalog.find((op) => op.operationId === operationId);
   const moves = (opens.moves ?? []).map((operationId) => {
@@ -167,7 +190,8 @@ export function openedRecordSentence(
         : [];
     return `“${name ?? 'a move'}”${linked.length ? ` (which also does ${linked.join(' and ')})` : ''}`;
   });
-  return `${exchange ? 'For the one that comes back, if it was handed over, the' : 'The'} same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.${
+  const alone = piece ? ' and its goods stay out of stock' : '';
+  return `${exchange ? 'For the one that comes back, if it was handed over, the' : piece ? 'For an item followed by unit, the' : 'The'} same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded${alone}.${
     moves.length
       ? ` Its first move is made at once: ${moves.join(', or if that is not possible ')}.`
       : ''
@@ -265,6 +289,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   // HIRE-RIGHT-1: a date that is a booking's, and what is booked.
   'MODULE_BOOKED_DATE_KEPT',
   'MODULE_ARCHIVE_BOOKED',
+  // MADE-UNIT-1: what still stands on the piece.
+  'MODULE_PIECE_STAYS',
   'MODULE_MOVE_BOOKINGS_OPEN',
   // APPROVE-BY-AMOUNT-1: nobody can approve it yet, or nobody has to.
   'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN',
@@ -309,6 +335,45 @@ export function partRefusal(
     `${start} ${error.message.trim().slice(0, 360)}${/Nothing was changed\.$/u.test(error.message.trim()) ? '' : ' Nothing was changed.'}`,
   );
 }
+
+/** MADE-UNIT-1: a finished piece is put into stock by its document once, so its
+ * record is found, and never made twice, by that document alone. */
+export const pieceKey = (finishId: string, part: 'record' | 'create'): string =>
+  openedRecordKey(finishId, part);
+
+/** Puts finished goods into stock; its record is the piece it makes. */
+export const finishesPiece = (operation: RegisteredOperationDefinition) =>
+  postingOf(operation)?.gathers !== undefined;
+/** Takes the goods of a finish out of stock again. */
+export function undoesFinish(
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean {
+  const posting = postingOf(operation);
+  if (posting?.effect !== 'sendBack') return false;
+  const finish = catalog.find(
+    (one) => one.operationId === posting.receiveOperation,
+  );
+  return finish !== undefined && finishesPiece(finish);
+}
+const postingOf = (operation: RegisteredOperationDefinition) =>
+  (
+    operation as {
+      readonly documentPosting?: {
+        readonly effect?: string;
+        readonly gathers?: unknown;
+        readonly receiveOperation?: string;
+      };
+    }
+  ).documentPosting;
+
+/** Before the yes to an undo: what goes with the goods. */
+export const pieceGoes = ({ words }: MadePiece): string =>
+  `${words} was made of this piece and is archived with it.`;
+export const pieceNotAllowed = (step: string, { words }: MadePiece): Error =>
+  openedRecordRefusal(
+    `${step} was not recorded, because it also archives ${words} and you have no permission for that. Nothing was changed.`,
+  );
 
 /** What the page is told: the record that was opened. */
 export function withOpened(

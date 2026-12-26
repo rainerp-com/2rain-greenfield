@@ -63,7 +63,10 @@ import {
   CREDIT_LIMIT_OPERATION_READER,
 } from './move-condition.js';
 import { STAYS_FINISHED_OPERATION_READER } from './record-stays.js';
-import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
+import {
+  FINISHED_PIECE_OPERATION_READER,
+  OPENED_RECORD_OPERATION_READER,
+} from './opened-record-schema.js';
 import { LOCKED_STAGE_OPERATION_READER } from './locked-stages.js';
 import { STARTING_VALUE_OPERATION_READER } from './starting-value-schema.js';
 import { KEPT_RECORDS_OPERATION_READER } from './kept-records.js';
@@ -585,6 +588,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   CANCELLING_MOVE_OPERATION_READER,
   MOVE_CONDITION_OPERATION_READER,
   OPENED_RECORD_OPERATION_READER,
+  FINISHED_PIECE_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,

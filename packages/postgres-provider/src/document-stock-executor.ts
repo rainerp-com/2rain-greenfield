@@ -53,7 +53,9 @@ import {
   INVENTORY_POSTING_CAPABILITY_VERSION,
 } from './inventory-posting-service.js';
 import {
+  insidePress,
   recordWriterAttempt,
+  withPressWrite,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -953,7 +955,8 @@ export class DocumentStockExecutor {
     );
     // STEPS-2 (b): a step of a confirmed list posts in the list's transaction,
     // on its connection; the list commits it, or undoes it with the rest.
-    const listed = recordWriterAttempt(this.service.pool, context)?.whole;
+    // MADE-UNIT-1: so does a finish beside the record of the piece it makes.
+    const listed = insidePress(this.service.pool, context);
     const post = (image: DocumentStockImage) => {
       const command = {
         image,
@@ -975,7 +978,7 @@ export class DocumentStockExecutor {
         },
       } as const;
       return listed
-        ? withRecordWrite(this.service.pool, context, (client) =>
+        ? withPressWrite(this.service.pool, context, (client) =>
             kernel.postDocumentIssue(context, actor, command, client),
           )
         : kernel.postDocumentIssue(context, actor, command);

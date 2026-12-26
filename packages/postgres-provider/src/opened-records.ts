@@ -14,7 +14,9 @@ import {
   type OpenedRecordDefinition,
 } from '../../canonical-model/src/opened-record-schema.js';
 import {
+  finishesPiece,
   openedRecordRefusal,
+  pieceKey,
   type OpenedRecordHost,
   type OpenedRecordPlan,
   type OpeningBefore,
@@ -22,12 +24,18 @@ import {
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  type RegisteredCapabilityOperationDefinition,
   type RegisteredOperationDefinition,
   type RegisteredTransitionOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  documentStockBinding,
+  type DocumentStockBinding,
+} from './document-stock.js';
 import { inputValue } from './docgen-capability-executor.js';
 import { followUpKeys, openFollowUpOfNew } from './due-follow-up.js';
 import type { LinkedStepState } from './linked-step-runner.js';
+import { dateTimeCheck } from './date-time-storage.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   finishedLinks,
@@ -775,7 +783,13 @@ export async function planOpenedRecord(
         ],
       )
     ).rowCount === 1;
-  const effect = request.definition.effect;
+  const { effect } = request.definition;
+  const piece = finishesPiece(request.definition)
+    ? documentStockBinding(
+        storage,
+        request.definition as RegisteredCapabilityOperationDefinition,
+      )
+    : null;
   const { booking } = request.definition as {
     readonly booking?: {
       readonly ownerEntity: string;
@@ -785,10 +799,12 @@ export async function planOpenedRecord(
   const entities =
     effect.kind === 'transitionStateEffect'
       ? { record: effect.entity.targetId, booked: null }
-      : {
-          record: booking!.ownerEntity,
-          booked: booking!.resourceEntity,
-        };
+      : piece
+        ? { record: piece.header.entityId, booked: null }
+        : {
+            record: booking!.ownerEntity,
+            booked: booking!.resourceEntity,
+          };
   const { returned: exchanged } = request.before;
   const from = {
     record: request.recordId,
@@ -811,16 +827,27 @@ export async function planOpenedRecord(
     // Each value is read from the record it belongs to: the record of the
     // step, or what the Return brought back.
     const returned = entities.booked ? tables.entity(entities.booked) : null;
-    const ofReturned = (id: string) =>
-      returned !== null &&
-      (tables.isRelation(id)
-        ? tables.relation(id).sourceEntityId === returned.entityId
-        : returned.columns.some((c) => c.canonicalFieldId === id));
+    const owns = (entity: Entity, id: string) =>
+      tables.isRelation(id)
+        ? tables.relation(id).sourceEntityId === entity.entityId
+        : entity.columns.some((c) => c.canonicalFieldId === id);
+    const ofReturned = (id: string) => returned !== null && owns(returned, id);
+    // MADE-UNIT-1: the finished line, and the record it was made on.
+    const line =
+      piece && !done ? await finishedLine(client, piece, request) : null;
+    const ofPiece = (id: string) =>
+      piece === null
+        ? undefined
+        : ([piece.line, piece.cost.target] as const).find((one) =>
+            owns(one, id),
+          );
     const row = await tables.row(
       client,
       source,
       request.recordId,
-      header.filter((pair) => !ofReturned(pair.from)).map((pair) => pair.from),
+      header
+        .filter((pair) => !ofReturned(pair.from) && !ofPiece(pair.from))
+        .map((pair) => pair.from),
     );
     const back = header.filter((pair) => ofReturned(pair.from));
     const second =
@@ -846,13 +873,41 @@ export async function planOpenedRecord(
     // An exchange before the hand-over brings nothing back.
     if (exchanged === null && !done) return { ...base, nothing: true };
     if (done) return base;
+    // Only an item followed by unit has pieces with a number of their own.
+    if (piece && !line?.byUnit) return { ...base, nothing: true };
     if (!row || (back.length && !second)) throw gone();
     const own = [...row.cells];
     const theirs = [...(second?.cells ?? [])];
-    const cells = header.map((pair) => {
+    const cells: (string | null)[] = [];
+    for (const pair of header) {
+      const from = ofPiece(pair.from);
+      const at = piece && dateTimeCheck(piece.header, pair.from);
+      if (at && !dateTimeCheck(created, pair.to)) {
+        // The day of the finish as the company counts its days.
+        const { rows } = await client.query<{ day: string | null }>(
+          `SELECT (${q(at.columns.civil)} - coalesce(${q(at.columns.dayBoundary)}, time '00:00')::interval)::date::text AS day
+             FROM north_star_module.${q(source.physicalTableName)}
+            WHERE ${SCOPE} AND ${q(source.recordIdentity.column)} = $1`,
+          [request.recordId],
+        );
+        own.shift();
+        cells.push(rows[0]?.day ?? null);
+        continue;
+      }
+      if (from && piece && line) {
+        const read = await tables.row(
+          client,
+          from,
+          from === piece.line ? line.id : line.madeOn,
+          [pair.from],
+        );
+        if (!read) throw gone();
+        cells.push(read.cells[0] ?? null);
+        continue;
+      }
       const cell = (ofReturned(pair.from) ? theirs : own).shift() ?? null;
-      return stands[pair.from] ?? cell;
-    });
+      cells.push(stands[pair.from] ?? cell);
+    }
     const filled = (
       entity: Entity,
       map: readonly { readonly to: string }[],
@@ -880,14 +935,17 @@ export async function planOpenedRecord(
       }),
     );
     const made = filled(created, header, cells, links);
-    const already = await alreadyOpen({
-      client,
-      storage,
-      view: request.view,
-      entityId: opens.entityId,
-      relations: made.relations,
-      company: row.company,
-    });
+    // Every piece has its own; one that is there already is no answer to it.
+    const already = piece
+      ? null
+      : await alreadyOpen({
+          client,
+          storage,
+          view: request.view,
+          entityId: opens.entityId,
+          relations: made.relations,
+          company: row.company,
+        });
     if (already) return { ...base, already: already.id };
     const copied =
       opens.lines &&
@@ -937,6 +995,169 @@ export async function planOpenedRecord(
             }
           : null,
     };
+  });
+}
+
+/** The one line of a finish: its record, and whether its item is followed by
+ * unit. The posting before this read and locked them. */
+async function finishedLine(
+  client: PoolClient,
+  piece: DocumentStockBinding,
+  request: Pick<PlanRequest, 'recordId'>,
+): Promise<{ id: string; madeOn: string; byUnit: boolean }> {
+  const tracking = piece.item.target.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.item_tracking'),
+  );
+  const { rows } = await client.query<{
+    id: string;
+    madeOn: string;
+    tracking: string | null;
+  }>(
+    `SELECT l.record_id::text AS id,
+            h.${q(piece.cost.rel.relationColumn.physicalName)}::text AS "madeOn",
+            ${tracking ? `i.${q(tracking.physicalName)}::text` : 'NULL'} AS tracking
+       FROM north_star_module.${q(piece.header.physicalTableName)} h
+       JOIN north_star_module.${q(piece.line.physicalTableName)} l
+         ON (l.tenant_id,l.environment_id)=(h.tenant_id,h.environment_id)
+        AND l.${q(piece.parent.relationColumn.physicalName)}=h.record_id
+        AND l.archived_at IS NULL
+       JOIN north_star_module.${q(piece.item.target.physicalTableName)} i
+         ON (i.tenant_id,i.environment_id)=(h.tenant_id,h.environment_id)
+        AND i.record_id=l.${q(piece.item.rel.relationColumn.physicalName)}
+      WHERE h.tenant_id = north_star_internal.trusted_tenant_id()
+        AND h.environment_id = north_star_internal.trusted_environment_id()
+        AND h.record_id = $1`,
+    [request.recordId],
+  );
+  const [line, ...more] = rows;
+  if (!line || more.length) throw gone();
+  return {
+    id: line.id,
+    madeOn: line.madeOn,
+    byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,
+  };
+}
+
+/** What stands on a record a finish made, one of each kind. */
+export interface StoodOnPiece {
+  readonly entityId: string;
+  readonly recordId: string;
+}
+export interface StoredPiece extends StoodOnPiece {
+  readonly revision: number;
+}
+
+/**
+ * MADE-UNIT-1: the live records the finish of this undo made. Found by the ID
+ * that follows from the finish, in every type that links to it, so the answer
+ * does not change when the choice was taken off since. `gone`: it made one of a
+ * type this application does not have.
+ */
+export async function piecesOfUndo(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: {
+    readonly definition: RegisteredOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+    readonly context: PlanRequest['context'];
+  },
+): Promise<{
+  readonly pieces: readonly StoredPiece[];
+  readonly gone: boolean;
+}> {
+  const binding = documentStockBinding(
+    storage,
+    request.definition as RegisteredCapabilityOperationDefinition,
+  );
+  const none = { pieces: [], gone: false };
+  if (binding.gathered !== 'undo' || !binding.original) return none;
+  const { link } = binding.original;
+  const read = await withModuleRuntimeRole(client, async () => {
+    const { rows } = await client.query<{ finish: string | null }>(
+      `SELECT ${q(link.rel.relationColumn.physicalName)}::text AS finish
+         FROM north_star_module.${q(binding.header.physicalTableName)}
+        WHERE ${SCOPE} AND record_id = $1 AND legal_entity_id = $2`,
+      [request.recordId, request.company],
+    );
+    const finish = rows[0]?.finish;
+    if (!finish) return null;
+    const id = pieceKey(finish, 'record');
+    const types = new Set(
+      storage.relations
+        .filter(
+          (r) =>
+            r.targetEntityId === link.target.entityId &&
+            r.ownership === 'reference',
+        )
+        .map((r) => r.sourceEntityId),
+    );
+    const pieces: StoredPiece[] = [];
+    let known = false;
+    for (const entity of storage.entities) {
+      if (!types.has(entity.entityId) || !entity.legalEntity) continue;
+      const found = await client.query<{ revision: string; live: boolean }>(
+        `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
+                ${q(entity.archive.archivedAtColumn)} IS NULL AS live
+           FROM north_star_module.${q(entity.physicalTableName)}
+          WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1
+            AND ${q(entity.legalEntity.column)} = $2`,
+        [id, request.company],
+      );
+      const [row] = found.rows;
+      if (!row) continue;
+      known = true;
+      if (row.live)
+        pieces.push({
+          entityId: entity.entityId,
+          recordId: id,
+          revision: Number(row.revision),
+        });
+    }
+    return { finish, pieces, known };
+  });
+  if (!read) return none;
+  if (read.known) return { pieces: read.pieces, gone: false };
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM platform.semantic_operation_receipts
+      WHERE (tenant_id, environment_id, idempotency_key) = ($1, $2, $3)`,
+    [
+      request.context.tenantId,
+      request.context.environmentId,
+      pieceKey(read.finish, 'create'),
+    ],
+  );
+  return { pieces: [], gone: rowCount !== 0 };
+}
+
+/** The first live record that names `piece`, as its archive will ask. */
+export async function standsOnPiece(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  piece: StoodOnPiece,
+  staysLinked: ReadonlySet<string>,
+): Promise<StoodOnPiece | null> {
+  const tables = new Tables(storage);
+  return withModuleRuntimeRole(client, async () => {
+    for (const relation of storage.relations) {
+      if (
+        relation.targetEntityId !== piece.entityId ||
+        relation.archiveBehavior !== 'restrict' ||
+        staysLinked.has(relation.relationId)
+      )
+        continue;
+      const source = tables.entity(relation.sourceEntityId);
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT ${q(source.recordIdentity.column)}::text AS id
+           FROM north_star_module.${q(source.physicalTableName)}
+          WHERE ${SCOPE} AND ${q(relation.relationColumn.physicalName)} = $1
+            AND ${q(source.archive.archivedAtColumn)} IS NULL
+          ORDER BY 1 LIMIT 1`,
+        [piece.recordId],
+      );
+      if (rows[0]) return { entityId: source.entityId, recordId: rows[0].id };
+    }
+    return null;
   });
 }
 

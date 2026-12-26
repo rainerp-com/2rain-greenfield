@@ -74,11 +74,16 @@ export async function finishSteps<W extends PartForRecordWorld>(
     makes: string,
     count: string,
     parts: readonly Part[],
+    /** What else a design's jobs say. */
+    more: {
+      readonly values?: Readonly<Record<string, string>>;
+      readonly links?: Readonly<Record<string, string>>;
+    } = {},
   ) => {
     const { recordId } = await w.world.create(
       JOB,
-      { name, how_many: count },
-      { customer: w.customer, location: w.main, makes },
+      { name, how_many: count, ...more.values },
+      { customer: w.customer, location: w.main, makes, ...more.links },
     );
     const lines: string[] = [];
     for (const [k, [product, needed]] of parts.entries())

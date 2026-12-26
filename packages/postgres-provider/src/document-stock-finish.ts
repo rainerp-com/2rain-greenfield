@@ -19,11 +19,13 @@ import { InventoryPostingError } from './inventory-posting-error.js';
 
 export type GatheredCost = FinishPlan | FinishUndoPlan;
 
-const refused = (message: string): never => {
+const refused = (message: string, piece?: string): never => {
+  const said =
+    stockFinishSentence(message) ??
+    stockFinishSentence('stockFinish.unavailable')!;
   throw new InventoryPostingError(
     'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-    stockFinishSentence(message) ??
-      stockFinishSentence('stockFinish.unavailable')!,
+    piece ? `${piece} stays in stock. ${said}` : said,
   );
 };
 
@@ -69,7 +71,11 @@ export async function readGatheredCost(
     const message = error instanceof Error ? error.message : '';
     if (!stockFinishSentence(message)) throw error;
     await client.query('ROLLBACK TO SAVEPOINT stock_finish_read');
-    return refused(message);
+    // MADE-UNIT-1: the piece whose finish is not undone, by its number.
+    return refused(
+      message,
+      binding.gathered === 'undo' ? line.trackingNumber : undefined,
+    );
   }
 }
 
