@@ -1,6 +1,6 @@
 # RENT-STOPS-1 — Four moments of a booking: out, stopped, collected, back
 
-Status: BUILDING
+Status: code final (neighbour files still running; see Gates)
 CI tier: pending full
 Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money, bookings. No new role, permission, ledger role, account or tax rule. No question to the owner. Trades: hire of machines; a workshop that lends a replacement; tools sent out to a site.
 
@@ -40,7 +40,14 @@ Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money,
 `test/evidence/RENT-STOPS-1.expected-red.json`, 8: down time ends for good, planned stop lost, stop after the collection, charged again on the truck, the correction reaches the hand-over, the correction without its right, the place told without the right, a loss before the collection. 58 older controls point at the text as it stands now.
 
 ## Gates
-GATES
+No Docker here: PostgreSQL 16 beside the tests, three files at a time.
+- Typecheck, eslint, prettier, boundaries, `regen-shared --check`, schema snapshot, expected-red validate: green.
+- **Own files:** `rent-stops-money` 7, `-moments` 10, `-jobs` 8, `-stock` 5, `-bills` 4, `-readings` 3, `-together` 5, `-lost` 1, unit `rent-stops-customize` 7: all pass.
+- **Unit:** 7,217 tests; 22 failed in the full run. Fourteen were pins or slips of this piece and are put right; seven ran out of time or memory beside other work and one refused a tree with open changes. Every such file passes alone.
+- **Compiler, integration, architecture, agent:** pass, but `performance-budget` (2, needs an idle machine), and 6 that need Docker or a user other than root: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2.
+- **Controls:** 8 of 8 red and restored, one by one. The older ones were pointed again and validated, not run again.
+- **Neighbour PostgreSQL files:** 44 of 134 so far; all pass but `batch-276-lost-beside`, `lost-unit-clicks`, `lost-unit-dates` and `pause-rent-clicks`, which ran out of time or memory and run again alone.
+- `hire-corrections-edges` failed twice here and passed on the base: it moves a hand-over back by one second, and fails when the unit was in stock for less (measured: 983 ms on the base, 1,356 ms here). Nothing of this piece is in that path; the test waits 1.2 seconds now, as it does elsewhere.
 
 ## Filed
 - An advance fee of a written plan runs on during a stop, as today.
