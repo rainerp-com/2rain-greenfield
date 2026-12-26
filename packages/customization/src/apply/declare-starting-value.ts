@@ -1,8 +1,10 @@
+import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
 import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
 import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
+import { everyPlaceField, NAME_ROOM } from '../price-list-source.js';
 import { relationLabels } from '../relation-labels.js';
 import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
 import { startingPrice, startsFromPrice } from './starting-price.js';
@@ -17,8 +19,6 @@ import {
 } from './shared.js';
 
 const targetOf = (value: unknown) => String((value as Json).targetId);
-/** Room for “ looked up” and “ comes from” within a label. */
-const NAME_ROOM = 66;
 
 /**
  * LOOKUP-KEEP-1: one field that starts from a linked record: the declaration,
@@ -97,7 +97,7 @@ export function applyStartingValue(
   if (patch.places !== undefined) {
     if (!startsFromPrice(patch.from))
       return fail('Only a price asks for a field that keeps more places.');
-    const more = placesField(authored, patch, label, addField);
+    const more = placesField(authored, patch, field, addField);
     if (typeof more !== 'string') return more;
     return applyStartingValue(
       authored,
@@ -227,26 +227,36 @@ export function applyStartingValue(
     : null;
 }
 
-/** "Price (exact)": a number beside the field that keeps every place a price may
- * have. The amount of the line is then quantity times this one. */
+/** "Price exact": a number beside the field that keeps every place a price may
+ * have. The amount of the line is then quantity times this one. The price it
+ * stands for may be empty from now on, or no line could be saved with the exact
+ * one alone; and it is hidden wherever that price is, from roles and on pages,
+ * since it is the same price. */
 function placesField(
   authored: Json,
   patch: { readonly entity: string },
-  label: string,
+  field: Json,
   addField: Parameters<typeof applyStartingValue>[2],
 ): string | Outcome {
-  const name = `${label.slice(0, NAME_ROOM).trim()} exact`;
-  const fieldId = `${patch.entity.replace(':entity.', ':field.')}_${slug(name)}`;
-  if (list(authored, 'fields').some((row) => row.fieldId === fieldId))
-    return fieldId;
-  return (
-    addField(authored, patch.entity, {
+  const price = String(field.fieldId);
+  const { name, fieldId } = everyPlaceField(patch.entity, String(field.label));
+  if (!list(authored, 'fields').some((row) => row.fieldId === fieldId)) {
+    const refused = addField(authored, patch.entity, {
       label: name,
       type: 'exactDecimal',
       precision: 38,
       scale: 18,
-    } as unknown as CustomField) ?? fieldId
-  );
+    } as unknown as CustomField);
+    if (refused) return refused;
+    onlyBeside(authored, fieldId, price);
+    for (const entry of (authored.roleReads ?? []) as Json[]) {
+      const hidden = (entry.hiddenFieldIds ?? []) as string[];
+      if (hidden.includes(price))
+        entry.hiddenFieldIds = [...hidden, fieldId].sort(compareCodeUnits);
+    }
+  }
+  if (field.presence === 'required') field.presence = 'optional';
+  return fieldId;
 }
 
 /** Names the currency that must be fixed first, and how. */
@@ -304,12 +314,7 @@ function offForms(authored: Json, entityId: string, fieldId: string): void {
     const form = surface.form as Json | undefined;
     if (form?.fields) {
       form.fields = without(form.fields);
-      // `addField` gave the surface a form for this one field: none again.
-      if ((form.fields as Json[]).length === 0) delete form.fields;
-      if (
-        Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key))
-      )
-        delete surface.form;
+      dropEmptyForm(surface);
     }
     const editor = surface.documentEditor as Json | undefined;
     if (editor) {
@@ -318,5 +323,32 @@ function offForms(authored: Json, entityId: string, fieldId: string): void {
     }
     const columns = surface.list as Json | undefined;
     if (columns?.columns) columns.columns = without(columns.columns);
+  }
+}
+
+/** `addField` gave the surface a form for one field that is gone: none again. */
+function dropEmptyForm(surface: Json): void {
+  const form = surface.form as Json | undefined;
+  if (!form) return;
+  if ((form.fields as Json[] | undefined)?.length === 0) delete form.fields;
+  if (Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key)))
+    delete surface.form;
+}
+
+/** Takes a field off every form, list and table that does not show `beside`. */
+function onlyBeside(authored: Json, fieldId: string, beside: string): void {
+  const named = (row: unknown) =>
+    (row as Json | null)?.fieldId ?? (row as Json | null)?.field;
+  const clean = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    if (Array.isArray(value) && !value.some((row) => named(row) === beside)) {
+      const at = value.findIndex((row) => named(row) === fieldId);
+      if (at >= 0) value.splice(at, 1);
+    }
+    Object.values(value).forEach(clean);
+  };
+  for (const surface of list(authored, 'surfaces')) {
+    clean(surface);
+    dropEmptyForm(surface);
   }
 }

@@ -9,6 +9,7 @@ import {
   catalogPricingProblem,
 } from '../../canonical-model/src/catalog-pricing.js';
 import { isItemEntity } from '../../canonical-model/src/item-costs.js';
+import { slug } from '../../canonical-model/src/record-field.js';
 import { itemFlowsOf } from '../../canonical-model/src/item-flow.js';
 import {
   pricedValues,
@@ -30,6 +31,17 @@ const target = (value: unknown) =>
   String((value as Row | undefined)?.targetId ?? '');
 const active = (row: Row) => row.lifecycle !== 'retired';
 const own = (id: string) => /:(?:entity|field|relation)\.custom_/u.test(id);
+
+/** Room for a word more within the label of a field. */
+export const NAME_ROOM = 66;
+/** The field beside a price that keeps every place one may have. */
+export function everyPlaceField(entityId: string, label: string) {
+  const name = `${label.slice(0, NAME_ROOM).trim()} exact`;
+  return {
+    name,
+    fieldId: `${entityId.replace(':entity.', ':field.')}_${slug(name)}`,
+  };
+}
 
 /** The price lists of this design, or null where it has none to price with. */
 export function priceListSource(

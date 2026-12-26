@@ -46,6 +46,11 @@ import {
 } from '../helpers/line-prices-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { changed } from '../helpers/part-for-record-designs.js';
+import {
+  hide,
+  permission,
+  technicianRole,
+} from '../helpers/role-reads-fixture.js';
 
 type Json = Record<string, unknown>;
 const refused = (authored: Json, patch: unknown): string => {
@@ -146,6 +151,72 @@ test('a field that keeps every place of a price is offered and made', () => {
   const amount = worksOut(LINES, 'quantity', { savedRecords: 'keep' });
   (amount.value.expression.right as { fieldId: string }).fieldId = exact;
   compile(changed(priced, amount));
+});
+
+test('what is hidden with the price hides the one that keeps every place', () => {
+  const price = field(`${LINES}_price`);
+  const exact = field(`${LINES}_price_exact`);
+  const { kind, role } = technicianRole(
+    orders,
+    ['party', 'item', 'price_list', 'price_list_entry']
+      .concat('price_list_assignment')
+      .map((one) => permission(`${one}_read`)),
+  );
+  const kept = changed(
+    changed(orders, {
+      kind,
+      role: {
+        ...role,
+        // They read the lines; who writes one has to see its price.
+        applicationPermissions: role.applicationPermissions.filter(
+          (id) => !id.startsWith(permission(LINES)) || id.endsWith('_read'),
+        ),
+      },
+    }),
+    hide(LINES, price),
+  );
+  // The owner took the price out of the table on the page of an order.
+  type Table = { columns: { field?: string }[] };
+  const table = (design: Json) =>
+    (
+      (design.surfaces as Json[]).find(
+        (one) => one.surfaceId === `northstar.app:surface.${ORDERS}_detail`,
+      )!.composition as { children: Table[] }
+    ).children[0]!;
+  const before = table(kept).columns.length;
+  table(kept).columns = table(kept).columns.filter(
+    (column) => column.field !== price,
+  );
+  assert.equal(table(kept).columns.length, before - 1);
+
+  const priced = changed(kept, { ...orderPrice, places: 'all' });
+  const hidden = (priced.roleReads as Json[]).find(
+    (one) => one.entityId === entity(LINES),
+  )!.hiddenFieldIds;
+  assert.deepEqual(hidden, [price, exact]);
+  assert.ok(!table(priced).columns.some((column) => column.field === exact));
+  // It stands in one place: beside the price, in the form of an order's lines.
+  const places = (priced.surfaces as Json[]).filter((one) =>
+    JSON.stringify(one).includes(`"${exact}"`),
+  );
+  assert.deepEqual(
+    places.map((one) => one.surfaceId),
+    [`northstar.app:surface.${ORDERS}_form`],
+  );
+  compile(priced);
+  const words = startingValueChangeSentences(kept, priced).join('\n');
+  assert.match(
+    words,
+    /“Price exact” is hidden from every role from which “Price” is hidden \(“Technician”\)/u,
+  );
+  assert.match(
+    words,
+    /“Price” had to be filled in until now; it may be empty/u,
+  );
+  assert.equal(
+    (priced.fields as Json[]).find((one) => one.fieldId === price)!.presence,
+    'optional',
+  );
 });
 
 test('a price has more places than its field: empty and said, never rounded', () => {

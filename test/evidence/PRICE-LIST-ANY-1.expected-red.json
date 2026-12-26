@@ -375,6 +375,23 @@
           "expected": "ERR_ASSERTION"
         }
       ]
+    },
+    {
+      "name": "pla-exact-price-shown",
+      "claim": "A price hidden from a role is not told by the field that keeps its every place.",
+      "file": "packages/customization/src/apply/declare-starting-value.ts",
+      "original": "      if (hidden.includes(price))\n",
+      "replacement": "      if (hidden.includes(fieldId))\n",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "what is hidden with the price hides the one that keeps every place",
+          "expected": "deep-equal"
+        }
+      ]
     }
   ]
 }
