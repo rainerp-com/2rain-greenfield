@@ -543,6 +543,25 @@ export function byLineNumber(
   );
 }
 
+/** ASSET-LINES-1: the bill line a journal line stands for, as its page counts
+ * it and by what it says; null when the qualifier is no line of this paper. */
+export function billLineWords(
+  lines: readonly {
+    readonly record_id: string;
+    readonly name: string | null;
+    readonly number: string | null;
+  }[],
+  lineId: string | null,
+): string | null {
+  const at = [...lines]
+    .sort(byLineNumber)
+    .findIndex((line) => line.record_id === lineId);
+  const line = lines.find(({ record_id }) => record_id === lineId);
+  if (!line) return null;
+  const words = `Line ${line.number?.trim() || String(at + 1)}`;
+  return line.name ? `${words}: ${line.name}` : words;
+}
+
 /** SALES-TAX-T3A: the lines Issue stops at, each by what it says, else by its
  * number, and what to do. */
 export function linesWithoutTaxCode(
@@ -2041,9 +2060,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         fieldId === undefined
           ? 'NULL'
           : `${this.#storage.column(lineEntity, fieldId)}::text`;
+      // ASSET-LINES-1: the review of a supplier's bill names its lines too.
+      const wordsOfLines = tax || binding.item.direction === 'payable';
       const lineNumber = lineEntity.columns.find(
         (c) =>
-          tax &&
+          wordsOfLines &&
           c.canonicalFieldId === docgenLineNumberFieldId(lineEntity.entityId),
       )?.canonicalFieldId;
       const lines = await client.query<{
@@ -2056,7 +2077,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         name: string | null;
         number: string | null;
       }>(
-        `SELECT record_id::text, revision::text, ${tax ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
+        `SELECT record_id::text, revision::text, ${wordsOfLines ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
                   ${lineText(lineNumber)} AS number, ${item.lines.amount}::text AS amount,
                   ${lineText(tax?.lineTaxCodeFieldId)} AS tax_code,
                   ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
@@ -2965,6 +2986,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               leg.code + ' ' + leg.label,
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
               leg.taxName ??
+                billLineWords(draft.named, leg.qualifier) ??
                 leg.qualifier ??
                 (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
               leg.side === 'D' ? amount : '',
