@@ -689,9 +689,9 @@
     {
       "name": "clock-fix-credit-waits-in-sql",
       "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
-      "file": "db/migrations/0325_several_units.sql",
-      "original": " || @.kind == \"correctedTime\")",
-      "replacement": ")",
+      "file": "db/migrations/0327_linked_facts_closed.sql",
+      "original": " || @.kind == \"correctedTime\"",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
         "namePattern": "^finished goods are refused in words until the installer opens them by name, with a ruling$"
