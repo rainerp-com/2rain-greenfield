@@ -16,7 +16,7 @@ Branch `packet/CREDIT-FREES-1` from `2d55460ef` (packet/BATCH-274). PROOF-2 row 
 
 Not asked, and left billed as before: a credit line made by the buttons for time not used or corrected time, goods that are all back, a step of another press, an automation. The assistant's review says where a person can choose. A credit that names no line frees nothing.
 
-## Lock order, the same in both presses (review, B2)
+## Lock order: a credit that frees, and the void of a credit (review, B2)
 1. The coverage rows of Generate: the record's own, then its units by ID, each by rule.
 2. The customer's turn.
 3. The documents by ID: the credit, its invoice and, for a void, the drafts that bill the work now, found without a lock.

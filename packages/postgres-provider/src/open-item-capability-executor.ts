@@ -3879,8 +3879,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       prepared.company,
       prepared.recordId,
     );
-    // CREDIT-FREES-1: the coverage rows first, as Generate takes them.
-    if (binding.item.credits)
+    // CREDIT-FREES-1: the coverage rows first, as Generate takes them. Only a
+    // credit that frees work: any other waits for no press of Generate.
+    const frees = prepared.arguments.again === 'bill';
+    if (frees)
       await client.query(
         'SELECT platform.open_item_credit_coverage($1,$2,$3,$4)',
         [...this.#credited(request, prepared), prepared.company],
@@ -4030,7 +4032,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (problem !== null) return refused(problem);
     }
     // CREDIT-FREES-1: all origin keys in one order, before the books' counter.
-    if (binding.item.credits)
+    if (frees)
       await client.query(
         'SELECT platform.open_item_credit_origins($1,$2,$3)',
         this.#credited(request, prepared) as unknown as string[],
