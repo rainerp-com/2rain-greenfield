@@ -161,6 +161,7 @@ export const reachabilityProducers = [
     'test/unit/steps-beside-others.test.ts',
     'test/unit/calculations-joint.test.ts',
     'test/unit/surface-presentation.test.ts',
+    'test/unit/page-look.test.ts',
     'test/unit/rate-card.test.ts',
     'test/unit/open-item-issue-apply.test.ts',
     'test/unit/unit-exchange-customize.test.ts',

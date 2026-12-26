@@ -523,12 +523,9 @@ export function rowButtonsHtml(
       return { as, html: look ? look.dress(buttonId, html) : html };
     })
     .filter(({ html }) => html);
-  // A menu of one is the button itself, unless the company asked for a menu.
-  const free = drawn.filter(({ as }) => !as).length;
-  const room = free > ROW_ROOM ? ROW_ROOM - 1 : ROW_ROOM;
   let used = 0;
   for (const { as, html } of drawn) {
-    const fits = as === 'button' || (!as && (used += 1) <= room);
+    const fits = as === 'button' || (!as && (used += 1) <= ROW_ROOM);
     (fits ? shown : folded).push(html);
   }
   return (

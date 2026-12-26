@@ -18,15 +18,31 @@ or permission rule changes.
    page. Every company report used to stand in one twelfth of its page; fixed.
 5. **Forms.** An optional field may show only for some answers of another. A
    field with a value always shows, and all show without the script.
-6. **Company look** (`declareCompanyLook`). Seven accents, corners, row height,
-   and light or dark, from closed lists. Each person may choose light or dark.
+6. **Company look** (`declareCompanyLook`). Seven accents or the company's own
+   colour, made readable in light and dark; six backgrounds, corners, row height,
+   and light or dark. Each person may choose light or dark.
 7. **Rounded corners** (owner, 2026-12-26) are the standard: 10px on buttons
    and fields, 12px on boxes, 16px on cards, pills for counts. All come from one
    scale now; some fifty sizes were written in place and ignored it.
 
+8. **Looks and rules** (owner, 2026-12-26), one Customize form for each record
+   page and list, and the assistant's own draft of the same member
+   (`addPresentationRevision`): how wide a field is; the order, width and hiding
+   of line columns; what a button is for, its picture and its place; and what is
+   coloured, greyed out (with the reason) or hidden while a condition holds.
+9. **Drop-downs** (owner, 2026-12-26). Buttons that do not all fit stand under a
+   name of the company's, or in a "…" on the page, on a row or line, and on the
+   edit form. A row shows two buttons and folds the rest. A field may open the
+   pop-up of a button. The assistant keeps one or two buttons in sight and puts
+   the others in a drop-down unless the request says otherwise.
+
+Decision — a look changes what people see, never what they may do; the server's
+own checks stand, and the form, the assistant and the approver's text say so.
+Decision — places are the page's own parts, never pixels; one page has one main
+button; a line is coloured, never hidden, so its amounts add up in sight.
 Decision — ADR-0036 gains behaviours 8 (dragging) and 9 (how a page is shown);
 ADR-0086 is amended: a drop prefills, never saves.
-Decision — new readers 240 to 244, so an older runtime refuses these designs.
+Decision — new readers 240 to 245, so an older runtime refuses these designs.
 Other open branches hold 235 to 238; 236 also changes `resource-timeline.ts`.
 Decision — staff may not open `declareCompanyLook` until it is ruled on.
 Left out — a logo picture (it needs file storage and its own checks), a running
@@ -38,7 +54,7 @@ Customize: “Company look”, “Arrange a form”, a report's chart, a list's 
 a timeline and a board. Then drag a bar and a card, and press Display on a list.
 
 ```sh
-node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-state,layout-show-when,declare-company-look-customize}.test.ts
+node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-state,layout-show-when,declare-company-look-customize,page-look}.test.ts
 ```
 
 ## Evidence

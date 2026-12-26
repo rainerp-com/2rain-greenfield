@@ -322,6 +322,7 @@ const suiteDefinitions = [
       'test/unit/opened-stages.test.ts',
       'test/unit/opening-bills-customize.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
+      'test/unit/page-look.test.ts',
       'test/unit/pairs-fix.test.ts',
       'test/unit/part-for-record.test.ts',
       'test/unit/part-pairs-1.test.ts',
