@@ -336,6 +336,16 @@ import {
   RecordImportRefusal,
   type RecordImportGateway,
 } from '../../../packages/runtime/src/record-import.js';
+import {
+  FileImportUnavailable,
+  type FileImportTarget,
+  type RecordFileImportGateway,
+} from '../../../packages/runtime/src/record-file-import.js';
+import {
+  renderFileImportPage,
+  type FileImportPage,
+} from './file-import-page.js';
+import { IMPORT_NEW_FIELD_TYPES } from '../../../packages/runtime/src/import-profile/plan.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -726,6 +736,7 @@ import {
   FORM_EMPTY_INTENT_PREFIX,
   entityLabel,
   recordWorkspaceOwners,
+  fieldLabel,
   findRelatedSurface,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
@@ -1697,6 +1708,8 @@ export interface SurfaceRuntimeGateways {
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
+  /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
+  readonly fileImport?: RecordFileImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
@@ -3548,6 +3561,29 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.records[0],
           )),
         };
+      // IMPORT-FILE-1: which file this record came from, where its type's list
+      // takes one.
+      if (
+        data.status === 'READY' &&
+        gateways.fileImport &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        !url.searchParams.has('print')
+      ) {
+        const { entityId, recordId } = data.records[0];
+        const fileOrigin = await gateways.fileImport
+          .origin(
+            view,
+            entityId,
+            recordId,
+            compositionScope ??
+              legalEntitySelection[0] ??
+              entry?.selected ??
+              null,
+          )
+          .catch(() => null);
+        if (fileOrigin) data = { ...data, fileOrigin };
+      }
       if (
         data.status === 'READY' &&
         gateways.recordChanges &&
@@ -4860,6 +4896,25 @@ async function renderSurfaceRuntimeWithDataInContext(
         reportLinks.push(s.surfaceId);
     }
     if (reportLinks.length) data = { ...data, reportLinks, reportCompany };
+  }
+  // IMPORT-FILE-1: beside New, for the record type's own list.
+  if (
+    (data.status === 'READY' || data.status === 'EMPTY') &&
+    gateways.fileImport &&
+    selection.selected.surfaceRole === 'list'
+  ) {
+    const company =
+      legalEntitySelection.length === 1
+        ? legalEntitySelection[0]
+        : workspaceContext?.selectedRecordId;
+    const target =
+      company &&
+      fileImportTarget(view, selection, binding.query.queryId, company);
+    if (target && gateways.fileImport.supports(view, target))
+      data = {
+        ...data,
+        fileImportHref: fileImportHref(selection.selected, target.company),
+      };
   }
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
@@ -10203,6 +10258,302 @@ async function cashFlowPage(
         : '<p>No money moved up to this day.</p>'
     }${mixed.length ? booksPanel('Not sorted', `<p>These entries hold money for more than one kind, so nobody can say which part was for what. They are counted under their own name.</p>${booksList(mixed)}`) : ''}<p>From the entries of the company’s own cash, bank and undeposited accounts, by the day of each entry. Money received counts on the day it is received; banking it, or moving it between own accounts, counts nowhere. A voided payment is taken off on the day it was voided, on the side where it stood.</p>${back}`,
   );
+}
+
+const fileImportHref = (surface: CompiledSurfaceDefinition, company: string) =>
+  '/?' +
+  new URLSearchParams({
+    importFile: surface.surfaceId,
+    importCompany: company,
+  }).toString();
+
+/** The record type of a list and the fields its ordinary form shows. */
+function fileImportTarget(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { selected, surfaces }: SelectedSurface,
+  listQueryId: string,
+  company: string,
+): FileImportTarget | null {
+  const entityId = surfaceSourceEntityId(view, selected);
+  const form = findRelatedSurface(view, selected, surfaces, 'form');
+  if (
+    !entityId ||
+    !form?.fields ||
+    form.documentEditor ||
+    selected.surfaceRole !== 'list' ||
+    selected.report ||
+    selected.openItemAccount
+  )
+    return null;
+  // A field that holds another record's ID (its form fills it by choosing a
+  // record, or the platform names it `..._id`) never takes words from a file.
+  // An owner's own field may be called "Site ID" and is ordinary text.
+  const picked = new Set(
+    (form.form?.references ?? []).map((reference) => String(reference.field)),
+  );
+  const shown = new Set(
+    formFieldIds(form).filter(
+      (id) =>
+        !picked.has(id) && !(id.endsWith('_id') && !id.includes('custom_')),
+    ),
+  );
+  const authority = readCompiledSurfaceDataBinding(
+    view,
+    selected,
+  ).relationInputs;
+  return {
+    company,
+    entityId,
+    entityLabel: entityLabel(selected),
+    listQueryId,
+    fields: [
+      ...form.fields
+        .filter((field) => shown.has(field.fieldId))
+        .map((field) => ({
+          fieldId: field.fieldId,
+          label: fieldLabel(field.fieldId, entityId, form),
+          kind: field.kind,
+          required: false,
+          ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
+          ...fileImportCurrency(field, form.fields ?? []),
+        })),
+      // A link is filled by the name of the record it is to.
+      ...(authority.status === 'known' ? authority.relationInputs : []).map(
+        (relation) => ({
+          fieldId: relation.relationId,
+          label: fieldLabel(relation.relationId, entityId, form),
+          kind: 'link',
+          required: relation.required,
+        }),
+      ),
+    ],
+  };
+}
+
+/**
+ * The currency of a field that holds money, or that each record names its own
+ * (null). A built-in price is a plain number whose currency stands in its name
+ * ("Price (CAD)"), and a customer's credit limit is in the customer's currency:
+ * they are money all the same, so the person says the currency there too.
+ */
+function fileImportCurrency(
+  field: NonNullable<CompiledSurfaceDefinition['fields']>[number],
+  all: NonNullable<CompiledSurfaceDefinition['fields']>,
+): { currency?: string | null; currencyFieldId?: string } {
+  const currency = field.logical?.currency;
+  if (field.kind === 'moneyFieldType' || field.logical?.logicalType === 'money')
+    return {
+      currency: currency?.kind === 'fixed' ? currency.currencyCode : null,
+      ...(currency?.kind === 'stored' && !currency.via
+        ? { currencyFieldId: currency.fieldId }
+        : {}),
+    };
+  if (field.kind !== 'exactDecimalFieldType') return {};
+  const named = /:field\.item_(?:price|standard_cost)_(cad|usd|eur)$/u.exec(
+    field.fieldId,
+  )?.[1];
+  if (named) return { currency: named.toUpperCase() };
+  const own = field.fieldId.endsWith(':field.party_credit_limit')
+    ? all.find((one) => one.fieldId.endsWith(':field.party_default_currency'))
+    : undefined;
+  return own ? { currency: null, currencyFieldId: own.fieldId } : {};
+}
+
+/**
+ * AI-IMPORT-S1, IMPORT-FILE-1: one request of the import page. The address names the list and
+ * the company; the form carries the file and the person's choices. Reading,
+ * matching and checking save nothing. A proposed field goes through the
+ * Builder's own draft and review; only Confirm adds records.
+ */
+export async function renderFileImport(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateway: RecordFileImportGateway,
+  queryGateway: SemanticQueryGateway,
+  form: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  assertRequestRuntimeView(view);
+  const missing = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const surfaceId = url.searchParams.get('importFile');
+  const company = url.searchParams.get('importCompany');
+  if (!surfaceId || !company || [...url.searchParams.keys()].length !== 2)
+    return missing();
+  const selection = selectSurface(
+    view,
+    '/?' + new URLSearchParams({ surface: surfaceId }).toString(),
+  );
+  if ('statusCode' in selection) return missing();
+  const { selected, surfaces, navigation } = selection;
+  const binding = readCompiledSurfaceDataBinding(view, selected);
+  const target = fileImportTarget(
+    view,
+    selection,
+    binding.query.queryId,
+    company,
+  );
+  if (!target) return missing();
+  const scope = binding.query.legalEntityScope;
+  const base = {
+    target,
+    startHref: fileImportHref(selected, company),
+    backHref: surfaceHref(selected, undefined, false, {
+      view,
+      legalEntitySelection: scope ? [company] : [],
+    }),
+  };
+  const shown = async (page: Partial<FileImportPage>, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      renderFileImportPage({ ...base, ...page }),
+      // The sidebar's company, as on the list this page belongs to.
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        queryGateway,
+        [company],
+        new URL(base.backHref, url),
+      ),
+    ),
+  });
+  const { artifact = '', importAction } = form ?? {};
+  try {
+    const bytes = Buffer.from(artifact, 'base64');
+    const choices: (string | null)[] = [];
+    for (let i = 1; form && form['column-' + String(i)] !== undefined; i++) {
+      const id = form['column-' + String(i)]!;
+      choices.push(id === 'ignore' || id === '' ? null : id);
+    }
+    const repeats = (['each', 'one'] as const).find(
+      (answer) => answer === form?.repeats,
+    );
+    const currencies = choices.map(
+      (_, i) => form?.['currency-' + String(i + 1)] || null,
+    );
+    const kinds = Object.keys(form ?? {})
+      .filter((key) => key.startsWith('kind:') && form?.[key] === 'yes')
+      .map((key) => key.slice('kind:'.length));
+    const name = (form?.fileName ?? '').trim().slice(0, 200) || 'file.csv';
+    const file = {
+      bytes,
+      name,
+      ...(choices.length ? { choices, currencies } : {}),
+      ...(kinds.length ? { kinds } : {}),
+      ...(repeats ? { repeats } : {}),
+    };
+    const carried = { artifact, name, choices, currencies, kinds };
+    const probe = { label: 'Example', type: 'text' as const };
+    const matching = async () => ({
+      state: await gateway.match(view, target, file),
+      ...carried,
+      // Shown only to who may propose changes; every step asks again.
+      mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
+    });
+    if (!form) {
+      // Opening the page asks for the same live rights as reading a file.
+      const opened = await gateway.open(view, target);
+      return shown({ ...opened, earlier: await gateway.imports(view, target) });
+    }
+    if (bytes.toString('base64') !== artifact) return missing();
+    switch (importAction) {
+      case 'takeBack': {
+        const taken = await gateway.takeBack(view, target, form.importId ?? '');
+        return shown({
+          ...(await gateway.open(view, target)),
+          taken,
+          earlier: await gateway.imports(view, target),
+        });
+      }
+      case 'upload':
+      case 'match':
+        return shown(await matching());
+      case 'check':
+      case 'confirm': {
+        const state =
+          importAction === 'check'
+            ? await gateway.check(view, target, file)
+            : await gateway.confirm(
+                view,
+                target,
+                file,
+                form.confirmToken ?? '',
+              );
+        return state.stage === 'match'
+          ? shown({ ...(await matching()), state }, 422)
+          : shown(
+              {
+                state,
+                ...carried,
+                ...(state.stage === 'done' && {
+                  earlier: await gateway.imports(view, target),
+                }),
+              },
+              (state.stage === 'check' && state.changed) ||
+                (state.stage === 'done' && state.before)
+                ? 409
+                : 200,
+            );
+      }
+      case 'fieldPreview':
+      case 'fieldSave':
+      case 'fieldSubmit': {
+        const label = form.fieldLabel ?? '';
+        const type = IMPORT_NEW_FIELD_TYPES.find((t) => t === form.fieldType);
+        if (!type || !gateway.field || label.length > 80) return missing();
+        // The file must still be this person's to import here.
+        const opened = await gateway.open(view, target);
+        const result = await gateway.field(view, target.entityId, {
+          label,
+          type,
+        });
+        if (!result) return missing();
+        const at = (
+          step: NonNullable<FileImportPage['field']>['step'],
+          status = 200,
+        ) =>
+          shown(
+            { ...opened, ...carried, field: { label, type, step } },
+            status,
+          );
+        if (result.status === 'invalid') return at({ at: 'invalid' }, 422);
+        if (importAction === 'fieldPreview')
+          return at({ at: 'preview', token: result.token });
+        const outcome =
+          importAction === 'fieldSave'
+            ? await result.save(form.fieldToken ?? '')
+            : await result.submit(form.fieldToken ?? '');
+        if (outcome === 'stale')
+          return renderApplicationDiagnostic(409, {
+            code: 'FIELD_PREVIEW_STALE',
+          });
+        if (outcome === 'submitted') return at({ at: 'sent' });
+        if (typeof outcome === 'string')
+          return renderApplicationDiagnostic(403, {
+            code: 'OPERATION_PERMISSION_DENIED',
+          });
+        if (outcome.status === 'notSent')
+          return at({ at: 'notSent', message: outcome.message }, 409);
+        return at({
+          at: 'saved',
+          reused: outcome.status === 'reused',
+          ...('reviewToken' in outcome
+            ? { reviewToken: outcome.reviewToken }
+            : { withheld: outcome.withheld }),
+        });
+      }
+      default:
+        return missing();
+    }
+  } catch (error) {
+    if (error instanceof FileImportUnavailable) return missing();
+    throw error;
+  }
 }
 
 /** One address for each part; another word is no page. */

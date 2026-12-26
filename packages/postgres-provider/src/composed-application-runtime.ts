@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { LineCostMoveGateway } from './line-cost-move.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
@@ -20,6 +21,7 @@ import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
@@ -347,6 +349,8 @@ export interface ComposedApplicationRuntime {
   readonly heldRoles: HeldRolesGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
+  readonly fileImport: RecordFileImportGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -672,6 +676,7 @@ export async function createComposedApplicationRuntime(
       stepLate,
       heldRoles,
       recordChanges,
+      fileImports,
       pressTold,
       recordMerges,
       lineCostMoves,
@@ -738,6 +743,7 @@ export async function createComposedApplicationRuntime(
       stepLate,
       heldRoles,
       recordChanges,
+      fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,
       lineCostMoves,

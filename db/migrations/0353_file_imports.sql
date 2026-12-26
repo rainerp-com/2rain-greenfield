@@ -10,8 +10,9 @@
 -- 3. file_import_list, file_import_rows and file_import_of answer only a person who holds the record
 --    type's own read right, for the company named; a name of a person is asked of record_change_people
 --    (0298), which knows whom the reader may see named. file_rows_returned tells which of a file's rows
---    were taken back, so that they may be brought in again.
--- No role, permission or table grant. Six EXECUTE grants, for the serving login.
+--    were taken back, so that they may be brought in again; file_import_worked_on, which have clocked
+--    time or a file on them, and therefore stay.
+-- No role, permission or table grant. Seven EXECUTE grants, for the serving login.
 
 CREATE TABLE platform.file_imports (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, import_id uuid NOT NULL,
@@ -86,13 +87,13 @@ REVOKE ALL ON FUNCTION north_star_internal.file_import_reader(text,text,uuid) FR
 -- `records`: [{e: record type, r: record, n: row of the file}], all made in this transaction.
 CREATE FUNCTION platform.record_file_import(import uuid,entity text,company uuid,file text,digest text,records jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); kept integer; BEGIN
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id(); kept integer; BEGIN
   IF jsonb_typeof(records) IS DISTINCT FROM 'array' OR jsonb_array_length(records) NOT BETWEEN 1 AND 400 THEN
     RAISE EXCEPTION 'import.reviewChanged'; END IF;
   INSERT INTO platform.file_imports(tenant_id,environment_id,import_id,entity_id,company_id,principal_id,file_name,file_sha256)
-    VALUES(t,e,import,entity,company,nullif(current_setting('north_star.principal_id',true),'')::uuid,file,digest);
+    VALUES(tn,en,import,entity,company,nullif(current_setting('north_star.principal_id',true),'')::uuid,file,digest);
   INSERT INTO platform.file_import_records(tenant_id,environment_id,import_id,entity_id,record_id,file_row,change_document_id)
-    SELECT t,e,import,x.e,x.r,x.n,p.id FROM jsonb_to_recordset(records) x(e text,r uuid,n integer)
+    SELECT tn,en,import,x.e,x.r,x.n,p.id FROM jsonb_to_recordset(records) x(e text,r uuid,n integer)
       CROSS JOIN LATERAL (SELECT north_star_internal.file_import_press(x.e,x.r,'IMPORT') AS id) p WHERE p.id IS NOT NULL;
   GET DIAGNOSTICS kept=ROW_COUNT;
   IF kept<>jsonb_array_length(records) THEN RAISE EXCEPTION 'import.reviewChanged'; END IF; END $$;
@@ -100,10 +101,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- `records`: [{e, r}] of this import, all archived in this transaction by this person.
 CREATE FUNCTION platform.return_file_import(import uuid,records jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); kept integer; BEGIN
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id(); kept integer; BEGIN
   INSERT INTO platform.file_import_returns(tenant_id,environment_id,entity_id,record_id,change_document_id)
-    SELECT t,e,f.entity_id,f.record_id,p.id FROM jsonb_to_recordset(records) x(e text,r uuid)
-      JOIN platform.file_import_records f ON (f.tenant_id,f.environment_id,f.entity_id,f.record_id,f.import_id)=(t,e,x.e,x.r,import)
+    SELECT tn,en,f.entity_id,f.record_id,p.id FROM jsonb_to_recordset(records) x(e text,r uuid)
+      JOIN platform.file_import_records f ON (f.tenant_id,f.environment_id,f.entity_id,f.record_id,f.import_id)=(tn,en,x.e,x.r,import)
       CROSS JOIN LATERAL (SELECT north_star_internal.file_import_press(x.e,x.r,'UI') AS id) p WHERE p.id IS NOT NULL;
   GET DIAGNOSTICS kept=ROW_COUNT;
   IF kept IS DISTINCT FROM jsonb_array_length(records) THEN RAISE EXCEPTION 'import.reviewChanged'; END IF; END $$;
@@ -157,9 +158,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND b.record_id=ANY(records) AND f.company_id IS NOT DISTINCT FROM company
       AND north_star_internal.file_import_reader(permission,entity,company)
 $$;
+-- Which records of this import have clocked time or a file on them: that is use, and no link says it.
+CREATE FUNCTION platform.file_import_worked_on(permission text,entity text,company uuid,import uuid) RETURNS TABLE(record_id uuid,what text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT r.record_id,CASE WHEN EXISTS (SELECT FROM platform.time_entry_heads h
+      WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id) AND h.state<>'void')
+      THEN 'time' ELSE 'file' END
+    FROM platform.file_imports f JOIN platform.file_import_records r USING (tenant_id,environment_id,import_id)
+    WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id)=(north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(),import,entity)
+      AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
+      AND (EXISTS (SELECT FROM platform.time_entry_heads h
+          WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id) AND h.state<>'void')
+        OR EXISTS (SELECT FROM platform.document_versions v
+          WHERE (v.tenant_id,v.environment_id,v.entity_id,v.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id)))
+$$;
 REVOKE ALL ON FUNCTION platform.record_file_import(uuid,text,uuid,text,text,jsonb),platform.return_file_import(uuid,jsonb),
   platform.file_import_list(text,text,uuid),platform.file_import_rows(text,text,uuid,uuid),
-  platform.file_import_of(text,text,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) FROM PUBLIC;
+  platform.file_import_of(text,text,uuid,uuid),platform.file_import_worked_on(text,text,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_file_import(uuid,text,uuid,text,text,jsonb),platform.return_file_import(uuid,jsonb),
   platform.file_import_list(text,text,uuid),platform.file_import_rows(text,text,uuid,uuid),
-  platform.file_import_of(text,text,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) TO north_star_runtime;
+  platform.file_import_of(text,text,uuid,uuid),platform.file_import_worked_on(text,text,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) TO north_star_runtime;

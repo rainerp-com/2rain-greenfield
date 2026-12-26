@@ -21,7 +21,7 @@ export interface ParsedAmount {
   readonly leadingZero: boolean;
 }
 
-const SYMBOLS: Readonly<Record<string, string | null>> = {
+export const SYMBOLS: Readonly<Record<string, string | null>> = {
   $: null,
   '€': 'EUR',
   '£': 'GBP',
@@ -45,6 +45,9 @@ export const ISO_4217_CODES: ReadonlySet<string> = new Set(
     'VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG'
   ).split(' '),
 );
+
+/** No number anybody writes is longer; past this a cell is text, unread (AI-IMPORT-S1). */
+const MAX_AMOUNT_LENGTH = 64;
 
 /** A stored number's exponent beyond this is outside IEEE double range: not a number (finding 10). */
 const MAX_EXPONENT = 400;
@@ -75,7 +78,7 @@ export function parseAmount(
   style: NumberStyle,
 ): ParsedAmount | null {
   let body = text.trim();
-  if (body === '') return null;
+  if (body === '' || body.length > MAX_AMOUNT_LENGTH) return null;
   let negative = false;
   let currency: string | null = null;
   let marked = false;
@@ -107,11 +110,12 @@ export function parseAmount(
     }
     if (body === before) break;
   }
-  const trailingCode = /\s*([A-Z]{3})$/u.exec(body);
-  if (trailingCode !== null && ISO_4217_CODES.has(trailingCode[1] ?? '')) {
+  // Three characters from the end, never a search through a run of spaces.
+  const trailingCode = body.slice(-3);
+  if (ISO_4217_CODES.has(trailingCode)) {
     marked = true;
-    currency = trailingCode[1] ?? null;
-    body = body.slice(0, trailingCode.index);
+    currency = trailingCode;
+    body = body.slice(0, -3).trimEnd();
   }
   if (body.endsWith('-')) {
     negative = !negative;

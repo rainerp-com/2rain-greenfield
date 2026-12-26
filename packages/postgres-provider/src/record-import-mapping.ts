@@ -77,11 +77,18 @@ export function bindImportColumns(
   return { columns, digest };
 }
 
+/** Linear in the run of zeros: /0+$/ restarts at each one of them. */
+function withoutTrailingZeros(digits: string) {
+  let end = digits.length;
+  while (end && digits.charCodeAt(end - 1) === 48) end--;
+  return digits.slice(0, end);
+}
+
 function numericCell(field: ScalarImportField, cell: string) {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(cell);
   if (!match || (match[1] && !field.signed)) return;
   const integer = match[2]!.replace(/^0+(?=\d)/u, '');
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailingZeros(match[3] ?? '');
   const type = field.type;
   if (type.kind === 'integerFieldType') {
     if (match[3] !== undefined) return;
@@ -101,10 +108,9 @@ function numericCell(field: ScalarImportField, cell: string) {
       // coefficient at the currency exponent, then encode that same amount.
       const minor = BigInt(integer + fraction.padEnd(scale, '0'));
       const divisor = 10n ** BigInt(scale);
-      const remainder = (minor % divisor)
-        .toString()
-        .padStart(scale, '0')
-        .replace(/0+$/u, '');
+      const remainder = withoutTrailingZeros(
+        (minor % divisor).toString().padStart(scale, '0'),
+      );
       return (
         (match[1] && minor !== 0n ? '-' : '') +
         (minor / divisor).toString() +

@@ -284,6 +284,8 @@ import {
 } from './tax-report.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
+import type { RecordFileOrigin } from '../../../packages/runtime/src/record-file-import.js';
+import { fileOriginPanel } from './file-import-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
@@ -830,6 +832,10 @@ export type SurfaceDataRenderState =
       readonly recordNoteExpiry?: string;
       readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
+      /** IMPORT-FILE-1: this List's record type can be filled from a file. */
+      readonly fileImportHref?: string;
+      /** IMPORT-FILE-1: the file this record came from. */
+      readonly fileOrigin?: RecordFileOrigin;
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -1007,7 +1013,7 @@ export type SurfaceDataRenderState =
       readonly unnumbered?: NumberingOfferNow;
       readonly status: 'READY';
     }
-  | { readonly status: 'EMPTY' }
+  | { readonly status: 'EMPTY'; readonly fileImportHref?: string }
   | {
       /** A launcher Task's tiles and scan box (WAREHOUSE-MODE). */
       readonly launcher: LauncherRenderData;
@@ -1701,9 +1707,17 @@ function renderListTitle(context: SurfaceComponentContext): string {
       ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
       : '';
 
+  const fileHref =
+    create && context.data && 'fileImportHref' in context.data
+      ? context.data.fileImportHref
+      : undefined;
+  const fileLink = fileHref
+    ? `<a class="secondary-action" data-file-import-link href="${escapeHtml(fileHref)}">Import from a file</a>`
+    : '';
+
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -8020,6 +8034,7 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.invoiced,
           context.data.composition?.clocked,
         ) +
+        fileOriginPanel(context.data.fileOrigin) +
         renderRecordChanges(context)
       : '';
   const layout =
@@ -8675,7 +8690,7 @@ function dataDiagnostic(
   return diagnostic({ code });
 }
 
-function fieldLabel(
+export function fieldLabel(
   fieldId: string,
   entityId: string,
   surface?: CompiledSurfaceDefinition,

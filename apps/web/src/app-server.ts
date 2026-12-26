@@ -155,6 +155,7 @@ import {
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
+  renderFileImport,
   submitSurfaceRuntimeFragment,
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
@@ -410,7 +411,13 @@ export function createSurfaceRuntimeServer(
               )
             )
               throw new Error();
-            const form = await readFormSubmission(request, importUpload);
+            const form = await readFormSubmission(
+              request,
+              importUpload,
+              gateways?.fileImport && url.searchParams.has('importFile')
+                ? FILE_IMPORT_FORM_BYTES
+                : undefined,
+            );
             if (
               (request.headers['x-erp-csrf'] ?? form._csrf) !==
                 transport.csrf ||
@@ -892,6 +899,53 @@ async function handleRequest(
         failedPage(error, 'customize', () =>
           renderApplicationDiagnostic(403, {
             code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // IMPORT-FILE-1: the import page, before any other reader of a posted form.
+  if (
+    gateways?.fileImport &&
+    url.pathname === '/' &&
+    url.searchParams.has('importFile')
+  ) {
+    const posted = request.method === 'POST';
+    // A signed-in host has read it with its token; the local demo reads it here.
+    const sent =
+      posted && sameOriginRequest(request)
+        ? (form ??
+          (await readFormSubmission(
+            request,
+            await acceptsImportMultipart(request, entry, gateways, url),
+            FILE_IMPORT_FORM_BYTES,
+          ).catch(() => null)))
+        : null;
+    if (posted && !sent) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const fileImport = gateways.fileImport;
+    const result = await entry
+      .run({ headers: request.headers }, (view) =>
+        renderFileImport(
+          view,
+          url.href,
+          fileImport,
+          gateways.queryGateway,
+          sent,
+        ),
+      )
+      .catch((error: unknown) =>
+        failedPage(error, 'import from a file', () =>
+          renderApplicationDiagnostic(500, {
+            code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE',
           }),
         ),
       );
@@ -3146,6 +3200,14 @@ async function acceptsImportMultipart(
   gateways: SurfaceRuntimeGateways | undefined,
   url: URL,
 ) {
+  if (
+    gateways?.fileImport &&
+    url.pathname === '/' &&
+    url.searchParams.has('importFile') &&
+    (request.headers['content-type'] ?? '').startsWith('multipart/form-data;')
+  )
+    // Signed in first: nothing is read from someone who is not.
+    return entry.run({ headers: request.headers }, () => true);
   return Boolean(
     gateways?.recordImports &&
     url.pathname === '/' &&
@@ -3158,9 +3220,13 @@ async function acceptsImportMultipart(
   );
 }
 
+/** IMPORT-FILE-1: a 256 KB file in base64, form-encoded, and its choices. */
+const FILE_IMPORT_FORM_BYTES = 640 * 1024;
+
 async function readFormSubmission(
   request: IncomingMessage,
   importUpload = false,
+  maximumBytes = 64 * 1024,
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
@@ -3194,6 +3260,7 @@ async function readFormSubmission(
     return {
       importAction: 'upload',
       artifact: Buffer.from(await file.arrayBuffer()).toString('base64'),
+      ...(maximumBytes === FILE_IMPORT_FORM_BYTES && { fileName: file.name }),
       _csrf: String(form.get('_csrf') ?? ''),
     };
   }
@@ -3209,7 +3276,7 @@ async function readFormSubmission(
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += buffer.byteLength;
-    if (bytes > 64 * 1024) return Object.freeze({});
+    if (bytes > maximumBytes) return Object.freeze({});
     chunks.push(buffer);
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));

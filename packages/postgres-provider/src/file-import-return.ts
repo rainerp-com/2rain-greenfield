@@ -1,0 +1,618 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+
+import { fileImportOf } from '../../canonical-model/src/file-import.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import {
+  FileImportUnavailable,
+  type FileImportReturn,
+  type FileImportTarget,
+  type RecordFileImportGateway,
+} from '../../runtime/src/record-file-import.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type LegalEntityReadScope,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import { companyAccountHorizon } from './open-item-detail.js';
+import { currentPolicyVersionOf } from './current-policy.js';
+import { boundedImportAttempt } from './record-import-jobs.js';
+import { importRecordReader } from './record-import-rehearsal.js';
+import { readRecordLabels, UNTITLED_RECORD } from './record-labels.js';
+import { lockForMerge } from './record-merge-lock.js';
+import { namingColumns, parentOf } from './record-merge-references.js';
+import {
+  commitRecordWrites,
+  recordWriterRequestKey,
+  withRecordWriterChildRequest,
+} from './record-writer-transaction.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { holdBusinessWriteFence } from './write-fence.js';
+
+/** So many records are archived in one transaction: each keeps within the
+ * writer's time, and a press that is stopped has done whole parts only. */
+const AT_ONCE = 20;
+const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+
+interface Made {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly row: number;
+}
+interface Use {
+  readonly entityId: string;
+  readonly recordId: string;
+}
+
+/**
+ * IMPORT-FILE-1: which file a record came from, and "Take this import back":
+ * the ordinary archive of each record the import made and nothing uses, in the
+ * person's own right to archive it. What is used is found by the same walk a
+ * merge of two records makes: every link and every stored ID, on any live
+ * record of any company. It is asked again after the archive, on the locks the
+ * archive took, so a record named in that moment stays too.
+ */
+export function fileImportReturns(options: {
+  readonly pool: Pool;
+  readonly operations: SemanticOperationGateway;
+  readonly queries: SemanticQueryGateway;
+  readonly mediation: SemanticOperationMediationAuthority;
+  readonly policy: CurrentPolicyGateway;
+  readonly storage: (
+    releaseId: string,
+  ) => Promise<StorageTargetPayloadV1 | null>;
+  readonly target: (
+    view: RequestRuntimeView,
+    input: FileImportTarget,
+  ) => Promise<{
+    readonly scope: LegalEntityReadScope;
+    readonly owned: boolean;
+    readonly readBackQueryId: string;
+  }>;
+}): Pick<RecordFileImportGateway, 'imports' | 'takeBack' | 'origin'> {
+  const { pool, operations, queries, mediation, target } = options;
+  const read = <T>(
+    view: RequestRuntimeView,
+    run: (client: PoolClient) => Promise<T>,
+  ) =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      run,
+    );
+  const partOf = (view: RequestRuntimeView, entityId: string) =>
+    fileImportOf(view.projections.surface.payload, entityId);
+  const archiveOf = (view: RequestRuntimeView, entityId: string) =>
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (o) =>
+        o.effect.kind === 'archiveRecordEffect' &&
+        o.lifecycle === 'active' &&
+        o.effect.entity.targetId === entityId,
+    );
+
+  /** The names this reader may see, by change document (0298). */
+  async function namesOf(
+    client: PoolClient,
+    permissionId: string,
+    entityId: string,
+    company: string | null,
+    documents: readonly string[],
+  ) {
+    const { rows } = await client.query<{ id: string; name: string | null }>(
+      'SELECT document_id::text AS id, name FROM platform.record_change_people($1,$2,$3,$4)',
+      [permissionId, entityId, company, documents],
+    );
+    return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
+  /** Every operation this press needs; archived one by one below. */
+  async function mayReturn(
+    view: RequestRuntimeView,
+    input: FileImportTarget,
+    owned: boolean,
+  ) {
+    const part = partOf(view, input.entityId);
+    const types = [
+      input.entityId,
+      ...(part?.companion ? [part.companion.entityId] : []),
+    ].map((entityId) => archiveOf(view, entityId)?.operationId);
+    return (
+      types.every((id) => id !== undefined) &&
+      (await operations.previewTaskEligibility(
+        view,
+        types as string[],
+        owned ? input.company : null,
+      )) === 'eligible'
+    );
+  }
+
+  /** The live records that name any of these, the ones that open. */
+  async function usesOf(
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    entityId: string,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, Use>> {
+    const found = new Map<string, Use>();
+    const family = new Set([entityId]);
+    for (const source of storage.entities) {
+      if (source.lifecycle !== 'active') continue;
+      const columns = namingColumns(storage, source, family);
+      if (!columns.length) continue;
+      const up = parentOf(storage, source);
+      const own = 'r.' + quoted(source.recordIdentity.column);
+      const { rows } = await client.query<{ used: string; by: string }>(
+        `SELECT DISTINCT ON (named.id) named.id AS used, ${
+          up ? 'r.' + quoted(up.link.relationColumn.physicalName) : own
+        }::text AS by
+           FROM north_star_module.${quoted(source.physicalTableName)} r
+           CROSS JOIN LATERAL (VALUES ${columns
+             .map((c) => `(r.${quoted(c.name)}::text)`)
+             .join(',')}) named(id)
+          WHERE r.${quoted(source.archive.archivedAtColumn)} IS NULL
+            AND (${columns
+              .map(
+                (c) =>
+                  `r.${quoted(c.name)} = ANY($1::${c.uuid ? 'uuid' : 'text'}[])`,
+              )
+              .join(' OR ')})
+            AND named.id = ANY($1::text[]) AND ${own}::text <> named.id
+          ORDER BY named.id, by`,
+        [ids],
+      );
+      for (const { used, by } of rows)
+        if (!found.has(used))
+          found.set(used, {
+            entityId: up?.parent.entityId ?? source.entityId,
+            recordId: by,
+          });
+    }
+    return found;
+  }
+
+  return {
+    async imports(view, input) {
+      const { owned } = await target(view, input);
+      const { permissionId } = partOf(view, input.entityId)!;
+      const company = owned ? input.company : null;
+      const { imports, zone } = await read(view, async (client) => {
+        const { rows } = await client.query<{
+          import_id: string;
+          file_name: string;
+          imported_at: Date;
+          document_id: string;
+          records: number;
+          returned: number;
+        }>(
+          'SELECT import_id::text, file_name, imported_at, document_id::text, records, returned FROM platform.file_import_list($1,$2,$3)',
+          [permissionId, input.entityId, company],
+        );
+        const names = await namesOf(
+          client,
+          permissionId,
+          input.entityId,
+          company,
+          rows.map((row) => row.document_id),
+        );
+        return {
+          zone: (await companyAccountHorizon(client, input.company)).zone,
+          imports: rows.map((row) => ({
+            importId: row.import_id,
+            fileName: row.file_name,
+            at: row.imported_at.toISOString(),
+            by: names.get(row.document_id) ?? null,
+            records: row.records,
+            returned: row.returned,
+          })),
+        };
+      });
+      return { imports, zone, mayReturn: await mayReturn(view, input, owned) };
+    },
+
+    async takeBack(view, input, importId) {
+      const t = await target(view, input);
+      if (
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(importId) ||
+        !(await mayReturn(view, input, t.owned))
+      )
+        throw new FileImportUnavailable();
+      const { permissionId } = partOf(view, input.entityId)!;
+      const company = t.owned ? input.company : null;
+      const storage = await options.storage(view.release.releaseId);
+      const asked = [permissionId, input.entityId, company, importId];
+      const { made, worked, fileName } = await read(view, async (client) => ({
+        made: (
+          await client.query<{ e: string; r: string; n: number }>(
+            'SELECT entity_id AS e, record_id::text AS r, file_row AS n FROM platform.file_import_rows($1,$2,$3,$4)',
+            asked,
+          )
+        ).rows.map(({ e, r, n }): Made => ({
+          entityId: e,
+          recordId: r,
+          row: n,
+        })),
+        worked: new Map(
+          (
+            await client.query<{ id: string; what: string }>(
+              'SELECT record_id::text AS id, what FROM platform.file_import_worked_on($1,$2,$3,$4)',
+              asked,
+            )
+          ).rows.map(({ id, what }) => [id, what]),
+        ),
+        fileName: (
+          await client.query<{ name: string }>(
+            'SELECT file_name AS name FROM platform.file_import_list($1,$2,$3) WHERE import_id=$4',
+            asked,
+          )
+        ).rows[0]?.name,
+      }));
+      const mains = made.filter((one) => one.entityId === input.entityId);
+      if (!storage || !mains.length || fileName === undefined)
+        throw new FileImportUnavailable();
+      const reader = importRecordReader(
+        queries,
+        view,
+        t.scope,
+        t.readBackQueryId,
+        t.owned,
+        true,
+      );
+
+      const why = new Map<string, string | Use>();
+      let archived = 0;
+      let before = 0;
+      let unfinished = false;
+      let open: Made[] = [];
+      for (const one of mains) {
+        const { outcome, records } = await reader(one.recordId);
+        if (outcome !== 'exact') why.set(one.recordId, 'You may not open it.');
+        else if (records[0]!.archived) before++;
+        else if (worked.has(one.recordId))
+          why.set(
+            one.recordId,
+            worked.get(one.recordId) === 'time'
+              ? 'Time was clocked on it.'
+              : 'A file was added to it.',
+          );
+        else open.push(one);
+      }
+
+      /** One part, whole or not at all; what stays is noted with its reason. */
+      const part = (some: readonly Made[]) => {
+        const attempt = randomUUID();
+        return boundedImportAttempt((evaluated) =>
+          commitRecordWrites(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            attempt,
+            async (client) => {
+              const stays = new Map<string, string | Use>();
+              if (
+                !(await holdBusinessWriteFence(client, {
+                  ...view.pointer,
+                  releaseId: view.release.releaseId,
+                }))
+              )
+                throw new Error('import.reviewChanged');
+              const epoch = await client.query<{ version: string }>(
+                'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
+                [view.tenantId, view.environmentId],
+              );
+              if (
+                currentPolicyVersionOf(epoch.rows[0]?.version) !==
+                view.entryPolicyVersion
+              )
+                throw new Error('import.reviewChanged');
+              await client.query(
+                'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+                [
+                  [
+                    'file-import',
+                    view.tenantId,
+                    view.environmentId,
+                    input.entityId,
+                  ].join(':'),
+                ],
+              );
+              // Whoever stores one of these IDs as text waits, or was first.
+              const ids = some.map((one) => one.recordId).sort();
+              for (const id of ids) await lockForMerge(client, id);
+              const uses = await withModuleRuntimeRole(client, () =>
+                usesOf(client, storage, input.entityId, ids),
+              );
+              const done: Made[] = [];
+              for (const [index, one] of some.entries()) {
+                const use = uses.get(one.recordId);
+                if (use) {
+                  stays.set(one.recordId, use);
+                  continue;
+                }
+                const beside = made.filter(
+                  (other) =>
+                    other.row === one.row && other.entityId !== one.entityId,
+                );
+                await client.query('SAVEPOINT import_return_row');
+                const refused = await (async () => {
+                  // A role stands on its customer: it goes first.
+                  for (const [step, row] of [...beside, one].entries()) {
+                    const answer = await archive(
+                      client,
+                      row,
+                      recordWriterRequestKey(
+                        'commit',
+                        attempt,
+                        1,
+                        index + 1,
+                        step + 1,
+                      ),
+                    );
+                    if (answer) return answer;
+                  }
+                  return null;
+                })();
+                if (refused) {
+                  await client.query('ROLLBACK TO SAVEPOINT import_return_row');
+                  stays.set(one.recordId, refused);
+                } else done.push(...beside, one);
+                await client.query('RELEASE SAVEPOINT import_return_row');
+                evaluated(one.row);
+              }
+              const late = await withModuleRuntimeRole(client, () =>
+                usesOf(
+                  client,
+                  storage,
+                  input.entityId,
+                  done.map((one) => one.recordId),
+                ),
+              );
+              if (late.size) throw new NamedMeanwhile();
+              if (done.length)
+                await client.query(
+                  'SELECT platform.return_file_import($1,$2)',
+                  [
+                    importId,
+                    JSON.stringify(
+                      done.map((one) => ({ e: one.entityId, r: one.recordId })),
+                    ),
+                  ],
+                );
+              return {
+                stays,
+                archived: done.filter((one) => one.entityId === input.entityId)
+                  .length,
+              };
+            },
+          ),
+        );
+      };
+
+      /** Null: archived. Otherwise why the ordinary archive refuses it. */
+      const archive = async (
+        client: PoolClient,
+        one: Made,
+        idempotencyKey: string,
+      ): Promise<string | null> => {
+        const definition = archiveOf(view, one.entityId)!;
+        const entity = storage.entities.find(
+          (e) => e.entityId === one.entityId,
+        )!;
+        const { rows } = await withModuleRuntimeRole(client, () =>
+          client.query<{ revision: string; archived: boolean }>(
+            `SELECT ${quoted(entity.optimisticRevision.column)}::text AS revision,
+                    ${quoted(entity.archive.archivedAtColumn)} IS NOT NULL AS archived
+               FROM north_star_module.${quoted(entity.physicalTableName)}
+              WHERE ${quoted(entity.recordIdentity.column)} = $1`,
+            [one.recordId],
+          ),
+        );
+        if (!rows[0]) return 'It is no longer there.';
+        if (rows[0].archived) return 'Somebody archived a part of it by hand.';
+        const request = {
+          recordId: one.recordId,
+          expectedRevision: Number(rows[0].revision),
+        };
+        try {
+          const result = await withRecordWriterChildRequest(view, (child) =>
+            operations.invoke(
+              child,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: definition.operationId,
+                input: request,
+                confirmationGrant:
+                  definition.confirmation === 'humanRequired'
+                    ? mediation.issueOrdinaryGrant(
+                        child,
+                        definition.operationId,
+                        request,
+                      )
+                    : null,
+                idempotencyKey,
+              },
+              mediation.issueInvocation(
+                child,
+                'UI',
+                t.owned ? input.company : null,
+              ),
+            ),
+          );
+          return result.outcome === 'succeeded'
+            ? null
+            : 'It could not be archived.';
+        } catch (error) {
+          if (
+            !(error instanceof ModuleRuntimeInterpreterError) ||
+            error.providerMetadata
+          )
+            throw error;
+          if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
+            return error.details.dependentKind === 'line'
+              ? 'Lines or addresses were added to it.'
+              : 'Another record uses it.';
+          return error.code === 'MODULE_ARCHIVE_BOOKED'
+            ? error.message.replace(/ Nothing was changed\.$/u, '')
+            : 'It is no longer as the import left it, and its own rules keep it.';
+        }
+      };
+
+      // What one record of this import used may be free once that one is
+      // archived, so what stays is asked again until nothing more goes.
+      try {
+        for (let went = true; went && open.length;) {
+          went = false;
+          const again: Made[] = [];
+          for (let at = 0; at < open.length; at += AT_ONCE) {
+            const some = open.slice(at, at + AT_ONCE);
+            const result = await part(some).catch((error: unknown) => {
+              if (error instanceof NamedMeanwhile) return part(some);
+              throw error;
+            });
+            archived += result.archived;
+            went ||= result.archived > 0;
+            for (const one of some) {
+              const reason = result.stays.get(one.recordId);
+              if (reason === undefined) why.delete(one.recordId);
+              else {
+                why.set(one.recordId, reason);
+                again.push(one);
+              }
+            }
+          }
+          open = again;
+        }
+      } catch {
+        unfinished = true;
+        for (const one of open)
+          if (!why.has(one.recordId)) {
+            const now = await reader(one.recordId);
+            if (now.outcome === 'exact' && !now.records[0]!.archived)
+              why.set(one.recordId, 'Not reached yet.');
+          }
+      }
+
+      const label = async (use: Use) =>
+        (
+          await readRecordLabels(
+            queries,
+            view,
+            use.entityId,
+            [use.recordId],
+            input.company,
+          )
+        ).get(use.recordId) ?? UNTITLED_RECORD;
+      const typeOf = (entityId: string) =>
+        typeLabel(view, entityId) ?? 'Another record';
+      const stay: FileImportReturn['stay'][number][] = [];
+      for (const one of mains) {
+        const reason = why.get(one.recordId);
+        if (reason === undefined) continue;
+        stay.push({
+          row: one.row,
+          name: await label({
+            entityId: one.entityId,
+            recordId: one.recordId,
+          }),
+          why:
+            typeof reason === 'string'
+              ? reason
+              : `Used by ${typeOf(reason.entityId)}: ${await label(reason)}.`,
+        });
+      }
+      return {
+        fileName,
+        archived,
+        before,
+        stay,
+        ...(unfinished ? { unfinished: true as const } : {}),
+      };
+    },
+
+    async origin(view, entityId, recordId, company) {
+      const part = partOf(view, entityId);
+      if (!part) return null;
+      return read(view, async (client) => {
+        const { rows } = await client.query<{
+          file_name: string;
+          file_row: number;
+          imported_at: Date;
+          document_id: string;
+          returned_at: Date | null;
+          returned_document: string | null;
+        }>(
+          'SELECT file_name, file_row, imported_at, document_id::text, returned_at, returned_document::text FROM platform.file_import_of($1,$2,$3,$4)',
+          [part.permissionId, entityId, company, recordId],
+        );
+        const [row] = rows;
+        if (!row) return null;
+        const names = await namesOf(
+          client,
+          part.permissionId,
+          entityId,
+          company,
+          [
+            row.document_id,
+            ...(row.returned_document ? [row.returned_document] : []),
+          ],
+        );
+        return {
+          fileName: row.file_name,
+          row: row.file_row,
+          at: row.imported_at.toISOString(),
+          by: names.get(row.document_id) ?? null,
+          zone: company
+            ? (await companyAccountHorizon(client, company)).zone
+            : 'UTC',
+          ...(row.returned_at && {
+            returned: {
+              at: row.returned_at.toISOString(),
+              by: names.get(row.returned_document!) ?? null,
+            },
+          }),
+        };
+      });
+    },
+  };
+}
+
+/** Somebody stored one of these IDs while they were being archived. */
+class NamedMeanwhile extends Error {}
+
+function typeLabel(view: RequestRuntimeView, entityId: string) {
+  const { surfaces = [] } = view.projections.surface.payload as {
+    readonly surfaces?: readonly {
+      readonly label?: string;
+      readonly surfaceRole?: string;
+      readonly dataSourceQueryId?: string;
+      readonly lifecycle?: string;
+    }[];
+  };
+  const { queries = [] } = view.projections.query.payload as {
+    readonly queries?: readonly {
+      readonly queryId: string;
+      readonly sourceEntityId?: string;
+    }[];
+  };
+  const own = new Set(
+    queries
+      .filter((query) => query.sourceEntityId === entityId)
+      .map((query) => query.queryId),
+  );
+  return surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'list' &&
+      surface.lifecycle === 'active' &&
+      own.has(surface.dataSourceQueryId ?? ''),
+  )?.label;
+}
