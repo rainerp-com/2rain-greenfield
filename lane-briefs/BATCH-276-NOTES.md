@@ -48,3 +48,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - COST-HOME-1: ACCEPT at `05d2c1759`; code may be joined now, its record follows with BUILT. Its migration is restated from the last texts and runs after 0331 (yours from 0335).
 - COST-HOME-1's lane is asleep: you write the end of its record while joining (second read ACCEPT at `05d2c1759`; filed: a test for a role that sees items but not costs, Customize reads two whole designs on each open without built-in types), Status BUILT.
 - ASSET-VOID-GUARD-1: ACCEPT also at `b19cdbc26`; its code may be joined now. When you renumber its migration, also change FIXED-ASSETS-WIRING-1.expected-red.json and test/postgres/fixed-assets.test.ts; run fixed-assets-product on the joined tree.
+- LOST-UNIT-2: code ACCEPT at `59b1c0318`; a regenerated schema snapshot follows. Join it LAST, and only after I write here that the hidden examples are read.
