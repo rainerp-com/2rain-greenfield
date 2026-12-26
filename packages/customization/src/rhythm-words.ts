@@ -21,6 +21,12 @@ export function rhythmSentences(
   billed: string,
   /** It bills from the hand-over of something booked to its return. */
   booked: boolean,
+  /** The schedule of the rule itself. */
+  schedule: {
+    readonly kind: string;
+    readonly days?: number;
+    readonly orWhen?: string | undefined;
+  },
 ): readonly string[] {
   const { days, day, done, ahead } = RHYTHM_FIELDS;
   const own = rhythm.records.map(({ name }) => name).join(' or ');
@@ -29,7 +35,12 @@ export function rhythmSentences(
     ...(rhythm.customer.aheadFieldId === undefined
       ? []
       : [
-          `“${ahead}” beside it bills each period on its first day; after an early end, time that was not used is given back.`,
+          `“${ahead}” beside it bills each period on its first day; left empty it is not billed ahead, also where this rule is. After an early end, time that was billed ahead and not used is given back, also when it is not billed ahead any more.`,
+        ]),
+    ...(schedule.orWhen === undefined
+      ? []
+      : [
+          `Whoever says the ${String(schedule.days)} days of this rule is billed as this rule says, also as soon as the price is reached. Any other answer takes its place, so it can be billed later than every ${String(schedule.days)} days.`,
         ]),
     `What a ${rhythm.customer.name} says holds for each of the ${billed} agreed after it was typed: one is agreed when ${booked ? 'its booking is confirmed' : 'it is made'}. One that runs already keeps what was agreed, until a person types another answer on the ${own}. That then holds for all of its time that is not billed yet. No day is billed twice or left out, and no price changes.`,
   ];

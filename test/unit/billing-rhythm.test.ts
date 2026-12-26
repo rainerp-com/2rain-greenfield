@@ -125,8 +125,14 @@ test('an answer keeps the prices, the charges and the name of the rule', () => {
       const { plan: compiled, digest } = compileRatePlan(billed);
       assert.equal(digest, own.digest);
       assert.equal(billingPlanDigest(billed), billingPlanDigest(plan));
-      // Where the company bills as soon as a price is reached, only it does.
-      assert.ok(!('orWhen' in compiled.schedule));
+      // The company's own 28 days are its own rule, whole; any other answer is
+      // the customer's, and takes the place of "as soon as it is reached".
+      assert.equal(
+        'orWhen' in compiled.schedule,
+        schedule === 'days28Reached' &&
+          answer.kind === 'days' &&
+          answer.days === 28,
+      );
     }
   }
   const ahead = followingPlan('days28', { ahead: true });
@@ -138,6 +144,30 @@ test('an answer keeps the prices, the charges and the name of the rule', () => {
       [{ when: 'advance', earlyEnd: 'prorateAndRefund' }],
     );
   }
+});
+
+test('where nobody is asked whether ahead, the rule’s own terms stay', () => {
+  const advance = { when: 'advance', earlyEnd: 'prorateAndRefund' } as const;
+  const timed = (plan: AuthoredBillingPlan): AuthoredBillingPlan => ({
+    ...plan,
+    components: plan.components.map((c) =>
+      c.kind === 'time' ? { ...c, timing: advance } : c,
+    ),
+  });
+  const timing = (plan: AuthoredBillingPlan, answer: RhythmSay) =>
+    withRhythm(plan, answer).components.map((c) => 'timing' in c && c.timing);
+  const unasked = timed(followingPlan());
+  assert.equal(rhythmProblem(unasked), null);
+  assert.deepEqual(timing(unasked, month(31)), [advance]);
+  assert.deepEqual(timing(unasked, DONE), [{ when: 'arrears' }]);
+  // Asked and left empty is not ahead.
+  const asked = timed(followingPlan('days28', { ahead: true }));
+  assert.deepEqual(timing(asked, month(31)), [{ when: 'arrears' }]);
+  assert.deepEqual(timing(asked, days(28, true)), [advance]);
+  assert.equal(
+    compileRatePlan(withRhythm(asked, month(31))).digest,
+    compileRatePlan(asked).digest,
+  );
 });
 
 /** The bills of one hire, pressed at each moment until nothing is due, under

@@ -953,32 +953,46 @@ export function withRhythm<P extends AuthoredBillingPlan>(
 ): P {
   const rhythm = plan.bindings?.rhythm;
   if (!rhythm) return plan;
+  // Where nobody is asked whether ahead, the plan's own terms stay; asked and
+  // left empty is not ahead. What is done at the end is never ahead.
+  const ahead =
+    answer.kind !== 'done' &&
+    (rhythm.customer.aheadFieldId === undefined ? undefined : answer.ahead);
+  const own = plan.schedule;
+  const schedule: BillingSchedule =
+    answer.kind === 'done'
+      ? { kind: 'onServiceEnd' }
+      : answer.kind === 'month'
+        ? {
+            kind: 'calendarMonth',
+            boundaryMinutes: 0,
+            ...(answer.day <= 30 && { closingDay: answer.day }),
+          }
+        : // The plan's own number of days is the plan's own rule, whole: also
+          // "or as soon as its price is reached".
+          own.kind === 'fixedDays' && own.days === answer.days && !ahead
+          ? own
+          : { kind: 'fixedDays', days: answer.days };
   const timing: Record<string, unknown> = {};
   const components = plan.components.map((c) => {
     if (c.kind !== 'time') return c;
     if (c.timing) timing[c.id] = c.timing;
-    const own = { ...c };
-    delete own.timing;
-    if (answer.ahead)
-      own.timing =
-        c.timing?.when === 'advance'
+    if (ahead === undefined || (!ahead && !c.timing)) return c;
+    return {
+      ...c,
+      timing: !ahead
+        ? { when: 'arrears' as const }
+        : c.timing?.when === 'advance'
           ? c.timing
-          : { when: 'advance', earlyEnd: 'prorateAndRefund' };
-    else if (c.timing) own.timing = { when: 'arrears' };
-    return own;
+          : {
+              when: 'advance' as const,
+              earlyEnd: 'prorateAndRefund' as const,
+            },
+    };
   });
   return {
     ...plan,
-    schedule:
-      answer.kind === 'done'
-        ? { kind: 'onServiceEnd' }
-        : answer.kind === 'days'
-          ? { kind: 'fixedDays', days: answer.days }
-          : {
-              kind: 'calendarMonth',
-              boundaryMinutes: 0,
-              ...(answer.day <= 30 && { closingDay: answer.day }),
-            },
+    schedule,
     components,
     bindings: {
       ...plan.bindings,

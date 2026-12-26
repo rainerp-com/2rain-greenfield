@@ -173,6 +173,43 @@ test('Customize by clicking: the choice brings the button with the rule, and the
   assert.match(text, /an early end gives back what was not used/u);
 });
 
+test('RHYTHM-CUSTOMER-1, by clicking: a rule in arrears that a customer can ask to be billed ahead', async () => {
+  const authored = before(true);
+  const { page, drafted } = await clicked(authored, {
+    ...FORM,
+    timing: 'arrears',
+    rhythm: 'ahead',
+  });
+  assert.match(
+    page,
+    /How often it is billed follows the record, then its customer, then this rule/u,
+  );
+  const [change] = drafted as { patches: Row[] }[];
+  const [bind, button] = change!.patches as [Row, Row];
+  assert.deepEqual(bind.rhythm, { ahead: true });
+  assert.equal(button.label, UNUSED_TIME_LABEL);
+  const after = goneLive(authored, [change]);
+  assert.equal(billingBindingProblem(after as never), undefined);
+  const { text } = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(authored) as unknown as DiffDefinition,
+    to: after as unknown as DiffDefinition,
+    storage: [],
+  });
+  assert.match(
+    text,
+    /asked in this order: the Hires, else the Customer, else the company/u,
+  );
+  assert.match(text, /No day is billed twice or left out/u);
+  // Without the button the same rule is refused: money nobody could give back.
+  assert.match(
+    String(billingBindingProblem(goneLive(authored, [bind]) as never)),
+    /needs the button that drafts that credit note on the same record/u,
+  );
+  const plain = await clicked(before(false), { ...FORM, timing: 'arrears' });
+  assert.doesNotMatch(plain.page, /can also be billed ahead/u);
+});
+
 test('the rule never goes live without its button, nor the button without the rule', async () => {
   const authored = before(true);
   const { drafted } = await clicked(authored, FORM);

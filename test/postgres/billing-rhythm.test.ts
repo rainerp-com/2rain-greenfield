@@ -16,6 +16,7 @@ import {
   historyOnTheClock,
   RHYTHM_STEPS,
   says,
+  STORE,
   type Says,
 } from '../helpers/rhythm-hires.js';
 
@@ -82,8 +83,9 @@ test(
             [END, ['1020.00', '990.00']],
           ]);
           await run(await out(cedar), [
-            ['2027-06-17T00:00', []],
-            ['2027-06-29T00:00', ['840.00']],
+            // The company's own 28 days: also as soon as they are cheapest.
+            ['2027-06-16T00:00', []],
+            ['2027-06-17T00:00', ['840.00']],
             ['2027-07-27T00:00', ['840.00', '840.00']],
             [END, ['840.00', '840.00', '330.00']],
           ]);
@@ -191,6 +193,45 @@ test(
           assert.deepEqual(await one.amounts(), []);
           await says(w, HIRE.local, one.id, { days: null });
           await h.billed(one, ['1020.00']);
+        },
+      );
+
+      await t.test(
+        'billed early by the company, then by the month: 180.00 and 990.00',
+        async () => {
+          const one = await out(dune);
+          await run(one, [['2027-06-17T00:00', ['840.00']]]);
+          await says(w, HIRE.local, one.id, { day: 31 });
+          await run(one, [
+            ['2027-06-29T00:00', ['840.00']],
+            ['2027-07-01T00:00', ['840.00', '180.00']],
+            [END, ['840.00', '180.00', '990.00']],
+          ]);
+        },
+      );
+
+      await t.test(
+        'an agreement without a booking keeps what counted when it was made',
+        async () => {
+          const larch = await customer('Larch', { day: 31 });
+          await h.priced(STORE, larch, STANDARD);
+          const made = async (moment: string) => {
+            await w.clock(moment);
+            return h.hire(STORE, larch, START, END);
+          };
+          const first = await made('2027-05-20T09:00');
+          await w.clock('2027-05-25T09:00');
+          await says(w, 'party', larch, { day: null, days: 28 });
+          const second = await made('2027-05-26T09:00');
+          const bills = async (one: Hire, moment: string) => {
+            await w.clock(moment);
+            assert.equal(await one.generate(), 'succeeded');
+            return one.amounts();
+          };
+          assert.deepEqual(await bills(first, '2027-06-29T00:00'), []);
+          assert.deepEqual(await bills(second, '2027-06-29T00:00'), ['840.00']);
+          assert.deepEqual(await bills(first, '2027-07-01T00:00'), ['1020.00']);
+          assert.deepEqual(await bills(first, END), ['1020.00', '990.00']);
         },
       );
     });

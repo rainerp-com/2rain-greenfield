@@ -3234,6 +3234,7 @@ function billingBindingSentence(
         b.rhythm,
         label(to.entities, 'entityId', billed),
         possession !== undefined,
+        plan.schedule,
       ),
     );
   // The labels the actions carry, so the approver reads the real buttons.

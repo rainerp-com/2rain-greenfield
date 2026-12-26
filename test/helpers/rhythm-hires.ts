@@ -4,13 +4,19 @@
  * functions of Customize's forms; what a test types is typed as a page does it.
  * Hires and pumps are a test case only (rule 17).
  */
+import assert from 'node:assert/strict';
+
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
+  applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookingSlot,
   draftPriceRule,
   draftSettlement,
 } from '../../packages/customization/src/index.js';
 import type { PriceRuleChoice } from '../../packages/customization/src/booked-record-draft.js';
-import { hireSteps, hireType, INVOICE } from './proof-hire-designs.js';
+import { hireSteps, hireType, INVOICE, PUMP } from './proof-hire-designs.js';
 import { ZONE, N, entity, field, relation, type Json } from './proof-names.js';
 import type { ProofWorld } from './proof-world.js';
 import type { Step } from './three-in-one-setup.js';
@@ -40,13 +46,79 @@ const rule = (more: Partial<PriceRuleChoice>): Step => ({
   name: `${HIRE.label}: price rule`,
   draft: (authored) => draftPriceRule(authored, ruleChoice(more)),
 });
-const withRule = (last: readonly Step[]) =>
-  hireSteps([HIRE]).flatMap((step) =>
-    step.name === `${HIRE.label}: price rule` ? last : [step],
+/** An agreement without anything booked: another trade, the same rule. */
+export const STORE = hireType('Agreements');
+/** A return may be written down as much as a month late: the same role, drafted
+ * with another number of days. */
+const lateReturns = (step: Step): Step => ({
+  ...step,
+  draft: (authored) => {
+    const { patches, ...change } = step.draft(authored) as {
+      patches: { kind: string }[];
+    };
+    const at = patches.findIndex((p) => p.kind === 'declareBookableResource');
+    const before = applyCustomizationPatches(
+      authored,
+      patches.slice(0, at) as never,
+      undefined,
+      true,
+    );
+    assert.equal(before.status, 'applied');
+    const { authored: made } = before as unknown as { authored: never };
+    const slot = draftBookingSlot(
+      bookableResourceTargets(made),
+      bookingOwnerTargets(made),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: entity(HIRE.local),
+          resourceEntityId: entity(PUMP),
+          role: 'pumps',
+          roleLabel: 'Pumps',
+          fulfilment: 'tracked',
+          maxBackdateDays: 31,
+        },
+      },
+      [patches[at] as never],
+    );
+    return {
+      ...change,
+      patches: patches.map((p) => (p.kind === slot.kind ? slot : p)),
+    };
+  },
+});
+const withRule = (last: readonly Step[], types = [HIRE]) =>
+  hireSteps(types).flatMap((step) =>
+    step.name === `${HIRE.label}: price rule`
+      ? last
+      : step.name === `${STORE.label}: price rule`
+        ? [
+            {
+              name: step.name,
+              draft: (authored: Json) => {
+                const { slot, early, ...choice } = ruleChoice({
+                  record: entity(STORE.local),
+                  name: STORE.rule,
+                  schedule: 'days28',
+                  customer: relation(`${STORE.local}_customer`),
+                  currencyField: field(`${STORE.local}_currency`),
+                  start: field(`${STORE.local}_starts_at`),
+                  end: field(`${STORE.local}_ends_at`),
+                });
+                void [slot, early];
+                return draftPriceRule(authored, choice);
+              },
+            },
+          ]
+        : step.name === HIRE.label
+          ? [lateReturns(step)]
+          : [step],
   );
-export const RHYTHM_STEPS: readonly Step[] = withRule([
-  rule({ invoice: { newLabel: 'Hire invoice', prefix: 'HI' } }),
-]);
+export const RHYTHM_STEPS: readonly Step[] = withRule(
+  [rule({ invoice: { newLabel: 'Hire invoice', prefix: 'HI' } })],
+  [HIRE, STORE],
+);
 /** The same, where a customer can also ask to be billed ahead: the invoice and
  * its credit note are there before the rule. */
 export const RHYTHM_AHEAD_STEPS: readonly Step[] = withRule([

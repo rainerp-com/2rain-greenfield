@@ -161,6 +161,76 @@ test('billed ahead as the customer says', { timeout: 1_200_000 }, async (t) => {
           }
         },
       );
+
+      /** What the button gives back for one hire, by a press of its own. */
+      const givenBack = async (one: { id: string }) => {
+        const all = async () =>
+          (await credited()).reduce((sum, amount) => sum + amount, 0);
+        const before = await all();
+        assert.equal(await giveBack(one.id), 'succeeded');
+        return (await all()) - before;
+      };
+      /** Billed 840.00 ahead on the first day, issued when it has passed. */
+      const issuedAhead = async () => {
+        const one = await out(elm);
+        await billed(one, '2027-06-01T01:00', ['840.00']);
+        await w.clock('2027-06-29T00:00');
+        await one.issue('2027-06-28');
+        return one;
+      };
+      await t.test(
+        'back after 10 days: 240.00 given back, whatever is said since',
+        async () => {
+          const plain = await issuedAhead();
+          await plain.lateBack('2027-06-11T00:00');
+          assert.equal(await givenBack(plain), 240);
+          const done = await issuedAhead();
+          await says(w, HIRE.local, done.id, { done: true });
+          await done.lateBack('2027-06-11T00:00');
+          assert.equal(await givenBack(done), 240);
+          // No day is billed again, and the open draft is not made twice.
+          await billed(done, '2027-06-29T01:00', ['840.00']);
+          assert.match(
+            await giveBack(done.id),
+            /takes these invoice lines back already/u,
+          );
+          // Said while the bill was a draft: the draft goes, 600.00 stands once.
+          const early = await out(elm);
+          await billed(early, '2027-06-01T01:00', ['840.00']);
+          await w.clock('2027-06-05T00:00');
+          await says(w, HIRE.local, early.id, { done: true });
+          await billed(early, '2027-06-05T01:00', []);
+          await early.back('2027-06-11T00:00');
+          await billed(early, '2027-06-11T01:00', ['600.00']);
+        },
+      );
+
+      await t.test('ahead, then by the month, ahead or not', async () => {
+        const after = await issuedAhead();
+        await says(w, HIRE.local, after.id, { day: 31 });
+        await billed(after, '2027-06-29T01:00', ['840.00']);
+        await billed(after, '2027-07-01T00:00', ['840.00', '180.00']);
+        await after.issue('2027-06-30');
+        await after.back(END);
+        await billed(after, END, ['840.00', '180.00', '990.00']);
+        const ahead = await issuedAhead();
+        await says(w, HIRE.local, ahead.id, { day: 31, ahead: true });
+        await billed(ahead, '2027-06-29T01:00', ['840.00', '180.00']);
+        await w.clock('2027-07-01T00:00');
+        await ahead.issue('2027-06-30');
+        await billed(ahead, '2027-07-01T01:00', ['840.00', '180.00', '990.00']);
+        await ahead.back(END);
+        await billed(ahead, END, ['840.00', '180.00', '990.00']);
+        // Billed after its time until now, and ahead from here on.
+        const turned = await out(fir);
+        await billed(turned, '2027-06-29T00:00', ['840.00']);
+        await turned.issue('2027-06-28');
+        await w.clock('2027-07-10T09:00');
+        await says(w, HIRE.local, turned.id, { day: 31, ahead: true });
+        await billed(turned, '2027-07-10T09:05', ['840.00', '1170.00']);
+        await turned.back(END);
+        await billed(turned, END, ['840.00', '1170.00']);
+      });
     },
   );
 });

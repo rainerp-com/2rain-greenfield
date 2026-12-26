@@ -1630,7 +1630,12 @@ function rhythmOfRule(
     .find(({ id }) => id === choice.name.trim());
   const rhythm = plan?.bindings?.rhythm;
   return rhythm
-    ? rhythmSentences(rhythm, record, choice.slot !== undefined)
+    ? rhythmSentences(
+        rhythm,
+        record,
+        choice.slot !== undefined,
+        SCHEDULES[choice.schedule],
+      )
     : [];
 }
 

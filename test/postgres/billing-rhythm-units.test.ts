@@ -65,6 +65,10 @@ test('one order, one rhythm', { timeout: 1_200_000 }, async (t) => {
         (await s.invoicesOf(...o.units.map((unit) => unit.line))).length,
         1,
       );
+      // The order says otherwise while that is a draft: it is made again.
+      await says(w, ORDER, o.id, { days: 28 });
+      assert.equal(await s.generate(o.id), 'succeeded');
+      assert.deepEqual(await cents(o), [['252000'], ['252000']]);
     });
 
     await t.test(
