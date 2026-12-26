@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/LOST-UNIT-2` from `packet/BATCH-274` 610cd3762, with `packet/LOST-UNIT-1B` 4ff70084d merged. Critical: money, stock, bookings, rights. No new role, permission, ledger role, account or tax rule. No question is open. First read of the review: REVISE at 0b8c985c7 (B1, B2), both repaired; step 3 is its second read.
+Branch `packet/LOST-UNIT-2` from `packet/BATCH-274` 610cd3762, with `packet/LOST-UNIT-1B` 4ff70084d merged. Critical: money, stock, bookings, rights. No new role, permission, ledger role, account or tax rule. No question is open. First read of the review: REVISE at 0b8c985c7 (B1, B2), both repaired; second read, step 3 included: **ACCEPT at d760933ce**. What it filed is done below.
 
 ## The join
 Migration 0294 is **0327**: its seven booking functions stood unchanged since 0293, 0254 and 0292; `staff_member_closed_part` is 0325's text plus nine rows. Readers 219 and 220 are **240 and 241**. Generate charges keeps SEVERAL-UNITS-1's members; the step of an action is one more way to press it.
@@ -21,13 +21,14 @@ Migration 0294 is **0327**: its seven booking functions stood unchanged since 02
 - **B1, rights.** The invoice, credit or payment that stops an undo is named, with amount and days, only to who may read all of those types; anybody else reads that something stands in the way and whom to ask. Also "Invoice … is made void". Control `lu2-numbers-told-to-who-may-read`.
 - **B2.** A credit counts from its issue, not from its last change: one given before the loss and used afterwards stops no undo.
 - Filed points done: the 0.00 line beside any other line; history and the refusal of an unknown cost hold for every list with the new steps. Not widened to the older lists: they go on today with a cost that is not final, and would stop.
+- **After the second read.** (1) An undo takes the stock and customer keys of the press it takes back before its first row (`keysOfTakeBack`), as a report does; before, undoing unit 1 beside a report of unit 2 of one order could end in a deadlock. One that is new since is never waited for with rows in hand: "try again". (2) `lu2-coverage-before-the-rows` no longer depends on a race: another connection holds the charges, and the report may hold no row while it waits. (3) A unit booked in a set: the report says before the yes that it cannot be taken back in one press; the undo says why, before the engine refuses. Tests: `lost-of-several-locks`, and in `lost-of-several` a set, a unit exchanged on its line and then lost, a line with a price of its own.
 - `loser-at-the-invoice` (LEDGER-ENTRIES-1) guarded a wording and is deleted; its test stays.
 
 ## Step 3: one unit of several, and what follows it
 **In Customize:** a step of a line may act on the record the line belongs to, and only there: add a line to a table of it, make its slip, bill its lines, generate its charges. The change says so by a word of its own (`above`), closed in the real sign-in. The stage a line is lost in joins the stages its price bills.
 **Doors:** the ordinary button of each step, with its right, checks and receipt. The guard on the record's stage yields to the one line the action adds, as in 1B. A company rule proposes no such step.
 **Locks, one order:** the keys; the coverage of the record, then of its lines by ID and plan (`step-charges-lock.ts`, the order Generate takes); the diaries; the company and series; the rows, every billed line before its record (ADR-0094 point 9). The same where the press has followers (`lockFollows`). Before this a list held the record and then waited for the coverage, against the button.
-**On PostgreSQL, 90.00 a day:** three units out, one back after 2 days, one lost on the third: one invoice of 180.00 + 270.00 + 9,400.00; the third goes on and is billed 360.00 alone. The undo voids that invoice, the unit is out again with its price, and all that is owed is billed once. Two lost one after the other, the first taken back alone. Two people and a Generate at the same moment: PostgreSQL ends nobody, each is billed once.
+**On PostgreSQL, 90.00 a day:** three units out, one back after 2 days, one lost on the third: one invoice of 180.00 + 270.00 + 9,400.00; the third goes on and is billed 360.00 alone. The undo voids that invoice, the unit is out again with its price, and all that is owed is billed once. Two lost one after the other, the first taken back alone. Exchanged, then lost: the second pump is lost at its own 8,800.00, the days run on. A price of 120.00 on the line: 360.00 beside 180.00 at the list. Two people and a Generate, or an undo beside a report: PostgreSQL ends nobody, each is done once.
 **What follows (RECORD-FOLLOWS-1):** a visit planned for the lost unit is named before the yes and called off in the same press, the others keep theirs, the undo takes it up again; one that has started stays and is named.
 
 ## Test it yourself
