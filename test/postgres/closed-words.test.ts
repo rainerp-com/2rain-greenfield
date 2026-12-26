@@ -187,17 +187,23 @@ test(
         },
       );
 
+      /** Archive, pressed and confirmed on the customer's page. */
+      const archived = async () => {
+        const url = w.urlOf('party', alder);
+        const asked = await post(
+          url,
+          formOf((await get(url)).html, 'party_archive'),
+        );
+        const refused = await post(url, formOf(asked.html, 'party_archive'));
+        const said = words(refused.html);
+        assert.equal(refused.status, 422, said.slice(-2500));
+        return said;
+      };
+
       await t.test(
         'a customer that is still used names the kinds and the records',
         async () => {
-          const url = w.urlOf('party', alder);
-          const asked = await post(
-            url,
-            formOf((await get(url)).html, 'party_archive'),
-          );
-          const refused = await post(url, formOf(asked.html, 'party_archive'));
-          const said = words(refused.html);
-          assert.equal(refused.status, 422, said.slice(-2500));
+          const said = await archived();
           assert.match(
             said,
             /This record is still used by: .+\. Archive those first\./u,
@@ -248,6 +254,20 @@ test(
           assert.equal(there[0], 422);
           assert.ok(there[1]);
           assert.deepEqual(await page(crypto.randomUUID()), there);
+          // In the way of an archive it is not named, and nobody is written
+          // down as having tried to read it.
+          const denied = async () =>
+            (
+              await w.pool.query<{ n: number }>(
+                "SELECT count(*)::int AS n FROM platform.trust_action_invocations WHERE outcome='DENIED'",
+              )
+            ).rows[0]!.n;
+          const before = await denied();
+          assert.ok(before > 0, 'the list opened by address was written down');
+          const kept = await archived();
+          assert.match(kept, /Something that you may not see is in the way/u);
+          assert.doesNotMatch(kept, /Hire invoice/u);
+          assert.equal(await denied(), before, 'a read nobody tried');
         },
       );
     });

@@ -7283,6 +7283,8 @@ async function submitTaskStage(
         statedAt,
         {
           invoke: (v, request) => gateways.queryGateway.invoke(v, request),
+          previewEligibility: (...asked) =>
+            gateways.queryGateway.previewEligibility(...asked),
           operationGateway: gateways.operationGateway,
           isText: (fieldId) =>
             presentedField(view, fieldId)?.kind === 'textFieldType',

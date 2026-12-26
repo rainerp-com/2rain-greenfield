@@ -27,7 +27,7 @@ import {
 } from './surface-contract.js';
 import { workspaceList } from './workspace-entry.js';
 
-type Reads = Pick<SemanticQueryGateway, 'invoke'>;
+type Reads = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
 const MOST_NAMED = 3;
 /** More companies than this are not asked one by one for a sentence. */
 const MOST_COMPANIES = 10;
@@ -116,6 +116,13 @@ export async function linkedRecords(
   for (const company of scope ? companies.slice(0, MOST_COMPANIES) : [null]) {
     if (names.length >= MOST_NAMED) break;
     try {
+      // Asked first: a read that is refused is written down as an attempt, and
+      // this person tried nothing.
+      if (
+        (await reads.previewEligibility(view as never, queryId, company)) !==
+        'eligible'
+      )
+        continue;
       const { records, listCoverage } = requireSharedListResult(
         await reads.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,

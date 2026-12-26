@@ -161,6 +161,7 @@ async function linkedMovesThatStay(
   scope: string,
   ask: {
     readonly invoke: Invoke;
+    readonly previewEligibility: SemanticQueryGateway['previewEligibility'];
     readonly typeLabel: (entityId: string) => string;
     readonly owner: string;
   },
@@ -189,7 +190,7 @@ async function linkedMovesThatStay(
         continue;
       const found = await linkedRecords(
         view,
-        { invoke: ask.invoke },
+        ask,
         {
           entityId: effect.entity.targetId,
           relationId: step.relationId,
@@ -226,6 +227,7 @@ export async function correctionReview(
   statedAt: string | null,
   ask: {
     readonly invoke: Invoke;
+    readonly previewEligibility: SemanticQueryGateway['previewEligibility'];
     readonly operationGateway: Pick<
       SemanticOperationGateway,
       'previewUnitStock'
