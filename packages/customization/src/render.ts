@@ -2635,7 +2635,7 @@ export function renderReleaseDiff(input: {
               `${on}, make column ${label(String(entry.fieldId))} ${String(entry.width)}${entry.bar ? ' and draw it as a percent bar' : ''}.`,
             );
         lines.push(
-          ...pageLookLines(on, parts, label, was, presented),
+          ...pageLookLines(on, parts, was, presented),
           ...(was?.states ?? [])
             .filter(
               (rule) =>
@@ -5807,7 +5807,6 @@ export function resourcePlanChangeSentences(
 function pageLookLines(
   on: string,
   parts: PageParts,
-  fieldLabel: (fieldId: string) => string,
   was: PageLookLike | undefined,
   now: PageLookLike,
 ): string[] {
@@ -5819,7 +5818,10 @@ function pageLookLines(
     new Map(
       (look?.sizing ?? []).flatMap((entry): [string, string][] => {
         const table = named(parts.tables, entry.tableId);
-        const column = () => fieldLabel(String(entry.fieldId));
+        const columns = parts.tables.find(
+          (one) => one.id === entry.tableId,
+        )?.columns;
+        const column = (id: string | undefined) => named(columns ?? [], id);
         switch (entry.kind) {
           case 'formField':
             return [
@@ -5830,7 +5832,10 @@ function pageLookLines(
             ];
           case 'lineColumn':
             return [
-              [`column ${column()} of ${table}`, `is ${String(entry.width)}`],
+              [
+                `column ${column(entry.fieldId)} of ${table}`,
+                `is ${String(entry.width)}`,
+              ],
             ];
           case 'lineTable':
             return [
@@ -5838,10 +5843,13 @@ function pageLookLines(
                 `the lines ${table}`,
                 [
                   entry.order?.length
-                    ? `start with ${entry.order.map(fieldLabel).join(', ')}`
+                    ? `stand in the order ${entry.order
+                        .filter((id) => !entry.hidden?.includes(id))
+                        .map(column)
+                        .join(', ')}`
                     : '',
                   entry.hidden?.length
-                    ? `do not show ${entry.hidden.map(fieldLabel).join(', ')}`
+                    ? `do not show ${entry.hidden.map(column).join(', ')}`
                     : '',
                 ]
                   .filter(Boolean)

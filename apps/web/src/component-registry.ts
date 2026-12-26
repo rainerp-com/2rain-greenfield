@@ -5587,7 +5587,11 @@ function lookOf(context: SurfaceComponentContext): PageLook | null {
   const look = pageLook(context.surface, record);
   if (look && record && !look.drawn) {
     look.startBar();
-    renderCommandBar(context);
+    const slot = context.surface.slots.find(
+      (one) =>
+        surfaceSlotClassName(context.surface, one) === 'command-bar-slot',
+    );
+    if (slot) renderCommandBar({ ...context, slot });
   }
   return look;
 }

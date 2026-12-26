@@ -95,7 +95,13 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
-import { lineTableLook, pageLook, tonePill } from './page-look.js';
+import {
+  lineTableLook,
+  loadRowButtons,
+  pageLook,
+  rowButtonsHtml,
+  tonePill,
+} from './page-look.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   DATE_TIME_VALUE_VERSION,
@@ -3898,6 +3904,32 @@ async function editorResponse(
       buffer.extras && !buffer.pending
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="extra:${buffer.extras.then}">${ORDER_EXTRA_LABEL}</button>`
         : '';
+    // SCREENS-UPGRADE-1: the company's buttons for this form, in its "…" menu.
+    const formButtons =
+      current && !buffer.pending
+        ? await loadRowButtons(
+            view,
+            recordSurface,
+            scope,
+            gateways.operationGateway,
+            false,
+            'form',
+          )
+        : [];
+    const formMenu =
+      current && formButtons.length
+        ? rowButtonsHtml(
+            recordSurface,
+            current,
+            formButtons.map((button) => ({ ...button, as: 'menu' as const })),
+            surfaceHref(recordSurface, current.recordId, false, {
+              view,
+              legalEntitySelection: scope ? [scope] : [],
+            }),
+            null,
+            'this record',
+          )
+        : '';
     const documentKind = recordSurface.label.replace(/ detail$/i, '');
     return {
       statusCode,
@@ -3917,7 +3949,7 @@ async function editorResponse(
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
       ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, definition.headerFields)}</form></section>`,
         sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, definition.lineFields)}</section>`,
-        commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}</div></section>`,
+        commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}${formMenu}</div></section>`,
       },
     };
   } catch (error) {

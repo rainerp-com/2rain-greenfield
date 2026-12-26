@@ -1420,6 +1420,71 @@ main .composition-task-rows>button[type]{min-height:44px}
 }
 @media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
 @media(max-width:900px){html:has(.standalone .assistant-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+/* SCREENS-UPGRADE-1: a record page as its company arranged it. A field with a
+   width puts its block on twelve columns; the others keep their usual share. */
+:is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:3;grid-template-columns:repeat(12,minmax(0,1fr))}
+:is(#surface-record-form,:root) .draft-header.form-fields:has(>[data-span]){--span:4}
+:is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span])>:not(.form-field--wide,[data-span]){grid-column:span var(--span)}
+:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=full]:nth-child(n){grid-column:1/-1}
+:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=half]:nth-child(n){grid-column:span 6}
+:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=third]:nth-child(n){grid-column:span 4}
+:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=quarter]:nth-child(n){grid-column:span 3}
+@container ledger (max-width:1000px){
+:is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:6}
+:is(.record-fields,.composition-header-facts,.form-fields)>:is([data-span=third],[data-span=quarter]):nth-child(n){grid-column:span 6}
+}
+@container ledger (max-width:560px){
+:is(#surface-record-form,:root) .form-fields:not(table):has(>[data-span]){--span:12}
+:is(.record-fields,.composition-header-facts)>[data-span=half]:nth-child(n),.form-fields>[data-span]:nth-child(n){grid-column:1/-1}
+}
+[data-part-tone]{--tone-ink:var(--status-neutral-ink);--tone-ground:var(--status-neutral-ground)}
+[data-part-tone=success]{--tone-ink:var(--status-success-ink);--tone-ground:var(--status-success-ground)}
+[data-part-tone=attention]{--tone-ink:var(--status-attention-ink);--tone-ground:var(--status-attention-ground)}
+[data-part-tone=blocked]{--tone-ink:var(--status-blocked-ink);--tone-ground:var(--status-blocked-ground)}
+[data-part-tone=inProgress]{--tone-ink:var(--status-inprogress-ink);--tone-ground:var(--status-inprogress-ground)}
+:is(.record-fields,.composition-header-facts)>[data-part-tone]{--muted:var(--muted-on-tint);padding:8px 12px;border-radius:var(--r-sm);background:var(--tone-ground);box-shadow:inset 3px 0 0 var(--tone-ink)}
+:is(.record-fields,.composition-header-facts)>[data-part-tone] .status-pill{background:var(--sheet)}
+.form-field[data-part-tone] :is(input,select,textarea){border-color:var(--tone-ink);background:var(--tone-ground)}
+.panel[data-part-tone]{box-shadow:inset 3px 0 0 var(--tone-ink),var(--shadow-card)}
+.placed-buttons{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:8px}
+.placed-buttons form{margin:0}
+.panel>.placed-buttons{margin-top:16px}
+.button-icon{display:inline-flex;flex:none}
+.button-word{padding-inline-start:6px;border-inline-start:1px solid currentColor;font-size:var(--t-caption);font-weight:500}
+.button-off{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}
+.button-off__why{max-width:26ch;color:var(--muted);font-size:var(--t-caption);line-height:1.35;white-space:normal}
+.field-off{display:grid;opacity:.6}
+:is(button,a)[data-purpose][data-purpose]{text-decoration:none}
+:is(button,a)[data-purpose=main][data-purpose]{border-color:var(--accent);background:var(--accent);box-shadow:none;color:var(--on-accent)}
+:is(button,a)[data-purpose=main][data-purpose]:not(:disabled):hover{border-color:var(--accent-hover);background:var(--accent-hover)}
+:is(button,a)[data-purpose=ordinary][data-purpose]{border-color:var(--rule-2);background:var(--sheet);color:var(--ink)}
+:is(button,a)[data-purpose=quiet][data-purpose]{border-color:transparent;background:transparent;box-shadow:none;color:var(--accent-text)}
+:is(button,a)[data-purpose=danger][data-purpose]{border-color:var(--blocked);background:var(--sheet);color:var(--blocked)}
+:is(button,a):is([data-purpose=ordinary],[data-purpose=quiet])[data-purpose]:not(:disabled):hover{background:var(--hover)}
+:is(button,a)[data-purpose=danger][data-purpose]:not(:disabled):hover{background:var(--blocked-soft)}
+:is(button,a)[data-part-tone][data-part-tone][data-part-tone]{border-color:var(--tone-ink);background:var(--tone-ground);box-shadow:none;color:var(--tone-ink)}
+.look-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));align-items:end;gap:12px 16px;margin:12px 0}
+.look-grid label{display:grid;gap:4px}
+.look-editor details{margin:12px 0;padding-top:12px;border-top:1px solid var(--rule)}
+.look-editor summary{font-weight:600;cursor:pointer}
+.look-table :is(select,input:not([type=checkbox])){width:100%;min-width:8ch}
+.look-table th[scope=row]{font-weight:500;text-align:start}
+.look-rules{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.look-rules form{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.button-menu>summary{gap:6px;white-space:nowrap}
+.button-menu[data-menu-id]>summary{letter-spacing:normal}
+.button-menu .action-overflow__menu :is(button,a){text-align:start}
+.command-bar .button-menu{margin-left:0}
+.button-menu__mark{font-size:.8em}
+summary[data-purpose=main][data-purpose]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+summary[data-purpose=quiet][data-purpose]{border-color:transparent;background:transparent;color:var(--accent-text)}
+summary[data-purpose=danger][data-purpose]{border-color:var(--blocked);color:var(--blocked)}
+td .button-menu,.placed-buttons .button-menu{display:inline-block;vertical-align:top}
+:is(td,.placed-buttons,.command-bar) .button-menu .action-overflow__menu :is(button,a){width:100%;justify-content:flex-start}
+td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-top:4px;gap:6px;padding:6px}
+.field-opens form{margin:0}
+.field-opens :is(button,a){height:auto;min-height:32px;padding:4px 10px;white-space:normal;text-align:start}
+.field-opens__does{margin-inline-start:8px;color:var(--muted);font-size:var(--t-caption)}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */
@@ -1471,67 +1536,4 @@ export const WORK_PLAN_STYLES = `
 .work-plan tr{border-top:1px solid var(--rule);padding:.5rem 0}
 .work-plan td{border:0;padding:.1rem 0;overflow-wrap:anywhere}
 .work-plan td::before{content:attr(data-label) ": ";font-weight:600}}
-/* SCREENS-UPGRADE-1: a record page as its company arranged it. A field with a
-   width puts its block on twelve columns; the others keep their usual share. */
-:is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:3;grid-template-columns:repeat(12,minmax(0,1fr))}
-:is(#surface-record-form,:root) .draft-header.form-fields:has(>[data-span]){--span:4}
-:is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span])>:not(.form-field--wide){grid-column:span var(--span)}
-:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=full]:nth-child(n){grid-column:1/-1}
-:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=half]:nth-child(n){grid-column:span 6}
-:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=third]:nth-child(n){grid-column:span 4}
-:is(.record-fields,.composition-header-facts,.form-fields)>[data-span=quarter]:nth-child(n){grid-column:span 3}
-@container ledger (max-width:1000px){
-:is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:6}
-:is(.record-fields,.composition-header-facts,.form-fields)>:is([data-span=third],[data-span=quarter]):nth-child(n){grid-column:span 6}
-}
-@container ledger (max-width:560px){
-:is(#surface-record-form,:root) .form-fields:not(table):has(>[data-span]){--span:12}
-:is(.record-fields,.composition-header-facts)>[data-span=half]:nth-child(n),.form-fields>[data-span]:nth-child(n){grid-column:1/-1}
-}
-[data-part-tone]{--tone-ink:var(--status-neutral-ink);--tone-ground:var(--status-neutral-ground)}
-[data-part-tone=success]{--tone-ink:var(--status-success-ink);--tone-ground:var(--status-success-ground)}
-[data-part-tone=attention]{--tone-ink:var(--status-attention-ink);--tone-ground:var(--status-attention-ground)}
-[data-part-tone=blocked]{--tone-ink:var(--status-blocked-ink);--tone-ground:var(--status-blocked-ground)}
-[data-part-tone=inProgress]{--tone-ink:var(--status-inprogress-ink);--tone-ground:var(--status-inprogress-ground)}
-:is(.record-fields,.composition-header-facts)>[data-part-tone]{--muted:var(--muted-on-tint);padding:8px 12px;border-radius:var(--r-sm);background:var(--tone-ground);box-shadow:inset 3px 0 0 var(--tone-ink)}
-:is(.record-fields,.composition-header-facts)>[data-part-tone] .status-pill{background:var(--sheet)}
-.form-field[data-part-tone] :is(input,select,textarea){border-color:var(--tone-ink);background:var(--tone-ground)}
-.panel[data-part-tone]{box-shadow:inset 3px 0 0 var(--tone-ink),var(--shadow-card)}
-.placed-buttons{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:8px}
-.placed-buttons form{margin:0}
-.panel>.placed-buttons{margin-top:16px}
-.button-icon{display:inline-flex;flex:none}
-.button-word{padding-inline-start:6px;border-inline-start:1px solid currentColor;font-size:var(--t-caption);font-weight:500}
-.button-off{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}
-.button-off__why{max-width:26ch;color:var(--muted);font-size:var(--t-caption);line-height:1.35;white-space:normal}
-.field-off{display:grid;opacity:.6}
-:is(button,a)[data-purpose][data-purpose]{text-decoration:none}
-:is(button,a)[data-purpose=main][data-purpose]{border-color:var(--accent);background:var(--accent);box-shadow:none;color:var(--on-accent)}
-:is(button,a)[data-purpose=main][data-purpose]:not(:disabled):hover{border-color:var(--accent-hover);background:var(--accent-hover)}
-:is(button,a)[data-purpose=ordinary][data-purpose]{border-color:var(--rule-2);background:var(--sheet);color:var(--ink)}
-:is(button,a)[data-purpose=quiet][data-purpose]{border-color:transparent;background:transparent;box-shadow:none;color:var(--accent-text)}
-:is(button,a)[data-purpose=danger][data-purpose]{border-color:var(--blocked);background:var(--sheet);color:var(--blocked)}
-:is(button,a):is([data-purpose=ordinary],[data-purpose=quiet])[data-purpose]:not(:disabled):hover{background:var(--hover)}
-:is(button,a)[data-purpose=danger][data-purpose]:not(:disabled):hover{background:var(--blocked-soft)}
-:is(button,a)[data-part-tone][data-part-tone][data-part-tone]{border-color:var(--tone-ink);background:var(--tone-ground);box-shadow:none;color:var(--tone-ink)}
-.look-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));align-items:end;gap:12px 16px;margin:12px 0}
-.look-grid label{display:grid;gap:4px}
-.look-editor details{margin:12px 0;padding-top:12px;border-top:1px solid var(--rule)}
-.look-editor summary{font-weight:600;cursor:pointer}
-.look-table :is(select,input:not([type=checkbox])){width:100%;min-width:8ch}
-.look-table th[scope=row]{font-weight:500;text-align:start}
-.look-rules{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none}
-.look-rules form{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.button-menu>summary{gap:6px}
-.command-bar .button-menu{margin-left:0}
-.button-menu__mark{font-size:.8em}
-summary[data-purpose=main][data-purpose]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
-summary[data-purpose=quiet][data-purpose]{border-color:transparent;background:transparent;color:var(--accent-text)}
-summary[data-purpose=danger][data-purpose]{border-color:var(--blocked);color:var(--blocked)}
-td .button-menu,.placed-buttons .button-menu{display:inline-block;vertical-align:top}
-:is(td,.placed-buttons,.command-bar) .button-menu .action-overflow__menu :is(button,a){width:100%;justify-content:flex-start}
-td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-top:4px;gap:6px;padding:6px}
-.field-opens form{margin:0}
-.field-opens :is(button,a){height:auto;min-height:32px;padding:4px 10px;white-space:normal;text-align:start}
-.field-opens__does{margin-inline-start:8px;color:var(--muted);font-size:var(--t-caption)}
 `;
