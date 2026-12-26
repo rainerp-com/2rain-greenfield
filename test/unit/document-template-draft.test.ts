@@ -335,11 +335,11 @@ test('end to end: the drafter creates an invoice template on the release, then r
       documentKind: 'invoice',
       identityField: f('number'),
       heading: 'Invoice',
-      fields: [f('number'), f('customer_party_id'), f('due_date')],
+      fields: [f('number'), f('invoice_date'), f('due_date')],
       table: {
         relation: 'northstar.app:relation.customer_invoice_line_invoice',
         columns: [
-          'northstar.app:field.customer_invoice_line_item_id',
+          'northstar.app:field.customer_invoice_line_line_number',
           'northstar.app:field.customer_invoice_line_amount',
         ],
       },
@@ -354,7 +354,7 @@ test('end to end: the drafter creates an invoice template on the release, then r
         ],
       }),
     ]),
-    'Make an invoice template with the customer and due date and the lines.',
+    'Make an invoice template with its date and due date and the lines.',
     targets,
   );
   assert.equal(drafted.status, 'parsed', JSON.stringify(drafted));
@@ -402,7 +402,7 @@ test('end to end: the drafter creates an invoice template on the release, then r
     (revised.patch as { layout: { kind: string; fieldId?: string }[] }).layout
       .filter((block) => block.kind === 'field')
       .map((block) => block.fieldId),
-    [f('number'), f('customer_party_id'), f('due_date'), f('payment_terms')],
+    [f('number'), f('invoice_date'), f('due_date'), f('payment_terms')],
   );
 });
 

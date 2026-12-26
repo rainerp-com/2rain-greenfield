@@ -134,18 +134,20 @@ export function linkedList(
   queryId: string,
 ): PaperListQuery | undefined {
   const query = definition.queries.find((one) => one.queryId === queryId);
-  return query &&
-    'selections' in query &&
-    query.queryType === 'list' &&
-    query.tier === 'q0' &&
-    query.lifecycle === 'active' &&
-    !query.readModel &&
-    query.filter.kind === 'booleanPredicate' &&
-    query.filter.value === true &&
-    query.parameters.length === (query.legalEntityScope ? 1 : 0)
-    ? query
-    : undefined;
+  return query && plainList(query) ? query : undefined;
 }
+
+const plainList = (
+  query: PaperDefinition['queries'][number],
+): query is PaperListQuery =>
+  'selections' in query &&
+  query.queryType === 'list' &&
+  query.tier === 'q0' &&
+  query.lifecycle === 'active' &&
+  !query.readModel &&
+  query.filter.kind === 'booleanPredicate' &&
+  query.filter.value === true &&
+  query.parameters.length === (query.legalEntityScope ? 1 : 0);
 
 /**
  * The lists of one record type that a paper may read it by. A type that every
@@ -157,10 +159,8 @@ function listsOfType(
   definition: PaperDefinition,
   entityId: string,
 ): readonly PaperListQuery[] {
-  const lists = definition.queries.flatMap(({ queryId, sourceEntity }) =>
-    sourceEntity.targetId === entityId
-      ? (linkedList(definition, queryId) ?? [])
-      : [],
+  const lists = definition.queries.flatMap((query) =>
+    query.sourceEntity.targetId === entityId && plainList(query) ? [query] : [],
   );
   const shared = lists.filter((query) => !query.legalEntityScope);
   return shared.length ? shared : lists;

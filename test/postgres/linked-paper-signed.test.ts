@@ -355,6 +355,7 @@ test(
                 ),
               )
             ).lines;
+          one.after(() => client('NULL'));
           await client('clock_timestamp()');
           assert.deepEqual(
             await lines(),
