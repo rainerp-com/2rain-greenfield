@@ -54,7 +54,7 @@ test('(i) a link to read a bill can be set up for 24 hours; A GAP: not for days'
     /A link to read, to send files or to sign lasts at most 24 hours\./u,
   );
 });
-test('A GAP: an application holds 56 record types of the owner beside the shipped ones', () => {
-  assert.equal(ownTypes(56), 'applied');
-  assert.match(ownTypes(57), /modules count must not exceed 64/u);
+test('A GAP: an application holds 55 record types of the owner beside the shipped ones', () => {
+  assert.equal(ownTypes(55), 'applied');
+  assert.match(ownTypes(56), /modules count must not exceed 64/u);
 });
