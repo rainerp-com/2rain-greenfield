@@ -1,6 +1,6 @@
 # PAPER-NAMES-1 — A printed paper shows the name of a linked record
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Critical: migration `0348_paper_names` (rights of a printed file). Reader rung `LINKED_NAME_SURFACE_READER` 256. Trades: a distributor's packing slip, a repair shop's work order. Design read: REVISE at 714973f11, answered below. Code read: ACCEPT at d3e0b756e, its difference ACCEPT at 4eb1be503; the two small points it asked for are built in after it. First written as 0346; renumbered when BATCH-276 took 0346 and 0347, and its closed list starts from the last text of 0347.
 
