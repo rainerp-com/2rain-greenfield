@@ -13,6 +13,7 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  builderStarter,
   createdRecordTypes,
   draftLinkedDocument,
   draftReceiptPayable,
@@ -33,7 +34,8 @@ import {
   type StarterNames,
 } from '../../packages/customization/src/index.js';
 
-const starter: StarterDefinition = DISTRIBUTION_STARTER;
+// The six steps the signed-in Builder takes, as before STARTER-2.
+const starter: StarterDefinition = builderStarter(DISTRIBUTION_STARTER);
 const NS = 'northstar.app';
 const app = () =>
   JSON.parse(

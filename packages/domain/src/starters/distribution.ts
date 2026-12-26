@@ -1,3 +1,5 @@
+import { tradeSteps } from './trade-steps.js';
+
 /**
  * STARTER-INSTALL-1: the first starter, as data. Each step is the choices a
  * person makes on one Builder form today, in the order they make them; a
@@ -88,5 +90,28 @@ export const DISTRIBUTION_STARTER = {
       prefix: 'RCPT',
       settles: { step: 'sales-orders', part: 'invoice' },
     },
+    ...tradeSteps({
+      buy: {
+        step: 'purchase-orders',
+        name: 'Purchase orders',
+        supplier: 'Supplier',
+        quantity: 'Ordered',
+        price: 'Unit price',
+        amount: 'Amount',
+      },
+      receive: { step: 'goods-receipts' },
+      bill: { step: 'supplier-bills', name: 'Supplier bills' },
+      sell: {
+        step: 'sales-orders',
+        name: 'Sales orders',
+        one: 'an order',
+        customer: 'Customer',
+        item: 'Product',
+        quantity: 'Ordered',
+        price: 'Unit price',
+        amount: 'Amount',
+        invoices: 'Customer invoices',
+      },
+    }),
   ],
 } as const;

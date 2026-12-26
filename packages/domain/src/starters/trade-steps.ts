@@ -1,0 +1,429 @@
+/**
+ * STARTER-2: what a company that buys, keeps and sells goods adds to its own
+ * orders, receipts, bills and invoices, as data. Each step is one or more
+ * forms of Customize already filled in; `customization/src/starter-parts.ts`
+ * looks the names up and hands them to the functions behind those forms. The
+ * steps are written once for the names a starter gives its records, so a
+ * company that calls them otherwise uses the same steps.
+ */
+export interface TradeNames {
+  /** The step that makes the orders, receipts or bills, and their name. */
+  readonly buy: {
+    readonly step: string;
+    readonly name: string;
+    readonly supplier: string;
+    readonly quantity: string;
+    readonly price: string;
+    readonly amount: string;
+  };
+  readonly receive: { readonly step: string };
+  readonly bill: { readonly step: string; readonly name: string };
+  readonly sell: {
+    readonly step: string;
+    readonly name: string;
+    /** One of them, inside a sentence. */
+    readonly one: string;
+    readonly customer: string;
+    readonly item: string;
+    readonly quantity: string;
+    readonly price: string;
+    readonly amount: string;
+    readonly invoices: string;
+  };
+}
+
+/** Every document of the Builder that is opened has these. */
+const OPEN = 'Open';
+const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
+const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
+const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
+
+export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
+  const orders = { step: sell.step } as const;
+  const orderLines = { step: sell.step, lines: true } as const;
+  const invoices = { step: sell.step, second: true } as const;
+  const purchases = { step: buy.step } as const;
+  const purchaseLines = { step: buy.step, lines: true } as const;
+  const bills = { step: bill.step } as const;
+  const type = <const T extends object>(of: T) =>
+    ({ ref: 'type', ...of }) as const;
+  const field = <const T extends object>(of: T, name: string) =>
+    ({ ref: 'field', name, ...of }) as const;
+  const link = <const T extends object>(of: T, name: string) =>
+    ({ ref: 'link', name, ...of }) as const;
+  /** The currency of an order cannot change once its amounts are looked up. */
+  const currencyStays = {
+    form: 'change',
+    change: {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: type(orders),
+      value: { kind: 'createOnly', fieldId: field(orders, 'Currency') },
+    },
+  } as const;
+  const paper = <const T extends object>(
+    on: T,
+    label: string,
+    documentKind: string,
+    heading: string,
+    number: string,
+    fields: readonly string[],
+    columns: readonly string[],
+  ) =>
+    ({
+      form: 'paper',
+      on,
+      edit: {
+        label,
+        documentKind,
+        heading,
+        identityField: field(on, number),
+        fields: fields.map((name) => field(on, name)),
+        currencyField: field(on, 'Currency'),
+        table: {
+          relation: { ref: 'parent', ...on, lines: true },
+          columns: columns.map((name) => field({ ...on, lines: true }, name)),
+        },
+      },
+    }) as const;
+  /** One stage of a list, as a saved view and its number on Today. */
+  const card = <const T extends object>(
+    on: T,
+    label: string,
+    stage: string,
+    columns: readonly string[],
+  ) => ({ form: 'card', on, label, stage, columns }) as const;
+  const limit = {
+    kind: 'guardMove',
+    entity: type(orders),
+    action: OPEN,
+  } as const;
+  const creditLimit = {
+    kind: 'creditLimit',
+    customer: link(orders, sell.customer),
+    limit: field({ type: 'party' }, 'Credit limit'),
+    amount: {
+      field: field(orderLines, sell.amount),
+      lines: { ref: 'parent', ...orderLines },
+    },
+    agreed: [OPEN],
+  } as const;
+  const OVER = 'Open over the limit';
+  const REASON = 'Reason over the limit';
+
+  return [
+    {
+      id: 'hold-stock',
+      kind: 'parts',
+      name: 'Hold stock for open lines',
+      about: `Opening ${sell.one} holds what is there for its lines, the oldest first, and says what is short. What comes in later goes to the line that waits longest. It is let go when the goods are taken, or when ${sell.one} is closed or cancelled. What is short can be ordered for the line on ${buy.name}.`,
+      needs: [buy.step, sell.step],
+      parts: [
+        {
+          form: 'additions',
+          on: orders,
+          boxes: { orderedOn: { recordType: type(purchases), expected: true } },
+        },
+        {
+          form: 'holds',
+          on: orders,
+          holds: [OPEN],
+          releases: ['Close', 'Cancel'],
+          takeIn: [OPEN],
+          waitsFrom: OPEN,
+        },
+      ],
+    },
+    {
+      id: 'list-price',
+      kind: 'parts',
+      name: 'Lines start at the list price',
+      about: `The ${sell.price.toLowerCase()} of a new line starts as the item’s own price in Canadian dollars when it is left empty. A person may type another one, and a later change of the item changes no saved line. In another currency it stays empty. The currency of ${sell.one} can then no longer change after it is made.`,
+      needs: [sell.step],
+      parts: [
+        currencyStays,
+        {
+          form: 'change',
+          change: {
+            kind: 'declareStartingValue',
+            entity: type(orderLines),
+            fieldId: field(orderLines, sell.price),
+            from: {
+              ref: 'pair',
+              of: [
+                link(orderLines, sell.item),
+                field({ type: 'item' }, 'Price CAD'),
+              ],
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: 'buying-list',
+      kind: 'parts',
+      name: 'Order from the buying list',
+      about: `Items ticked on the Buying worklist become drafts of ${buy.name}, one for each supplier: the item’s preferred supplier, else the last one, at the last price paid. A person reads and may change every draft before it is made. Nothing is sent or received.`,
+      needs: [buy.step],
+      parts: [
+        {
+          form: 'change',
+          change: {
+            kind: 'declareBuyingOrders',
+            entity: type(purchases),
+            ordering: 'fromList',
+            supplier: link(purchases, buy.supplier),
+            price: field(purchaseLines, buy.price),
+            lineAmount: field(purchaseLines, buy.amount),
+          },
+        },
+      ],
+    },
+    {
+      id: 'approve-changes',
+      kind: 'parts',
+      name: 'A change after opening needs an approval',
+      about: `Once ${sell.one} is open, a change of it or of its lines waits until somebody who may approve changes says yes. Until then it stays as it was agreed.`,
+      needs: [sell.step],
+      parts: [orders, orderLines].map((of) => ({
+        form: 'change' as const,
+        change: {
+          kind: 'requireApproval',
+          entity: type(of),
+          changes: true,
+          whileIn: [OPEN],
+        },
+      })),
+    },
+    {
+      id: 'over-limit',
+      kind: 'parts',
+      name: 'Let one through over the credit limit',
+      about: `Adds the action “${OVER}” beside “${OPEN}”, with a right of its own, and a text for the reason. With the credit limit it shows how much the customer is over and lets this one through; without it, it opens like “${OPEN}”. It has to come before the credit limit.`,
+      needs: [sell.step],
+      before: 'credit-limit',
+      parts: [
+        {
+          form: 'change',
+          change: {
+            kind: 'addField',
+            entity: type(orders),
+            field: { label: REASON, type: 'text' },
+          },
+        },
+        { form: 'actionBeside', on: orders, action: OVER, beside: OPEN },
+      ],
+    },
+    {
+      id: 'credit-limit',
+      kind: 'parts',
+      name: 'Stop at the customer’s credit limit',
+      about: `“${OPEN}” is refused when the customer’s unpaid invoices, what is agreed and not billed, and this one together go over the credit limit on the customer. Without a limit there is none; 0.00 is nothing on credit.`,
+      needs: [sell.step],
+      alone: true,
+      parts: [
+        {
+          form: 'change',
+          with: 'over-limit',
+          change: {
+            ...limit,
+            requires: {
+              ...creditLimit,
+              letThrough: { action: OVER, reason: field(orders, REASON) },
+            },
+          },
+        },
+        {
+          form: 'change',
+          without: 'over-limit',
+          change: { ...limit, requires: creditLimit },
+        },
+      ],
+    },
+    {
+      id: 'billed-and-open',
+      kind: 'parts',
+      name: 'What is billed and what is open',
+      about: `Each ${sell.one.replace(/^an? /u, '')} shows its total, what its issued invoices came to less credits, and what is still to bill, on its page and in the list. The currency of ${sell.one} can then no longer change after it is made.`,
+      needs: [sell.step],
+      parts: [
+        currencyStays,
+        {
+          form: 'change',
+          change: {
+            kind: 'addDerivedValue',
+            schemaVersion: 'v6',
+            entity: type(orders),
+            value: {
+              kind: 'total',
+              label: 'Order total',
+              relationId: { ref: 'parent', ...orderLines },
+              aggregandFieldId: field(orderLines, sell.amount),
+              showOn: ['page', 'list'],
+            },
+          },
+        },
+        {
+          form: 'made',
+          on: orders,
+          made: invoices,
+          label: 'Billed so far',
+          leftOf: 'Order total',
+          leftLabel: 'Still to bill',
+        },
+      ],
+    },
+    {
+      id: 'customer-returns',
+      kind: 'parts',
+      name: 'Customers bring part of it back',
+      about:
+        'Part of what was taken for a customer can come back, line by line. It goes into stock again at the cost it left with.',
+      needs: [sell.step],
+      parts: [{ form: 'additions', on: orders, boxes: { partReturns: true } }],
+    },
+    {
+      id: 'credit-notes',
+      kind: 'parts',
+      about:
+        'A credit takes back chosen lines of one invoice, never more than was billed. It lowers what the customer owes; it moves no goods and no money.',
+      name: 'Credit notes',
+      second: 'Credit note uses',
+      prefix: 'CN',
+      needs: [sell.step],
+      parts: [
+        {
+          form: 'settlement',
+          target: invoices,
+          creditRole: CREDIT_OF_ITS_LINES,
+        },
+      ],
+    },
+    {
+      id: 'return-credit',
+      kind: 'parts',
+      name: 'Draft the credit for what came back',
+      about:
+        'After goods came back, a button drafts the credit note for them: how many are not credited yet, at the price they were billed at. A person reads and issues it.',
+      needs: [sell.step, 'customer-returns', 'credit-notes'],
+      parts: [{ form: 'additions', on: orders, boxes: { returnCredit: true } }],
+    },
+    {
+      id: 'customer-refunds',
+      kind: 'parts',
+      about:
+        'Money you pay back to a customer from a credit note, never more than is left on it.',
+      name: 'Customer refunds',
+      second: 'Refund uses',
+      prefix: 'RF',
+      needs: ['credit-notes'],
+      parts: [{ form: 'refund', credit: { step: 'credit-notes' } }],
+    },
+    {
+      id: 'goods-back',
+      kind: 'parts',
+      name: 'Goods go back to the supplier',
+      about:
+        'Goods of an arrival can be sent back at the cost they came in with, and taken in again. This adds the records Returned to supplier and Return taken back. What was billed already waits for the supplier’s credit.',
+      needs: [buy.step, receive.step],
+      parts: [
+        {
+          form: 'additions',
+          on: { step: receive.step },
+          boxes: {
+            goodsBack: {
+              label: 'Returned to supplier',
+              againLabel: 'Return taken back',
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: 'supplier-credits',
+      kind: 'parts',
+      about:
+        'The supplier’s credit for goods you sent back: it names the return and lowers what you owe. A difference to their cost goes to the account for price differences, which the company sets up first.',
+      name: 'Supplier credits',
+      second: 'Supplier credit uses',
+      prefix: 'SC',
+      needs: [bill.step, 'goods-back'],
+      parts: [
+        { form: 'settlement', target: bills, creditRole: PRICE_DIFFERENCE },
+      ],
+    },
+    {
+      id: 'papers',
+      kind: 'parts',
+      name: 'Papers to print',
+      about: `Four papers: ${sell.name} with prices, a packing slip with the lines as they were typed and no prices, ${sell.invoices} and ${buy.name}. A paper prints the texts and numbers of the record itself, not the names of the customer or the item it links to.`,
+      needs: [buy.step, sell.step],
+      parts: [
+        paper(
+          orders,
+          `${sell.name} paper`,
+          'quote',
+          sell.name,
+          'Name',
+          ['Name', 'Currency'],
+          ['Description', sell.quantity, sell.price, sell.amount],
+        ),
+        paper(
+          orders,
+          'Packing slip',
+          'workOrder',
+          'Packing slip',
+          'Name',
+          ['Name'],
+          ['Description', sell.quantity],
+        ),
+        paper(
+          invoices,
+          `${sell.invoices} paper`,
+          'invoice',
+          'Invoice',
+          'Number',
+          ['Number', 'Name', 'Document date', 'Total', 'Balance'],
+          ['Item', 'Amount'],
+        ),
+        paper(
+          purchases,
+          `${buy.name} paper`,
+          'purchaseOrder',
+          'Purchase order',
+          'Name',
+          ['Name', 'Currency'],
+          ['Description', buy.quantity, 'Unit', buy.price, buy.amount],
+        ),
+      ],
+    },
+    {
+      id: 'today',
+      kind: 'parts',
+      name: 'Your lists on Today',
+      about: `Six numbers on Today, each opening its list: open ${sell.name}, open ${buy.name}, and what is unpaid and paid in part of ${sell.invoices} and ${bill.name}.`,
+      needs: [buy.step, sell.step, bill.step],
+      parts: [
+        card(orders, `Open: ${sell.name}`, OPEN, [
+          'Name',
+          sell.customer,
+          'Status',
+        ]),
+        card(purchases, `Open: ${buy.name}`, OPEN, [
+          'Name',
+          buy.supplier,
+          'Status',
+        ]),
+        card(invoices, `Unpaid: ${sell.invoices}`, OPEN, OWED),
+        card(
+          invoices,
+          `Paid in part: ${sell.invoices}`,
+          'Partially settled',
+          OWED,
+        ),
+        card(bills, `Unpaid: ${bill.name}`, OPEN, OWED),
+        card(bills, `Paid in part: ${bill.name}`, 'Partially settled', OWED),
+      ],
+    },
+  ] as const;
+}

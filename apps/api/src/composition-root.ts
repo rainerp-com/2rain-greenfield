@@ -10,6 +10,7 @@ import {
 } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
+import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
@@ -722,6 +723,13 @@ export async function openCustomizeService(
     draftingModel: () => configuredDraftingModel(options.draftingProvider),
     firstPartyAuthored,
     localDemoIdentity: true,
+    // STARTER-2: the ready-made companies, as data shipped with the release.
+    starters: JSON.parse(
+      await readFile(
+        new URL('../../web/release/starters.json', import.meta.url),
+        'utf8',
+      ),
+    ) as readonly StarterDefinition[],
     migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
       .pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,

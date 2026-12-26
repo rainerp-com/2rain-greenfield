@@ -8,6 +8,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import {
+  builderStarter,
   isStarterChange,
   requestedStarterStep,
   starterInvites,
@@ -194,16 +195,24 @@ export interface StaffStarterView {
   readonly label: string;
   readonly description: string;
   readonly steps: readonly StarterStepProgress[];
+  /** STARTER-2: steps the Builder has no form for; they are not open here. */
+  readonly closed: readonly { readonly name: string; readonly about: string }[];
 }
+
+/** STARTER-2: said of a step that only the full Customize page can take. */
+export const STARTER_STEP_CLOSED =
+  'This step is not open here yet. The owner can ask whoever set this system up.';
 
 export async function staffStarter(
   pool: Pool,
   context: TrustedRequestContext,
   definition: VersionedNormalizedApplicationPackage,
-  starter: StarterDefinition,
+  whole: StarterDefinition,
   changes: readonly StarterChange[],
   lines: readonly StarterRequestLine[],
 ) {
+  const starter = builderStarter(whole);
+  const others = whole.steps.filter((step) => !starter.steps.includes(step));
   const namespace = definition.package.namespace;
   const active = new Map(
     definition.entities
@@ -229,11 +238,14 @@ export async function staffStarter(
     label: starter.label,
     description: starter.description,
     steps: progress.steps,
+    closed: others.map(({ name, about }) => ({ name, about })),
   };
   return {
     view,
     request: (request: { readonly step: string } & StarterNames) =>
-      requestedStarterStep(
+      others.some((step) => step.id === request.step)
+        ? { refusal: STARTER_STEP_CLOSED }
+        : requestedStarterStep(
         namespace,
         starter,
         progress,
@@ -256,7 +268,8 @@ export function staffStarterInvite(
 ) {
   return async (view: RequestRuntimeView, namespace: string) => {
     const context = trustedContextForRequestRuntimeView(view);
-    const [starter] = starters;
+    const [whole] = starters;
+    const starter = whole && builderStarter(whole);
     if (!starter || !isStaffRequest(context)) return null;
     const changes = await withTrustedRequestRead(
       pool,

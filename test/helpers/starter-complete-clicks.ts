@@ -1,0 +1,91 @@
+/**
+ * STARTER-2: the starter app on the Customize page of a company nothing is
+ * entered in, clicked: what is ticked is read in words, approved once and
+ * activated, until no step is left.
+ */
+import assert from 'node:assert/strict';
+
+import type { Page } from '@playwright/test';
+
+/** A page load that compiles, records or switches a release. */
+const RELEASE_WAIT = 240_000;
+
+export const said = async (page: Page) =>
+  (await page.locator('main').innerText()).replace(/\s+/gu, ' ').trim();
+
+/** Every step with where it is, as the page shows it. */
+export async function shownSteps(page: Page): Promise<Record<string, string>> {
+  return Object.fromEntries(
+    await page
+      .locator('[data-starter="page"] [data-starter-step]')
+      .evaluateAll((lines) =>
+        lines.map((line) => [
+          line.getAttribute('data-starter-step') ?? '',
+          line.getAttribute('data-starter-state') ?? '',
+        ]),
+      ),
+  );
+}
+
+export const starterForm = (page: Page) =>
+  page.locator('form[data-customize-form="starter"]');
+
+/** The steps ticked as the page offers them. */
+export const tickedSteps = (page: Page) =>
+  starterForm(page)
+    .locator('input[type="checkbox"]:checked')
+    .evaluateAll((boxes) =>
+      boxes.map((box) => (box.getAttribute('name') ?? '').slice(5)),
+    );
+
+async function pressAndRead(page: Page, name: string): Promise<string> {
+  const button = page.getByRole('button', { name, exact: true }).first();
+  if (!(await button.count()))
+    assert.fail(`no ${name}: ${(await said(page)).slice(0, 2500)}`);
+  await Promise.all([
+    page.waitForNavigation({ timeout: RELEASE_WAIT }),
+    button.click({ timeout: RELEASE_WAIT, noWaitAfter: true }),
+  ]);
+  return said(page);
+}
+
+export interface StarterRound {
+  readonly steps: readonly string[];
+  readonly draft: number;
+  readonly approve: number;
+  readonly activate: number;
+}
+
+/** One round: what is ticked, in one change with one approval. */
+export async function takeRound(
+  page: Page,
+  baseUrl: string,
+  read?: (review: string, steps: readonly string[]) => void,
+): Promise<StarterRound | null> {
+  await page.goto(`${baseUrl}/?customize`);
+  if (!(await starterForm(page).count())) return null;
+  const steps = await tickedSteps(page);
+  const seconds = async (name: string) => {
+    const from = Date.now();
+    const text = await pressAndRead(page, name);
+    return { text, seconds: Math.round((Date.now() - from) / 100) / 10 };
+  };
+  const draft = await seconds('Review these steps');
+  assert.match(
+    draft.text,
+    steps.length === 1
+      ? /This change is one step of the starter app/u
+      : new RegExp(`This change carries ${String(steps.length)} steps`, 'u'),
+    draft.text.slice(0, 2500),
+  );
+  read?.(draft.text, steps);
+  const approve = await seconds('Approve');
+  const activate = await seconds('Activate now');
+  assert.match(activate.text, /The change is live/u, activate.text);
+  return {
+    steps,
+    draft: draft.seconds,
+    approve: approve.seconds,
+    activate: activate.seconds,
+  };
+}

@@ -15,11 +15,20 @@ export interface StarterScreen {
     readonly id: string;
     readonly about: string;
     readonly state:
-      'closed' | 'open' | 'saved' | 'waiting' | 'decision' | 'refused' | 'live';
+      | 'closed'
+      | 'open'
+      | 'saved'
+      | 'waiting'
+      | 'decision'
+      | 'refused'
+      | 'passed'
+      | 'live';
     readonly names: StarterNames;
     readonly secondLabel?: string;
     readonly reason?: string;
   }[];
+  /** STARTER-2: steps that are not open in the signed-in Builder. */
+  readonly closed?: readonly { readonly name: string; readonly about: string }[];
 }
 
 /** The step a request asks for, with the names the person gave it. */

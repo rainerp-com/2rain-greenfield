@@ -140,6 +140,13 @@ import {
   draftedRoleMissingRead,
   addedMeasuredFieldIds,
   returnedAmountProblem,
+  draftStarterSteps,
+  releaseAuthored as starterDesign,
+  starterProgress,
+  type StarterChange,
+  type StarterDefinition,
+  type StarterNames,
+  type StarterStepProgress,
 } from '@north-star/customization';
 import {
   changedNumberings,
@@ -298,6 +305,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_TARGET_NOT_FOUND'
   | 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD'
   | 'CUSTOMIZE_NOT_STARTED'
+  | 'CUSTOMIZE_STARTER_STEP_REFUSED'
   | 'CUSTOMIZE_BASE_STALE'
   | 'CUSTOMIZE_BASE_MOVED'
   | 'CUSTOMIZE_ACTIVE_RELEASE_UNKNOWN'
@@ -465,6 +473,9 @@ export class CustomizationServiceRefusal extends Error {
   }
 }
 
+/** STARTER-2: how many drafts on the live design are looked at. */
+const STARTER_DRAFTS_READ = 20;
+
 export interface CustomizationServiceOptions {
   readonly acknowledgement: AcknowledgementInput;
   /**
@@ -491,6 +502,8 @@ export interface CustomizationServiceOptions {
    * permissions at activation, exactly as boot grants first-party ones.
    */
   readonly localDemoIdentity?: true;
+  /** STARTER-2: the ready-made companies, as data (composition root). */
+  readonly starters?: readonly StarterDefinition[];
   /**
    * The model a plain-English request is drafted with (slice 4); opened on
    * first use, so a missing key fails only that request.
@@ -3099,6 +3112,123 @@ export class PostgresCustomizationService {
   /** What a change may target on the live release (plan §10.6 rules). */
   async targets(actor?: TrustedRequestContext): Promise<CustomizationTargets> {
     return (await this.#targetsAndDefinition(actor)).targets;
+  }
+
+  /**
+   * STARTER-2: the ready-made company and how far it is: from the live design
+   * and the changes recorded on it. Nobody without the right to customize
+   * reads it, and it writes nothing.
+   */
+  async #starterNow(actor?: TrustedRequestContext) {
+    const [starter] = this.options.starters ?? [];
+    if (!starter) return null;
+    const context = await this.#context(actor);
+    if (!(await this.#permissionRoles(context)).length) return null;
+    const active = await this.#active(context);
+    const definition = parseNormalizedApplicationPackageJson(
+      await this.#desiredState(context, active.revisionId),
+    );
+    const applied = new Set(active.chain.map(({ patchId }) => patchId));
+    const drafts = (await this.#patches(context))
+      .filter(
+        (one) =>
+          one.parentRevisionId === active.revisionId &&
+          !applied.has(one.patchId),
+      )
+      .slice(-STARTER_DRAFTS_READ);
+    const read = async (
+      records: readonly PatchRecord[],
+      live: boolean,
+    ): Promise<StarterChange[]> => {
+      const changes: StarterChange[] = [];
+      for (const [index, change] of (
+        await this.#readPatches(context, records)
+      ).entries())
+        changes.push({ patchId: records[index]!.patchId, change, live });
+      return changes.reverse();
+    };
+    const design = starterDesign(definition);
+    const namespace = definition.package.namespace;
+    const entities = definition.entities.map(
+      ({ entityId, label, lifecycle }) => ({
+        id: entityId as string,
+        label,
+        active: lifecycle === 'active',
+      }),
+    );
+    return {
+      starter,
+      namespace,
+      design,
+      // A retired record type still holds its identity and its records.
+      taken: new Set(entities.map(({ id }) => id)),
+      progress: starterProgress(
+        namespace,
+        starter,
+        new Map(
+          entities.flatMap((one) =>
+            one.active ? [[one.id, one.label] as const] : [],
+          ),
+        ),
+        [
+          ...(await read(drafts, false)),
+          ...(await read(active.chain, true)),
+        ],
+        design,
+      ),
+    };
+  }
+
+  async starter(actor?: TrustedRequestContext): Promise<{
+    readonly label: string;
+    readonly description: string;
+    readonly steps: readonly StarterStepProgress[];
+  } | null> {
+    const now = await this.#starterNow(actor);
+    return (
+      now && {
+        label: now.starter.label,
+        description: now.starter.description,
+        steps: now.progress.steps,
+      }
+    );
+  }
+
+  /** The ticked steps as one change, drafted as every other change is. */
+  async draftStarter(
+    requests: readonly ({ readonly step: string } & Partial<StarterNames>)[],
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<{
+    readonly outcome: DraftOutcome;
+    readonly steps: readonly { readonly name: string; readonly about: string }[];
+  }> {
+    const refused = (message: string) => ({
+      outcome: Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_STARTER_STEP_REFUSED' as const,
+        message,
+      }),
+      steps: [],
+    });
+    const now = await this.#starterNow(actor);
+    if (!now) return refused('There is no starter app here for you.');
+    const set = draftStarterSteps(
+      now.namespace,
+      now.starter,
+      now.design,
+      now.progress,
+      now.taken,
+      requests.map((one) => {
+        const step = now.starter.steps.find(({ id }) => id === one.step);
+        return { ...(step ? { name: step.name } : { name: '' }), ...one };
+      }),
+    );
+    if ('refusal' in set) return refused(set.refusal);
+    return {
+      outcome: await this.draft(set.change, 'visualBuilder', signal, actor),
+      steps: set.steps,
+    };
   }
 
   /**
