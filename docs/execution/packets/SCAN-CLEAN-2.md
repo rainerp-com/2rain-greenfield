@@ -4,17 +4,46 @@ Status: BUILDING
 CI tier: pending full
 
 Base `packet/BATCH-274` (610cd3762), with SCAN-CLEAN-1 in it. No migration, grant, message or product id changes.
+The alert list answers 403 here; the places come from the CodeQL notes on pull requests #340 to #375 and add up to the brief's 38.
 
 ## Exists and is reused
 `canonical-model/src/linear-text.ts` (`withoutTrailing`); `test/helpers/visible-text.ts` (one-pass tag and entity reader).
-Already cured in this base: the trims in `buying-orders.ts`, `docgen-capability-executor.ts`, `open-item-capability-executor.ts`,
+Already cured in the base: the trims in `buying-orders.ts`, `docgen-capability-executor.ts`, `open-item-capability-executor.ts`,
 and `validateMutationInput` (`enteredDecimal`, BATCH-273, with its timed test).
 
-## Changes
-- `line-words.ts` `FIELD_ID`: a long run of letters is read once, not once from every letter.
-- `taken-billing-words.ts` `plainDecimal`: `withoutTrailing`, same results.
-- `test/helpers/visible-text.ts`: adds `pageText` and `bodyRows`; the other test files use these or `withoutTags`.
-- Two tests compare a sentence with `includes` instead of a pattern built from a value; `workflow-host` quotes a constant plainly.
+## Changed, red first (old timings in this sandbox)
+| Place | Real? | Cure |
+|---|---|---|
+| `line-words.ts` `FIELD_ID` | yes: a company's own design text; 100,000 letters took 11.7 s | a run of letters is read once |
+| `taken-billing-words.ts` `plainDecimal` | only for a very long decimal (stored amounts are bounded); 200,000 zeros took 28 s | `withoutTrailing` |
+| `staff-reversal-by-hand.test.ts` row expression | test only; 28 unclosed cells took 10 s | `bodyRows`, one pass |
+| 3 page helpers, `step-posting-world`, 6 test files (tags, double decoding) | test only; escaped text could read back decoded twice | `pageText`, `visibleText`, `withoutTags` |
+| `bill-stages`, `document-numbering` patterns built from a value | test only | compared as text |
+| `workflow-host` | test only | a constant quoted plainly |
+| `visible-text.test.ts` comparison | no: it is the old rule, kept to compare with | same result with `split` |
 
-## Left as it is (one line each in the final record)
-Cookies (4), SHA-1 stored name (1), `evidence.yml` (6, nothing in `.github` is touched). No questions for the owner.
+Bounded text, left: the other `/0+$/u` trims read stored decimals (column type) or computed digits.
+
+## Left as they are
+- Cookies (4, `contact-http`, `staff-erp-transport`, `staff-identity-http`): the browser must send back the value as stored; `__Host-`, Secure, HttpOnly, SameSite=Lax. Any change would change sessions.
+- SHA-1 in `uuidV5` (`linked-step-runner`): a stored name, fixed by UUID version 5, not a secret; changing it would change stored request keys.
+- `evidence.yml` cache (6): see below. Nothing in `.github` is touched.
+
+## For the orchestrator: `evidence.yml`
+A dispatched run uses the cache scope of the ref it was dispatched from (usually main) but checks out and runs `inputs.ref`.
+Code from that ref (install, build, tests) could write to that scope, which later runs read (the one cache user is
+`.github/actions/install-chromium`). Only people with write access can dispatch; labelled pull-request runs stay in their own scope.
+Smallest cure: in `select-controls`, `snapshot-dispatch` and `select-files`, refuse a dispatch whose resolved commit is not
+`$GITHUB_SHA`, and dispatch with `gh workflow run evidence.yml --ref <branch>`, so the scope is the branch's own.
+Whether the scan then stops reporting it is not verified.
+
+## Gates
+- PostgreSQL files still running; counts follow. No result is claimed yet.
+- No expected-red control: nothing here is in the five areas (owner's rules of 25 December). No older control changed.
+
+## Not verified
+- Full CI. The code scan was not rerun: whether it accepts the new forms is seen on the batch.
+
+## Test it yourself
+`node --import tsx --test test/unit/linear-text.test.ts test/unit/visible-text.test.ts`: all pass, including the long inputs.
+In the app nothing should look different.
