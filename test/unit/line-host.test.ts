@@ -31,6 +31,7 @@ import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/l
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
   HELD_PRICE_OPERATION_READER,
+  LINE_ACCOUNT_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
 import { BILL_PRICE_OPERATION_READER } from '../../packages/canonical-model/src/stock-cost.js';
@@ -374,6 +375,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRICED_START_OPERATION_READER,
     START_PLACES_OPERATION_READER,
     BOOKING_KIND_OPERATION_READER,
+    // BILL-ACCOUNT-1, in the family of operations.
+    LINE_ACCOUNT_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

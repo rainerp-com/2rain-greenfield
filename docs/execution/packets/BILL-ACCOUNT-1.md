@@ -1,38 +1,56 @@
 # BILL-ACCOUNT-1 — A line of a bill or an invoice says which account it goes to
 
-Status: BUILDING
+Status: BUILDING (code final; waits for the independent review)
 CI tier: pending full
-Branch `packet/BILL-ACCOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, and one reader rung, both provisional (ASSET-LINES-1 takes a 0353 too). No new account, role, right, ledger role, tax rule or table grant.
+Branch `packet/BILL-ACCOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, and one reader rung, **261**, both provisional (ASSET-LINES-1 takes a 0353 too). No new account, role, right, ledger role, tax rule or table grant.
 
 ## For the reviewer to rule: the read of the accounts
-No grant is added. `platform.open_item_cash_choices(uuid,text,uuid)`, which the app may run already, is stated again: for a design with the new part it also lists the active accounts of the kinds its lines may use (number, name, kind), to a person who may issue that paper in that company. Cash answers as before. If this counts as a new read that needs the owner's yes, the page falls back to a typed number and nothing else changes.
+No GRANT line is added. `platform.open_item_cash_choices(uuid,text,uuid)`, which the app may run already, is stated again: for a design with the new part it also lists the accounts in use of the kinds its lines may use (number, name, kind), to a person who may issue that paper in that company. Cash answers as before. So the app reads more through a grant it holds. If that needs the owner's yes, take the branch out of the function: a line then says its number without a list, and nothing else changes.
 
 ## What was wrong (TASKS-BOOKS, F2)
-With two active accounts of one kind and none chosen in the account map, no paper that posts to that kind can be issued.
+With two active accounts of one kind and none chosen in the account map, no paper that posts to that kind could be issued.
 
-## What exists and is reused
-- Cash (0238): list of accounts, no choice in silence, the plan's own check of an account, digest over the account, review naming it.
-- Credit line by line (0338): the invoice's own issue decides, its entry has the last word.
-- What a field starts as (LINK-START-1): the new field is an ordinary text of the line, so a supplier, an item or a kind of line may fill it in. Nothing new is built for that.
-- An account chosen in the company's account map stays the answer for a line that says nothing.
+## What holds now
+1. **The part.** In Customize a posting type's lines get an "Account number", for a new posting or for a type that posts already ("The account of each line of ..."), which then changes in nothing else. A credit that follows its invoice or its goods has none.
+2. **On the draft** the number is chosen from a list, "6050 Rent". A line that must choose is asked at the line, and above the record's lines, before anybody presses Issue; the review says the same words.
+3. **Looked up in the paper's own company:** not there, switched off, of another kind than the line's, or set aside for another company is refused, naming the line and the number.
+4. **A line that says nothing** takes the account of the map, else the only one in use, as before. With several it is refused, never chosen. Where no line says one, facts, plan and digest are the same bytes.
+5. **What was booked is kept** by the account's ID beside the entry (`open_item_line_accounts`, no grant): a number changed since moves neither a credit nor a month.
+6. **It may start from a linked record** (LINK-START-1): of a bill's lines this one field, from the supplier's or the item's own text. What a person typed stays.
 
-## What is new
-1. **The part.** `declareOpenItemPosting` takes `lineAccounts`: the lines get a text "Account", which holds the account's NUMBER; `counterRole.lineAccountFieldId` names it. It can be sent for a new posting, or later for a type that posts already, where it adds this and changes nothing else. Not for a bill compared with arrivals (its lines clear what came in), nor a credit that follows its invoice or its goods. Closed in the real sign-in (`staff_member_closed_part`, one row more).
-2. **The line.** A number is looked up in the paper's own company: unknown, switched off, of another kind than the line's, or set aside for another company: refused, naming the line and the number.
-3. **A line that says nothing** takes the account of the map, else the only active one, as today. With several it is asked for on the draft, on the line, before Issue; the review refuses in the same words.
-4. **When no line says an account,** facts, plan, digest and entry are the same bytes as before.
-5. **What was booked is kept**: at the post, a table without any grant holds each line's account ID beside the entry. A number changed later moves nothing.
+## Every door, and the account
+| Door | Account |
+|---|---|
+| Issue of a bill, an invoice, an expense or a typed credit with lines | each line's own; tax nobody claims back goes with its line, other tax keeps its account |
+| Another currency | the same, in its own cents |
+| Void of any of them, reversal of a month | the exact opposite of the entry |
+| Credit line by line, customer or supplier | the account its line was booked on; one switched off since is refused by name, and only for that line |
+| Costs or income over months, a cost ended early, a credit on such an invoice | the account the line said, kept with the schedule; switched off since: the run is refused by name |
+| Goods that came in, compared with their arrival | where they wait; an account on such a line is refused |
+| Freight added to stock, statement by account, budget, a job's result | they read the entry's own lines, unchanged |
+| Closed in the real sign-in | `staff_part_waits` and `staff-review-kinds.ts`; the brief names `staff_member_closed_part`, but parts of this kind stand in the other list |
 
-## Functions of 0353, each from its last text
-- `open_item_post_line_facts` (reads the number), a new `open_item_line_accounts` (looks it up), `open_item_post_saved_facts` (0338) calls it.
-- `open_item_post_account_plan` (0238): one leg for each kind AND account. `open_item_post_counter_plan` (0326): the marks split the leg of that account.
-- `open_item_credited_roles`, `open_item_post_base_plan` (0338): each credited line goes back to its own account; the entry is compared account by account.
-- Months: a column on `ledger_recognition_schedule`; `ledger_recognition_lines` (0326), `ledger_recognition_due_by_day`, `ledger_recognition_rest`, `platform.open_item_post` (0326).
-- `open_item_cash_choices` (0238), `staff_member_closed_part` (0348).
-Not touched, they follow the entry: void and reversal (exact mirror), freight into stock (`stock_cost_sources` reads the entry's lines), statement by account, budget, a job's result.
+## 0353, each from its last text
+0181 `open_item_post_claim_facts`; 0198 `ledger_recognition_due_by_day`; 0238 `open_item_post_account_plan`, `open_item_cash_choices`; 0294 `ledger_recognition_rest`; 0326 `open_item_post_counter_plan`, `open_item_post_scheduled_plan`, `ledger_recognition_lines`, `platform.open_item_post`; 0338 `open_item_post_saved_facts`, `open_item_post_base_plan`; 0348 `open_item_credited_roles`; 0352 `staff_part_waits`. New: `open_item_line_accounts`, `open_item_accounts_offered`, `ledger_recognition_account` with a fourth argument, one table, one column on `ledger_recognition_schedule`. Locks: header, then its lines, as a paper with months took them already; nothing else is added.
 
-## Case by case
-Tax nobody claims back goes with its line; claimed or collected tax keeps its own account. Another currency: the entry's own cents, per account. A paper without lines has no line to ask: as today, listed.
+## Where it meets the others
+- **ASSET-LINES-1** renames `open_item_post_counter_plan` and wraps it. Whoever is second carries the two changed conditions (`coalesce(l->>'account', ...)`) into the renamed text, and the wrapper must take the bill lines of the leg's OWN account: with this part a bill can have two legs of the kind fixed asset.
+- **BILL-PRICE-1** (in the base): its plan is not changed. **At the join** BATCH-277 has one commit more than this base (tests only).
 
-## Where it meets ASSET-LINES-1
-Both change `open_item_post_counter_plan`. Theirs replaces the leg of the kind fixed asset by one leg a bill line; with this part there may be two such legs, so theirs must take the lines of the leg's own account.
+## Decisions
+- The line keeps the number, not an ID: a person reads, types, imports and prints it.
+- The kind of a line ("Posting role") stays its own choice; the account must be of that kind.
+- Who may write a line but not issue it types the number; the list is for who may issue.
+
+## Filed
+- A paper without lines (a typed amount) has no line to ask: two accounts of its kind still stop it, as before.
+- A changed map of a currency alone: the draft may ask for an account although the map has one for that currency; Issue does not.
+- The words of the older refusal ("Ask your bookkeeper ...") stay for types without the part.
+
+@@CONTROLS@@
+
+@@GATES@@
+
+## Test it yourself
+1. `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`, then `node --import tsx --test test/postgres/line-accounts.test.ts` (1 minute): 850.00 rent on 6050 beside 120.00 on 6000, silent lines, five refusals, months, void.
+2. By hand: put account 6050 Rent, kind expense, beside 6000. Customize, "The account of each line of" your bill, publish. Draft a bill: the line asks. Choose 6050 Rent, Issue: the review shows Rent.
