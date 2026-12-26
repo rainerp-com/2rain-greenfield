@@ -7485,6 +7485,16 @@ async function resolveStartingValues(
       if (!(error instanceof StartingValueRefusal)) throw error;
       // A person's own amount needs no answer from the owner's table.
       if (!follows) found = { value: null, basis: null };
+      // LINK-START-1: a changed link never stops at one value of many: that
+      // one stays as it was and says so, whatever the order of the rules.
+      else if (old && (moved || otherwiseMoved)) {
+        filledIn(fill, fieldId);
+        patch[basisFieldId] = couldNotFollow(
+          movedPlace(rule, relinks),
+          namesOf(rule),
+        );
+        continue;
+      }
       // Nor does an edit of something else wait for one.
       else if (old && !moved && !otherwiseMoved && old[fieldId] == null)
         continue;
@@ -7499,12 +7509,23 @@ async function resolveStartingValues(
       entity.columns.some(
         (column) => column.canonicalFieldId === fieldId && !column.nullable,
       )
-    )
+    ) {
+      if (old && (moved || otherwiseMoved)) {
+        filledIn(fill, fieldId);
+        patch[basisFieldId] = staysFilled(
+          found.basis,
+          namesOf(rule),
+          rule,
+          current as StartingValue['value'],
+        );
+        continue;
+      }
       throw failure(
         'MODULE_STARTING_VALUE_REFUSED',
         `${found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
         fieldId,
       );
+    }
     patch[referenceValueFieldId] = found.value;
     if (follows) {
       patch[fieldId] = found.value;
@@ -7588,8 +7609,24 @@ async function startFromPlaces(
   const current = wanted === '' ? null : wanted;
   const said = old?.[basisFieldId] ?? null;
   const names = namesOf(rule);
-  const look = (from: number) =>
-    readPlaces(client, storage, entity, rule, input, links, from, reads);
+  /** A string: what is there does not fit this field, and why. */
+  const look = async (from: number) => {
+    try {
+      return await readPlaces(
+        client,
+        storage,
+        entity,
+        rule,
+        input,
+        links,
+        from,
+        reads,
+      );
+    } catch (error) {
+      if (error instanceof StartingValueRefusal) return error.message;
+      throw error;
+    }
+  };
   const say = (basis: string | null, value: ImmutableJsonValue) => {
     patch[basisFieldId] = basis;
     if (referenceValueFieldId !== undefined)
@@ -7644,7 +7681,10 @@ async function startFromPlaces(
     (cameFrom < 0 || movedAt <= cameFrom);
   if (current !== null && !follows) {
     if (prior && !setNow && samePlaceValue(current, before)) return input;
-    const found = await look(0);
+    // A person's own value needs no answer from the places.
+    const asked = await look(0);
+    const found =
+      typeof asked === 'string' ? { value: null, basis: null } : asked;
     if (setNow) filledIn(fill, fieldId);
     const same = found.value !== null && samePlaceValue(found.value, current);
     say(
@@ -7661,14 +7701,27 @@ async function startFromPlaces(
   }
   if (prior && follows && !(await fillable())) return input;
   const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
+  if (typeof found === 'string') {
+    if (!follows)
+      throw failure('MODULE_STARTING_VALUE_REFUSED', found, fieldId);
+    filledIn(fill, fieldId);
+    patch[basisFieldId] = couldNotFollow(movedPlace(rule, relinks), names);
+    return input;
+  }
   if (found.value === null && required) {
     // On a saved record nobody can leave it empty: what stands there stays.
-    if (!follows || isAmount || before === null)
+    if (!follows || before === null)
       throw mustBeFilled(found.basis ?? 'Nothing was found');
-    const stays = staysFilled(found.basis, names);
+    const stays = staysFilled(
+      found.basis,
+      names,
+      rule,
+      before as StartingValue['value'],
+    );
     if (stays !== said) {
       filledIn(fill, fieldId);
-      say(stays, null);
+      // What was looked up stays with it: nobody typed it.
+      patch[basisFieldId] = stays;
     }
     return input;
   }
@@ -8088,7 +8141,8 @@ function basisOfTyped(
   const kept = old[rule.referenceValueFieldId!] ?? null;
   const before = notTypedOver(old[rule.basisFieldId]);
   if (current === null) return null;
-  if (kept === null) return TYPED_ONLY;
+  if (kept === null || (saysStays(before) && !sameStartingValue(current, kept)))
+    return TYPED_ONLY;
   return sameStartingValue(current, kept)
     ? before
     : typedOver({ value: null, basis: before });

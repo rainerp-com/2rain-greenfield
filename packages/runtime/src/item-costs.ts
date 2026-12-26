@@ -5,6 +5,7 @@ import {
   namesField,
   standardCostFieldIds,
 } from '../../canonical-model/src/item-costs.js';
+import { staysUntold } from '../../canonical-model/src/starting-value.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
 import {
   authorizeCurrentPolicy,
@@ -258,10 +259,23 @@ export function recordWithoutFields(
   record: SemanticRecordDto,
   fieldIds: ReadonlySet<string>,
 ): SemanticRecordDto {
+  // LINK-START-1: that a value stays, and why, is told without the amount.
+  const untold = new Map(
+    [...fieldIds].flatMap((fieldId) => {
+      const words = staysUntold(fieldId, record.values[fieldId]);
+      return words === null ? [] : [[fieldId, words] as const];
+    }),
+  );
   const shown = <T>(values: Readonly<Record<string, T>>) =>
     Object.freeze(
       Object.fromEntries(
-        Object.entries(values).filter(([fieldId]) => !fieldIds.has(fieldId)),
+        Object.entries(values).flatMap(([fieldId, value]) =>
+          !fieldIds.has(fieldId)
+            ? [[fieldId, value]]
+            : untold.has(fieldId)
+              ? [[fieldId, untold.get(fieldId) as T]]
+              : [],
+        ),
       ),
     );
   return Object.freeze({
@@ -272,7 +286,10 @@ export function recordWithoutFields(
       : {}),
     ...(record.runningTime ? { runningTime: shown(record.runningTime) } : {}),
     withheldFieldIds: Object.freeze([
-      ...new Set([...(record.withheldFieldIds ?? []), ...fieldIds]),
+      ...new Set([
+        ...(record.withheldFieldIds ?? []),
+        ...[...fieldIds].filter((fieldId) => !untold.has(fieldId)),
+      ]),
     ]),
   });
 }

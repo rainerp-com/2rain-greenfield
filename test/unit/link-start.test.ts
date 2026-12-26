@@ -30,6 +30,7 @@ import {
   saysChosen,
   saysStays,
   staysFilled,
+  staysUntold,
 } from '../../packages/canonical-model/src/starting-value.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -720,8 +721,30 @@ test('a value that could not follow, or has to be filled in, says that it stays'
     required,
     'Stays as it was: it must be filled in. Nothing in “Salesperson of Customer”',
   );
+  // An amount is named, and left out for who may not see it.
+  const amount = staysFilled(
+    'Nothing in “Day price of Site”',
+    [],
+    { decimal: { precision: 12, scale: 2 } },
+    '85',
+  );
+  assert.equal(
+    amount,
+    'Stays at 85.00: it must be filled in. Nothing in “Day price of Site”',
+  );
+  const FIELD = 'northstar.app:field.custom_contracts_day_price_comes_from';
+  assert.equal(
+    staysUntold(FIELD, amount),
+    'Stays as it was: it must be filled in. Nothing in “Day price of Site”',
+  );
+  for (const [id, words] of [
+    [FIELD, 'Day price of Site'],
+    [FIELD, 85],
+    ['northstar.app:field.custom_contracts_note', amount],
+  ])
+    assert.equal(staysUntold(id as string, words), null);
   // Nobody chose it, so with the next link it follows again.
-  for (const one of [refused, required])
+  for (const one of [refused, required, amount])
     assert.deepEqual([saysStays(one), saysChosen(one)], [true, false]);
   assert.ok(couldNotFollow('x'.repeat(300), ['x'.repeat(300)]).length <= 240);
 });

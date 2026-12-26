@@ -90,6 +90,7 @@ const DEPOT_STEPS = [
 ];
 /** A visit that must name somebody, and a note a contract may not have. */
 const VISITS = 'custom_visits';
+const PRICED = ['custom_tours', 'custom_rounds'];
 const V = 'v6';
 const LIMIT = [
   changeSet([
@@ -101,7 +102,33 @@ const LIMIT = [
     },
     link(VISITS, 'party', 'Customer'),
     link(VISITS, PEOPLE, 'Handler', true),
+    ...PRICED.flatMap((type, at) => [
+      {
+        kind: 'addRecordType',
+        label: at ? 'Rounds' : 'Tours',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Note', type: 'text' },
+          { ...cad('Day price'), required: true },
+        ],
+      },
+      link(type, SITES, 'Site'),
+    ]),
   ]),
+  // The same rules, once with the price first and once with the note first.
+  ...PRICED.flatMap((type, at) => {
+    const rules = [
+      ['day_price', 'day_price'],
+      ['note', 'access_note'],
+    ].map(([to, from]) => ({
+      kind: 'declareStartingValue',
+      entity: entity(type),
+      fieldId: field(`${type}_${to!}`),
+      from: `${relation(`${type}_site`)} ${field(`${SITES}_${from!}`)}`,
+    }));
+    return at ? rules.reverse() : rules;
+  }),
   {
     ...salesRule,
     entity: entity(VISITS),
@@ -150,7 +177,10 @@ const STEPS = [
   ...LIMIT,
 ];
 const shop = () =>
-  (shared ??= openLinkStartShop('link-start', STEPS, [[VISITS, 'customer']]));
+  (shared ??= openLinkStartShop('link-start', STEPS, [
+    [VISITS, 'customer'],
+    ...PRICED.map((type) => [type, 'site'] as const),
+  ]));
 
 test('a contract gets the salesperson of its customer, or says why not', async () => {
   const s = await shop();
@@ -451,6 +481,42 @@ test('one value that cannot follow stays and says so; the link and all the other
   at = await shown();
   assert.equal(at('access_note'), 'Two bells');
   assert.equal(at('access_note_comes_from'), 'Access note of Site');
+});
+
+test('a price that must be filled in stays at 85.00 where the new site has none, and the note follows, in either order of the rules', async () => {
+  const s = await shop();
+  const [from, none, next] = [
+    await s.site({ access_note: 'Old gate', day_price: '85' }),
+    await s.site({ access_note: 'New gate' }),
+    await s.site({ access_note: 'Third gate', day_price: '90' }),
+  ];
+  for (const type of PRICED) {
+    const id = await s.create(type, {}, { site: from });
+    const shown = async () => {
+      const { values } = await s.read(type, id);
+      return [
+        'note',
+        'note_comes_from',
+        'day_price',
+        'day_price_comes_from',
+      ].map((local) => {
+        const value = values[field(`${type}_${local}`)] ?? null;
+        return local === 'day_price' ? Number(value) : value;
+      });
+    };
+    const of = ['Access note of Site', 'Day price of Site'];
+    assert.deepEqual(await shown(), ['Old gate', of[0], 85, of[1]]);
+    await s.relink(type, id, 'site', none);
+    assert.equal((await s.linkOf(type, id, 'site'))[0], none, type);
+    const stays =
+      'Stays at 85.00: it must be filled in. Nothing in “Day price of Site”';
+    assert.deepEqual(await shown(), ['New gate', of[0], 85, stays], type);
+    // Typed over, it is a person's; nobody typed this one, so it follows.
+    await s.edit(type, id, { note: 'Mine' });
+    assert.equal((await shown())[3], stays);
+    await s.relink(type, id, 'site', next);
+    assert.deepEqual((await shown()).slice(2), [90, of[1]], type);
+  }
 });
 
 test('a link that must be filled in keeps the one that stands and says so', async () => {
