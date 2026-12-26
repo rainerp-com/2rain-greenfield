@@ -83,8 +83,8 @@
       "name": "rc1-week-after-month-price",
       "claim": "Weeks billed one by one never add up to more than the month price (silent harm: the third week billed 400.00 instead of the 200.00 left).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "    schedule: SCHEDULES[choice.schedule],\n    slots:",
-      "replacement": "    schedule: SCHEDULES[choice.schedule],\n    pricingWindow: 'week',\n    slots:",
+      "original": "    },\n    slots: [\n      ...units.map((unit) => ({",
+      "replacement": "    },\n    pricingWindow: 'week',\n    slots: [\n      ...units.map((unit) => ({",
       "test": {
         "files": ["test/unit/rate-card.test.ts"]
       },
