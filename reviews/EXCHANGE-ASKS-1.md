@@ -8,10 +8,11 @@ One blocking point with a small cure. Everything else asked for holds.
 ## Blocking
 
 **B1. With "written down" chosen, no exchange is possible when the units are a type that all companies share.**
-- Where: `packages/postgres-provider/src/opened-records.ts:919`, `tables.entity(entities.booked)`. `Tables.entity` (line 68) throws a plain `Error('opened record storage is missing ...')` for a type without a company column. `Tables.row` (line 92) also selects that column.
+- Where: `packages/postgres-provider/src/opened-records.ts:919`, `tables.entity(entities.booked)`. `Tables.entity` (line 70) throws a plain `Error('opened record storage is missing ...')` for a type without a company column. `Tables.row` (line 104) also selects that column.
 - Scenario: a company makes its unit type shared by all its companies and books it on an order. Customize offers this: `bookableResourceTargets` (`packages/customization/src/booking-slot.ts:458`) lists every type, and only the owner of the booking must belong to one company. The company chooses "An exchange is written down as ...". `openedRecordProblem` (`packages/canonical-model/src/opened-record.ts:256`) checks the record made and the record of the step, not the booked type, so the design is approved. At the yes, line 919 throws before the "nothing came back" return (line 953). So every exchange of that role fails, before and after the hand-over, with a fault that has no sentence, although the design was accepted. Everything is rolled back: no wrong stock, booking or money.
 - e18a51c96 cured the same thing for the kind only (`linkedBy`).
 - Cure: look the booked type up without asking for a company column, as `linkedBy` does, and let the read of its cells not select that column. The company keeps coming from the step's own record. Add one database test with shared units: an exchange before and after the hand-over, with one value copied from the unit. The other cure, refusing the choice in words in Customize and in the compiler, is also enough.
+- Same lookup, same cure: line 789 (lines copied through the booked record; there check 784 and 807 as well, where the lines themselves belong to a shared type).
 - The line is older than this packet (GREEN-TAG-1, a Return that opens a record); the same cure mends both. It blocks here because this packet puts the exchange itself behind it.
 
 ## What holds
