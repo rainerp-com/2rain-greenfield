@@ -441,6 +441,30 @@ export type CompiledCreditLimit = Extract<
   { kind: 'creditLimit' }
 >;
 
+/**
+ * PRICES-HOME-1: the reads the built-in part of the figures rests on. The rule
+ * names the invoice and the order; what an order is worth is worked out from
+ * its lines, which have a right of their own. The page of the customer
+ * declares every one of them, so they are asked from there, and a rule that is
+ * published already keeps its bytes.
+ */
+export function builtInCreditReads(
+  rule: CompiledCreditLimit,
+  queries: readonly unknown[],
+): readonly string[] {
+  if (!rule.builtIn) return [];
+  const declared = (queries as readonly Json[]).flatMap((query) => {
+    const reads = (query.readModel as Json | undefined)?.queries as
+      Json | undefined;
+    return query.sourceEntityId === rule.customerEntityId && reads?.companies
+      ? Object.entries(reads).flatMap(([key, read]) =>
+          key === 'companies' ? [] : [target(read)],
+        )
+      : [];
+  });
+  return [...new Set([...rule.builtIn.readQueryIds, ...declared])];
+}
+
 /** An amount that is not converted: which paper, and how much. */
 export interface CreditElsewhere {
   readonly name: string;

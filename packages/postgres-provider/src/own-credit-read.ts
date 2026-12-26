@@ -12,7 +12,10 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
-import type { CompiledCreditLimit } from '../../canonical-model/src/credit-limit.js';
+import {
+  builtInCreditReads,
+  type CompiledCreditLimit,
+} from '../../canonical-model/src/credit-limit.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import {
   authorizeCurrentPolicy,
@@ -48,6 +51,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { RECEIVABLES_SETTLEMENT_SPEC } from './receivables-capability-executor.js';
+import { factCatalogs } from './record-facts.js';
 import {
   joinOrOpenReadSnapshot,
   withTrustedRequestRead,
@@ -68,7 +72,7 @@ async function readsAllThatCounts(
   const queries: string[] = [
     rule.customerReadQueryId,
     ...rule.works.flatMap((work) => work.readQueryIds),
-    ...(rule.builtIn?.readQueryIds ?? []),
+    ...builtInCreditReads(rule, factCatalogs(view).queries),
   ];
   for (const { readQueryId } of rule.charges) {
     if (readQueryId === undefined) return false;

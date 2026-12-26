@@ -105,6 +105,23 @@
           "expected": "'10\\.00'"
         }
       ]
+    },
+    {
+      "name": "ph1-page-built-in-lines-unasked",
+      "claim": "The customer's page tells what built-in orders are worth only to a person who may read their lines.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "    ...builtInCreditReads(rule, factCatalogs(view).queries),\n",
+      "replacement": "    ...(rule.builtIn ? builtInCreditReads(rule, []) : []),\n",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the page of a customer states what the rule adds up, own and built-in",
+          "expected": "\\+\\s+agreed: '95\\.00'"
+        }
+      ]
     }
   ]
 }
