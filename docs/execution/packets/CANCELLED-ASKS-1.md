@@ -2,24 +2,66 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/CANCELLED-ASKS-1` from `packet/BATCH-277` at `13bc904ac`. No migration, permission, grant, role, account or tax rule.
+Branch `packet/CANCELLED-ASKS-1` from `packet/BATCH-277` at `13bc904ac`. Critical: migration **0353** restates two readers of the customer's page; no permission, grant, role, account or tax rule.
 
 ## Question for the owner
-1. **A price by time or a recurring fee, whose billing is not limited to any stage, goes on being billed after the record is cancelled** ("Charge so far", "Ready to bill", the daily run's draft). A button that bills lines already stops there. Time really used before the cancelling may be owed, so it is not decided here: the figure and the press agree today and stay as they are. May a cancelled record stop there too, except for the days before it was cancelled?
+1. **A price by time or a recurring fee whose billing is limited to no stage goes on being billed after the record is cancelled** ("Charge so far", "Ready to bill", the daily run's draft). A button that bills lines stops there. Time really used before may be owed, so nothing is changed: the figure and the press agree today. May it stop there too, except for the days before the cancelling?
 
-## What exists and is reused
-"Cancelled" stays the one rule: `isCalledOff`, by `cancelledStagesOf` and `firstStageOf`. Only marks count, never a name. A finished record is not touched: no mark says that it needs nothing.
+## What was wrong, what it does now
+A cancelled work order said "Steel bar: 16 EA still to order." Now nothing; taken out of cancelled again, 16 and 4 are back. "Cancelled" stays the one rule, `isCalledOff`, asked through `cancelledStagesOf` and `firstStageOf`; `first-stage.ts` only brings them together (`cancelledStagesIn`, `askingStagesIn`). Only the owner's mark counts, never a name.
 
-## What a record says (from the code)
-| Figure | Where | Cancelled, before | Closed | Draft |
+| Figure | Where | Cancelled: before, now | Closed | Draft |
 |---|---|---|---|---|
-| Still to order; needs, what comes is held | `ordered-for-read.ts` | asks: cured | asks | asks |
-| "Still needs" before an order is saved | same, `beyond` | asks: cured | asks | asks |
-| What an order's lines are for, order cancelled | same, `purposeOf` | "is held": cured | nothing more | right |
-| Still owed (to take) | `line-stock-position-read.ts` | asks: cured, what is out is to put back | asks | asks |
-| Still to bill by button | same | asks, the button refuses: cured | as the button | right |
-| Committed, On order, To buy, plan, reserve | item flow's stages | 0 at an end; counted with a way back: cured | 0 | 0 |
-| Open to ship, Open (to arrive), built-in orders | `fulfillment-`, `commercial-read-model.ts` | asks: cured | 0 | whole |
-| Billed so far, "is still to bill" | `unbilled-lines-read.ts` | asks: cured | as the button | right |
-| Due again | `due-again-read.ts` | asks: cured | asks | asks |
-| Customer's page: Approve, Decline, Sign | contact page | being looked at | | |
+| Still to order; "it needs", "what comes is held" | `ordered-for-read.ts` | asked; nothing, what still comes is said | asks | asks |
+| "Still needs" before an order is saved | same, `beyond` | asked; "is cancelled and needs nothing" | asks | asks |
+| What an order's lines are for (order cancelled) | same, `purposeOf` | "is held", "free stock"; "Nothing more comes" | nothing more | right |
+| Still owed | `line-stock-position-read.ts` | asked; "0 (3 to put back)" | asks | asks |
+| Left to take, and the Take press | `take-quantities.ts`, `line-stock-draft.ts` | took it where no stages are named; refused in words | as named | as named |
+| Still to bill by button | `line-stock-position-read.ts` | shown though no button bills it; left out, "billed by hand" | as the button | right |
+| Billed so far, "is still to bill" | `unbilled-lines-read.ts` | asked; "is not to be billed" | asks | right |
+| Committed, On order, To buy | list figures, `buying-orders.ts` | 0 at an end, counted with a way back; 0 | 0 at an end | 0 |
+| Plan for made parts, reserve for an order | `made-plan-read.ts`, `reservation-line-read.ts` | the same; 0, refused | the same | as draft |
+| Open to ship, Open (to arrive), built-in orders | `fulfillment-`, `commercial-read-model.ts` | whole; 0 | 0 | whole |
+| Due again, overdue | `due-again-read.ts` | asked; not due | asks | asks |
+| Customer's page: approve, decline, sign | 0353, `contact-http.ts` | asked, then refused; says that nothing is asked | the same, now said | asks |
+| Awaiting signature (staff) | `document-attachments.ts` | asked; "no signature is asked for" | asks | asks |
+| Parts waiting, held in part, pick lists, holds | `waiting-stock.ts`, `held-in-part.ts`, `pick-*` | nothing, already | nothing | as named |
+| Ready to bill (button), credit agreed, late, work plan hours, charges with a stage limit | their own files | only stages the owner named, already | as named | as named |
+| Free after bookings | `booked-stock-read.ts` | a cancelling move is refused while a booking is open, already | counts | counts |
+| Ordered for it, not billed; suppliers still to deliver or bill | `record-ordered-read.ts`, `ordered-for-amount.ts` | stays: the order stands and is owed | stays | - |
+| Assistant | the same list and record queries | follows them; it has no figure of its own | | |
+
+**Stays visible:** taken, put back, ordered, received, billed, credited, clocked, money held, a signature given.
+
+## Decisions, and what the owner may change
+- Finished ("Closed") records are left alone: no mark says that a finished record needs nothing (rule J).
+- Take is refused on a cancelled record: else the page says "nothing more" beside a button that takes 16.
+- An owner's order taken back to its first stage by an action marked as cancelling is a draft, not "order closed".
+- The customer's page also says "nothing is asked" where the office answered another way; the old answer was refused there already. Taken up again, an old link says the version changed: send a new one.
+- The built-in orders carry no mark; their cancelled stage is named as `SALES_SHORTAGE_STATES` names stages.
+
+## Controls (`test/evidence/CANCELLED-ASKS-1.expected-red.json`, 10)
+All run red and restored here: @@RED@@ Re-pointed, same meaning: `sign-slot-invitation-ended`, `reserve-read-state`, `x14-task-address` (its function is restated in 0353), all three red again. `customer-link-days`: a quote answered by telephone now reads 'over', not nothing; its control keeps its text.
+
+## Gates (PostgreSQL 16 en_US.UTF-8, Node 22.24.0)
+@@GATES@@
+
+## Not verified
+Hosted CI; clicking in a browser; the other PostgreSQL files that list or bill; a made product's own On order line dropped (the same figure as a purchase, tested there).
+
+## Where it meets the neighbours
+- SHOP-PLAN-2: `made-plan-read.ts`, two lines (`open`, `states`). Its own readers should ask `askingStagesIn`.
+- LINES-MOVE-1: none; a moved line follows the record it lies on.
+
+## Filed
+- The work plan says that work "waits for" a cancelled record without saying that it is cancelled, and counts cancelled ones in "stages that are not in this plan" (SHOP-PLAN-2).
+- The calendar shows cancelled records, also under "Start date is missing". A link that asks for files has no stage test.
+- An end marked Blocked and reached by an unmarked action is cancelled, but does not ask for its open bookings to be ended first.
+- `endedOf`, `endedStatesOf`, `cancelledStates`, `cancelledOnlyStates` and `flow-stages.ts` each read "cancelled" a little differently.
+- A slip made ready before the cancelling can still be confirmed after it. A formula the owner wrote goes on counting.
+
+## Test it yourself
+1. Make a work order for something you have none of, open it: "16 EA still to order". Cancel it: that line is gone, and Committed on Stock by item is 0.
+2. Take 3 of 10 first, then cancel: "0 (3 to put back)", and Take is refused.
+3. Give Cancelled an action "Take up again" in Customize, press it: every figure is back.
+4. Send a quote to be approved, cancel it, open the link: the customer reads that nothing is asked.
