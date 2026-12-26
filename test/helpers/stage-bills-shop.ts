@@ -106,7 +106,11 @@ export function billing(w: Workshop) {
   /** The live bills of the shop, each with its lines, those known left out. */
   const known = new Set<string>();
   const bills = async () => {
-    const found = [];
+    const found: {
+      id: string;
+      state: string | undefined;
+      lines: { amount: string; text: string[] }[];
+    }[] = [];
     for (const { recordId, values } of await w.all(BILL)) {
       if (known.has(recordId)) continue;
       const of = await w.linesOf(`${BILL}_lines`, recordId);
@@ -127,8 +131,8 @@ export function billing(w: Workshop) {
       });
     }
     // The largest first: a list has no order of its own.
-    const sum = ({ lines: of }: (typeof found)[number]) =>
-      of.reduce((all, { amount }) => all + Number(amount), 0);
+    const sum = (bill: (typeof found)[number]) =>
+      bill.lines.reduce((all, { amount }) => all + Number(amount), 0);
     return found.sort((a, b) => sum(b) - sum(a));
   };
   /** The amounts on the bills made since `fresh`, one list for each bill. */

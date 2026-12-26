@@ -36,11 +36,16 @@ Migration **0348**: `bookings_of_records` (one word, no booking told), `open_ite
 5. A project with a deposit of 1,000.00 and sections of 4,000.00 and 6,000.00: finish both: 400.00 and 600.00 come off.
 
 ## Controls (`test/evidence/STAGE-BILLS-1.expected-red.json`, 19)
-`sb-`: CONTROLS
+`sb-`: total-stands-for-its-work, total-stands-for-the-rent, covered-draft-not-issued, billed-before-the-total, one-total, mark-held, never-billed, difference-once, own-price-no-difference, waits, several-units, deposit-only-taken-up, deposit-never-over, one-order-of-keys, undo-of-an-issued-bill, undo-keeps-the-others, limit-counts-the-total, closed-in-sign-in, closed-in-sql. Each was red for its reason and restored in the lane.
 22 older ones that change the two staff functions point at 0348, `bst-agreed-price-only-typed` at the new line. Deleted: `batch-262-bill-taken-as-step` (it guarded that taken parts are no step; now they are); its test stays, with the new answer.
 
 ## Gates
-GATES
+Run in the lane. Product code last changed at 7ceabdc733.
+- Types of the whole tree, ESLint and Prettier on the touched files: clean. `regen-shared --check`, `expected-red validate` (7980 entries), boundaries, app release, demo release and release lineage: green. Schema picture: 348 migrations, no drift.
+- Unit 524 files, compiler 21, integration 30, agent 8, `surface-runtime-contract`: green in the end. Architecture 47 files: green but for **six tests this sandbox cannot run**: three of `dependency-boundaries`, one of `repository-hygiene` (real Docker), two of `test-lock-observability` (a user that is not root).
+- PostgreSQL, own files: `stage-bills-shop` 12, `-hire` 7, `-sections` 6, `-people` 8 (ten rounds each), `-limits` 9, `-rent` 5. Neighbours, 54 files (bills, shares, time, steps, undo, lost units, several units, credit limit, money asks, followers, open items, staff, migrations): green in the end. `lost-of-several` failed twice on an overloaded machine (a wait for stock keys ran out); beside the old code on a calm one both are green with the same times.
+- Older controls whose text changed: `bst-agreed-price-only-typed` and `rc-closed-in-sql` red and restored. The other 21 that point at 0348: their text is checked, not run.
+- **Not run:** the browser specs, the production build, the other PostgreSQL files and older controls. They ride the batch. Not tested by a file of its own: an import (it presses no action, so it drafts nothing), and a second company side by side.
 
 ## Decisions
 - “Undo” is best an action of its own: a job that is billed can then still be reopened by the ordinary one.
