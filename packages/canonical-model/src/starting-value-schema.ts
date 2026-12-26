@@ -447,13 +447,20 @@ export function declaresMarkedUpValues(definition: unknown): boolean {
  */
 export const PRICED_START_OPERATION_READER = 254;
 export function declaresPricedStarts(definition: unknown): boolean {
-  const { resolvedValues } = (definition ?? {}) as {
+  const { resolvedValues, fields } = (definition ?? {}) as {
     readonly resolvedValues?: unknown;
+    readonly fields?: unknown;
   };
   return (
-    Array.isArray(resolvedValues) &&
-    startingValues(resolvedValues as StartingValueDeclaration[]).some(
-      ({ prices }) => prices !== undefined,
-    )
+    (Array.isArray(resolvedValues) &&
+      startingValues(resolvedValues as StartingValueDeclaration[]).some(
+        ({ prices }) => prices !== undefined,
+      )) ||
+    // An older one would show it to whom the price is hidden from.
+    (Array.isArray(fields) &&
+      fields.some(
+        (one: { readonly tellsFieldId?: unknown }) =>
+          one.tellsFieldId !== undefined,
+      ))
   );
 }

@@ -1,4 +1,3 @@
-import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
 import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
 import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
@@ -195,17 +194,21 @@ export function applyStartingValue(
   const [table = '', upTo = '', percent = ''] = patch.markUp?.split(' ') ?? [];
 
   // The evidence, once: a rule taken off and set again finds it where it was.
+  // Beside an exact price they tell that price too.
+  const told = field?.tellsFieldId as string | undefined;
   const evidence = (words: string, added: Json): string | Outcome => {
     const name = `${label.slice(0, NAME_ROOM).trim()} ${words}`;
     const wanted = `${patch.entity.replace(':entity.', isTenantId(patch.entity) ? ':field.' : ':field.custom_')}_${slug(name)}`;
-    if (list(authored, 'fields').some((row) => row.fieldId === wanted))
-      return wanted;
-    const refused = addField(authored, patch.entity, {
-      ...added,
-      label: name,
-    } as CustomField);
-    if (refused) return refused;
-    offForms(authored, patch.entity, wanted);
+    if (!list(authored, 'fields').some((row) => row.fieldId === wanted)) {
+      const refused = addField(authored, patch.entity, {
+        ...added,
+        label: name,
+      } as CustomField);
+      if (refused) return refused;
+      offForms(authored, patch.entity, wanted);
+      if (told) onlyBeside(authored, wanted, told);
+    }
+    if (told) tells(authored, wanted, told);
     return wanted;
   };
   // A price keeps what it was looked up as, also in a plain number of a line.
@@ -308,14 +311,18 @@ function placesField(
     } as unknown as CustomField);
     if (refused) return refused;
     onlyBeside(authored, fieldId, price);
-    for (const entry of (authored.roleReads ?? []) as Json[]) {
-      const hidden = (entry.hiddenFieldIds ?? []) as string[];
-      if (hidden.includes(price))
-        entry.hiddenFieldIds = [...hidden, fieldId].sort(compareCodeUnits);
-    }
   }
+  tells(authored, fieldId, price);
   if (field.presence === 'required') field.presence = 'optional';
   return fieldId;
+}
+
+/** The field says which one it tells, so that it is hidden from whom that one
+ * is, whenever that is decided and whether a rule fills it or not. */
+function tells(authored: Json, fieldId: string, tellsFieldId: string): void {
+  list(authored, 'fields').find(
+    (row) => row.fieldId === fieldId,
+  )!.tellsFieldId = tellsFieldId;
 }
 
 /** Names the currency that must be fixed first, and how. */

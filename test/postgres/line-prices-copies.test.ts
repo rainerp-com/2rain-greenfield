@@ -175,12 +175,15 @@ test(
           ],
           customers: [customer],
         });
+        /** The dearest line first: a list has no order of its own. */
         const linesOf = async (order: string) =>
-          Promise.all(
-            (await w.linesOf(ORDERS, order)).map(async (one) =>
-              p.shown(one.recordId),
-            ),
-          );
+          (
+            await Promise.all(
+              (await w.linesOf(ORDERS, order)).map(async (one) =>
+                p.shown(one.recordId),
+              ),
+            )
+          ).sort((a, b) => Number(b[0]) - Number(a[0]));
 
         await t.test(
           'a quote: its price goes along, an empty one is found',
