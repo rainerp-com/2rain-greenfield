@@ -5,7 +5,7 @@
 2. PROOF-3 at fed57069a (tests and records only; its four "wrong" rows stay as they are: batch 276 cures them).
 3. RECORD-FOLLOWS-2 at eade228d1 (0327 there).
 4. RHYTHM-CUSTOMER-1 at 073dd8026, BUILT (0327 there).
-5. PRICE-DAYS-1: code accepted at 57ba35287; its second session corrects words and runs the gates: join its newest commit once line 3 of its record says "code final" or BUILT (reader 240 there, no migration).
+5. PRICE-DAYS-1: ACCEPTED at 560e15878 (review and delta: origin/claude/review-PRICE-DAYS-1), code final (reader 240 there, no migration): join that commit. Its lane did not run unit part 3 whole after the last cure: do.
 6. STOCK-SPEED-1: code ACCEPTED at 6974a2b84 (review: origin/claude/review-STOCK-SPEED-1). Join its newest commit once line 3 of its record says BUILT; product code must be that of 6974a2b84. Its migration (0327 there) gets the next free number, its file name stands in nine evidence files. After the join compare its eight restated functions once more with the LAST text on your tree (a piece joined before it may have restated one): nothing newer may be undone.
 7. SHOP-RESULT-2: ACCEPTED at e91edda58, BUILT (review: origin/claude/review-SHOP-RESULT-2). It stands on 1B's base 4305e5548; its migration (0326 there) gets the next free number. It restates ledger_mark_copied and stock functions: STOCK-SPEED-1 restates ledger_mark_copied too, so whichever comes second starts from the other's text and keeps BOTH changes (the proof through taken_from, and each row finding the next by its key). Same for every other function both name: list them in the record. The 29 older controls its lane did not run go into the controls list.
 
