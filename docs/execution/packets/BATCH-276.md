@@ -67,6 +67,11 @@ No, for all seventeen. Each new refusal needs the piece's own new choice; APP-SI
 ## Filed by the second join read (ACCEPT at `eaf393fb8`), for LOST-SAYS-1
 The lock order of a list of steps with followers; the place of a lost unit is refused with a reason that is not the real one.
 
-## Gates on the joined tree (still running; counts as they end)
-- Types; production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries): green.
-- Node 22.22.2: integration 483 (2 skipped), agent 110, compiler 241 (1 skipped), walkthroughs 511, `test:contracts` 93; 0 failed.
+## Gates on the joined tree
+- Types; the real production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries); `git diff --check origin/main...HEAD`: green.
+- Node 22.22.2, 0 failed: integration 483 (2 skipped), agent 110, compiler 241 (1 skipped), walkthroughs 511, `test:contracts` 93, compile-perf 5. Unit, all 522 files: 311 on the rehearsed join (`27b771d09`, the same program code: 1,146, 1,327 and 1,219 pass, one red that LOST-UNIT-2's last commit cures), the other 216 on `5db7fbba5` (1,107, 1,336 and 1,277). Seven parts of 1,756 to 1,958 s, no file twice, none lost.
+- **Found by the page budget and cured:** the review of a task asked 49 statements where 46 are allowed (batch 275: 45). LOT-EXPIRY-1 asked which items have dates by a read of its own; it now takes the answer the page's snapshot carries for its menu. 45 again; `lot-expiry-arrival` 13, `-finish` 4, `-paper` 3.
+- Alone on an idle machine: performance-budget 7; the densest design 7,655,771 of 7,667,712 bytes, its output 16,392,750 of 16,777,216; `charge-so-far-periods` 3 (934, 887 and 885 ms for 25 records, longest wait of another request 19 ms, limit 250); `result-report-speed` 3.
+- Browser, on the installed Chromium: `message-catalog` 19; the composed journeys 28 (`assistant-panel` twice red by a time limit beside other work, each of its two tests green once).
+- PostgreSQL: @@PG@@ `migrations` and the snapshot are right on a `C.utf8` cluster; in this sandbox's own en_US six `attest_booking_approval` rows change places.
+- By the orchestrator on GitHub: the 46 architecture files, all controls named above, the schema picture. Not run: the full matrix.
