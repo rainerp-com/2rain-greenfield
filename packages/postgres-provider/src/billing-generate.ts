@@ -19,6 +19,7 @@ import {
   type BillingRateTable,
   billingEvidenceQuery,
   hasBillingPriceReached,
+  hasBillingStartedDays,
   hasBillingUnusedTimeCredit,
   MOST_PERIODS,
   reachedPercentages,
@@ -179,8 +180,10 @@ import {
   overBilledWords,
   percentageChargeWords,
   quantityChangedWords,
+  shareChargeWords,
   timeChargeWords,
   unusedTimeWords,
+  type RatedShare,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
 import { ratePlanDigest } from './billing-terms.js';
@@ -1819,6 +1822,10 @@ function chargeReasons(
       readonly componentId: string;
       readonly occurrence: string;
     })[];
+    readonly timeShares?: readonly (RatedShare & {
+      readonly componentId: string;
+      readonly occurrence: string;
+    })[];
   },
   /** PRICE-KIND-1: which prices each charge used, said after its rates. */
   sources: ReadonlyMap<string, string>,
@@ -1836,6 +1843,7 @@ function chargeReasons(
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
   const several = (planPriceUnits(plan)?.length ?? 0) >= 2;
+  const shares = quote.timeShares ?? [];
   const other = new Set(
     invoiced.days.flatMap((day) =>
       day.quantity !== null && !sameQuantity(day.quantity, invoiced.now)
@@ -1845,6 +1853,7 @@ function chargeReasons(
   );
   if (
     !several &&
+    !shares.length &&
     !said &&
     !sources.size &&
     !paused.size &&
@@ -1899,22 +1908,30 @@ function chargeReasons(
           .reduce((total, p) => total + BigInt(p.cents), 0n),
       ),
     };
-    const words = percentages.has(line.componentId)
-      ? // As for time: only a line that charges something says why.
-        line.differenceCents === '0'
-        ? null
-        : percentageChargeWords(line, quote.lines, billed)
-      : timeChargeWords(
-          plan,
-          windows.filter(
-            (w) =>
-              w.componentId === line.componentId &&
-              w.occurrence === line.occurrence,
-          ),
-          billed,
-          lead,
-          BILLING_LINE_WORDS_LIMIT - (source ? source.length + 1 : 0),
-        );
+    const room = BILLING_LINE_WORDS_LIMIT - (source ? source.length + 1 : 0);
+    const counted = shares.filter(
+      (share) =>
+        share.componentId === line.componentId &&
+        share.occurrence === line.occurrence,
+    );
+    const words = counted.length
+      ? shareChargeWords(counted, billed, lead, room)
+      : percentages.has(line.componentId)
+        ? // As for time: only a line that charges something says why.
+          line.differenceCents === '0'
+          ? null
+          : percentageChargeWords(line, quote.lines, billed)
+        : timeChargeWords(
+            plan,
+            windows.filter(
+              (w) =>
+                w.componentId === line.componentId &&
+                w.occurrence === line.occurrence,
+            ),
+            billed,
+            lead,
+            room,
+          );
     const all = [words, source].filter(Boolean).join(' ');
     if (all)
       reasons.set(
@@ -2199,6 +2216,8 @@ function lineFence(
   // EARLY-OUT-1: and the start its periods were counted from, always when a
   // corrected hand-over can move that, else when no line says it yet.
   const { anchor } = reviewed.evidence;
+  const time =
+    plan.components.find((c) => c.id === componentId)?.kind === 'time';
   const started: BillingSourceFence = {
     ...read,
     ...(chargesFromHandOver(plan)
@@ -2209,11 +2228,10 @@ function lineFence(
           anchor,
         )),
     ...(credited.has(componentId) && { credited: credited.get(componentId)! }),
+    // PRICE-DAYS-1: which way its days were counted.
+    ...(time && hasBillingStartedDays(plan) && { startedDays: true as const }),
   };
-  const pricedAt =
-    plan.components.find((c) => c.id === componentId)?.kind === 'time'
-      ? due?.quote.pricedAt
-      : undefined;
+  const pricedAt = time ? due?.quote.pricedAt : undefined;
   const percentages = reachedPercentages(plan);
   const current: BillingSourceFence =
     pricedAt && hasBillingPriceReached(plan)

@@ -79,7 +79,7 @@ const share = (id: string) => ({
 export const CALENDAR = { kind: 'calendarMonth', boundaryMinutes: 0 };
 /** Plans the price form does not make; the rate plan form takes them. */
 export const PLANS = {
-  /** Week and 28 days, a part week by the time used, one week at least. */
+  /** Week and 28 days, a part week by its started days, one week at least. */
   parts: {
     slots: [money('week'), money('fourWeek'), money('least')],
     components: [
@@ -87,6 +87,7 @@ export const PLANS = {
         rates: { week: 'week', fourWeek: 'fourWeek' },
         combination: { rule: 'ladder', capAtNextTier: false },
         partial: { week: 'prorate' },
+        partialBy: 'startedDays',
         minimumMoney: 'least',
       }),
     ],
@@ -116,6 +117,31 @@ export const PLANS = {
   },
   /** A monthly TIME price for the days used, billed by calendar month. */
   monthTime: {
+    pricingWindow: 'calendarMonth',
+    schedule: CALENDAR,
+    slots: [money('month')],
+    components: [
+      time({
+        rates: { month: 'month' },
+        partial: { month: 'prorate' },
+        partialBy: 'startedDays',
+      }),
+    ],
+  },
+  /** The same two as rules were approved before 25 December 2026: a part by
+   * the time used, a month from the day it began. */
+  partsBefore: {
+    slots: [money('week'), money('fourWeek'), money('least')],
+    components: [
+      time({
+        rates: { week: 'week', fourWeek: 'fourWeek' },
+        combination: { rule: 'ladder', capAtNextTier: false },
+        partial: { week: 'prorate' },
+        minimumMoney: 'least',
+      }),
+    ],
+  },
+  monthTimeBefore: {
     pricingWindow: 'month',
     schedule: CALENDAR,
     slots: [money('month')],

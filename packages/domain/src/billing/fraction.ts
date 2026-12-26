@@ -42,6 +42,11 @@ export class Fraction {
   max(b: Fraction) {
     return this.compare(b) >= 0 ? this : b;
   }
+  /** The next whole number, or this one. */
+  ceil() {
+    const whole = this.n / this.d;
+    return new Fraction(this.n > whole * this.d ? whole + 1n : whole);
+  }
   cents() {
     if (this.n < 0n) throw new Error('Entitlement must be nonnegative');
     return (200n * this.n + this.d) / (2n * this.d);

@@ -23,6 +23,12 @@ export function monthShift(wall: number, months: number) {
   return d.valueOf();
 }
 
+/** Midnight at the start of the first day of a civil time's month, `months` on. */
+export const monthStart = (wall: number, months = 0) => {
+  const d = new Date(wall);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months);
+};
+
 export interface CalendarPin {
   zone: string;
   zoneData: string;
@@ -78,6 +84,11 @@ export class BillingCalendar extends CivilCalendar {
   monthLength(dayIndex: number) {
     const wall = this.wallAnchor + dayIndex * dayMs;
     return (monthShift(wall, 1) - wall) / dayMs;
+  }
+  /** PRICE-DAYS-1: the first charged day that begins at or after a civil time,
+   * never one before the first. */
+  dayFrom(wall: number) {
+    return Math.max(0, Math.ceil((wall - this.wallAnchor) / dayMs));
   }
   get boundaries() {
     if (this.pinned) return this.pinned.boundaries;

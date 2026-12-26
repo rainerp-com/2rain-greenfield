@@ -137,6 +137,134 @@ interface Cover {
   readonly cents: string;
 }
 
+/** PRICE-DAYS-1: started days and what they cost (`timeShares` of a quote). */
+export interface RatedShare {
+  readonly from: string;
+  readonly to: string;
+  readonly days: number;
+  readonly quantity: string;
+  readonly blocks: readonly {
+    readonly period: TimePriceUnit;
+    readonly rate: string;
+    readonly days: number;
+    readonly of: number;
+  }[];
+  readonly cents: string;
+  readonly since?: string;
+  readonly least?: string;
+}
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+const monthDay = (date: string) =>
+  `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]!} ${String(Number(date.slice(8)))}`;
+/** "June 11 to 30", "June 11 to July 9", "June 30". */
+const datesWords = (from: string, to: string) =>
+  from === to
+    ? monthDay(from)
+    : `${monthDay(from)} to ${from.slice(0, 7) === to.slice(0, 7) ? String(Number(to.slice(8))) : monthDay(to)}`;
+/** "June 11 to 30: 20 of 30 days of 930.00 = 620.00". */
+function shareWords(share: RatedShare): string {
+  const { blocks, cents, quantity, since, least } = share;
+  const parts = blocks.reduce<
+    { count: number; block: (typeof blocks)[number] }[]
+  >((all, block) => {
+    const last = all.at(-1);
+    if (
+      last?.block.period === block.period &&
+      last.block.days === block.days &&
+      last.block.of === block.of
+    )
+      last.count += 1;
+    else all.push({ count: 1, block });
+    return all;
+  }, []);
+  // One month of the calendar is always told by its days, a whole one too.
+  const calendar = blocks.length === 1 && blocks[0]!.period === 'month';
+  const sum = parts
+    .map(({ count, block: { period, days, of, rate } }) => {
+      const price = plainAmount(rate);
+      return !calendar && days === of
+        ? `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${price}`
+        : `${String(days)} of ${String(of)} days of ${price}`;
+    })
+    .join(' + ');
+  const each = /^1(?:\.0*)?$/u.test(quantity)
+    ? ''
+    : ` x ${quantity.replace(/\.0*$/u, '')}`;
+  const amount = centsWords(BigInt(cents));
+  const lead = `${datesWords(share.from, share.to)}: `;
+  const said = since
+    ? `${String(share.days)} day${share.days === 1 ? '' : 's'}, with a new price from ${monthDay(since)} on = ${amount}`
+    : `${calendar ? '' : `${String(share.days)} day${share.days === 1 ? '' : 's'}: `}${each && parts.length > 1 ? `(${sum})` : sum}${each} = ${amount}`;
+  return `${lead}${said}${least ? `, at least ${centsWords(BigInt(least))} in all` : ''}`;
+}
+/**
+ * PRICE-DAYS-1: what a time charge that counts started days is for. The months
+ * that earlier bills hold exactly are left out; otherwise all of it is told and
+ * what is billed already is said beside it.
+ */
+export function shareChargeWords(
+  shares: readonly RatedShare[],
+  billed: {
+    readonly before: string;
+    readonly now: string;
+    readonly planned?: string;
+  },
+  lead = '',
+  limit = BILLING_LINE_WORDS_LIMIT,
+): string | null {
+  const before = BigInt(billed.before),
+    planned = BigInt(billed.planned ?? '0');
+  let sum = 0n,
+    done = before === 0n ? 0 : -1;
+  shares.forEach((share, k) => {
+    sum += BigInt(share.cents);
+    if (before > 0n && sum === before && k < shares.length - 1) done = k + 1;
+  });
+  const told = done < 0 ? shares : shares.slice(done);
+  const held = before - planned;
+  const after =
+    done < 0
+      ? ` ${[
+          ...(held > 0n ? [`${centsWords(held)} is billed already`] : []),
+          ...(planned > 0n
+            ? [`${centsWords(planned)} will be on the bills before this one`]
+            : []),
+        ].join(' and ')}.`
+      : '';
+  const add = (rows: readonly RatedShare[]) =>
+    centsWords(rows.reduce((all, row) => all + BigInt(row.cents), 0n));
+  for (let last = told.length; last > 0; last--) {
+    const earlier = told.slice(0, told.length - last);
+    const words =
+      (lead && `${lead} `) +
+      [
+        ...(earlier.length
+          ? [
+              `${datesWords(earlier[0]!.from, earlier.at(-1)!.to)}: ${add(earlier)}`,
+            ]
+          : []),
+        ...told.slice(told.length - last).map(shareWords),
+      ].join('; ') +
+      '.' +
+      after;
+    if (words.length <= limit) return words;
+  }
+  return lead || null;
+}
+
 const grouped = (whole: string) => whole.replace(/\B(?=(?:\d{3})+$)/gu, ',');
 /** "1,000.00": a stored price with its cents, never rounded. */
 const plainAmount = (value: string) => {

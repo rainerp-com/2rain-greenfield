@@ -44,6 +44,8 @@ import {
   owedAdvanceOccurrences,
   pricingWindows,
   type Occurrence,
+  type PricedWindow,
+  type PricingWindow,
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
@@ -515,6 +517,39 @@ function ratedWindow(
     ),
   };
 }
+/** PRICE-DAYS-1: how a time line that counts started days comes to its amount:
+ * one for each calendar month, or one for the whole time. */
+export interface RatedShare {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly quantity: string;
+  /** The first and the last charged day, as dates of the rule's zone. */
+  readonly from: string;
+  readonly to: string;
+  readonly days: number;
+  readonly blocks: readonly {
+    readonly period: BillingPeriod;
+    readonly rate: string;
+    /** Its started days, of the days it has. */
+    readonly days: number;
+    readonly of: number;
+  }[];
+  /** What it adds to the line, for the quantity: these add up to the line. */
+  readonly cents: string;
+  /** Only where the price changed inside it: since when. */
+  readonly since?: string;
+  /** Only where the least amount of the rule is what is charged. */
+  readonly least?: string;
+}
+/** A share by started days and no term beside it but a least amount: only then
+ * do its days alone account for the amount. */
+const countsDays = (c: TimeComponent) =>
+  c.partialBy !== undefined &&
+  c.rates.hour === undefined &&
+  c.minimumScope !== 'perPricingWindow' &&
+  !c.cap &&
+  !c.minimumDuration &&
+  !c.discount;
 /** Several rates under the cheapest combination and no other term: only then
  * do the blocks alone account for the amount. */
 const choosesRates = (c: TimeComponent) =>
@@ -703,7 +738,53 @@ function calculate(
           pinned && { ...pinned, boundaries: pinned.pricing ?? [] },
         )
       : null;
-  const rating = term ?? calendar;
+  // PRICE-DAYS-1: under the calendar month a day begins at the clock time of
+  // the first charged moment of its own unit, so each such moment has its own
+  // calendar, and a late hand-over counts no day twice.
+  const byMonth = plan.pricingWindow === 'calendarMonth';
+  const counted = new Map<number, BillingCalendar>();
+  /** The calendar a window's charged days are counted on, and those days. */
+  function daysOf(w: PricedWindow, active: readonly Span[]) {
+    if (!w.month) return { rating: term ?? calendar, day: w.day, next: w.next };
+    const from = active[0]?.start ?? anchor;
+    let rating = counted.get(from);
+    if (!rating) {
+      rating = new BillingCalendar(
+        from,
+        e.zone,
+        pinned && { ...pinned, boundaries: pinned.pricing ?? [] },
+      );
+      counted.set(from, rating);
+    }
+    return {
+      rating,
+      day: rating.dayFrom(w.month.from),
+      next: rating.dayFrom(w.month.to),
+    };
+  }
+  /** The charged time of one window; `spans` begin where the unit's time does. */
+  const timeOf = (w: PricedWindow, spans: readonly Span[]) => {
+    const { rating, day, next } = daysOf(w, spans);
+    return timeline(rating, day, next, spans);
+  };
+  const lengthsOf = (w: PricedWindow, spans: readonly Span[]): MonthDays =>
+    term ? continuousMonths(term, w.next, spans) : w.monthDays;
+  /** The least amount of a window; a calendar month has no least time. */
+  const floorOf = (
+    w: PricedWindow,
+    c: TimeComponent,
+    values: Readonly<Record<string, string>>,
+    budget: { remaining: number },
+  ) =>
+    durationFloor(
+      term ?? calendar,
+      w.day,
+      term ? null : w.next,
+      w.monthDays,
+      c,
+      values,
+      budget,
+    );
   const windowsThrough = (end: number) =>
     plan.pricingWindow !== 'serviceTerm'
       ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
@@ -797,7 +878,7 @@ function calculate(
           : (pricedAt ??
             pricingWindows(
               calendar,
-              plan.pricingWindow as Exclude<BillingPeriod, 'hour'>,
+              plan.pricingWindow as PricingWindow,
               at + 1,
               null,
             ).at(-1)!.start);
@@ -1111,6 +1192,7 @@ function calculate(
   const billedTime: Span[] = [];
   // Beside the result, never in its digest: the reasons change no amount.
   const ratedWindows: RatedWindow[] = [];
+  const ratedShares: RatedShare[] = [];
   let timeRated = false;
   /**
    * BILL-AT-CAP-1: from which moment on a band's time costs what the whole
@@ -1138,12 +1220,12 @@ function calculate(
       ...clipped(band.eligible, asOf, through),
     ]);
     const c = declared;
-    const segments = timeline(rating, w.day, w.next, most);
+    const segments = timeOf(w, most);
     // Every place a way of the search gets to, and what it cost until there.
     const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
     const cover = continuousCover(
       segments,
-      continuousMonths(rating, w.next, most),
+      continuousMonths(term!, w.next, most),
       c,
       values,
       { remaining: 100000 },
@@ -1193,21 +1275,11 @@ function calculate(
       const c = offered(declared, values);
       const known = new Map<string, ReturnType<typeof whole>>();
       const whole = (spans: readonly Span[]) => {
-        const segments = timeline(rating, w.day, w.next, spans);
-        const lengths = term
-          ? continuousMonths(rating, w.next, spans)
-          : w.monthDays;
+        const segments = timeOf(w, spans);
+        const lengths = lengthsOf(w, spans);
         const floor =
           segments.length && c.minimumScope === 'perPricingWindow'
-            ? durationFloor(
-                rating,
-                w.day,
-                term ? null : w.next,
-                w.monthDays,
-                c,
-                values,
-                { remaining: 100000 },
-              )
+            ? floorOf(w, c, values, { remaining: 100000 })
             : zero;
         const cover = segments.length
           ? priceCover(segments, lengths, c, values, { remaining: 100000 })
@@ -1363,6 +1435,39 @@ function calculate(
       })),
     };
   }
+  /** The started days of a window, by the blocks that charged them. */
+  const sharedDays = (
+    w: PricedWindow,
+    c: TimeComponent,
+    own: readonly Span[],
+    segments: ReturnType<typeof timeOf>,
+    blocks: readonly CoverBlock[],
+    values: Readonly<Record<string, string>>,
+  ) => {
+    const { rating, day, next } = daysOf(w, own);
+    const date = (index: number) =>
+      iso(rating.wallAnchor + index * 86_400_000).slice(0, 10);
+    const charged: number[] = [];
+    for (let i = day; i < next; i++)
+      if (covered(own, rating.day(i), rating.day(i + 1))) charged.push(i);
+    let days = zero,
+      from = zero;
+    for (const { end, dayLength } of segments) {
+      days = days.plus(end.minus(from).over(dayLength));
+      from = end;
+    }
+    return {
+      from: date(charged[0]!),
+      to: date(charged.at(-1)!),
+      days: Number(days.ceil().n),
+      blocks: blocks.map(({ period, covered: part, size }) => ({
+        period,
+        rate: values[c.rates[period]!]!,
+        days: Number(part.times(size).ceil().n),
+        of: Number(size.n),
+      })),
+    };
+  };
   /** What one unit of a band had come to when the time had run only through an
    * earlier instant, rated as the bill of that instant rated it: with the
    * prices a set offers (PRICE-KIND-1), and with those agreed inside a window
@@ -1382,7 +1487,7 @@ function calculate(
     if (!until.length) return { total, net, parts };
     const spent = { remaining: 100000 };
     for (const w of windowsThrough(end)) {
-      const segments = timeline(rating, w.day, w.next, until);
+      const segments = timeOf(w, until);
       if (!segments.length) continue;
       const since = changes.filter((at) => w.start < at && at < w.end);
       const agreed = since.length
@@ -1395,15 +1500,7 @@ function calculate(
       const floor: Fraction =
         c.minimumScope === 'perEnrollment' && first
           ? zero
-          : durationFloor(
-              rating,
-              w.day,
-              term ? null : w.next,
-              w.monthDays,
-              c,
-              values,
-              spent,
-            );
+          : floorOf(w, c, values, spent);
       first ??= {
         floor: cap ? floor.min(cap) : floor,
         keep,
@@ -1414,7 +1511,7 @@ function calculate(
       else {
         const { price } = priceCover(
           segments,
-          term ? continuousMonths(rating, w.next, until) : w.monthDays,
+          lengthsOf(w, until),
           c,
           values,
           spent,
@@ -1528,9 +1625,11 @@ function calculate(
       let lastPriced: number | null = null;
       const parts: PricedPart[] = [];
       let explain: (() => RatedWindow) | null = null;
+      const shares: RatedShare[] = [];
+      let sharedCents = 0n;
       for (const w of timeWindows) {
         const own = active;
-        const segments = timeline(rating, w.day, w.next, own);
+        const segments = timeOf(w, own);
         if (!segments.length) continue;
         const since = changes.filter((at) => w.start < at && at < w.end);
         const agreed = since.length
@@ -1541,9 +1640,7 @@ function calculate(
           values = agreed?.values ?? selectedValues(chosen),
           c = offered(declared, values);
         lastPriced = agreed?.opening ?? pricesOf(w.start);
-        const lengths = term
-          ? continuousMonths(rating, w.next, own)
-          : w.monthDays;
+        const lengths = lengthsOf(w, own);
         if (ahead) {
           reach = reachOf(c, band, w, values, agreed);
           if (!reach.reached) break;
@@ -1559,10 +1656,8 @@ function calculate(
               band,
               segments,
               w.start < periodStart && periodStart < w.end
-                ? timeline(
-                    rating,
-                    w.day,
-                    w.next,
+                ? timeOf(
+                    w,
                     own
                       .filter((span) => span.start < periodStart)
                       .map((span) => ({
@@ -1589,15 +1684,7 @@ function calculate(
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
-            : durationFloor(
-                rating,
-                w.day,
-                term ? null : w.next,
-                w.monthDays,
-                c,
-                values,
-                budget,
-              );
+            : floorOf(w, c, values, budget);
         const keep = kept(c, values);
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
@@ -1622,6 +1709,20 @@ function calculate(
               },
             ]),
           );
+        if (explained && countsDays(declared)) {
+          // Each is what it adds to the line, which is rounded once, so the
+          // months of a bill add up to that bill.
+          const until = total.times(band.quantity).cents();
+          shares.push({
+            ...sharedDays(w, c, own, segments, cover.blocks, values),
+            componentId: c.id,
+            occurrence: occurrenceId('time', band.id),
+            quantity: band.quantity.toString(),
+            cents: String(until - sharedCents),
+            ...(agreed && { since: agreed.said.since }),
+          });
+          sharedCents = until;
+        }
         const blockKey = occurrenceId(c.id, iso(w.start));
         const grants = winning.get(blockKey) ?? [];
         grants.push({ quantity: band.quantity, blocks: cover.blocks });
@@ -1665,6 +1766,16 @@ function calculate(
           });
         totalNet = least;
       }
+      // The least amount is for all of it, so it is said of the last one.
+      const least = total.times(band.quantity).cents();
+      const lastShare = shares.pop();
+      if (lastShare)
+        ratedShares.push(
+          ...shares,
+          least > sharedCents
+            ? { ...lastShare, least: String(least) }
+            : lastShare,
+        );
       const occurrence = occurrenceId('time', band.id);
       const stretches = stretchesOf(
         c.id,
@@ -2171,6 +2282,13 @@ function calculate(
       ...(term && {
         pricing: term.boundaries,
       }),
+      ...(byMonth && {
+        pricing:
+          pinned?.pricing ??
+          [...counted.entries()]
+            .sort(([a], [b]) => a - b)
+            .flatMap(([, days]) => days.boundaries),
+      }),
     },
     terms: [...termPins.entries()]
       .sort(([a], [b]) => a - b)
@@ -2182,6 +2300,7 @@ function calculate(
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
+    ...(ratedShares.length && { timeShares: ratedShares }),
     ...(thing && { priceSources: sources }),
     ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };

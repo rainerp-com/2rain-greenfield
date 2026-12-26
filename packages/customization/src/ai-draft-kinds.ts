@@ -75,8 +75,10 @@ import {
 } from './document-template-draft.js';
 import {
   CALENDAR_MONTH_WORDS,
+  CALENDAR_PRICE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
+  STARTED_DAYS_WORDS,
 } from './pricing-window-words.js';
 
 /**
@@ -378,10 +380,16 @@ export const DRAFTER_KINDS = {
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
-      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover (three weeks at the month price when that costs less). When the business asks for hourly, daily, weekly and monthly prices and names no other way, put all of them in one time component, each with its own slot named hour, day, week, fourWeek or month, and leave combination out: that is the cheapest cover. With several time rates set pricingWindow to serviceTerm, with or without a month price, and tell the person: ' +
+      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits by its share (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover (three weeks at the month price when that costs less). When the business asks for hourly, daily, weekly and monthly prices and names no other way, put all of them in one time component, each with its own slot named hour, day, week, fourWeek or month, and leave combination out: that is the cheapest cover. With several time rates set pricingWindow to serviceTerm, with or without a month price, and tell the person: ' +
       PRICING_WINDOW_WORDS.serviceTerm +
       ' Only when the business asks for new prices to count from the next month on, or for each month on its own: leave pricingWindow out with a month price, set it to fourWeek without one, and tell the person: ' +
       PRICING_WINDOW_WORDS.month +
+      ' Whenever a week, 4 weeks or a month is charged by its share (combination prorate, partial or partialTime), also set partialBy to startedDays on that component and pricingWindow to serviceTerm, never a share of an hour or a day, and tell the person: ' +
+      STARTED_DAYS_WORDS +
+      ' A price per month and no shorter price always goes by the calendar: pricingWindow calendarMonth, and on the time component rates with month alone, partial {month: "prorate"} and partialBy "startedDays"; there is no other way for it, and it takes no minimumDuration. Tell the person: ' +
+      PRICING_WINDOW_WORDS.calendarMonth +
+      ' ' +
+      CALENDAR_PRICE_WORDS.example +
       ' For several time prices the usual long price is fourWeek (28 days), before the calendar month, and with it the usual schedule is {kind: "fixedDays", days: 28, orWhen: "priceReached"}: invoice at least every 28 days, and as soon as the 28-day price is reached. Use orWhen only beside a fourWeek price; it needs serviceTerm, several time prices in the only time component, and no cap, minimum, discount, metered use or advance billing. A fee that is a percentage of the time charged (12 percent of the time) goes with it in the same plan: a slot {kind: "percentage", scale: 2} of its own and a component {kind: "percentage", stage: "afterCapBeforeTax", rate, base: {componentId: the time component, stage: "gross"}}, with timing {when: "arrears"} on the time component; the percentage itself is entered with the prices, 0 for a customer who is not charged it. When its line names a posting role, use the one of the time unless the person asks for another, and say that it then counts as the same income; when the invoice is taxed, ask for its own tax code, never copy the one of the time. It has no minimum or maximum, is never taken of another percentage and never of part of the time: say so when the person asks for one, and leave that fee out. Tell the person: ' +
       PRICE_REACHED_WORDS +
       ' When the business asks to be billed by calendar month, at the end of each month or on the first of the month, the schedule is {kind: "calendarMonth", boundaryMinutes: 0}, with one time price or several; {kind: "anniversary", months: 1} is every month from the start instead. Tell the person: ' +
@@ -390,10 +398,10 @@ export const DRAFTER_KINDS = {
       CALENDAR_MONTH_WORDS.cutOrReached +
       ' With time billed in advance, instead of that: ' +
       CALENDAR_MONTH_WORDS.cutInAdvance +
-      ' With a month price, no cap and no ladder, when neither partial, partialTime nor the prorate combination charges a month pro rata and pricingWindow is month or serviceTerm: ' +
+      ' With a month price beside others, no cap and no ladder, when neither partial, partialTime nor the prorate combination charges a month pro rata and pricingWindow is month or serviceTerm: ' +
       CALENDAR_MONTH_WORDS.whole +
-      ' With a month price charged pro rata: ' +
-      CALENDAR_MONTH_WORDS.share +
+      ' With a month price beside others, charged by its share: ' +
+      CALENDAR_MONTH_WORDS.shareDays +
       ' With a month price and pricingWindow fourWeek: ' +
       CALENDAR_MONTH_WORDS.within.fourWeek +
       ' With the cheapest combination, billed in arrears: ' +
