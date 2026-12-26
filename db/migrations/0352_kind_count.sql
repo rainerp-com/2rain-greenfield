@@ -1304,7 +1304,8 @@ DECLARE k uuid; plan jsonb; decision timestamptz; now_state jsonb; was_state jso
     CONTINUE WHEN now_state->'out'=was_state->'out';
     SELECT * INTO s FROM north_star_internal.booking_kind_shorter(k,was_state,now_state,NULL);
     CONTINUE WHEN NOT s.worse;
-    SELECT sum((v->>'n')::integer) INTO asked FROM jsonb_array_elements(now_state->'asks') v;
+    -- Never what another company asks of a kind both use.
+    SELECT coalesce(sum((v->>'n')::integer),0) INTO asked FROM jsonb_array_elements(now_state->'asks') v WHERE v->>'o'=booking_kind_stock_keep.c::text;
     RAISE EXCEPTION USING MESSAGE='stock.askedByKind',DETAIL=jsonb_build_object('itemId',item,'locationId',place,'asked',asked::text)::text; END LOOP; END $$;
 
 -- What this transaction took from one place beyond what it took from reservations, in all and of
@@ -1623,15 +1624,16 @@ DECLARE unit_table text; link jsonb; asked jsonb; companies uuid[]; exchanged js
   EXECUTE format('SELECT array_agg(DISTINCT u.legal_entity_id) FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id)=($1,$2)
     AND u.record_id::text IN (SELECT item->>''recordId'' FROM jsonb_array_elements($3) item)',unit_table) INTO companies USING t,e,base->'resources';
   -- KIND-COUNT-1: where things of a kind are kept of which some are asked for by kind and must not
-  -- be missed: a slip there may be refused although nothing is booked by its name.
+  -- be missed: a slip there may be refused although nothing is booked by its name. Only what the
+  -- company of those things asks itself: another one never gets them, and nobody reads of it here.
   IF north_star_internal.booking_kind_plan(t,e)<>'{}' THEN
-    EXECUTE format('WITH kept AS MATERIALIZED (SELECT DISTINCT u.%1$I AS item,u.%2$I AS place,m.class_key FROM north_star_module.%3$I u
+    EXECUTE format('WITH kept AS MATERIALIZED (SELECT DISTINCT u.%1$I AS item,u.%2$I AS place,u.legal_entity_id AS company,m.class_key FROM north_star_module.%3$I u
           JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=($1,$2,$4,u.record_id)
           JOIN platform.booking_class_members m ON m.unit_key=d.resource_key
           WHERE (u.tenant_id,u.environment_id)=($1,$2) AND u.legal_entity_id=ANY($3) AND u.archived_at IS NULL AND u.%1$I IS NOT NULL AND u.%2$I IS NOT NULL),
-        kinds AS MATERIALIZED (SELECT k.class_key FROM (SELECT DISTINCT class_key FROM kept) k WHERE NOT (north_star_internal.booking_kind_of(k.class_key)->>''warns'')::boolean
-          AND EXISTS (SELECT FROM north_star_internal.booking_class_demand(k.class_key,north_star_internal.booking_now()) x WHERE x.places>0 AND NOT isempty(x.win)))
-      SELECT jsonb_agg(DISTINCT jsonb_build_object(''itemId'',kept.item,''locationId'',kept.place)) FROM kept JOIN kinds USING (class_key)',
+        kinds AS MATERIALIZED (SELECT k.class_key,k.company FROM (SELECT DISTINCT class_key,company FROM kept) k WHERE NOT (north_star_internal.booking_kind_of(k.class_key)->>''warns'')::boolean
+          AND EXISTS (SELECT FROM north_star_internal.booking_class_demand(k.class_key,north_star_internal.booking_now()) x WHERE x.company=k.company AND x.places>0 AND NOT isempty(x.win)))
+      SELECT jsonb_agg(DISTINCT jsonb_build_object(''itemId'',kept.item,''locationId'',kept.place)) FROM kept JOIN kinds USING (class_key,company)',
       link->>'item',link->>'place',unit_table) INTO asked USING t,e,companies,entity; END IF;
   RETURN base||(WITH company AS (SELECT unnest(companies) AS company_id),
         held AS (SELECT h.item_id,h.location_id,count(*) AS n,(jsonb_agg(jsonb_build_object('recordId',h.record_id,'out',h.is_out) ORDER BY h.record_id)) AS units
