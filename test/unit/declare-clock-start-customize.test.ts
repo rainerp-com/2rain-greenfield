@@ -91,6 +91,12 @@ test('refused in words: nothing to change, no field, no answer for the end, a pr
   );
   delete (out!.timeClock as Json).jobAtEnd;
   assert.match(clockStartProblem(design)!.rule, /The day can start with/u);
+  // A name that numbers itself takes no words any more.
+  const numbered = structuredClone(after);
+  (numbered.fields as Json[]).find(
+    (one) => one.fieldId === `${NS}:field.${DAY}_name`,
+  )!.numbering = { kind: 'documentSequence' };
+  assert.match(clockStartProblem(numbered)!.rule, /The day can start with/u);
   // A price that starts from the record it belongs to would charge it.
   const priced = structuredClone(after);
   const price = `${NS}:field.${TASK}_price`;

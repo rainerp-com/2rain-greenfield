@@ -60,8 +60,8 @@
       "name": "clocks-no-job-without-its-day",
       "claim": "Who may not add a day is refused whole: the clock on the job is not left behind alone.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "      throw part.refusal(error) ?? error;",
-      "replacement": "      if (!part.refusal(error)) throw error;",
+      "original": "        await this.#startDay(view, invocation, host, key, step);\n        return opened",
+      "replacement": "        await this.#startDay(view, invocation, host, key, step).catch(\n          () => undefined,\n        );\n        return opened",
       "test": {
         "files": ["test/postgres/clocks-repair.test.ts"],
         "namePattern": "^who may not add a day cannot clock in on a job either: told so, and nothing is left behind$"

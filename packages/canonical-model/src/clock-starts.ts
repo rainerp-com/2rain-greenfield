@@ -170,6 +170,8 @@ export function clockStartHosts(definition: unknown): ClockStartHost[] {
         active(f) &&
         target(f.entity) === entityId &&
         (f.fieldType as Json | undefined)?.kind === 'textFieldType' &&
+        // One that numbers itself takes no words.
+        f.numbering === undefined &&
         f.fieldId !== docgenLineNumberFieldId(entityId),
     );
     // What nobody is asked for when the clock starts must not be owed.

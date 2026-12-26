@@ -1251,6 +1251,17 @@ part(
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(
+  'time.taskNamed',
+  'A person names a task while clocking in on the job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity(TASKS),
+    field: field(`${TASKS}_what`),
+  },
+  { needs: ['time.task'] },
+);
+part(
   'time.log',
   'A work log on orders',
   'addWorkLog',
