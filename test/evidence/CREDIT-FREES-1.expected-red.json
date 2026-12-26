@@ -9,14 +9,33 @@
       "original": "k.amount>=b.%2$I",
       "replacement": "k.amount>0",
       "test": {
-        "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^(?:a whole credit gives back what it credits|60\\.00 of 270\\.00 frees nothing, and the review says so)$"
+        "files": ["test/postgres/credit-frees.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/credit-frees.test.ts",
           "name": "60.00 of 270.00 frees nothing, and the review says so",
-          "expected": "a part freed the whole"
+          "expected": "creditAgainOpen"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "a credit of one line frees only that line",
+          "expected": "a line credited in part was freed"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "the page asks before the yes, and tells it afterwards",
+          "expected": "Only a credit of all of a line can say"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "two parts make the whole: 270.00 is due once, and the question says so",
+          "expected": "creditAgainOpen"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "a part when it was read, the whole when it is issued: read again",
+          "expected": "creditAgainOpen"
         }
       ]
     },
@@ -27,14 +46,33 @@
       "original": "      await this.#creditTakesBack(client, request, prepared, grant, told);\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^(?:a whole credit gives back what it credits|the credit is voided: billed as it was; refused once it was billed again)$"
+        "files": ["test/postgres/credit-frees.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/credit-frees.test.ts",
+          "name": "60.00 of 270.00 frees nothing, and the review says so",
+          "expected": "is billed on issued bill B-"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
           "name": "the credit is voided: billed as it was; refused once it was billed again",
           "expected": "billed twice after the void"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "a removed draft does not hold the void of the credit",
+          "expected": "billed twice after the void"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "two credits voided one after the other never bill it twice",
+          "expected": "the same work was billed twice"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "billed again on a bill that was voided and is not to be billed: the way out is said",
+          "expected": "which was voided and answered with"
         }
       ]
     },
@@ -45,8 +83,7 @@
       "original": "        AND w.line_id<>ALL(f.beside) ORDER BY 1 LOOP",
       "replacement": "        AND w.line_id<>ALL(f.beside) AND n.supplied_at>f.freed_at ORDER BY 1 LOOP",
       "test": {
-        "files": ["test/postgres/credit-frees-work.test.ts"],
-        "namePattern": "^(?:hours and shares of a price|hours: two credits voided one after the other, with one entry more on the second bill)$"
+        "files": ["test/postgres/credit-frees-work.test.ts"]
       },
       "kills": [
         {
@@ -63,8 +100,7 @@
       "original": "        if (later) return refusedInWords('openItem.creditDueChanged', later);\n",
       "replacement": "        void later;\n",
       "test": {
-        "files": ["test/postgres/credit-frees-work.test.ts"],
-        "namePattern": "^(?:hours and shares of a price|shares: the last one is free again; an earlier one waits)$"
+        "files": ["test/postgres/credit-frees-work.test.ts"]
       },
       "kills": [
         {
@@ -98,8 +134,7 @@
       "original": "  IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "replacement": "  IF NOT FOUND\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "test": {
-        "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^(?:a whole credit gives back what it credits|only the credit confirmed now frees, and only its own company reads it)$"
+        "files": ["test/postgres/credit-frees.test.ts"]
       },
       "kills": [
         {
@@ -116,8 +151,7 @@
       "original": "      AND f.company_id=ANY(companies) AND (f.credit_id",
       "replacement": "      AND cardinality(companies)>0 AND (f.credit_id",
       "test": {
-        "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^(?:a whole credit gives back what it credits|only the credit confirmed now frees, and only its own company reads it)$"
+        "files": ["test/postgres/credit-frees.test.ts"]
       },
       "kills": [
         {

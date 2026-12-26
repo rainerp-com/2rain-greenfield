@@ -88,7 +88,11 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
         [lines['40.00']!]: '15.00',
       });
       await c.issued(credit, 'bill');
-      assert.deepEqual((await c.pressed(job.id))?.amounts, ['270.00']);
+      assert.deepEqual(
+        (await c.pressed(job.id))?.amounts,
+        ['270.00'],
+        'a line credited in part was freed',
+      );
     });
 
     await t.test(

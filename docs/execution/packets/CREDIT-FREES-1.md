@@ -2,33 +2,53 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/CREDIT-FREES-1` from `2d55460ef` (packet/BATCH-274). PROOF-2 row HIRE S38. Money: Critical (one migration).
+Branch `packet/CREDIT-FREES-1` from `2d55460ef` (packet/BATCH-274). PROOF-2 row HIRE S38. Money: Critical (one migration, 0327, provisional; RHYTHM-CUSTOMER-1 takes the same number).
 
-## What exists and is reused
-- What is billed stands in one place: `platform.open_item_supplied_lines`. A Void sets `released_at` on the invoice's lines, and every button, the rent and time engines, "Ready to bill", shares, slips and prepared bills then find the work unbilled. **A credit that is "billed again" sets the same mark**, on the lines it credits in full. No engine changes.
-- The question, its table "What would be due to be billed again", and the two answers "Bill it again" / "Do not bill it again" are those of Void (MONEY-ASKS-1).
-- What limits a credit (0241, 0262, 0297), its entry, its tax, the use on the invoice and refunds stay as they are: nothing here writes to the books.
+## Claims
+1. **One mark, one question.** What is billed stands in `open_item_supplied_lines`. A Void sets `released_at` there, and every button, engine and list then finds the work unbilled. A credit answered "Bill it again" sets the same mark on exactly the lines it credits in full, in the Issue's own transaction, after its entry. The question, its table and both answers are Void's.
+2. **All, or nothing.** 270.00 credited whole: one press drafts 270.00 again, once. A credit of one line frees only that line. 60.00 of 270.00 frees nothing, nothing is asked, and the review says "Only a credit of all of a line can say that it is billed again". 60.00 and later 210.00 make the whole: the question says that 60.00 was credited before, and 270.00 is due once.
+3. **What was read is what happens.** The confirmed input names the lines credited whole, also none. A part that became the whole in between, or the other way round, is refused with "open the credit again".
+4. **The credit voided:** its lines count as billed again. Refused, with the bill named, while ANY other live bill, issued or on a draft, bills the same work, whenever it was made. A bill voided with "Do not bill it again" still counts: the way out ("Bill it again" there) is said. A draft that somebody removed holds nothing.
+5. **The same work** is, for rent, the record, the part of the rule and the days (a later month holds nothing); for hours, a shared entry; for goods, the slip line, or the order line with less out than was billed; for all else, the record line. What stood beside the line when it was freed (a correction of the hours) is no second bill.
+6. **Shares** go back last first. A share billed again proposes its part of the deposit again; the button says that it belonged to the credited bill before, and that it is the customer's credit now if it was used there.
+7. **The books** get nothing new: income and tax stand once (570.00, 500.00 + 70.00), the job's total is 387.50 again, a payment on the credited bill stays the customer's.
+8. The credit's page says that its lines are billed again, who said so and when. "Ready to bill" holds the record as after a void, and says "credited".
 
-## What is new
-1. **Issue of a credit that names invoice lines** asks, when at least one line made by a button is credited in full with it (all issued credits of that line together, this one included). The answer and the exact lines are in what the person confirms. A line credited in part frees nothing, and the review says so.
-2. A credit whose answer is "Bill it again" frees exactly those lines, once, in the same transaction.
-3. **Void of a credit** that made a line whole takes the line back as billed. Refused, naming the bill, when that work was billed again since, on a draft too.
-4. The page of the credit says that its lines are billed again, who said so and when.
-5. "Ready to bill" holds such a record and says "credited", not "voided".
+Not asked, and left billed as before: a credit line made by the buttons for time not used or corrected time, goods that are all back, a step of another press, an automation. The assistant's review says where a person can choose. A credit that names no line frees nothing.
 
-## Doors and functions that change
+## Lock order, the same in both presses (review, B2)
+1. The coverage rows of Generate: the record's own, then its units by ID, each by rule.
+2. The customer's turn.
+3. The documents by ID: the credit, its invoice and, for a void, the drafts that bill the work now, found without a lock.
+4. The origin keys (0262), all in one order, before the books' counter. Behind them the void reads once more; a draft that came between is refused with "open the credit again".
+
+## Doors and functions
 | Where | Change |
 |---|---|
-| Migration 0327 (provisional) | table `open_item_freed_lines` (append-only, forced row security, no grant); functions: what a credit makes whole, free, take back, read; the forward guard of supplied lines lets a line come back only through "take back"; a guard against clocked time billed beside a line taken back |
-| `open-item-capability-executor.ts` | review and Issue of a credit; Void of a credit |
-| `semantic-operation-gateway.ts` | the review carries the answer |
-| `surface-runtime.ts`, `component-registry.ts`, `void-asks.ts` | the question before the review; the panel |
-| `billing-page-facts.ts` | true words for "Ready to bill" |
+| Migration 0327 | table `open_item_freed_lines` (append-only, forced row security, no grant); functions `open_item_credit_*`, `open_item_same_work`, `open_item_freed_*`; `open_item_supplied_forward` is 0280's text, one condition longer: a line comes back only in the transaction that took it back; a guard for clocked time billed beside a line taken back. EXECUTE for the application's login only |
+| `open-item-capability-executor.ts` | review and Issue of a credit by line; Void of a credit |
+| `docgen-bill.ts` | the sentence about the deposit |
+| `semantic-operation-gateway.ts`, `surface-runtime.ts`, `component-registry.ts`, `open-item-voids.ts`, `billing-page-facts.ts` | the answer, the question, the panel, the words |
 
-A step of another press, an automation and the assistant are not asked: the lines stay billed, as today, and the review says where a person can choose.
+No new role, permission, ledger role, account, tax rule, option or change kind. Nothing new can be added in Customize, so there is nothing to close in the real sign-in: a company without credits by line sees no difference.
 
-## Not asked
-A credit line made by the buttons for time not used and corrected time (they already say what is due again), goods that all came back (nothing is out that could be billed), and a credit that names no line: it frees nothing, as today.
+## Design read (`origin/claude/review-CREDIT-FREES-1`, given at cdf8778b0): REVISE, answered
+- **B1, right.** Cured by claims 4 and 5; tested for hours with one entry more, job lines and rent, and a control puts the fault back. June credited and freed, July billed: June's credit may be voided.
+- **B2, right.** Order above; two connections, both ways round: the Issue goes through, the void is refused in words, no deadlock counted.
+- Rulings 1 to 7 are built and tested. **Income by day over two months cannot be tested together:** the compiler refuses a credit by line for an invoice whose lines are recognized over months (0241), and the credit that lowers such months names no line, so it frees nothing.
 
-## Questions
-None. No role, permission, ledger role, account or tax rule is needed.
+## Decisions
+- No reason is asked at a credit: it has a name and lines of its own.
+- To change the answer later: void the credit and issue it again. No second button beside Void's.
+- Rent billed again under another rule with other parts counts as the same work for the same days.
+
+## Filed
+- A discount on a line of its own below zero cannot be credited by line, so billing the rest again leaves it out. A void takes both.
+- "Raised from" on the credited bill no longer names the record, as after a void.
+
+@@GATES@@
+
+## Test it yourself
+1. Bill a job line of 270.00 and issue it. Make a credit for that bill with one line of 270.00 on the bill's line and press Issue: it asks. Choose "Bill it again", confirm, and press the billing button on the job: 270.00 again. Press once more: nothing new.
+2. Void that credit while the new bill stands: refused, the bill is named. Void the new bill, then the credit: the first bill counts again.
+3. The same with a credit of 60.00: nothing is asked, nothing comes back.
