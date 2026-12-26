@@ -22,7 +22,10 @@ import {
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
-import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
+import {
+  LINES_FOLLOW_OPERATION_READER,
+  LINE_COST_OPERATION_READER,
+} from '../../packages/canonical-model/src/line-stock.js';
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
@@ -361,6 +364,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    LINES_FOLLOW_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
