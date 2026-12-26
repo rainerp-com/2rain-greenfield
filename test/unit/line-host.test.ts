@@ -29,6 +29,7 @@ import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+  BILLING_STARTED_DAYS_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
@@ -308,6 +309,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_RHYTHM_SURFACE_READER,
     // SHOP-RESULT-2, in the family of operations.
     GOODS_MARK_OPERATION_READER,
+    // PRICE-DAYS-1, in the family of pages.
+    BILLING_STARTED_DAYS_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

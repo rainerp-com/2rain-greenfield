@@ -32,6 +32,9 @@ type Schedule =
 export interface Terms {
   readonly plan?: object;
   readonly time?: object;
+  /** A price per month alone as rules were approved before PRICE-DAYS-1: a
+   * month runs from the day it begins. */
+  readonly before?: true;
 }
 const compiled = new Map<string, ReturnType<typeof compileRatePlan>>();
 export function planFor(
@@ -52,10 +55,19 @@ export function planFor(
       schedule,
       currency: 'CAD',
     });
+    const { pricingWindow, ...rest } = drafted;
     plan = compileRatePlan({
-      ...drafted,
+      ...rest,
+      ...(pricingWindow && !terms.before && { pricingWindow }),
       ...terms.plan,
-      components: drafted.components.map((c) => ({ ...c, ...terms.time })),
+      components: drafted.components.map((c) => ({
+        ...Object.fromEntries(
+          Object.entries(c).filter(
+            ([term]) => !terms.before || !/^partial/u.test(term),
+          ),
+        ),
+        ...terms.time,
+      })),
     });
     compiled.set(key, plan);
   }

@@ -232,8 +232,8 @@
       "name": "rc1-weeks-cut-at-month-edge",
       "claim": "Several prices without a month price cost their cheapest combination at every length (silent harm: exactly five weeks at a week price of 400.00 billed 2,300.00 instead of 2,000.00).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "    : pricesFourWeeks(units)\n      ? 'fourWeek'\n",
-      "replacement": "    : pricesFourWeeks(units)\n      ? undefined\n",
+      "original": "      : pricesFourWeeks(units)\n        ? 'fourWeek'\n",
+      "replacement": "      : pricesFourWeeks(units)\n        ? undefined\n",
       "test": {
         "files": ["test/unit/rate-card.test.ts"]
       },
@@ -291,8 +291,8 @@
       "name": "rc1-planned-called-billed",
       "claim": "The record page calls money billed only when a stored invoice line holds it (silent harm: a clerk who reads that bills went out that nobody made).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              (line) => !storedIds.has(line.lineId),\n",
-      "replacement": "              (line) => storedIds.size < 0 && line.issued,\n",
+      "original": "liveLines.filter((line) => !storedIds.has(line.lineId)),",
+      "replacement": "liveLines.filter((line) => storedIds.size < 0 && line.issued),",
       "test": {
         "files": ["test/postgres/rate-card.test.ts"]
       },

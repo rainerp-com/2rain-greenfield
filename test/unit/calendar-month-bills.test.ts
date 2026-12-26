@@ -32,23 +32,23 @@ const bills = (prices: Prices, from: string, to: string) =>
   }).map((cents) => Number(cents) / 100);
 
 test('31 January and one month: the end of February, in a plain and in a leap year', () => {
-  // One month from 31 January is the last day of February.
+  // PRICE-DAYS-1: one day of January, and February by its own days.
   assert.deepEqual(
     bills(MONTH, '2027-01-31T09:00', '2027-02-28T09:00'),
-    [1000],
+    [32.26, 964.28],
   );
   assert.deepEqual(
     bills(MONTH, '2028-01-31T09:00', '2028-02-29T09:00'),
-    [1000],
+    [32.26, 965.52],
   );
-  // An hour more begins the second month, on the bill of February.
+  // An hour more begins the last day of February.
   assert.deepEqual(
     bills(MONTH, '2027-01-31T09:00', '2027-02-28T10:00'),
-    [1000, 1000],
+    [32.26, 1000],
   );
   assert.deepEqual(
     bills(MONTH, '2028-01-31T09:00', '2028-02-29T10:00'),
-    [1000, 1000],
+    [32.26, 1000],
   );
   // By the day: one started day in January, the rest in February.
   assert.deepEqual(bills(DAILY, '2027-01-31T09:00', '2027-02-28T09:00'), [
@@ -74,20 +74,20 @@ test('a whole February has 28 days, 29 in a leap year, and one month price', () 
 });
 
 test('stopped in the middle of a month', () => {
-  // A started month is charged whole.
+  // PRICE-DAYS-1: 15 of the 31 days of March.
   assert.deepEqual(
     bills(MONTH, '2027-01-01T00:00', '2027-03-16T00:00'),
-    [1000, 1000, 1000],
+    [1000, 1000, 483.87],
   );
   assert.deepEqual(bills(DAILY, '2027-01-01T00:00', '2027-03-16T00:00'), [
     31 * 90,
     28 * 90,
     15 * 90,
   ]);
-  // The price of a month runs from the 15th: two months, two bills.
+  // 17 of 31 days, all of February, 9 of 31 days.
   assert.deepEqual(
     bills(MONTH, '2027-01-15T09:00', '2027-03-10T09:00'),
-    [1000, 1000],
+    [548.39, 1000, 290.32],
   );
   // 11 started days in June, 22 in all.
   assert.deepEqual(

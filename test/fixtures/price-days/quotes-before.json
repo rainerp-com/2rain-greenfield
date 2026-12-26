@@ -1,0 +1,2214 @@
+[
+  {
+    "name": "a part week by the time used",
+    "cents": "42500",
+    "quote": {
+      "algorithm": "northstar.billing-calculation/v4",
+      "planDigest": "1780b5e5c6bf64a1c80613401cb6a19086a6614da7b3b30406d2f730c9b7bf69",
+      "lines": [
+        {
+          "componentId": "time_rates",
+          "occurrence": "[\"time\",\"b\"]",
+          "servicePeriodStart": "2027-06-01T15:00:00.000Z",
+          "servicePeriodEnd": "2027-06-10T03:00:00.000Z",
+          "currency": "CAD",
+          "taxClassification": "standard",
+          "exactEntitlement": "425",
+          "rounding": "halfUp",
+          "entitlementCents": "42500",
+          "allocatedCents": "0",
+          "reservedCents": "0",
+          "differenceCents": "42500",
+          "derivation": [
+            {
+              "start": "2027-06-01T15:00:00.000Z",
+              "end": "2027-06-10T03:00:00.000Z",
+              "windowEnd": "2027-06-10T03:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "425",
+              "floor": "0",
+              "cap": null,
+              "capped": "425",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "week",
+                  "price": "350",
+                  "covered": "1"
+                },
+                {
+                  "period": "week",
+                  "price": "75",
+                  "covered": "3/14"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "band": "b",
+          "active": [
+            {
+              "start": 1811862000000,
+              "end": 1812596400000
+            }
+          ],
+          "excludedPauses": []
+        }
+      ],
+      "calendar": {
+        "zone": "America/Denver",
+        "zoneData": "2026f",
+        "boundaries": [
+          {
+            "local": "2027-06-01T09:00:00.000",
+            "instant": "2027-06-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ],
+        "pricing": [
+          {
+            "local": "2027-06-01T09:00:00.000",
+            "instant": "2027-06-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-02T09:00:00.000",
+            "instant": "2027-06-02T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-03T09:00:00.000",
+            "instant": "2027-06-03T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-04T09:00:00.000",
+            "instant": "2027-06-04T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-05T09:00:00.000",
+            "instant": "2027-06-05T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-06T09:00:00.000",
+            "instant": "2027-06-06T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-07T09:00:00.000",
+            "instant": "2027-06-07T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-08T09:00:00.000",
+            "instant": "2027-06-08T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-09T09:00:00.000",
+            "instant": "2027-06-09T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-10T09:00:00.000",
+            "instant": "2027-06-10T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ]
+      },
+      "terms": [
+        {
+          "opening": "2027-06-01T15:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "d670f57abee9f8243559998065e91f55f847e0c7c5a72625602a1b9fe8d86343",
+          "version": "v1",
+          "assignment": null
+        }
+      ],
+      "inputs": {
+        "plan": {
+          "schemaVersion": "v6",
+          "id": "Time rates",
+          "version": "1",
+          "currency": "CAD",
+          "serviceUnit": "each",
+          "schedule": {
+            "kind": "onServiceEnd"
+          },
+          "pricingWindow": "serviceTerm",
+          "slots": [
+            {
+              "id": "fourWeek",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            },
+            {
+              "id": "week",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            }
+          ],
+          "components": [
+            {
+              "id": "time_rates",
+              "taxClassification": "standard",
+              "kind": "time",
+              "base": "serviceInterval",
+              "stage": "beforeMinimum",
+              "rates": {
+                "week": "week",
+                "fourWeek": "fourWeek"
+              },
+              "minimumScope": "perEnrollment",
+              "partialTime": "wholeStarted",
+              "combination": {
+                "rule": "ladder",
+                "capAtNextTier": false
+              },
+              "partial": {
+                "week": "prorate"
+              }
+            }
+          ]
+        },
+        "evidence": {
+          "schemaVersion": "northstar.billing-quote-evidence/v1",
+          "release": "r",
+          "sourceQueryId": "source",
+          "sourceRevision": "1",
+          "cursor": "1",
+          "serviceId": "00000000-0000-4000-8000-000000000004",
+          "companyId": "00000000-0000-4000-8000-000000000003",
+          "tenantId": "00000000-0000-4000-8000-000000000001",
+          "environmentId": "00000000-0000-4000-8000-000000000002",
+          "customerId": "c",
+          "serviceUnit": "each",
+          "currency": "CAD",
+          "anchor": "2027-06-01T15:00:00.000Z",
+          "zone": "America/Denver",
+          "asOf": "2027-06-11T03:00:00.000Z",
+          "coverageThrough": "2027-06-10T03:00:00.000Z",
+          "serviceEnd": "2027-06-10T03:00:00.000Z",
+          "periodStart": "2027-06-01T15:00:00.000Z",
+          "basis": "actual",
+          "bands": [
+            {
+              "id": "b",
+              "quantity": "1",
+              "intervals": [
+                {
+                  "id": "leg",
+                  "revision": "1",
+                  "start": "2027-06-01T15:00:00.000Z",
+                  "end": "2027-06-10T03:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "pauses": [],
+          "usage": [],
+          "assignments": [],
+          "tables": [
+            {
+              "schemaVersion": "northstar.billing-rate-table/v1",
+              "version": "v1",
+              "planDigest": "1780b5e5c6bf64a1c80613401cb6a19086a6614da7b3b30406d2f730c9b7bf69",
+              "currency": "CAD",
+              "effectiveFrom": "2023-01-01T00:00:00.000Z",
+              "selector": {
+                "kind": "base"
+              },
+              "values": {
+                "week": "350",
+                "fourWeek": "980"
+              },
+              "publishedAt": "2023-01-02T00:00:00.000Z"
+            }
+          ],
+          "allocations": []
+        }
+      },
+      "inputDigest": "b8230cf7ab1bb0697ba110af0e74b907aa0957c81bd441f685a2b03ade1d11ba",
+      "resultDigest": "09aa102c83f0c4901447bd1919714ee38e8edd3bcdc1820ee91e0d099d83d87e",
+      "pricedAt": "2027-06-01T15:00:00.000Z"
+    }
+  },
+  {
+    "name": "the tier reached",
+    "cents": "42500",
+    "quote": {
+      "algorithm": "northstar.billing-calculation/v4",
+      "planDigest": "9dfd07ebd2e45d6f2bc7fb574afe06f4a8f1e414b521063ad768021eab5d4f7b",
+      "lines": [
+        {
+          "componentId": "time_rates",
+          "occurrence": "[\"time\",\"b\"]",
+          "servicePeriodStart": "2027-06-01T15:00:00.000Z",
+          "servicePeriodEnd": "2027-06-10T03:00:00.000Z",
+          "currency": "CAD",
+          "taxClassification": "standard",
+          "exactEntitlement": "425",
+          "rounding": "halfUp",
+          "entitlementCents": "42500",
+          "allocatedCents": "0",
+          "reservedCents": "0",
+          "differenceCents": "42500",
+          "derivation": [
+            {
+              "start": "2027-06-01T15:00:00.000Z",
+              "end": "2027-06-10T03:00:00.000Z",
+              "windowEnd": "2027-06-10T03:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "425",
+              "floor": "0",
+              "cap": null,
+              "capped": "425",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "week",
+                  "price": "350",
+                  "covered": "1"
+                },
+                {
+                  "period": "week",
+                  "price": "75",
+                  "covered": "3/14"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "band": "b",
+          "active": [
+            {
+              "start": 1811862000000,
+              "end": 1812596400000
+            }
+          ],
+          "excludedPauses": []
+        }
+      ],
+      "calendar": {
+        "zone": "America/Denver",
+        "zoneData": "2026f",
+        "boundaries": [
+          {
+            "local": "2027-06-01T09:00:00.000",
+            "instant": "2027-06-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ],
+        "pricing": [
+          {
+            "local": "2027-06-01T09:00:00.000",
+            "instant": "2027-06-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-02T09:00:00.000",
+            "instant": "2027-06-02T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-03T09:00:00.000",
+            "instant": "2027-06-03T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-04T09:00:00.000",
+            "instant": "2027-06-04T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-05T09:00:00.000",
+            "instant": "2027-06-05T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-06T09:00:00.000",
+            "instant": "2027-06-06T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-07T09:00:00.000",
+            "instant": "2027-06-07T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-08T09:00:00.000",
+            "instant": "2027-06-08T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-09T09:00:00.000",
+            "instant": "2027-06-09T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-10T09:00:00.000",
+            "instant": "2027-06-10T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ]
+      },
+      "terms": [
+        {
+          "opening": "2027-06-01T15:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "0d90cd0a01e63cb3ff9cd106f5683e4372c0c8db6824df437f33e1bcaf3258db",
+          "version": "v1",
+          "assignment": null
+        }
+      ],
+      "inputs": {
+        "plan": {
+          "schemaVersion": "v6",
+          "id": "Time rates",
+          "version": "1",
+          "currency": "CAD",
+          "serviceUnit": "each",
+          "schedule": {
+            "kind": "onServiceEnd"
+          },
+          "pricingWindow": "serviceTerm",
+          "slots": [
+            {
+              "id": "fourWeek",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            },
+            {
+              "id": "week",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            }
+          ],
+          "components": [
+            {
+              "id": "time_rates",
+              "taxClassification": "standard",
+              "kind": "time",
+              "base": "serviceInterval",
+              "stage": "beforeMinimum",
+              "rates": {
+                "week": "week",
+                "fourWeek": "fourWeek"
+              },
+              "minimumScope": "perEnrollment",
+              "partialTime": "wholeStarted",
+              "combination": {
+                "rule": "prorate"
+              }
+            }
+          ]
+        },
+        "evidence": {
+          "schemaVersion": "northstar.billing-quote-evidence/v1",
+          "release": "r",
+          "sourceQueryId": "source",
+          "sourceRevision": "1",
+          "cursor": "1",
+          "serviceId": "00000000-0000-4000-8000-000000000004",
+          "companyId": "00000000-0000-4000-8000-000000000003",
+          "tenantId": "00000000-0000-4000-8000-000000000001",
+          "environmentId": "00000000-0000-4000-8000-000000000002",
+          "customerId": "c",
+          "serviceUnit": "each",
+          "currency": "CAD",
+          "anchor": "2027-06-01T15:00:00.000Z",
+          "zone": "America/Denver",
+          "asOf": "2027-06-11T03:00:00.000Z",
+          "coverageThrough": "2027-06-10T03:00:00.000Z",
+          "serviceEnd": "2027-06-10T03:00:00.000Z",
+          "periodStart": "2027-06-01T15:00:00.000Z",
+          "basis": "actual",
+          "bands": [
+            {
+              "id": "b",
+              "quantity": "1",
+              "intervals": [
+                {
+                  "id": "leg",
+                  "revision": "1",
+                  "start": "2027-06-01T15:00:00.000Z",
+                  "end": "2027-06-10T03:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "pauses": [],
+          "usage": [],
+          "assignments": [],
+          "tables": [
+            {
+              "schemaVersion": "northstar.billing-rate-table/v1",
+              "version": "v1",
+              "planDigest": "9dfd07ebd2e45d6f2bc7fb574afe06f4a8f1e414b521063ad768021eab5d4f7b",
+              "currency": "CAD",
+              "effectiveFrom": "2023-01-01T00:00:00.000Z",
+              "selector": {
+                "kind": "base"
+              },
+              "values": {
+                "week": "350",
+                "fourWeek": "980"
+              },
+              "publishedAt": "2023-01-02T00:00:00.000Z"
+            }
+          ],
+          "allocations": []
+        }
+      },
+      "inputDigest": "ac50f98b2508f40bab40930a632a73d9f73b03b63227fd935903a102f5aaa5c8",
+      "resultDigest": "4b3d405851ef716ae7f6d37a6b2ec7fa00316a555e834087780c4892c24472be",
+      "pricedAt": "2027-06-01T15:00:00.000Z"
+    }
+  },
+  {
+    "name": "the shortest tail",
+    "cents": "42500",
+    "quote": {
+      "algorithm": "northstar.billing-calculation/v3",
+      "planDigest": "dc3d30cbc984fa43eea67485f996e776f20dc234f2101f5ea3013efe732b1347",
+      "lines": [
+        {
+          "componentId": "time_rates",
+          "occurrence": "[\"time\",\"b\"]",
+          "servicePeriodStart": "2027-06-01T15:00:00.000Z",
+          "servicePeriodEnd": "2027-06-10T03:00:00.000Z",
+          "currency": "CAD",
+          "taxClassification": "standard",
+          "exactEntitlement": "425",
+          "rounding": "halfUp",
+          "entitlementCents": "42500",
+          "allocatedCents": "0",
+          "reservedCents": "0",
+          "differenceCents": "42500",
+          "derivation": [
+            {
+              "start": "2027-06-01T15:00:00.000Z",
+              "end": "2027-06-10T03:00:00.000Z",
+              "windowEnd": "2027-06-10T03:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "425",
+              "floor": "0",
+              "cap": null,
+              "capped": "425",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "week",
+                  "price": "350",
+                  "covered": "1"
+                },
+                {
+                  "period": "week",
+                  "price": "75",
+                  "covered": "3/14"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "band": "b",
+          "active": [
+            {
+              "start": 1811862000000,
+              "end": 1812596400000
+            }
+          ],
+          "excludedPauses": []
+        }
+      ],
+      "calendar": {
+        "zone": "America/Denver",
+        "zoneData": "2026f",
+        "boundaries": [
+          {
+            "local": "2027-06-01T09:00:00.000",
+            "instant": "2027-06-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ],
+        "pricing": [
+          {
+            "local": "2027-06-01T09:00:00.000",
+            "instant": "2027-06-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-02T09:00:00.000",
+            "instant": "2027-06-02T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-03T09:00:00.000",
+            "instant": "2027-06-03T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-04T09:00:00.000",
+            "instant": "2027-06-04T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-05T09:00:00.000",
+            "instant": "2027-06-05T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-06T09:00:00.000",
+            "instant": "2027-06-06T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-07T09:00:00.000",
+            "instant": "2027-06-07T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-08T09:00:00.000",
+            "instant": "2027-06-08T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-09T09:00:00.000",
+            "instant": "2027-06-09T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-10T09:00:00.000",
+            "instant": "2027-06-10T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ]
+      },
+      "terms": [
+        {
+          "opening": "2027-06-01T15:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "4abf6d36ca32be05a0415b5b7e7ad406510442ca2c06ab58fdde976fef4bd6ed",
+          "version": "v1",
+          "assignment": null
+        }
+      ],
+      "inputs": {
+        "plan": {
+          "schemaVersion": "v6",
+          "id": "Time rates",
+          "version": "1",
+          "currency": "CAD",
+          "serviceUnit": "each",
+          "schedule": {
+            "kind": "onServiceEnd"
+          },
+          "pricingWindow": "serviceTerm",
+          "slots": [
+            {
+              "id": "fourWeek",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            },
+            {
+              "id": "week",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            }
+          ],
+          "components": [
+            {
+              "id": "time_rates",
+              "taxClassification": "standard",
+              "kind": "time",
+              "base": "serviceInterval",
+              "stage": "beforeMinimum",
+              "rates": {
+                "week": "week",
+                "fourWeek": "fourWeek"
+              },
+              "minimumScope": "perEnrollment",
+              "partialTime": "prorateShortestTail"
+            }
+          ]
+        },
+        "evidence": {
+          "schemaVersion": "northstar.billing-quote-evidence/v1",
+          "release": "r",
+          "sourceQueryId": "source",
+          "sourceRevision": "1",
+          "cursor": "1",
+          "serviceId": "00000000-0000-4000-8000-000000000004",
+          "companyId": "00000000-0000-4000-8000-000000000003",
+          "tenantId": "00000000-0000-4000-8000-000000000001",
+          "environmentId": "00000000-0000-4000-8000-000000000002",
+          "customerId": "c",
+          "serviceUnit": "each",
+          "currency": "CAD",
+          "anchor": "2027-06-01T15:00:00.000Z",
+          "zone": "America/Denver",
+          "asOf": "2027-06-11T03:00:00.000Z",
+          "coverageThrough": "2027-06-10T03:00:00.000Z",
+          "serviceEnd": "2027-06-10T03:00:00.000Z",
+          "periodStart": "2027-06-01T15:00:00.000Z",
+          "basis": "actual",
+          "bands": [
+            {
+              "id": "b",
+              "quantity": "1",
+              "intervals": [
+                {
+                  "id": "leg",
+                  "revision": "1",
+                  "start": "2027-06-01T15:00:00.000Z",
+                  "end": "2027-06-10T03:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "pauses": [],
+          "usage": [],
+          "assignments": [],
+          "tables": [
+            {
+              "schemaVersion": "northstar.billing-rate-table/v1",
+              "version": "v1",
+              "planDigest": "dc3d30cbc984fa43eea67485f996e776f20dc234f2101f5ea3013efe732b1347",
+              "currency": "CAD",
+              "effectiveFrom": "2023-01-01T00:00:00.000Z",
+              "selector": {
+                "kind": "base"
+              },
+              "values": {
+                "week": "350",
+                "fourWeek": "980"
+              },
+              "publishedAt": "2023-01-02T00:00:00.000Z"
+            }
+          ],
+          "allocations": []
+        }
+      },
+      "inputDigest": "011f44ae140c189ac4d516be492af172cabc1a1c53d8567c88b7c914e0dba6b5",
+      "resultDigest": "c6788c43b2200db8f048d8fc8cca0ff6b3695707c7c14c755801c02c42cadbcf",
+      "pricedAt": "2027-06-01T15:00:00.000Z"
+    }
+  },
+  {
+    "name": "a month from the day it began, by the time used",
+    "cents": "156000",
+    "quote": {
+      "algorithm": "northstar.billing-calculation/v4",
+      "planDigest": "c8faa00071a8bcd9576af7c32ec46ac037455debc57ad88b413f8b752f34f8f5",
+      "lines": [
+        {
+          "componentId": "time_rates",
+          "occurrence": "[\"time\",\"b\"]",
+          "servicePeriodStart": "2027-06-11T06:00:00.000Z",
+          "servicePeriodEnd": "2027-08-01T06:00:00.000Z",
+          "currency": "CAD",
+          "taxClassification": "standard",
+          "exactEntitlement": "1560",
+          "rounding": "halfUp",
+          "entitlementCents": "156000",
+          "allocatedCents": "0",
+          "reservedCents": "0",
+          "differenceCents": "156000",
+          "derivation": [
+            {
+              "start": "2027-06-11T06:00:00.000Z",
+              "end": "2027-07-11T06:00:00.000Z",
+              "windowEnd": "2027-07-11T06:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "930",
+              "floor": "0",
+              "cap": null,
+              "capped": "930",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "month",
+                  "price": "930",
+                  "covered": "1"
+                }
+              ]
+            },
+            {
+              "start": "2027-07-11T06:00:00.000Z",
+              "end": "2027-08-01T06:00:00.000Z",
+              "windowEnd": "2027-08-11T06:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "630",
+              "floor": "0",
+              "cap": null,
+              "capped": "630",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "month",
+                  "price": "630",
+                  "covered": "21/31"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "band": "b",
+          "active": [
+            {
+              "start": 1812693600000,
+              "end": 1817100000000
+            }
+          ],
+          "excludedPauses": []
+        }
+      ],
+      "calendar": {
+        "zone": "America/Denver",
+        "zoneData": "2026f",
+        "boundaries": [
+          {
+            "local": "2027-06-11T00:00:00.000",
+            "instant": "2027-06-11T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-12T00:00:00.000",
+            "instant": "2027-06-12T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-13T00:00:00.000",
+            "instant": "2027-06-13T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-14T00:00:00.000",
+            "instant": "2027-06-14T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-15T00:00:00.000",
+            "instant": "2027-06-15T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-16T00:00:00.000",
+            "instant": "2027-06-16T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-17T00:00:00.000",
+            "instant": "2027-06-17T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-18T00:00:00.000",
+            "instant": "2027-06-18T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-19T00:00:00.000",
+            "instant": "2027-06-19T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-20T00:00:00.000",
+            "instant": "2027-06-20T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-21T00:00:00.000",
+            "instant": "2027-06-21T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-22T00:00:00.000",
+            "instant": "2027-06-22T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-23T00:00:00.000",
+            "instant": "2027-06-23T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-24T00:00:00.000",
+            "instant": "2027-06-24T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-25T00:00:00.000",
+            "instant": "2027-06-25T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-26T00:00:00.000",
+            "instant": "2027-06-26T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-27T00:00:00.000",
+            "instant": "2027-06-27T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-28T00:00:00.000",
+            "instant": "2027-06-28T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-29T00:00:00.000",
+            "instant": "2027-06-29T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-30T00:00:00.000",
+            "instant": "2027-06-30T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-01T00:00:00.000",
+            "instant": "2027-07-01T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-02T00:00:00.000",
+            "instant": "2027-07-02T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-03T00:00:00.000",
+            "instant": "2027-07-03T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-04T00:00:00.000",
+            "instant": "2027-07-04T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-05T00:00:00.000",
+            "instant": "2027-07-05T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-06T00:00:00.000",
+            "instant": "2027-07-06T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-07T00:00:00.000",
+            "instant": "2027-07-07T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-08T00:00:00.000",
+            "instant": "2027-07-08T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-09T00:00:00.000",
+            "instant": "2027-07-09T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-10T00:00:00.000",
+            "instant": "2027-07-10T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-11T00:00:00.000",
+            "instant": "2027-07-11T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-12T00:00:00.000",
+            "instant": "2027-07-12T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-13T00:00:00.000",
+            "instant": "2027-07-13T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-14T00:00:00.000",
+            "instant": "2027-07-14T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-15T00:00:00.000",
+            "instant": "2027-07-15T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-16T00:00:00.000",
+            "instant": "2027-07-16T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-17T00:00:00.000",
+            "instant": "2027-07-17T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-18T00:00:00.000",
+            "instant": "2027-07-18T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-19T00:00:00.000",
+            "instant": "2027-07-19T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-20T00:00:00.000",
+            "instant": "2027-07-20T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-21T00:00:00.000",
+            "instant": "2027-07-21T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-22T00:00:00.000",
+            "instant": "2027-07-22T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-23T00:00:00.000",
+            "instant": "2027-07-23T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-24T00:00:00.000",
+            "instant": "2027-07-24T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-25T00:00:00.000",
+            "instant": "2027-07-25T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-26T00:00:00.000",
+            "instant": "2027-07-26T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-27T00:00:00.000",
+            "instant": "2027-07-27T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-28T00:00:00.000",
+            "instant": "2027-07-28T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-29T00:00:00.000",
+            "instant": "2027-07-29T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-30T00:00:00.000",
+            "instant": "2027-07-30T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-31T00:00:00.000",
+            "instant": "2027-07-31T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-01T00:00:00.000",
+            "instant": "2027-08-01T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-02T00:00:00.000",
+            "instant": "2027-08-02T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-03T00:00:00.000",
+            "instant": "2027-08-03T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-04T00:00:00.000",
+            "instant": "2027-08-04T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-05T00:00:00.000",
+            "instant": "2027-08-05T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-06T00:00:00.000",
+            "instant": "2027-08-06T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-07T00:00:00.000",
+            "instant": "2027-08-07T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-08T00:00:00.000",
+            "instant": "2027-08-08T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-09T00:00:00.000",
+            "instant": "2027-08-09T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-10T00:00:00.000",
+            "instant": "2027-08-10T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-11T00:00:00.000",
+            "instant": "2027-08-11T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ]
+      },
+      "terms": [
+        {
+          "opening": "2027-06-11T06:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "739be069cb992aebef72fa43c330dc88f5b10c50c7e6ed63911bb7a5a233262e",
+          "version": "v1",
+          "assignment": null
+        },
+        {
+          "opening": "2027-07-11T06:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "739be069cb992aebef72fa43c330dc88f5b10c50c7e6ed63911bb7a5a233262e",
+          "version": "v1",
+          "assignment": null
+        }
+      ],
+      "inputs": {
+        "plan": {
+          "schemaVersion": "v6",
+          "id": "Time rates",
+          "version": "1",
+          "currency": "CAD",
+          "serviceUnit": "each",
+          "schedule": {
+            "kind": "onServiceEnd"
+          },
+          "pricingWindow": "month",
+          "slots": [
+            {
+              "id": "price",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            }
+          ],
+          "components": [
+            {
+              "id": "time_rates",
+              "taxClassification": "standard",
+              "kind": "time",
+              "base": "serviceInterval",
+              "stage": "beforeMinimum",
+              "rates": {
+                "month": "price"
+              },
+              "minimumScope": "perEnrollment",
+              "partialTime": "wholeStarted",
+              "combination": {
+                "rule": "prorate"
+              }
+            }
+          ]
+        },
+        "evidence": {
+          "schemaVersion": "northstar.billing-quote-evidence/v1",
+          "release": "r",
+          "sourceQueryId": "source",
+          "sourceRevision": "1",
+          "cursor": "1",
+          "serviceId": "00000000-0000-4000-8000-000000000004",
+          "companyId": "00000000-0000-4000-8000-000000000003",
+          "tenantId": "00000000-0000-4000-8000-000000000001",
+          "environmentId": "00000000-0000-4000-8000-000000000002",
+          "customerId": "c",
+          "serviceUnit": "each",
+          "currency": "CAD",
+          "anchor": "2027-06-11T06:00:00.000Z",
+          "zone": "America/Denver",
+          "asOf": "2027-08-02T06:00:00.000Z",
+          "coverageThrough": "2027-08-01T06:00:00.000Z",
+          "serviceEnd": "2027-08-01T06:00:00.000Z",
+          "periodStart": "2027-06-11T06:00:00.000Z",
+          "basis": "actual",
+          "bands": [
+            {
+              "id": "b",
+              "quantity": "1",
+              "intervals": [
+                {
+                  "id": "leg",
+                  "revision": "1",
+                  "start": "2027-06-11T06:00:00.000Z",
+                  "end": "2027-08-01T06:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "pauses": [],
+          "usage": [],
+          "assignments": [],
+          "tables": [
+            {
+              "schemaVersion": "northstar.billing-rate-table/v1",
+              "version": "v1",
+              "planDigest": "c8faa00071a8bcd9576af7c32ec46ac037455debc57ad88b413f8b752f34f8f5",
+              "currency": "CAD",
+              "effectiveFrom": "2023-01-01T00:00:00.000Z",
+              "selector": {
+                "kind": "base"
+              },
+              "values": {
+                "price": "930"
+              },
+              "publishedAt": "2023-01-02T00:00:00.000Z"
+            }
+          ],
+          "allocations": []
+        }
+      },
+      "inputDigest": "07580a8c2bb2e756d72069ec7e93c26d141aa4dd3537cbe7d217d8a4f7374640",
+      "resultDigest": "08a5809d3caff4a85f9851181d838e19369e288e33834b7cee3206eaf8b7c053"
+    }
+  },
+  {
+    "name": "the same with hours",
+    "cents": "157000",
+    "quote": {
+      "algorithm": "northstar.billing-calculation/v4",
+      "planDigest": "3350e41df3448164c1759db6e4396b4754bc67d7f2ed4eecd3283d1424e3af09",
+      "lines": [
+        {
+          "componentId": "time_rates",
+          "occurrence": "[\"time\",\"b\"]",
+          "servicePeriodStart": "2027-06-11T15:00:00.000Z",
+          "servicePeriodEnd": "2027-08-01T23:00:00.000Z",
+          "currency": "CAD",
+          "taxClassification": "standard",
+          "exactEntitlement": "1570",
+          "rounding": "halfUp",
+          "entitlementCents": "157000",
+          "allocatedCents": "0",
+          "reservedCents": "0",
+          "differenceCents": "157000",
+          "derivation": [
+            {
+              "start": "2027-06-11T15:00:00.000Z",
+              "end": "2027-07-11T15:00:00.000Z",
+              "windowEnd": "2027-07-11T15:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "930",
+              "floor": "0",
+              "cap": null,
+              "capped": "930",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "month",
+                  "price": "930",
+                  "covered": "1"
+                }
+              ]
+            },
+            {
+              "start": "2027-07-11T15:00:00.000Z",
+              "end": "2027-08-01T23:00:00.000Z",
+              "windowEnd": "2027-08-11T15:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "640",
+              "floor": "0",
+              "cap": null,
+              "capped": "640",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "month",
+                  "price": "640",
+                  "covered": "64/93"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "band": "b",
+          "active": [
+            {
+              "start": 1812726000000,
+              "end": 1817161200000
+            }
+          ],
+          "excludedPauses": []
+        }
+      ],
+      "calendar": {
+        "zone": "America/Denver",
+        "zoneData": "2026f",
+        "boundaries": [
+          {
+            "local": "2027-06-11T09:00:00.000",
+            "instant": "2027-06-11T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-12T09:00:00.000",
+            "instant": "2027-06-12T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-13T09:00:00.000",
+            "instant": "2027-06-13T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-14T09:00:00.000",
+            "instant": "2027-06-14T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-15T09:00:00.000",
+            "instant": "2027-06-15T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-16T09:00:00.000",
+            "instant": "2027-06-16T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-17T09:00:00.000",
+            "instant": "2027-06-17T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-18T09:00:00.000",
+            "instant": "2027-06-18T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-19T09:00:00.000",
+            "instant": "2027-06-19T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-20T09:00:00.000",
+            "instant": "2027-06-20T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-21T09:00:00.000",
+            "instant": "2027-06-21T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-22T09:00:00.000",
+            "instant": "2027-06-22T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-23T09:00:00.000",
+            "instant": "2027-06-23T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-24T09:00:00.000",
+            "instant": "2027-06-24T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-25T09:00:00.000",
+            "instant": "2027-06-25T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-26T09:00:00.000",
+            "instant": "2027-06-26T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-27T09:00:00.000",
+            "instant": "2027-06-27T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-28T09:00:00.000",
+            "instant": "2027-06-28T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-29T09:00:00.000",
+            "instant": "2027-06-29T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-30T09:00:00.000",
+            "instant": "2027-06-30T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-01T09:00:00.000",
+            "instant": "2027-07-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-02T09:00:00.000",
+            "instant": "2027-07-02T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-03T09:00:00.000",
+            "instant": "2027-07-03T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-04T09:00:00.000",
+            "instant": "2027-07-04T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-05T09:00:00.000",
+            "instant": "2027-07-05T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-06T09:00:00.000",
+            "instant": "2027-07-06T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-07T09:00:00.000",
+            "instant": "2027-07-07T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-08T09:00:00.000",
+            "instant": "2027-07-08T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-09T09:00:00.000",
+            "instant": "2027-07-09T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-10T09:00:00.000",
+            "instant": "2027-07-10T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-11T09:00:00.000",
+            "instant": "2027-07-11T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-12T09:00:00.000",
+            "instant": "2027-07-12T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-13T09:00:00.000",
+            "instant": "2027-07-13T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-14T09:00:00.000",
+            "instant": "2027-07-14T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-15T09:00:00.000",
+            "instant": "2027-07-15T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-16T09:00:00.000",
+            "instant": "2027-07-16T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-17T09:00:00.000",
+            "instant": "2027-07-17T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-18T09:00:00.000",
+            "instant": "2027-07-18T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-19T09:00:00.000",
+            "instant": "2027-07-19T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-20T09:00:00.000",
+            "instant": "2027-07-20T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-21T09:00:00.000",
+            "instant": "2027-07-21T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-22T09:00:00.000",
+            "instant": "2027-07-22T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-23T09:00:00.000",
+            "instant": "2027-07-23T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-24T09:00:00.000",
+            "instant": "2027-07-24T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-25T09:00:00.000",
+            "instant": "2027-07-25T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-26T09:00:00.000",
+            "instant": "2027-07-26T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-27T09:00:00.000",
+            "instant": "2027-07-27T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-28T09:00:00.000",
+            "instant": "2027-07-28T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-29T09:00:00.000",
+            "instant": "2027-07-29T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-30T09:00:00.000",
+            "instant": "2027-07-30T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-31T09:00:00.000",
+            "instant": "2027-07-31T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-01T09:00:00.000",
+            "instant": "2027-08-01T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-02T09:00:00.000",
+            "instant": "2027-08-02T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-03T09:00:00.000",
+            "instant": "2027-08-03T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-04T09:00:00.000",
+            "instant": "2027-08-04T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-05T09:00:00.000",
+            "instant": "2027-08-05T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-06T09:00:00.000",
+            "instant": "2027-08-06T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-07T09:00:00.000",
+            "instant": "2027-08-07T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-08T09:00:00.000",
+            "instant": "2027-08-08T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-09T09:00:00.000",
+            "instant": "2027-08-09T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-10T09:00:00.000",
+            "instant": "2027-08-10T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-11T09:00:00.000",
+            "instant": "2027-08-11T15:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ]
+      },
+      "terms": [
+        {
+          "opening": "2027-06-11T15:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "4324f59ba38f5637c712865d9ae92772d4db1dd312c201f1981c24d506816c93",
+          "version": "v1",
+          "assignment": null
+        },
+        {
+          "opening": "2027-07-11T15:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "4324f59ba38f5637c712865d9ae92772d4db1dd312c201f1981c24d506816c93",
+          "version": "v1",
+          "assignment": null
+        }
+      ],
+      "inputs": {
+        "plan": {
+          "schemaVersion": "v6",
+          "id": "Time rates",
+          "version": "1",
+          "currency": "CAD",
+          "serviceUnit": "each",
+          "schedule": {
+            "kind": "onServiceEnd"
+          },
+          "pricingWindow": "month",
+          "slots": [
+            {
+              "id": "price",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            }
+          ],
+          "components": [
+            {
+              "id": "time_rates",
+              "taxClassification": "standard",
+              "kind": "time",
+              "base": "serviceInterval",
+              "stage": "beforeMinimum",
+              "rates": {
+                "month": "price"
+              },
+              "minimumScope": "perEnrollment",
+              "partialTime": "wholeStarted",
+              "partial": {
+                "month": "prorate"
+              }
+            }
+          ]
+        },
+        "evidence": {
+          "schemaVersion": "northstar.billing-quote-evidence/v1",
+          "release": "r",
+          "sourceQueryId": "source",
+          "sourceRevision": "1",
+          "cursor": "1",
+          "serviceId": "00000000-0000-4000-8000-000000000004",
+          "companyId": "00000000-0000-4000-8000-000000000003",
+          "tenantId": "00000000-0000-4000-8000-000000000001",
+          "environmentId": "00000000-0000-4000-8000-000000000002",
+          "customerId": "c",
+          "serviceUnit": "each",
+          "currency": "CAD",
+          "anchor": "2027-06-11T15:00:00.000Z",
+          "zone": "America/Denver",
+          "asOf": "2027-08-02T23:00:00.000Z",
+          "coverageThrough": "2027-08-01T23:00:00.000Z",
+          "serviceEnd": "2027-08-01T23:00:00.000Z",
+          "periodStart": "2027-06-11T15:00:00.000Z",
+          "basis": "actual",
+          "bands": [
+            {
+              "id": "b",
+              "quantity": "1",
+              "intervals": [
+                {
+                  "id": "leg",
+                  "revision": "1",
+                  "start": "2027-06-11T15:00:00.000Z",
+                  "end": "2027-08-01T23:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "pauses": [],
+          "usage": [],
+          "assignments": [],
+          "tables": [
+            {
+              "schemaVersion": "northstar.billing-rate-table/v1",
+              "version": "v1",
+              "planDigest": "3350e41df3448164c1759db6e4396b4754bc67d7f2ed4eecd3283d1424e3af09",
+              "currency": "CAD",
+              "effectiveFrom": "2023-01-01T00:00:00.000Z",
+              "selector": {
+                "kind": "base"
+              },
+              "values": {
+                "price": "930"
+              },
+              "publishedAt": "2023-01-02T00:00:00.000Z"
+            }
+          ],
+          "allocations": []
+        }
+      },
+      "inputDigest": "76f8989c789d7ec074e062446436c5ac224e88b283608cfe4b2eac9e2b479f27",
+      "resultDigest": "cfec1826cc50f700f134f6303423c9bb3acf47bc3cea2b824eeb88b3afcd88ac"
+    }
+  },
+  {
+    "name": "a begun month whole",
+    "cents": "186000",
+    "quote": {
+      "algorithm": "northstar.billing-calculation/v3",
+      "planDigest": "ce70973ec717597a391f65ee2a4295a4ec679ccd00b30de5cbbfc61271fe0021",
+      "lines": [
+        {
+          "componentId": "time_rates",
+          "occurrence": "[\"time\",\"b\"]",
+          "servicePeriodStart": "2027-06-11T06:00:00.000Z",
+          "servicePeriodEnd": "2027-08-01T06:00:00.000Z",
+          "currency": "CAD",
+          "taxClassification": "standard",
+          "exactEntitlement": "1860",
+          "rounding": "halfUp",
+          "entitlementCents": "186000",
+          "allocatedCents": "0",
+          "reservedCents": "0",
+          "differenceCents": "186000",
+          "derivation": [
+            {
+              "start": "2027-06-11T06:00:00.000Z",
+              "end": "2027-07-11T06:00:00.000Z",
+              "windowEnd": "2027-07-11T06:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "930",
+              "floor": "0",
+              "cap": null,
+              "capped": "930",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "month",
+                  "price": "930",
+                  "covered": "1"
+                }
+              ]
+            },
+            {
+              "start": "2027-07-11T06:00:00.000Z",
+              "end": "2027-08-01T06:00:00.000Z",
+              "windowEnd": "2027-08-11T06:00:00.000Z",
+              "rateVersion": "v1",
+              "raw": "930",
+              "floor": "0",
+              "cap": null,
+              "capped": "930",
+              "quantity": "1",
+              "blocks": [
+                {
+                  "period": "month",
+                  "price": "930",
+                  "covered": "21/31"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "band": "b",
+          "active": [
+            {
+              "start": 1812693600000,
+              "end": 1817100000000
+            }
+          ],
+          "excludedPauses": []
+        }
+      ],
+      "calendar": {
+        "zone": "America/Denver",
+        "zoneData": "2026f",
+        "boundaries": [
+          {
+            "local": "2027-06-11T00:00:00.000",
+            "instant": "2027-06-11T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-12T00:00:00.000",
+            "instant": "2027-06-12T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-13T00:00:00.000",
+            "instant": "2027-06-13T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-14T00:00:00.000",
+            "instant": "2027-06-14T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-15T00:00:00.000",
+            "instant": "2027-06-15T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-16T00:00:00.000",
+            "instant": "2027-06-16T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-17T00:00:00.000",
+            "instant": "2027-06-17T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-18T00:00:00.000",
+            "instant": "2027-06-18T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-19T00:00:00.000",
+            "instant": "2027-06-19T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-20T00:00:00.000",
+            "instant": "2027-06-20T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-21T00:00:00.000",
+            "instant": "2027-06-21T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-22T00:00:00.000",
+            "instant": "2027-06-22T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-23T00:00:00.000",
+            "instant": "2027-06-23T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-24T00:00:00.000",
+            "instant": "2027-06-24T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-25T00:00:00.000",
+            "instant": "2027-06-25T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-26T00:00:00.000",
+            "instant": "2027-06-26T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-27T00:00:00.000",
+            "instant": "2027-06-27T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-28T00:00:00.000",
+            "instant": "2027-06-28T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-29T00:00:00.000",
+            "instant": "2027-06-29T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-06-30T00:00:00.000",
+            "instant": "2027-06-30T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-01T00:00:00.000",
+            "instant": "2027-07-01T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-02T00:00:00.000",
+            "instant": "2027-07-02T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-03T00:00:00.000",
+            "instant": "2027-07-03T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-04T00:00:00.000",
+            "instant": "2027-07-04T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-05T00:00:00.000",
+            "instant": "2027-07-05T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-06T00:00:00.000",
+            "instant": "2027-07-06T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-07T00:00:00.000",
+            "instant": "2027-07-07T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-08T00:00:00.000",
+            "instant": "2027-07-08T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-09T00:00:00.000",
+            "instant": "2027-07-09T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-10T00:00:00.000",
+            "instant": "2027-07-10T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-11T00:00:00.000",
+            "instant": "2027-07-11T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-12T00:00:00.000",
+            "instant": "2027-07-12T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-13T00:00:00.000",
+            "instant": "2027-07-13T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-14T00:00:00.000",
+            "instant": "2027-07-14T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-15T00:00:00.000",
+            "instant": "2027-07-15T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-16T00:00:00.000",
+            "instant": "2027-07-16T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-17T00:00:00.000",
+            "instant": "2027-07-17T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-18T00:00:00.000",
+            "instant": "2027-07-18T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-19T00:00:00.000",
+            "instant": "2027-07-19T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-20T00:00:00.000",
+            "instant": "2027-07-20T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-21T00:00:00.000",
+            "instant": "2027-07-21T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-22T00:00:00.000",
+            "instant": "2027-07-22T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-23T00:00:00.000",
+            "instant": "2027-07-23T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-24T00:00:00.000",
+            "instant": "2027-07-24T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-25T00:00:00.000",
+            "instant": "2027-07-25T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-26T00:00:00.000",
+            "instant": "2027-07-26T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-27T00:00:00.000",
+            "instant": "2027-07-27T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-28T00:00:00.000",
+            "instant": "2027-07-28T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-29T00:00:00.000",
+            "instant": "2027-07-29T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-30T00:00:00.000",
+            "instant": "2027-07-30T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-07-31T00:00:00.000",
+            "instant": "2027-07-31T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-01T00:00:00.000",
+            "instant": "2027-08-01T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-02T00:00:00.000",
+            "instant": "2027-08-02T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-03T00:00:00.000",
+            "instant": "2027-08-03T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-04T00:00:00.000",
+            "instant": "2027-08-04T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-05T00:00:00.000",
+            "instant": "2027-08-05T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-06T00:00:00.000",
+            "instant": "2027-08-06T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-07T00:00:00.000",
+            "instant": "2027-08-07T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-08T00:00:00.000",
+            "instant": "2027-08-08T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-09T00:00:00.000",
+            "instant": "2027-08-09T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-10T00:00:00.000",
+            "instant": "2027-08-10T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          },
+          {
+            "local": "2027-08-11T00:00:00.000",
+            "instant": "2027-08-11T06:00:00.000Z",
+            "offsetMilliseconds": -21600000
+          }
+        ]
+      },
+      "terms": [
+        {
+          "opening": "2027-06-11T06:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "439ec89e5710a9299969b30f822800d9d0d9894690a27b02812943a274dbb41f",
+          "version": "v1",
+          "assignment": null
+        },
+        {
+          "opening": "2027-07-11T06:00:00.000Z",
+          "publishedAt": "2023-01-02T00:00:00.000Z",
+          "tableDigest": "439ec89e5710a9299969b30f822800d9d0d9894690a27b02812943a274dbb41f",
+          "version": "v1",
+          "assignment": null
+        }
+      ],
+      "inputs": {
+        "plan": {
+          "schemaVersion": "v6",
+          "id": "Time rates",
+          "version": "1",
+          "currency": "CAD",
+          "serviceUnit": "each",
+          "schedule": {
+            "kind": "onServiceEnd"
+          },
+          "pricingWindow": "month",
+          "slots": [
+            {
+              "id": "price",
+              "kind": "money",
+              "currency": "CAD",
+              "scale": 2
+            }
+          ],
+          "components": [
+            {
+              "id": "time_rates",
+              "taxClassification": "standard",
+              "kind": "time",
+              "base": "serviceInterval",
+              "stage": "beforeMinimum",
+              "rates": {
+                "month": "price"
+              },
+              "minimumScope": "perEnrollment",
+              "partialTime": "wholeStarted"
+            }
+          ]
+        },
+        "evidence": {
+          "schemaVersion": "northstar.billing-quote-evidence/v1",
+          "release": "r",
+          "sourceQueryId": "source",
+          "sourceRevision": "1",
+          "cursor": "1",
+          "serviceId": "00000000-0000-4000-8000-000000000004",
+          "companyId": "00000000-0000-4000-8000-000000000003",
+          "tenantId": "00000000-0000-4000-8000-000000000001",
+          "environmentId": "00000000-0000-4000-8000-000000000002",
+          "customerId": "c",
+          "serviceUnit": "each",
+          "currency": "CAD",
+          "anchor": "2027-06-11T06:00:00.000Z",
+          "zone": "America/Denver",
+          "asOf": "2027-08-02T06:00:00.000Z",
+          "coverageThrough": "2027-08-01T06:00:00.000Z",
+          "serviceEnd": "2027-08-01T06:00:00.000Z",
+          "periodStart": "2027-06-11T06:00:00.000Z",
+          "basis": "actual",
+          "bands": [
+            {
+              "id": "b",
+              "quantity": "1",
+              "intervals": [
+                {
+                  "id": "leg",
+                  "revision": "1",
+                  "start": "2027-06-11T06:00:00.000Z",
+                  "end": "2027-08-01T06:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "pauses": [],
+          "usage": [],
+          "assignments": [],
+          "tables": [
+            {
+              "schemaVersion": "northstar.billing-rate-table/v1",
+              "version": "v1",
+              "planDigest": "ce70973ec717597a391f65ee2a4295a4ec679ccd00b30de5cbbfc61271fe0021",
+              "currency": "CAD",
+              "effectiveFrom": "2023-01-01T00:00:00.000Z",
+              "selector": {
+                "kind": "base"
+              },
+              "values": {
+                "price": "930"
+              },
+              "publishedAt": "2023-01-02T00:00:00.000Z"
+            }
+          ],
+          "allocations": []
+        }
+      },
+      "inputDigest": "0de7def19ea27b9d862f5edba6f7917acaaebdf36cd266acc3f32acd05c542ff",
+      "resultDigest": "b16aaafca0c36d17aa9e8ac1b2f976c703a06cc214305e6e2705f8b9df8d96a4"
+    }
+  }
+]

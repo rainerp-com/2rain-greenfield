@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 150 s)
+// postgres-suite: postgres-604 (estimate 150 s)
 /**
  * SHOP-RESULT-2: a cost that arrives later leaves the shop of its bill and goes
  * where the goods are: into stock, and for goods already gone to the shop that

@@ -153,6 +153,7 @@ import {
   type ContentAddressedArtifact,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
@@ -3604,6 +3605,20 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_TARGET_NOT_FOUND',
         message: unableApprover.rule,
+      };
+    // PRICE-DAYS-1: a new rate plan counts a share of a price as the owner
+    // decided; one recorded earlier compiles and bills as it did.
+    const share = newShareProblem(
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+      normalized,
+    );
+    if (share !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
+        message: share,
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)

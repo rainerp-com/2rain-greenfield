@@ -14,7 +14,7 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 | SHOP-RESULT-2 | `e91edda58`, `fc9599777` | 0330, operation 241 | Goods sold, used, returned, counted or finished stand in the result of their shop. They keep the shop they had when they went. |
 
 ## Where they meet
-1. **Two units, four jobs (owed).** Two units of one order, each with its delivery and its collection in one list: four jobs, never five. Another last day moves that unit's collection alone; a unit taken off calls off its own two. `batch-275-unit-pairs`.
+1. **Two units, four jobs (owed).** Two units of one order, each with its delivery and its collection in one list: four jobs, never five. Another last day moves that unit's collection alone; a unit taken off calls off its own two. `batch-275-joined`.
 2. **The report and the goods.** The income statement by shop (1B) shows the goods of SHOP-RESULT-2 in their shops, adds up to the whole, and each amount opens entries of the same sum. In `goods-marks-taken`.
 3. **One lock order.** RECORD-FOLLOWS-2 makes "Change dates" a press with locks of its own; batch 274 had split what a removed line takes. Both stand: keys, bookings (the changed one among them), coverage, company, draft, rows.
 4. **Two functions, stated by two pieces.** `staff_member_closed_part` and `staff_part_waits`: 0329 holds the parts of 0328 too, so `mark`, `moments`, `rhythm` and `closingDay` are all closed in the real sign-in.

@@ -122,6 +122,11 @@ export const BILLING_WITHIN_SURFACE_READER = 227;
  * last (`schedule.closingDay`). An older reader would bill by the plan's own
  * schedule alone. Provisional: renumbered at merge. */
 export const BILLING_RHYTHM_SURFACE_READER = 240;
+/** PRICE-DAYS-1: a plan charges a share of a price by started days
+ * (`partialBy`), or a price per month by the days of the calendar month
+ * (`pricingWindow: 'calendarMonth'`). An older reader would refuse either
+ * unnamed. Provisional: renumbered at merge. */
+export const BILLING_STARTED_DAYS_SURFACE_READER = 241;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -146,6 +151,7 @@ const pricingWindow = z.enum([
   'fourWeek',
   'month',
   'serviceTerm',
+  'calendarMonth',
 ]);
 const proration = z.enum(['activeCoverage', 'none']);
 const periodSlots = z.partialRecord(period, id);
@@ -249,6 +255,9 @@ const component = z.discriminatedUnion('kind', [
     // rata? Absent rates are whole under bestPrice and ladder, and pro rata
     // under prorate.
     partial: z.partialRecord(period, z.enum(['whole', 'prorate'])).optional(),
+    // PRICE-DAYS-1: what a share of a price is counted in. Absent: the time
+    // used, to the millisecond, as every rule approved before was billed.
+    partialBy: z.literal('startedDays').optional(),
     timing,
     discount,
   }),
@@ -356,7 +365,8 @@ export const BillingPlanSchema = z
     serviceUnit: id,
     schedule,
     // `serviceTerm` (RATE-START-1): one continuous window for the whole time,
-    // from the first charged moment.
+    // from the first charged moment. `calendarMonth` (PRICE-DAYS-1): each month
+    // of the calendar, for a price per month alone.
     pricingWindow: pricingWindow.optional(),
     bindings: z
       .strictObject({
@@ -604,6 +614,8 @@ export const BillingPlanSchema = z
           (c.combination || c.partial)
         )
           issue('partialTime is replaced by partial under a combination');
+        for (const reason of startedDaysRefusals(c, plan.pricingWindow))
+          issue(reason);
       } else if (c.kind === 'fixed') check(c.amount);
       else if (c.kind === 'percentage') {
         check(c.rate, 'percentage');
@@ -779,8 +791,9 @@ export const BillingPlanSchema = z
       duration: { period: BillingPeriod; count: number },
       window: z.infer<typeof pricingWindow>,
     ) {
-      // A continuous window has no length to exceed.
-      if (window === 'serviceTerm') return;
+      // A continuous window has no length to exceed; a calendar month takes no
+      // minimum duration at all (`startedDaysRefusals`).
+      if (window === 'serviceTerm' || window === 'calendarMonth') return;
       const longestWindowDays = { day: 1, week: 7, fourWeek: 28, month: 31 }[
         window
       ];
@@ -793,6 +806,106 @@ export const BillingPlanSchema = z
       if (!fits) issue('A minimum duration can never fit its pricing window');
     }
   });
+type TimeTerms = Extract<z.infer<typeof component>, { kind: 'time' }>;
+/** The offered prices a time component charges a share of, longest last. */
+export function sharedPeriods(
+  c: Pick<TimeTerms, 'rates' | 'combination' | 'partial' | 'partialTime'>,
+): readonly BillingPeriod[] {
+  const offered = billingPeriods.filter((p) => c.rates[p] !== undefined);
+  return offered.filter((p, k) => {
+    const declared = c.partial?.[p];
+    if (declared) return declared === 'prorate';
+    return (
+      c.combination?.rule === 'prorate' ||
+      (k === 0 && c.partialTime === 'prorateShortestTail')
+    );
+  });
+}
+const longerThanADay = (p: BillingPeriod) => p !== 'hour' && p !== 'day';
+/**
+ * PRICE-DAYS-1: why a time price may not count its share in started days, or
+ * may not go by the calendar month. Asked of the declared values only, so a
+ * rule approved before them is never asked.
+ */
+function startedDaysRefusals(
+  c: TimeTerms,
+  window: string | undefined,
+): string[] {
+  const out: string[] = [];
+  const shared = sharedPeriods(c);
+  if (c.partialBy) {
+    if (!shared.some(longerThanADay))
+      out.push(
+        'Only a share of a price for a week, 4 weeks or a month is counted in started days: this rule charges no such share',
+      );
+    if (c.partial?.hour === 'prorate' || c.partial?.day === 'prorate')
+      out.push(
+        'A share of a price is counted in started days, so an hour or a day that has started is charged whole: a price for an hour or a day has no share',
+      );
+    if (window !== 'serviceTerm' && window !== 'calendarMonth')
+      out.push(
+        'A share of a price counts started days from the hand-over, so the whole time is priced as one stretch (serviceTerm), or a price per month alone by the calendar month (calendarMonth): in weeks or months of their own a day at each edge would count twice',
+      );
+  }
+  if (window === 'calendarMonth') {
+    if (Object.keys(c.rates).join() !== 'month')
+      out.push(
+        'The calendar month is for a price per month alone: beside a shorter price a month runs from the day it begins, as a part of the cheapest combination',
+      );
+    else if (!c.partialBy || !shared.includes('month'))
+      out.push(
+        'A price per month by the calendar charges a month that is not whole by its started days',
+      );
+    if (c.minimumDuration)
+      out.push(
+        'A least time does not go with a price by the calendar month, whose first month can be shorter than it: give a least amount instead',
+      );
+  }
+  return out;
+}
+/**
+ * PRICE-DAYS-1: what the owner decided on 25 December 2026, asked only of a
+ * plan that a change now being saved brings in. A plan recorded before is read,
+ * compiled and billed as it always was, and is never asked.
+ */
+export function newPlanShareProblem(plan: {
+  readonly pricingWindow?: string | undefined;
+  readonly components: readonly z.infer<typeof component>[];
+}): string | null {
+  for (const c of plan.components) {
+    if (c.kind !== 'time') continue;
+    const monthly = Object.keys(c.rates).join() === 'month';
+    if (monthly && plan.pricingWindow !== 'calendarMonth')
+      return 'A price per month alone goes by the days of the calendar month. State pricingWindow calendarMonth, and on the time price partial {month: prorate} and partialBy startedDays.';
+    const shared = sharedPeriods(c);
+    if (shared.some(longerThanADay) && !c.partialBy)
+      return 'A share of a price counts started days, never the time to the minute. State partialBy startedDays beside it, with pricingWindow serviceTerm.';
+    // A share of an hour is no share of a longer price: it stays as it was.
+    if (!c.partialBy && shared.includes('day'))
+      return 'A day that has started is charged whole. Leave out what charges a share of it: partial, partialTime or the prorate combination.';
+  }
+  return null;
+}
+/** The same of a whole design: the first plan `next` holds and `live` does not
+ * that is not in the owner's way, by its name and version. */
+export function newShareProblem(live: object, next: object): string | null {
+  const nameOf = (plan: unknown) =>
+    isRecord(plan) ? JSON.stringify([plan.id, plan.version]) : '';
+  const plansOf = (design: unknown): readonly unknown[] =>
+    isRecord(design) && Array.isArray(design.billingPlans)
+      ? design.billingPlans
+      : [];
+  const known = new Set(plansOf(live).map(nameOf));
+  for (const plan of plansOf(next)) {
+    if (known.has(nameOf(plan))) continue;
+    const reason = newPlanShareProblem(
+      plan as Parameters<typeof newPlanShareProblem>[0],
+    );
+    if (reason)
+      return `Rate plan ${String((plan as { id: unknown }).id)}: ${reason}`;
+  }
+  return null;
+}
 /**
  * BILL-AT-CAP-1: why a plan may not bill a period before it has ended. The
  * setting rests on one fact: with every price fixed on the day the time
@@ -1074,6 +1187,7 @@ export function hasBillingRules(plan: unknown): boolean {
         record(c) &&
         (c.combination !== undefined ||
           c.partial !== undefined ||
+          c.partialBy !== undefined ||
           record(c.cap) ||
           c.perQuantity !== undefined),
     )
@@ -1254,6 +1368,17 @@ export function hasBillingServiceTerm(plan: unknown): boolean {
   return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
 }
 
+/** Whether a plan counts a share of a price in started days, or a month by
+ * the calendar (the started-days reader). It reads the stored JSON shape. */
+export function hasBillingStartedDays(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    (plan.pricingWindow === 'calendarMonth' ||
+      (Array.isArray(plan.components) &&
+        plan.components.some((c) => isRecord(c) && c.partialBy !== undefined)))
+  );
+}
+
 /** Whether a plan says what a hand-over before the agreed start charges from
  * (the early-start reader). It reads the stored JSON shape. */
 export function hasBillingEarlyHandOver(plan: unknown): boolean {
@@ -1367,6 +1492,9 @@ export function billingReleaseTerms(
         ? BILLING_SERVICE_TERM_SURFACE_READER
         : 0,
       list.some(hasBillingPricedBy) ? BILLING_PRICED_BY_SURFACE_READER : 0,
+      list.some(hasBillingStartedDays)
+        ? BILLING_STARTED_DAYS_SURFACE_READER
+        : 0,
       list.some(hasBillingEarlyHandOver)
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
@@ -1476,6 +1604,7 @@ export function billingReleaseMismatch(
         BILLING_PREPARED_SURFACE_READER,
         BILLING_WITHIN_SURFACE_READER,
         BILLING_RHYTHM_SURFACE_READER,
+        BILLING_STARTED_DAYS_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

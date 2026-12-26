@@ -793,16 +793,19 @@ export function priceRuleUnits(
 const pricesFourWeeks = (units: readonly PriceUnit[]) =>
   units.length > 1 && !units.includes('month');
 /** The pricing window a rule states: none for one price and for month by
- * month, which is what a plan that states none has. */
+ * month, which is what a plan that states none has. A price per month alone
+ * goes by the calendar (PRICE-DAYS-1); beside others it does not. */
 const windowOf = (
   units: readonly PriceUnit[],
   eachPeriod: boolean | undefined,
 ) =>
   units.length > 1 && !eachPeriod
     ? 'serviceTerm'
-    : pricesFourWeeks(units)
-      ? 'fourWeek'
-      : undefined;
+    : units.length === 1 && units[0] === 'month'
+      ? 'calendarMonth'
+      : pricesFourWeeks(units)
+        ? 'fourWeek'
+        : undefined;
 
 /** BILL-AT-CAP-1: when a rule is billed if the form leaves it open. A price
  * for 4 weeks beside others is the usual long price: at least every 28 days,
@@ -848,6 +851,11 @@ function percentageIds(
   return ids;
 }
 
+/** How a price per month alone charges a month that is not whole. */
+const CALENDAR_MONTH_TERMS = {
+  partial: { month: 'prorate' },
+  partialBy: 'startedDays',
+} as const;
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
  * cheapest combination, over the whole time as one stretch (`serviceTerm`).
@@ -928,6 +936,7 @@ export function pricePlan(
             rates: Object.fromEntries(
               units.map((unit) => [unit, slotOf(unit)]),
             ),
+            ...(pricingWindow === 'calendarMonth' && CALENDAR_MONTH_TERMS),
             // A plan with a percentage states when its time is billed.
             ...(percentages.length && { timing: { when: 'arrears' } }),
           },
@@ -945,6 +954,7 @@ export function pricePlan(
 
 interface PricedPlan {
   readonly schedule?: object | undefined;
+  readonly pricingWindow?: string | undefined;
   readonly components: readonly {
     readonly kind: string;
     readonly rates?: object;
@@ -1006,6 +1016,14 @@ export function planPriceUnits(
         !PLAIN_TERMS.has(term) &&
         // The default a release states: a started period is charged whole.
         !(term === 'partialTime' && value === 'wholeStarted') &&
+        // What a price per month by the calendar is.
+        !(
+          plan.pricingWindow === 'calendarMonth' &&
+          isDeepStrictEqual(
+            value,
+            CALENDAR_MONTH_TERMS[term as keyof typeof CALENDAR_MONTH_TERMS],
+          )
+        ) &&
         // The combination a plan that states none has.
         !(
           term === 'combination' &&
@@ -1155,6 +1173,8 @@ export function draftPriceRule(
   const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
     planPatch.ratePlan.slots.length > 1 ||
+    // PRICE-DAYS-1: which days of which month.
+    planPatch.ratePlan.pricingWindow === 'calendarMonth' ||
     // SEVERAL-UNITS-1: a line's charge always says which line it is for.
     targets.billedTypes.some((t) => t.entityId === choice.record && t.within) ||
     choice.pricedBy ||
@@ -1596,7 +1616,9 @@ export function priceRuleSentences(
       ? []
       : withinWords(record, within, invoice, choice)),
     ...pricedByWords(authored, choice),
-    ...(units.length > 1 || choice.pricedBy
+    ...(units.length > 1 ||
+    choice.pricedBy ||
+    pricePlan(choice).pricingWindow === 'calendarMonth'
       ? [reasonSentence(authored, choice, invoice)]
       : []),
     ...chargeStageWords(authored, choice, record),

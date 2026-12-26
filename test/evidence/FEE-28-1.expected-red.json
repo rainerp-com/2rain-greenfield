@@ -65,8 +65,8 @@
       "name": "fee28-percentage-on-invoiced-time",
       "claim": "A rule made again with other percentages never prices time invoiced under the earlier form, and says so (silent harm: 168.00 of fee beside 400.00 of time). A second guard stands behind it: the pinned price list of the earlier rule is refused, without words, and then a draft never sent holds the record up too.",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() !== percentages)",
-      "replacement": "            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() === '-')",
+      "original": "              !!line.fence.reached !== reached ||\n              (line.fence.percentages ?? []).join() !== percentages)",
+      "replacement": "              !!line.fence.reached !== reached ||\n              (line.fence.percentages ?? []).join() === '-')",
       "test": {
         "files": ["test/unit/reached-percentages.test.ts"]
       },

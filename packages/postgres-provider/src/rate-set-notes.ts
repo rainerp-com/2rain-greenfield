@@ -39,7 +39,7 @@ const NAMES: Record<TimePriceUnit, string> = {
 /** `milliseconds` of time under these prices, quoted by the engine. */
 function rated(prices: Prices, milliseconds: number, eachPeriod: boolean) {
   const [unit, ...also] = Object.keys(prices) as TimePriceUnit[];
-  const plan = pricePlan({
+  const drafted = pricePlan({
     name: 'Example',
     unit: unit!,
     also,
@@ -47,6 +47,20 @@ function rated(prices: Prices, milliseconds: number, eachPeriod: boolean) {
     schedule: 'end',
     currency: 'CAD',
   });
+  // One price of a set, asked about alone, is still that set's: a month in it
+  // runs from the day it begins and is charged whole.
+  const { pricingWindow, ...rest } = drafted;
+  const plan =
+    pricingWindow === 'calendarMonth'
+      ? {
+          ...rest,
+          components: drafted.components.map((c) =>
+            Object.fromEntries(
+              Object.entries(c).filter(([term]) => !/^partial/u.test(term)),
+            ),
+          ) as unknown as typeof drafted.components,
+        }
+      : drafted;
   const values = Object.fromEntries(
     planPriceUnits(plan)!.map(({ slot, unit: of }) => [
       slot,
