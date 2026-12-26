@@ -118,6 +118,42 @@ test('a job whose tests name an older commit fetches it before they run', async 
   assert.match(jobs.get('node-suites')!, /older-commits\.ts .*\bquick\n/u);
 });
 
+test('no test names an older commit in short form: git cannot fetch one', async () => {
+  const files = new Set<string>();
+  for (const { id, ciJob } of reachabilityProducers)
+    if (!jobs.get(ciJob)?.includes('fetch-depth: 0'))
+      for (const file of reachedFiles(await suiteFiles(id))) files.add(file);
+  const short = new Map<string, string>();
+  for (const file of files)
+    if (/\.[cm]?[jt]s$/u.test(file))
+      for (const [, text] of readFileSync(file, 'utf8')
+        .replaceAll(/^\s*(?:\/\/|\/?\*).*$/gmu, '') // a comment reads nothing
+        .matchAll(/['"`]([0-9a-f]{7,39})(?=['"`:])/gu))
+        short.set(text!, file);
+  assert.ok(short.size > 0, 'the search no longer finds hex text');
+  const names = [...short.keys()];
+  const answers = execFileSync('git', ['cat-file', '--batch-check'], {
+    encoding: 'utf8',
+    input: names.map((name) => `${name}^{commit}\n`).join(''),
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+    .trimEnd()
+    .split('\n');
+  assert.equal(answers.length, names.length);
+  assert.deepEqual(
+    names.flatMap((name, at) => {
+      const commit = /^([0-9a-f]{40}) commit /u.exec(answers[at]!)?.[1];
+      return commit
+        ? [`${short.get(name)!}: write '${name}' in full, '${commit}'`]
+        : [];
+    }),
+    // A label compared with the one its recorded fixture holds; git never sees it.
+    [
+      "test/unit/booking-slot-ui.test.ts: write '79fdcdac3' in full, '79fdcdac3efdd4f89d7be78bc655afeba60ac18e'",
+    ],
+  );
+});
+
 test('a test that reads an older commit asks for it first', () => {
   const readers = reachedFiles(
     reachabilityProducers
