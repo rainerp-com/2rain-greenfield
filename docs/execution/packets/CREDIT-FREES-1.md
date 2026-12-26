@@ -1,6 +1,6 @@
 # CREDIT-FREES-1 — a whole credit gives back what it credits
 
-Status: BUILDING
+Status: CODE FINAL (gates green in lane as listed; waits for the code review)
 CI tier: pending full
 Branch `packet/CREDIT-FREES-1` from `2d55460ef` (packet/BATCH-274). PROOF-2 row HIRE S38. Money: Critical (one migration, 0327, provisional; RHYTHM-CUSTOMER-1 takes the same number).
 
@@ -46,7 +46,15 @@ No new role, permission, ledger role, account, tax rule, option or change kind. 
 - A discount on a line of its own below zero cannot be credited by line, so billing the rest again leaves it out. A void takes both.
 - "Raised from" on the credited bill no longer names the record, as after a void.
 
-@@GATES@@
+## Controls and gates (sandbox PostgreSQL 16)
+- **7 of 7 own controls red and restored**, in `test/evidence/CREDIT-FREES-1.expected-red.json`. The two that name the code changed last (B1, and the void taking back) ran again on c394369f6. One older one, `el-figures-not-frozen`, points at 0327 now; not run here. `validate`: 7,765 entries name live text.
+- **Own files, on c394369f6, 0 failed:** `credit-frees` 16, `-taken` 6, `-work` 6, `-ahead` 6, `-rent` 7, `-shares` 1; new cases in `clock-corrections` 16, `sales-tax-live` 8, `sections-job-credits` 4, `proof2-hire-stock` 12.
+- **Older files on the same doors, 0 failed:** 41 more, about credits by line, typed and returned, time ahead, goods taken, shares, Void, deposits, tax, supplier credits, "Ready to bill", merges, open items and `proof2-hire-money`. Seven of them ran on c394369f6, the others shortly before its last change (which Issue takes the two locks).
+- **`migrations` 7 pass, 3 fail here, for the order of two old functions only** (`attest_booking_approval`, sorted by this machine's language files). With the picture made here all 10 pass. The committed picture keeps the base's order; GitHub decides.
+- **Unit, compiler, integration, web:** all files, in two parts. Red here and on the base: `surface-runtime-contract` 5 (an import of payment-run) and `new-change-kind` "a dry run". Green when run alone: the two compile budgets and the language ledger (killed for memory). Green on Node 22.22.2: `determinism`, `zone-data-entries`. Everything else ran on Node 22.24.0.
+- **Architecture:** 447 pass, 8 fail, the same 8 on the base: they need a real Docker or a user who is not root (`dependency-boundaries` 17 to 19, `repository-hygiene` 9, `test-lock-observability` 8, 16, 17, 20).
+- tsc, eslint, prettier, boundaries, app release, shards and `regen-shared --check` are clean.
+- **Not verified:** full CI; `check:language-coverage` and `check:reachability` (they need a run's files); an order with several units; the question clicked in a browser (posted as a form, in the local application and the staff sign-in); two people issuing two credits that free lines of one bill at once; no control for the lock order, only the test with two connections.
 
 ## Test it yourself
 1. Bill a job line of 270.00 and issue it. Make a credit for that bill with one line of 270.00 on the bill's line and press Issue: it asks. Choose "Bill it again", confirm, and press the billing button on the job: 270.00 again. Press once more: nothing new.
