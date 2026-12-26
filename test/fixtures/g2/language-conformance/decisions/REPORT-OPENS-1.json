@@ -1,0 +1,19 @@
+{
+  "packet": "REPORT-OPENS-1",
+  "rationale": {
+    "unobserved": "The packet's own company, made up for its tests, has reports with and without voidPapers, on invoices and on their lines, grouped by a raised and by a booked link; all are published through Customize and served on PostgreSQL (report-opens). A link without either key is every report of before.",
+    "observedOutsideRelationScope": "The first-party sample projections declare no report of papers, so they omit the optional keys."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].measure.body.links[].booked.$presence",
+    "authoredLanguage:$.surfaces[].measure.body.links[].raised",
+    "authoredLanguage:$.surfaces[].measure.body.links[].raised.$presence",
+    "authoredLanguage:$.surfaces[].measure.body.voidPapers.$presence",
+    "authoredLanguage:$.surfaces[].measure.body.voidPapers.via.$presence",
+    "authoredLanguage:$.surfaces[].report.body.links[].booked.$presence",
+    "authoredLanguage:$.surfaces[].report.body.links[].raised",
+    "authoredLanguage:$.surfaces[].report.body.links[].raised.$presence",
+    "authoredLanguage:$.surfaces[].report.body.voidPapers.$presence",
+    "authoredLanguage:$.surfaces[].report.body.voidPapers.via.$presence"
+  ]
+}
