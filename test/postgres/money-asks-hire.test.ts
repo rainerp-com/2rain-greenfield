@@ -1,4 +1,4 @@
-// postgres-suite: postgres-359 (estimate 150 s)
+// postgres-suite: postgres-366 (estimate 150 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL, in a company that does not say what its held
  * money is: nothing is refused. The review shows what is held beside what the
@@ -7,13 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  EXTRA,
-  HELD,
-  HIRE_STEPS,
-  JOB,
-  withMoneyWorld,
-} from '../helpers/money-asks-world.js';
+import { EXTRA, HELD, HIRE_STEPS, JOB } from '../helpers/money-asks-design.js';
+import { withMoneyWorld } from '../helpers/money-asks-world.js';
 import { N } from '../helpers/proof-names.js';
 
 test(

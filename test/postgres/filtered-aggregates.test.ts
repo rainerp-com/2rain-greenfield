@@ -1,4 +1,4 @@
-// postgres-suite: postgres-112 (estimate 527 s)
+// postgres-suite: postgres-115 (estimate 527 s)
 /**
  * G13-FILTERED-AGGREGATES on PostgreSQL: work orders with visits that link to
  * them, in two companies. A count of open visits (filtered), the hours of the

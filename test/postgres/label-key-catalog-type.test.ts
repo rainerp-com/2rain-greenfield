@@ -1,4 +1,4 @@
-// postgres-suite: postgres-175 (estimate 25 s)
+// postgres-suite: postgres-179 (estimate 25 s)
 // FIELD-ID-CHOICE-1 (review F1). The label-key rule compares the compiled
 // plan's column types with PostgreSQL's catalog (`format_type`). The plan
 // spells a text column varchar(240); the catalog spells it character

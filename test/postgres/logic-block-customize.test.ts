@@ -1,4 +1,4 @@
-// postgres-suite: postgres-370 (estimate 161 s)
+// postgres-suite: postgres-374 (estimate 161 s)
 /**
  * SANDBOXED-LOGIC-1 on PostgreSQL: a calculation through the in-app Customize
  * path. The form's draft with a failing example records nothing; the

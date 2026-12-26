@@ -1,4 +1,4 @@
-// postgres-suite: postgres-552 (estimate 235 s)
+// postgres-suite: postgres-556 (estimate 235 s)
 /**
  * HAS-NOW-1 beside STEPS-1 (BATCH-263): a record ends by an action that does a
  * list of steps. Where the job stands that the list also moves decides whether

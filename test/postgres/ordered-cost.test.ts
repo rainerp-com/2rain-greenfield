@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 420 s)
+// postgres-suite: postgres-211 (estimate 420 s)
 /**
  * SMALL-GAPS-271, REPAIR S33 on PostgreSQL, with real orders. By hand:
  *

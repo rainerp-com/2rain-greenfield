@@ -1,4 +1,4 @@
-// postgres-suite: postgres-318 (estimate 126 s)
+// postgres-suite: postgres-322 (estimate 126 s)
 /**
  * RETURN-PART-1, slice 2: an owner-built order of 6 takes 6 from stock and puts
  * 2 back, then the rest. Every reader counts the quantity: planning demand, the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-254 (estimate 88 s)
+// postgres-suite: postgres-258 (estimate 88 s)
 /**
  * FACTS-1 (migration 0267): what is left on every line of one record, asked
  * once, is what each line says asked alone, under the same rights.

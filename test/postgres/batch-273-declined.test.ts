@@ -1,4 +1,4 @@
-// postgres-suite: postgres-563 (estimate 240 s)
+// postgres-suite: postgres-567 (estimate 240 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: while a declined approval waits,
  * nothing that arrives is held for its record, and nobody else is given its goods. The approved move then holds

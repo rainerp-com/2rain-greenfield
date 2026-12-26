@@ -1,4 +1,4 @@
-// postgres-suite: postgres-366 (estimate 321 s)
+// postgres-suite: postgres-370 (estimate 321 s)
 /**
  * FACTS-1 on the configured company: a job closes only when every visit that
  * links to it is finished, also when a visit is reopened or added at the same

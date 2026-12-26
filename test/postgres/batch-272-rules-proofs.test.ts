@@ -1,4 +1,4 @@
-// postgres-suite: postgres-350 (estimate 150 s)
+// postgres-suite: postgres-354 (estimate 150 s)
 /**
  * BATCH-272: tax rules (SALES-TAX-T4A), a customer's proof (T5) and the tax
  * report (T8) on one invoice. The rule names the code, the proof takes its tax

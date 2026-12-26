@@ -1,4 +1,4 @@
-// postgres-suite: postgres-589 (estimate 180 s)
+// postgres-suite: postgres-426 (estimate 180 s)
 /**
  * PLAN-DATES-1 on PostgreSQL: the brief's dates on stored records of a shop
  * built only from Customize members, read through the real gateway, grants

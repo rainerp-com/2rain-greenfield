@@ -1,4 +1,4 @@
-// postgres-suite: postgres-581 (estimate 90 s)
+// postgres-suite: postgres-592 (estimate 90 s)
 /**
  * SALES-TAX-T4A on the shipped application: who may enter a tax rule and read
  * it, by exactly the rights that come with "Put account"; one company never

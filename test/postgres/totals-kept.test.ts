@@ -1,4 +1,4 @@
-// postgres-suite: postgres-119 (estimate 515 s)
+// postgres-suite: postgres-122 (estimate 515 s)
 /**
  * TOTALS-KEPT-1: in one configured company, a total stands on the record type
  * of each engine and on a type that one links to: a price rule (rentals total

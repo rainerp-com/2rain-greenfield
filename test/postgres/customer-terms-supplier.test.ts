@@ -1,4 +1,4 @@
-// postgres-suite: postgres-541 (estimate 90 s)
+// postgres-suite: postgres-591 (estimate 90 s)
 /**
  * CUSTOMER-TERMS-1 on PostgreSQL, the side we owe: a supplier's bill is due
  * after the days agreed with that supplier, else the company's. The list of

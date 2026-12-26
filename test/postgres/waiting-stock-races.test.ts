@@ -1,4 +1,4 @@
-// postgres-suite: postgres-362 (estimate 150 s)
+// postgres-suite: postgres-377 (estimate 150 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL with two connections in a forced order: two
  * arrivals of one item, an arrival beside a cancelled record, and two records

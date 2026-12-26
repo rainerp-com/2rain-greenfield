@@ -1,4 +1,4 @@
-// postgres-suite: postgres-315 (estimate 355 s)
+// postgres-suite: postgres-319 (estimate 355 s)
 /**
  * HOURS-TO-BILL-1, review round 1 (B1), on PostgreSQL: the owner publishes a
  * button that bills time onto one invoice type, rolls that back in Customize
@@ -97,7 +97,13 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
           return read?.status === 'ready' && read.totals;
         };
         const drafted = (amount: string) => [
-          { currency: 'CAD', invoiced: '0.00', draft: amount },
+          {
+            currency: 'CAD',
+            invoiced: '0.00',
+            draft: amount,
+            credited: '0.00',
+            booked: '0.00',
+          },
         ];
 
         mark('installed');

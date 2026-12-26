@@ -1,4 +1,4 @@
-// postgres-suite: postgres-233 (estimate 404 s)
+// postgres-suite: postgres-237 (estimate 404 s)
 /**
  * COUNT-BOOKS-1, D5: a unit that is booked, out on hire or free, in a company
  * that keeps its stock in the books. A booked one is refused with its booking,

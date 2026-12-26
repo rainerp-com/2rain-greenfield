@@ -1,4 +1,4 @@
-// postgres-suite: postgres-586 (estimate 248 s)
+// postgres-suite: postgres-544 (estimate 248 s)
 /**
  * NARROW-SCREENS-1: a person standing up does their work on a phone and on a
  * small tablet -- Today, the menu, lists, a new record with lines, receiving,

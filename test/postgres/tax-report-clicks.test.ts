@@ -1,4 +1,4 @@
-// postgres-suite: postgres-581 (estimate 90 s)
+// postgres-suite: postgres-591 (estimate 90 s)
 /**
  * SALES-TAX-T8 clicked in a real browser: the menu entry, a quarter, a figure
  * opened down to its bill, the print, the spreadsheet, a tie that fails, a

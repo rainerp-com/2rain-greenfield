@@ -1,4 +1,4 @@
-// postgres-suite: postgres-579 (estimate 91 s)
+// postgres-suite: postgres-589 (estimate 91 s)
 /**
  * UNIVERSAL-CALCULATIONS-2 fix (S3, S4) on PostgreSQL: an issued open item
  * (a fee note) and its lines carry stored formulas. While the note is a

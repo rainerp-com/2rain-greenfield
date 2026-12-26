@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 120 s)
+// postgres-suite: postgres-306 (estimate 120 s)
 /**
  * BATCH-272, the second join: open bills from the old system (MOVE-IN-1) on
  * types that have sales tax (SALES-TAX-T3A, T7A) and tax rules (T4A). They are

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-280 (estimate 374 s)
+// postgres-suite: postgres-284 (estimate 374 s)
 /**
  * UNIT-STOCK-2: a booked unit that is stock, in a company WITH stock
  * accounting. A hand-over and a return move no value and post nothing, and

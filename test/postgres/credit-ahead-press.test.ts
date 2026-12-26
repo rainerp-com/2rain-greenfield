@@ -1,4 +1,4 @@
-// postgres-suite: postgres-38 (estimate 716 s)
+// postgres-suite: postgres-39 (estimate 716 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL: the button for time not used pressed twice, by
  * two people at once and with one connection; a draft whose time changed since;

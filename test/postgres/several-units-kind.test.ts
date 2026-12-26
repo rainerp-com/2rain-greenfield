@@ -1,4 +1,4 @@
-// postgres-suite: postgres-546 (estimate 191 s)
+// postgres-suite: postgres-459 (estimate 191 s)
 /**
  * SEVERAL-UNITS-1, S17 on PostgreSQL: three pumps of a kind, one booked by
  * name, so two are free for whoever asks for the kind. Works today for units

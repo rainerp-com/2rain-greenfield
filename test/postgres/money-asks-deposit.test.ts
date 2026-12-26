@@ -1,4 +1,4 @@
-// postgres-suite: postgres-486 (estimate 270 s)
+// postgres-suite: postgres-490 (estimate 270 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL, in a company that says a deposit is a part of the
  * price: money is held for a record only up to what its work is worth (PROOF-2,
@@ -12,11 +12,13 @@ import { billAgain, letGo } from '../helpers/let-go.js';
 import {
   BILL,
   EXTRA,
-  formsOf,
   HELD,
   JOB,
   PAYMENT,
   PRICE_STEPS,
+} from '../helpers/money-asks-design.js';
+import {
+  formsOf,
   said,
   withMoneyWorld,
   type MoneyWorld,

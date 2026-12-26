@@ -1,4 +1,4 @@
-// postgres-suite: postgres-553 (estimate 244 s)
+// postgres-suite: postgres-557 (estimate 244 s)
 /**
  * BOM-3a on PostgreSQL (`docs/design-notes/BOM-PLANNING.md` §4; design read
  * amendments 8-10): the reads of "Lines can contain another list"

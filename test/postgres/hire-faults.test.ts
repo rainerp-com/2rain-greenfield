@@ -1,4 +1,4 @@
-// postgres-suite: postgres-348 (estimate 330 s)
+// postgres-suite: postgres-352 (estimate 330 s)
 /**
  * HIRE-FAULTS-2 (PROOF-2, HIRE S23): a hand-over that was taken back is
  * recorded again after the agreed hours are over. The clock marks such a

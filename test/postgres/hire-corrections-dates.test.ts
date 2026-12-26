@@ -1,4 +1,4 @@
-// postgres-suite: postgres-484 (estimate 209 s)
+// postgres-suite: postgres-488 (estimate 209 s)
 /**
  * HIRE-CORRECT-1, review round 3: "Change dates" under a rule that bills the
  * agreed time ahead. Worked out by hand at 100.00 a day and a waiver of 12 %:

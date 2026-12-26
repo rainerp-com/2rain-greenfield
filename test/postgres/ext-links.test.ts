@@ -1,4 +1,4 @@
-// postgres-suite: postgres-472 (estimate 202 s)
+// postgres-suite: postgres-476 (estimate 202 s)
 /**
  * EXT-FIELDS-1 slice 3: the shared built-in item and location link to a
  * shared record type the owner built. The create form offers the choice, the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-348 (estimate 150 s)
+// postgres-suite: postgres-352 (estimate 150 s)
 /**
  * BATCH-271, a joined test on PostgreSQL: "cancelled" is one rule
  * (`isCalledOff`) for the button that makes a record once

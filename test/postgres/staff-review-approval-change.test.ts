@@ -1,4 +1,4 @@
-// postgres-suite: postgres-175 (estimate 443 s)
+// postgres-suite: postgres-179 (estimate 443 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { digest } from '../../apps/api/src/staff-protocol.js';

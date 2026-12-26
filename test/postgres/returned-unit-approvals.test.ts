@@ -1,4 +1,4 @@
-// postgres-suite: postgres-332 (estimate 342 s)
+// postgres-suite: postgres-336 (estimate 342 s)
 /**
  * GREEN-TAG-1 (review round 2) on the configured company, without a browser,
  * where the owner asks for approvals: extra work approved at 100 is never set

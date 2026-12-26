@@ -1,4 +1,4 @@
-// postgres-suite: postgres-316 (estimate 354 s)
+// postgres-suite: postgres-320 (estimate 354 s)
 /**
  * FAB-GAPS-2 on PostgreSQL.
  *

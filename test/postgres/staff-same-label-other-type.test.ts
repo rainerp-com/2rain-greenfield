@@ -1,4 +1,4 @@
-// postgres-suite: postgres-90 (estimate 567 s)
+// postgres-suite: postgres-93 (estimate 567 s)
 // FIELD-ID-CHOICE-1, through the staff path (the owner's Builder preview, the
 // review request, the staff worker's preparation, approval and go-live). The
 // staff review admits one added field at a time (a new record type or a

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-511 (estimate 260 s)
+// postgres-suite: postgres-515 (estimate 260 s)
 /**
  * SHOP-STOCK-1 on PostgreSQL: the pick list of another trade, visits that book
  * a unit. The unit is listed at the place it is kept, until it is out.

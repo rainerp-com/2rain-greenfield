@@ -1,4 +1,4 @@
-// postgres-suite: postgres-577 (estimate 200 s)
+// postgres-suite: postgres-583 (estimate 200 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL, round 2: goods that must leave go. What a
  * return to the supplier or a count takes beyond what is free, the holds of

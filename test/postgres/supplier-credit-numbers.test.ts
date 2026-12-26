@@ -1,4 +1,4 @@
-// postgres-suite: postgres-379 (estimate 315 s)
+// postgres-suite: postgres-383 (estimate 315 s)
 /**
  * BATCH-258: goods that go back to the supplier (SUPPLIER-CREDIT-1) beside lots
  * and serial numbers (LOT-SERIAL-2), booked units (BOOKED-STOCK-1) and what a

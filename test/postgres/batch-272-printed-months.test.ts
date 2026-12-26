@@ -1,4 +1,4 @@
-// postgres-suite: postgres-580 (estimate 90 s)
+// postgres-suite: postgres-590 (estimate 90 s)
 /**
  * BATCH-272: a supplier's bill with the tax its paper prints (SALES-TAX-T7A),
  * one line over twelve months and one at once, both for one job (JOB-MARK-1).

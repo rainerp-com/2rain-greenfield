@@ -1,4 +1,4 @@
-// postgres-suite: postgres-192 (estimate 430 s)
+// postgres-suite: postgres-196 (estimate 430 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL: goods and shares after "do not bill it again".
  * Such a line is billed for whatever would bill it, and 0.00 for whatever

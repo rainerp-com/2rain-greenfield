@@ -1,4 +1,4 @@
-// postgres-suite: postgres-468 (estimate 201 s)
+// postgres-suite: postgres-472 (estimate 201 s)
 /**
  * JOB-RIGHT-1 on PostgreSQL: a stored record's link cannot take what was agreed
  * away from its job, nor add to it. Customize offers no such action yet, so it

@@ -202,6 +202,7 @@ import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
 import { dailyStockScreens } from './daily-stock-screens.js';
+import { STOCK_PARTS_SHOWN } from './lot-expiry-screens.js';
 import {
   stockTrackingScreens,
   type StockTrackingScreens,
@@ -843,7 +844,11 @@ export async function createComposedApplicationRuntime(
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },
-      ) => withReadSnapshot(runtimePool!, work, snapshotOptions),
+      ) =>
+        withReadSnapshot(runtimePool!, work, {
+          ...snapshotOptions,
+          opening: STOCK_PARTS_SHOWN,
+        }),
       releaseRoot: serving.releaseRoot,
       triggerEnabledDuringActivation: true as const,
     });

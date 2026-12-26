@@ -1,4 +1,4 @@
-// postgres-suite: postgres-17 (estimate 820 s)
+// postgres-suite: postgres-18 (estimate 820 s)
 /**
  * POSTED-FREEZE-1: once a document is issued, no value its posting or its
  * open item was computed from changes, on any route (orchestrator ruling 1).

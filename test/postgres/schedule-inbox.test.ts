@@ -1,4 +1,4 @@
-// postgres-suite: postgres-187 (estimate 7 s)
+// postgres-suite: postgres-191 (estimate 7 s)
 /**
  * SCHED-4a (docs/design-notes/SCHEDULER-SHARED.md §3, D10; design read
  * amendments 4 and 21; migration 0144): the scheduler's channel on the one

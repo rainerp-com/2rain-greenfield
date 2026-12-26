@@ -1,4 +1,4 @@
-// postgres-suite: postgres-156 (estimate 13 s)
+// postgres-suite: postgres-160 (estimate 13 s)
 /**
  * SCHED-3A (migration 0245; ADR-0073 "Standing authority"): the robot, the
  * standing authority and the guard on the audit row, on real logins and, for each

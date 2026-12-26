@@ -1,4 +1,4 @@
-// postgres-suite: postgres-383 (estimate 130 s)
+// postgres-suite: postgres-418 (estimate 130 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';

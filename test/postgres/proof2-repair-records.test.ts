@@ -1,4 +1,4 @@
-// postgres-suite: postgres-328 (estimate 345 s)
+// postgres-suite: postgres-332 (estimate 345 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S3 to S7, S10, S16 to S18, S20, S39 and S40:
  * machines, estimates, tasks and prices, on PostgreSQL, and the scenarios no
@@ -33,8 +33,7 @@ for (const [name, run] of [
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
-
-test('S3: at least one of several texts', oneOfSeveral);
+test('S3 one of several texts, of those that may be empty', oneOfSeveral);
 
 test('repair records', { timeout: 1_500_000 }, (t) =>
   withRepairWorld(

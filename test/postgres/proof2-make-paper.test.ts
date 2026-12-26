@@ -1,4 +1,4 @@
-// postgres-suite: postgres-422 (estimate 180 s)
+// postgres-suite: postgres-427 (estimate 180 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 10 and 17: the customer's paper of a job, made
  * from the record by the page's own download, on PostgreSQL. A paper prints

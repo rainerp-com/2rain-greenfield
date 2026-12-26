@@ -1,4 +1,4 @@
-// postgres-suite: postgres-203 (estimate 421 s)
+// postgres-suite: postgres-207 (estimate 421 s)
 /**
  * CUSTOM-RESERVATION-SOURCE-1 on PostgreSQL: two unrelated record types an
  * owner built in Customize -- a repair order whose lines need parts, and a

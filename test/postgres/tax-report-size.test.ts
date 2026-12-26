@@ -1,4 +1,4 @@
-// postgres-suite: postgres-581 (estimate 90 s)
+// postgres-suite: postgres-591 (estimate 90 s)
 /**
  * SALES-TAX-T8, how much it can add up: 5,000 bills of two taxes with every
  * figure opened, and 20,000 refused with the longest period that works. The

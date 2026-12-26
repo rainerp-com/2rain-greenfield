@@ -1,4 +1,4 @@
-// postgres-suite: postgres-149 (estimate 476 s)
+// postgres-suite: postgres-152 (estimate 476 s)
 /**
  * APPROVE-BY-AMOUNT-1, the people: an approver who may not see the amount is
  * refused in words; nobody approves their own, except the only owner at the

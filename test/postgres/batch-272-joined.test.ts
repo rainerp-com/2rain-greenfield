@@ -1,4 +1,4 @@
-// postgres-suite: postgres-349 (estimate 150 s)
+// postgres-suite: postgres-353 (estimate 150 s)
 /**
  * BATCH-272: the supplier's tax (SALES-TAX-T7A) in the tax report (T8), on one
  * application: a printed tax, a credit after another account was chosen for the

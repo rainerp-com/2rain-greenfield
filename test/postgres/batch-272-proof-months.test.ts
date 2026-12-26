@@ -1,4 +1,4 @@
-// postgres-suite: postgres-236 (estimate 80 s)
+// postgres-suite: postgres-240 (estimate 80 s)
 /**
  * BATCH-272: a customer's proof (SALES-TAX-T5) on an invoice whose income runs
  * over months (JOB-MARK-1). By hand, 1,200.00 over twelve months, tax A 10 %

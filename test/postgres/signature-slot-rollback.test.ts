@@ -1,4 +1,4 @@
-// postgres-suite: postgres-91 (estimate 565 s)
+// postgres-suite: postgres-94 (estimate 565 s)
 /**
  * SIGN-SLOT-CUSTOMIZE slice S1 on PostgreSQL: the Roll back guard runs the
  * same lineage rules as publish, so one click can never bring a consent

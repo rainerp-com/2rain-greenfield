@@ -1,4 +1,4 @@
-// postgres-suite: postgres-340 (estimate 336 s)
+// postgres-suite: postgres-344 (estimate 336 s)
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';

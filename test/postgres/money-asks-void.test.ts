@@ -1,4 +1,4 @@
-// postgres-suite: postgres-420 (estimate 180 s)
+// postgres-suite: postgres-424 (estimate 180 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL: a void asks why, shows what becomes due again
  * line by line, and takes "do not bill it again" for an answer (PROOF-2,
@@ -13,13 +13,10 @@ import { chromium } from '@playwright/test';
 
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { BILL, HELD, JOB, PAYMENT } from '../helpers/money-asks-design.js';
 import {
-  BILL,
   formsOf,
-  HELD,
-  JOB,
   MANAGER,
-  PAYMENT,
   said,
   withMoneyWorld,
   type MoneyWorld,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-453 (estimate 291 s)
+// postgres-suite: postgres-457 (estimate 291 s)
 /**
  * LOT-SERIAL-2: lot and serial numbers on the stock documents an owner builds
  * in Customize, over the application's own pages: received, taken for a

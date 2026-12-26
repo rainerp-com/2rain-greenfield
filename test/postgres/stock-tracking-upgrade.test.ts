@@ -1,4 +1,4 @@
-// postgres-suite: postgres-493 (estimate 213 s)
+// postgres-suite: postgres-497 (estimate 213 s)
 /**
  * LOT-SERIAL-1 (ADR-0016 v2; review "upgrade is unproven"). A
  * database that posted stock under the release before the tracking member is

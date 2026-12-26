@@ -1,4 +1,4 @@
-// postgres-suite: postgres-587 (estimate 170 s)
+// postgres-suite: postgres-403 (estimate 170 s)
 /**
  * RECORD-FOLLOWS-1, code review: goods that are received move their document
  * to Received by a posting of its own. What follows is not made with it: the

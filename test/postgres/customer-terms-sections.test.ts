@@ -1,4 +1,4 @@
-// postgres-suite: postgres-543 (estimate 150 s)
+// postgres-suite: postgres-363 (estimate 150 s)
 /**
  * CUSTOMER-TERMS-1 on PostgreSQL: a job in sections. The days agreed on the
  * job reach the bill that stands for its sections, and a section with days of

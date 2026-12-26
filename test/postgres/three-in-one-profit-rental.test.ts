@@ -1,4 +1,4 @@
-// postgres-suite: postgres-251 (estimate 393 s)
+// postgres-suite: postgres-255 (estimate 393 s)
 /**
  * COST-MANY-1 on the THREE-IN-ONE-1 company, the rental half: a rental takes
  * supplies from stock at cost and is billed, and a job repairs the same unit

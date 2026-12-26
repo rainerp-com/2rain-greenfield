@@ -1,4 +1,4 @@
-// postgres-suite: postgres-508 (estimate 220 s)
+// postgres-suite: postgres-512 (estimate 220 s)
 /**
  * MADE-PLAN-1, part 3, clicked in a real browser: an owner asks on Customize
  * for the total of what a work order's button bills, and what is left of its

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-414 (estimate 303 s)
+// postgres-suite: postgres-418 (estimate 303 s)
 /**
  * BATCH-267: "What it makes goes into stock" stands on the form "Add to a
  * record type", whose shapes a staff review admits without the list of kinds.

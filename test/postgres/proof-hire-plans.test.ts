@@ -1,4 +1,4 @@
-// postgres-suite: postgres-494 (estimate 267 s)
+// postgres-suite: postgres-498 (estimate 267 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S7, S9 to S13: a customer's own price, parts of a
  * period, a monthly price by calendar days, percentages, and a bill as soon as

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-268 (estimate 100 s)
+// postgres-suite: postgres-272 (estimate 100 s)
 /**
  * BATCH-272, the second join: a normal month (BOOKS-MONTH-1) with tax
  * (SALES-TAX-T7A, T8). Invented: tax A 10 % and claimed back, tax B 4 % and not.

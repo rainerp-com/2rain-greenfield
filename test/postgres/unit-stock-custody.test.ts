@@ -1,4 +1,4 @@
-// postgres-suite: postgres-272 (estimate 378 s)
+// postgres-suite: postgres-276 (estimate 378 s)
 /**
  * UNIT-STOCK-1 slice 1 (ruling K1): the confirmed Hand over of a bookable unit
  * that is also stock moves it from its location to its "out" location, and the

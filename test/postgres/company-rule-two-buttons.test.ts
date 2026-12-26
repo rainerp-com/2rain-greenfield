@@ -1,4 +1,4 @@
-// postgres-suite: postgres-364 (estimate 159 s)
+// postgres-suite: postgres-368 (estimate 159 s)
 /**
  * BATCH-267, what COMPANY-RULES-1 and MANY-MAKERS-1 could not show alone: a
  * hire has two buttons that make an Extra charge, one from its parts and one

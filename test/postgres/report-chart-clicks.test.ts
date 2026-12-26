@@ -1,4 +1,4 @@
-// postgres-suite: postgres-423 (estimate 180 s)
+// postgres-suite: postgres-428 (estimate 180 s)
 /**
  * BUDGET-CHARTS-1, clicked in a real browser: an owner adds a report with
  * bars to a type of their own, approves it, and reads chart and table, also

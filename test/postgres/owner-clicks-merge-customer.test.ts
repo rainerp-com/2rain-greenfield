@@ -1,4 +1,4 @@
-// postgres-suite: postgres-487 (estimate 270 s)
+// postgres-suite: postgres-491 (estimate 270 s)
 /**
  * MERGE-RECORDS-1, clicked: one customer was entered twice. While the
  * duplicate has an open order, an unpaid invoice or unused money, the merge is

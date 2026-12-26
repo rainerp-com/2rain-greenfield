@@ -1,4 +1,4 @@
-// postgres-suite: postgres-503 (estimate 220 s)
+// postgres-suite: postgres-507 (estimate 220 s)
 /**
  * BATCH-271, joined tests on PostgreSQL: lines that wait for stock
  * (WAITING-STOCK-1) in a company whose supplier also delivers straight to the

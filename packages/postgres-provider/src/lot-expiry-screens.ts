@@ -30,6 +30,7 @@ import { readRecordLabels } from './record-labels.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
+  type SnapshotOpeningRead,
 } from './request-context.js';
 import {
   mayReadMovements,
@@ -137,6 +138,24 @@ export interface LotExpiryPage {
   } | null;
 }
 
+export interface StockPartsShown {
+  readonly lotExpiry: boolean;
+  readonly pickList: boolean;
+  readonly owner: boolean;
+  readonly added: readonly {
+    readonly company: string;
+    readonly part: 'lotExpiry' | 'pickList';
+    readonly item: string | null;
+  }[];
+}
+/**
+ * Every page's menu asks this, so a page's read snapshot carries it in its
+ * opening statement (BATCH-272). The database decides every right in it.
+ */
+export const STOCK_PARTS_SHOWN: SnapshotOpeningRead = Object.freeze({
+  sql: `SELECT jsonb_build_object('lotExpiry',lot_expiry,'pickList',pick_list,'owner',owner,'added',added) FROM platform.stock_parts_shown()`,
+});
+
 export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
   const numbers = stockNumbersRead(pool, queries);
   /** One governed write; the database's refusal comes back in words. */
@@ -183,25 +202,18 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
   const screens = {
     /** What is open here at all, whether the reader is the owner, and what
      * each company they work in added. */
-    async shown(view: RequestRuntimeView) {
-      const { rows } = await withTrustedRequestRead(
+    shown(view: RequestRuntimeView): Promise<StockPartsShown> {
+      return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{
-            lotExpiry: boolean;
-            pickList: boolean;
-            owner: boolean;
-            added: readonly {
-              readonly company: string;
-              readonly part: 'lotExpiry' | 'pickList';
-              readonly item: string | null;
-            }[];
-          }>(
-            'SELECT lot_expiry AS "lotExpiry",pick_list AS "pickList",owner,added FROM platform.stock_parts_shown()',
-          ),
+        async (client, snapshot) =>
+          (snapshot?.openingRead(STOCK_PARTS_SHOWN) ??
+            (
+              await client.query<{ shown: StockPartsShown }>(
+                `SELECT (${STOCK_PARTS_SHOWN.sql}) AS shown`,
+              )
+            ).rows[0]!.shown) as StockPartsShown,
       );
-      return rows[0]!;
     },
     async parts(view: RequestRuntimeView, company: string) {
       const { rows } = await withTrustedRequestRead(

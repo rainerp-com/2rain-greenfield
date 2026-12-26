@@ -1,4 +1,4 @@
-// postgres-suite: postgres-424 (estimate 180 s)
+// postgres-suite: postgres-429 (estimate 180 s)
 /**
  * SHOP-STOCK-1 on PostgreSQL, through the supplied sales order: the shipment's
  * own page starts with the lots that end first, and refuses an expired one

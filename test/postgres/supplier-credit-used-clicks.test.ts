@@ -1,4 +1,4 @@
-// postgres-suite: postgres-518 (estimate 259 s)
+// postgres-suite: postgres-522 (estimate 259 s)
 /**
  * SUPPLIER-CREDIT-1, clicked by the owner alone, after the goods went back:
  * one of the four comes in again, the supplier credits the other three at

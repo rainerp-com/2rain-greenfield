@@ -1,4 +1,4 @@
-// postgres-suite: postgres-455 (estimate 107 s)
+// postgres-suite: postgres-587 (estimate 107 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';

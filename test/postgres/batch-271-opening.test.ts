@@ -1,4 +1,4 @@
-// postgres-suite: postgres-255 (estimate 90 s)
+// postgres-suite: postgres-259 (estimate 90 s)
 /**
  * BATCH-271, a joined test on PostgreSQL: a supplier's bill from the old system
  * (MOVE-IN-1) is paid in a payment run like any other, and the cash flow

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-83 (estimate 583 s)
+// postgres-suite: postgres-86 (estimate 583 s)
 /**
  * LINK-DAYS-1. A company chooses by clicking that the link which asks its
  * customer to approve or decline stays open for 14 days. The clock is moved in

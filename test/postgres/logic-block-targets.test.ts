@@ -1,4 +1,4 @@
-// postgres-suite: postgres-171 (estimate 450 s)
+// postgres-suite: postgres-175 (estimate 450 s)
 /**
  * SANDBOXED-LOGIC-2 review fixes on PostgreSQL, through Customize: a
  * calculation that would set a field the platform computes (a derived value)

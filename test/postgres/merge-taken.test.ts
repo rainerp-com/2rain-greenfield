@@ -1,4 +1,4 @@
-// postgres-suite: postgres-296 (estimate 117 s)
+// postgres-suite: postgres-300 (estimate 117 s)
 /**
  * MERGE-RECORDS-1 with BILL-TAKEN-1: a finished order that is billed by what
  * its slips took is not finished while a slip line has goods out that no

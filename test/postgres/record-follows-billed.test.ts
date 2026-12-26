@@ -1,4 +1,4 @@
-// postgres-suite: postgres-591 (estimate 170 s)
+// postgres-suite: postgres-397 (estimate 170 s)
 /**
  * RECORD-FOLLOWS-1 with money: a follower that is billed is left alone, and
  * named, while its bill stands; once the bill is void it follows again. The

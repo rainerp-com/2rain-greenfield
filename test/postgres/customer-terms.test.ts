@@ -1,4 +1,4 @@
-// postgres-suite: postgres-540 (estimate 200 s)
+// postgres-suite: postgres-479 (estimate 200 s)
 /**
  * CUSTOMER-TERMS-1 on PostgreSQL: when an invoice made by a button is due.
  * The company gives 30 days, the client Mills 14, order 77 of Mills 45. The

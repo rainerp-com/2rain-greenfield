@@ -1,4 +1,4 @@
-// postgres-suite: postgres-406 (estimate 176 s)
+// postgres-suite: postgres-410 (estimate 176 s)
 /**
  * CALCULATIONS-JOINT-1 round 2: a calculation that sets the price per entered
  * unit on a receipt line. The cost per stock unit, which the stock posting

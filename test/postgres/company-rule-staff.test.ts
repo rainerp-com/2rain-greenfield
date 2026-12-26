@@ -1,4 +1,4 @@
-// postgres-suite: postgres-320 (estimate 129 s)
+// postgres-suite: postgres-324 (estimate 129 s)
 /**
  * COMPANY-RULES-1 slice 2 on the staff server: a customer whose application had
  * its rule before their sign-in was opened (`company-rule-setup.test.ts` proves

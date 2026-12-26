@@ -1,4 +1,4 @@
-// postgres-suite: postgres-271 (estimate 378 s)
+// postgres-suite: postgres-275 (estimate 378 s)
 /**
  * COMPANY-RULES-1 slice 1, the first thing to prove: how our own setup puts a
  * company rule into the application of a customer whose people sign in. Before
