@@ -143,6 +143,11 @@
       "kills": [
         {
           "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "a bill for a part never reads as if nothing more were to come",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
           "name": "what the page cannot count is said, and never that nothing is ordered",
           "expected": "Expected values to be strictly deep-equal"
         }
