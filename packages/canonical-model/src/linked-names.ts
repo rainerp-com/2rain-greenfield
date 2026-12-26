@@ -10,6 +10,7 @@
  */
 import type { DocumentTemplateRevision } from './document-template-schema.js';
 import type { PaperDefinition } from './linked-paper.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 
 /** An older reader would print the field of the wrong record, or nothing. */
 export const LINKED_NAME_SURFACE_READER = 257;
@@ -145,8 +146,7 @@ const plainList = (
   query.tier === 'q0' &&
   query.lifecycle === 'active' &&
   !query.readModel &&
-  query.filter.kind === 'booleanPredicate' &&
-  query.filter.value &&
+  inspectPredicateForExecution(query.filter).outcome === 'accepted' &&
   query.parameters.length === (query.legalEntityScope ? 1 : 0);
 
 /**
