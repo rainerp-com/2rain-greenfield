@@ -21,6 +21,7 @@ import {
 } from '../helpers/link-later-shop.js';
 import {
   effects,
+  readIn,
   reasonOf,
   type Preview,
 } from '../helpers/link-later-world.js';
@@ -171,15 +172,12 @@ test('what goes with another customer', async (t) => {
         'buyer',
       )) as Preview;
       assert.equal(seen.kind, 'preview', JSON.stringify(seen));
-      const { confirmation, ...all } = seen;
       // Whom each has as a salesperson this person may read.
-      const rest = { ...all, suggested: null };
-      assert.doesNotMatch(JSON.stringify(rest), /108|102|8\.5/u);
+      const page = readIn({ ...seen, suggested: [] });
+      assert.doesNotMatch(page, /108|102|8\.5/u);
       return {
-        digest: confirmation.digest,
-        page: JSON.stringify(rest)
-          .replaceAll(to, 'ID')
-          .replaceAll(/(?:Oak Hill|Elm Yard) \(K-\d\)/gu, 'NAME'),
+        digest: seen.confirmation.digest,
+        page: page.replaceAll(/(?:Oak Hill|Elm Yard) \(K-\d\)/gu, 'NAME'),
       };
     };
     // Another price for Oak Hill, the same one for Elm Yard.

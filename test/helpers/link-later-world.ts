@@ -95,6 +95,12 @@ export const effects = (seen: LinkChangeAnswer): Record<string, unknown> => {
     ),
   );
 };
+/** All of an answer that a person could read, without IDs and the seal. */
+export const readIn = (answer: LinkChangeAnswer): string =>
+  JSON.stringify({ ...answer, confirmation: null }).replaceAll(
+    /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gu,
+    'ID',
+  );
 export const reasonOf = (answer: LinkChangeAnswer): string =>
   answer.kind !== 'refused'
     ? answer.kind

@@ -14,6 +14,7 @@ import { COMPANY, NS } from '../agent/agent-world.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
   effects,
+  readIn,
   reasonOf,
   type Preview,
 } from '../helpers/link-later-world.js';
@@ -325,7 +326,7 @@ test('a link of a saved record goes to another one', async (t) => {
     const partly = await pages.look(at, 'buyer');
     assert.equal(partly.kind, 'preview', JSON.stringify(partly));
     assert.equal((partly as Preview).more, true);
-    assert.doesNotMatch(JSON.stringify(partly), /108|8\.5|102/u);
+    assert.doesNotMatch(readIn(partly), /108|8\.5|102/u);
     assert.equal(
       reasonOf(await pages.yes(at, partly as Preview, 'buyer')),
       'changed',
