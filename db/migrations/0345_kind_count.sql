@@ -131,14 +131,14 @@ REVOKE ALL ON FUNCTION north_star_internal.booking_member_arrivals(uuid,uuid,jso
 -- ---- Which things of a kind cannot be handed over at all ----
 
 -- Things kept at a place where fewer pieces lie, less what orders have reserved, than things:
--- the ones booked by name have their piece first, then those that may be booked. One whose own
--- number an order has reserved is out, and one whose number does not lie where it is kept: it is
--- handed over from there. One that is out, or still to come, is not asked.
--- `back` and `numbers`: pieces and numbers at one place taken as still there and free, to tell
--- what one slip or reservation changes.
-CREATE FUNCTION north_star_internal.booking_kind_unstocked(t uuid,e uuid,keys uuid[],stopped uuid[],coming uuid[],at_item uuid,at_place uuid,back numeric,numbers text[])
+-- the ones booked by name have their piece first, then those that may be booked. Those with a
+-- number stand in line for the pieces of that number first (one of a serial number, several of
+-- a lot): lying where they are kept, less what is reserved of it. One that is out, or still to
+-- come, is not asked. `back` and `numbers`: pieces, and pieces of each number, at one place
+-- taken as still there and free, to tell what one slip or reservation changes.
+CREATE FUNCTION north_star_internal.booking_kind_unstocked(t uuid,e uuid,keys uuid[],stopped uuid[],coming uuid[],at_item uuid,at_place uuid,back numeric,numbers jsonb)
 RETURNS uuid[] LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[]; without uuid[]:='{}'; kept text:='0'; promised text:='false'; numbered boolean; BEGIN
+DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[]; without uuid[]:='{}'; kept text:='0'; promised text:='0'; numbered boolean; BEGIN
   SELECT release_id INTO r FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e);
   plan:=north_star_internal.booked_stock_plan(t,e,r); k:=plan->'reservation';
   SELECT key AS tab,value AS cols INTO fact FROM jsonb_each(plan->'facts') LIMIT 1;
@@ -148,10 +148,10 @@ DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[];
       ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%4$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
       WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,a.c) AND (h.%5$I::text,h.%6$I::text)=(a.i::text,a.p::text) AND h.archived_at IS NULL
         AND h.%7$I=ANY($8)),0)',k->>'left',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',k->>'state');
-    IF numbered AND k->>'number' IS NOT NULL THEN promised:=format('EXISTS (SELECT FROM north_star_module.%2$I h JOIN north_star_module.%3$I b
+    IF numbered AND k->>'number' IS NOT NULL THEN promised:=format('coalesce((SELECT sum(b.%1$I) FROM north_star_module.%2$I h JOIN north_star_module.%3$I b
       ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%4$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
       WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,h0.c) AND (h.%5$I::text,h.%6$I::text)=(h0.i::text,h0.p::text) AND h.archived_at IS NULL
-        AND h.%7$I=ANY($8) AND b.%1$I>0 AND north_star_internal.stock_number_key(h.%8$I::text)=ANY(h0.own))',
+        AND h.%7$I=ANY($8) AND north_star_internal.stock_number_key(h.%8$I::text)=ANY(h0.own)),0)',
         k->>'left',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',k->>'state',k->>'number'); END IF; END IF;
   FOR link IN SELECT value FROM jsonb_array_elements(plan->'links') WHERE value->>'entity' IN
       (SELECT d.entity_id FROM platform.booking_resources d WHERE d.resource_key=ANY(keys)) LOOP
@@ -160,7 +160,7 @@ DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[];
           WHERE d.resource_key=ANY($3) AND (u.tenant_id,u.environment_id)=($1,$2) AND u.archived_at IS NULL AND u.%1$I IS NOT NULL AND u.%2$I IS NOT NULL),
         home AS MATERIALIZED (SELECT a.*,coalesce((SELECT sum(m.%4$I) FROM north_star_module.%5$I m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%6$I,m.%7$I)=
               ($1,$2,a.c,a.i,a.p) AND m.archived_at IS NULL),0)+CASE WHEN (a.i,a.p)=($5,$6) THEN $7 ELSE 0 END-%8$s AS pieces,
-            CASE WHEN (a.i,a.p)=($5,$6) THEN $11 ELSE ''{}'' END AS still,
+            CASE WHEN (a.i,a.p)=($5,$6) THEN $11 ELSE ''{}''::jsonb END AS still,
             EXISTS (SELECT FROM north_star_module.%5$I m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%6$I)=($1,$2,a.c,a.i) AND %9$s) AS numbered
           FROM asked a),
         thing AS MATERIALIZED (SELECT d.resource_key AS key,h.c,h.i,h.p,h.pieces,h.still,h.numbered,u.record_id,
@@ -173,12 +173,13 @@ DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[];
           LEFT JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=($1,$2,$9,u.record_id)
           WHERE NOT coalesce(d.resource_key=ANY($10),false)
             AND NOT EXISTS (SELECT FROM platform.booking_commitments f WHERE f.resource_key=d.resource_key AND f.kind=''unit'' AND f.state=''inUse'')),
-        lying AS MATERIALIZED (SELECT h0.*,h0.numbered AND h0.own<>''{}'' AS by_number,h0.own && h0.still OR (h0.numbered AND h0.own<>''{}'' AND (SELECT coalesce(sum(m.%4$I),0) FROM north_star_module.%5$I m
-              WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%6$I,m.%7$I)=($1,$2,h0.c,h0.i,h0.p) AND m.archived_at IS NULL AND %10$s)>0) AS here,
-            NOT h0.own && h0.still AND h0.numbered AND h0.own<>''{}'' AND %12$s AS promised FROM thing h0),
-        placed AS (SELECT x.*,row_number() OVER (PARTITION BY c,i,p ORDER BY named DESC,stopped,record_id) AS nth FROM lying x WHERE here AND NOT promised OR NOT by_number)
+        mine AS MATERIALIZED (SELECT h0.*,h0.numbered AND h0.own<>''{}'' AS by_number,CASE WHEN h0.numbered AND h0.own<>''{}'' THEN (SELECT coalesce(sum(m.%4$I),0) FROM north_star_module.%5$I m
+              WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%6$I,m.%7$I)=($1,$2,h0.c,h0.i,h0.p) AND m.archived_at IS NULL AND %10$s)
+            +(SELECT coalesce(sum(v::numeric),0) FROM jsonb_each_text(h0.still) x(k,v) WHERE k=ANY(h0.own))-%12$s END AS own_pieces FROM thing h0),
+        lying AS MATERIALIZED (SELECT x.*,by_number AND row_number() OVER (PARTITION BY c,i,p,own ORDER BY named DESC,stopped,record_id)>own_pieces AS gone FROM mine x),
+        placed AS (SELECT x.*,row_number() OVER (PARTITION BY c,i,p ORDER BY named DESC,stopped,record_id) AS nth FROM lying x WHERE NOT gone)
       SELECT array_agg(key) FROM (SELECT key FROM placed WHERE nth>pieces UNION ALL
-        SELECT key FROM lying WHERE by_number AND (promised OR NOT here)) z WHERE key=ANY($3)',
+        SELECT key FROM lying WHERE gone) z WHERE key=ANY($3)',
         link->>'item',link->>'place',link->>'tab',fact.cols->>'quantityDelta',fact.tab,fact.cols->>'itemId',fact.cols->>'locationId',kept,
         CASE WHEN numbered THEN format('m.%I IS NOT NULL',fact.cols->>'trackingNumber') ELSE 'false' END,
         CASE WHEN numbered THEN format('m.%I=ANY(h0.own)',fact.cols->>'trackingNumber') ELSE 'false' END,
@@ -187,11 +188,11 @@ DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[];
         ARRAY(SELECT jsonb_array_elements_text(CASE WHEN k<>'null' THEN k->'live' ELSE '[]' END)),link->>'entity',coming,coalesce(numbers,'{}');
     without:=without||coalesce(found_keys,'{}'); END LOOP;
   RETURN without; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.booking_kind_unstocked(uuid,uuid,uuid[],uuid[],uuid[],uuid,uuid,numeric,text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.booking_kind_unstocked(uuid,uuid,uuid[],uuid[],uuid[],uuid,uuid,numeric,jsonb) FROM PUBLIC;
 
 -- Members in a stage that stops bookings and does not pass by itself, gone from stock, or
 -- without a piece in stock. A stage that passes has its days in booking_unit_occupancy.
-CREATE FUNCTION north_star_internal.booking_kind_blocked(t uuid,e uuid,class_key uuid,plan jsonb,at_item uuid,at_place uuid,back numeric,numbers text[]) RETURNS uuid[]
+CREATE FUNCTION north_star_internal.booking_kind_blocked(t uuid,e uuid,class_key uuid,plan jsonb,at_item uuid,at_place uuid,back numeric,numbers jsonb) RETURNS uuid[]
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE r uuid; keys uuid[]; stopped uuid[]:='{}'; coming uuid[]; b jsonb:=plan->'block'; BEGIN
   SELECT release_id INTO r FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e);
@@ -209,7 +210,7 @@ DECLARE r uuid; keys uuid[]; stopped uuid[]:='{}'; coming uuid[]; b jsonb:=plan-
     north_star_internal.stock_units_gone(t,e,r,plan->>'member',ARRAY(SELECT x.record_id FROM platform.booking_resources x WHERE x.resource_key=ANY(keys)))));
   coming:=ARRAY(SELECT a.unit_key FROM north_star_internal.booking_member_arrivals(t,e,plan,keys) a WHERE a.arrives>north_star_internal.booking_now());
   RETURN ARRAY(SELECT DISTINCT x FROM unnest(stopped||north_star_internal.booking_kind_unstocked(t,e,keys,stopped,coming,at_item,at_place,back,numbers)) x ORDER BY x); END $$;
-REVOKE ALL ON FUNCTION north_star_internal.booking_kind_blocked(uuid,uuid,uuid,jsonb,uuid,uuid,numeric,text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.booking_kind_blocked(uuid,uuid,uuid,jsonb,uuid,uuid,numeric,jsonb) FROM PUBLIC;
 
 -- The members a class cannot use: a kind with a pick has its own answer, every other class
 -- the one of 0299.
@@ -1282,7 +1283,7 @@ DECLARE link jsonb; more uuid[]; kept uuid[]:='{}'; BEGIN
 
 -- Pieces that leave this place, or are promised to an order here: refused where a kind is then
 -- shorter than it was with them, unless the company only wants to be told. Under the kinds' rows.
-CREATE FUNCTION north_star_internal.booking_kind_stock_keep(t uuid,e uuid,r uuid,c uuid,item uuid,place uuid,pieces numeric,numbers text[]) RETURNS void
+CREATE FUNCTION north_star_internal.booking_kind_stock_keep(t uuid,e uuid,r uuid,c uuid,item uuid,place uuid,pieces numeric,numbers jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE k uuid; plan jsonb; decision timestamptz; now_state jsonb; was_state jsonb; s record; asked bigint; BEGIN
   FOREACH k IN ARRAY north_star_internal.booking_kinds_kept(t,e,r,c,item,place) LOOP
@@ -1298,31 +1299,25 @@ DECLARE k uuid; plan jsonb; decision timestamptz; now_state jsonb; was_state jso
     SELECT sum((v->>'n')::integer) INTO asked FROM jsonb_array_elements(now_state->'asks') v;
     RAISE EXCEPTION USING MESSAGE='stock.askedByKind',DETAIL=jsonb_build_object('itemId',item,'locationId',place,'asked',asked::text)::text; END LOOP; END $$;
 
--- What this transaction took from one place beyond what it took from reservations, with the
--- numbers that left. A reservation it used, or let go, was never free.
-CREATE FUNCTION north_star_internal.booking_kind_moved(t uuid,e uuid,r uuid,c uuid,root regclass,cols jsonb,item uuid,place uuid,OUT pieces numeric,OUT numbers text[])
+-- What this transaction took from one place beyond what it took from reservations, in all and of
+-- each number. A reservation it used, or let go, was never free.
+CREATE FUNCTION north_star_internal.booking_kind_moved(t uuid,e uuid,r uuid,c uuid,root regclass,cols jsonb,item uuid,place uuid,OUT pieces numeric,OUT numbers jsonb)
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE k jsonb:=north_star_internal.booked_stock_plan(t,e,r)->'reservation'; reserved numeric:=0; BEGIN
-  EXECUTE format('SELECT greatest(0,coalesce(-sum(m.%1$I),0)),%5$s FROM %2$s m
-    WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%3$I,m.%4$I)=($1,$2,$3,$4,$5) AND m.archived_at IS NULL AND age(m.xmin)<=0',
-    cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId',CASE WHEN cols->>'trackingNumber' IS NULL THEN '''{}''::text[]'
-      ELSE format('coalesce(array_agg(DISTINCT m.%1$I::text) FILTER (WHERE m.%1$I IS NOT NULL AND m.%2$I<0),''{}'')',cols->>'trackingNumber',cols->>'quantityDelta') END)
-    INTO pieces,numbers USING t,e,c,item,place;
-  IF k<>'null' AND pieces>0 THEN
-    EXECUTE format('SELECT coalesce(sum(CASE WHEN h.%2$I=$6 THEN h.%3$I ELSE h.%3$I-b.%1$I END),0) FROM north_star_module.%4$I h
+DECLARE k jsonb:=north_star_internal.booked_stock_plan(t,e,r)->'reservation'; reserved text:='SELECT NULL::text,0::numeric WHERE false'; BEGIN
+  IF k<>'null' THEN reserved:=format('SELECT %9$s,CASE WHEN h.%2$I=$6 THEN h.%3$I ELSE h.%3$I-b.%1$I END FROM north_star_module.%4$I h
       JOIN north_star_module.%5$I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%6$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
       WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%7$I::text,h.%8$I::text)=($4::text,$5::text) AND h.archived_at IS NULL
-        AND (h.%2$I=$6 AND age(h.xmin)<=0 OR h.%2$I=ANY($7) AND age(b.xmin)<=0)',k->>'left',k->>'state',k->>'quantity',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place')
-      INTO reserved USING t,e,c,item,place,k->>'released',ARRAY(SELECT jsonb_array_elements_text(k->'live'));
-    IF k->>'number' IS NOT NULL AND numbers<>'{}' THEN
-      EXECUTE format('SELECT ARRAY(SELECT x FROM unnest($8) x WHERE x NOT IN (SELECT north_star_internal.stock_number_key(h.%1$I::text) FROM north_star_module.%2$I h
-        JOIN north_star_module.%3$I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%4$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
-        WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%5$I::text,h.%6$I::text)=($4::text,$5::text) AND h.archived_at IS NULL AND h.%1$I IS NOT NULL
-          AND (h.%7$I=$6 AND age(h.xmin)<=0 OR h.%7$I=ANY($7) AND age(b.xmin)<=0)))',k->>'number',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',k->>'state')
-        INTO numbers USING t,e,c,item,place,k->>'released',ARRAY(SELECT jsonb_array_elements_text(k->'live')),numbers; END IF; END IF;
-  pieces:=greatest(0,pieces-reserved); END $$;
+        AND (h.%2$I=$6 AND age(h.xmin)<=0 OR h.%2$I=ANY($7) AND age(b.xmin)<=0)',k->>'left',k->>'state',k->>'quantity',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',
+      CASE WHEN k->>'number' IS NULL THEN 'NULL::text' ELSE format('north_star_internal.stock_number_key(h.%I::text)',k->>'number') END); END IF;
+  EXECUTE format('WITH took AS (SELECT %5$s AS number,-m.%1$I AS n FROM %2$s m
+      WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%3$I,m.%4$I)=($1,$2,$3,$4,$5) AND m.archived_at IS NULL AND age(m.xmin)<=0),
+    held(number,n) AS (%6$s),
+    sums AS (SELECT number,sum(n) AS n FROM (SELECT number,n FROM took UNION ALL SELECT number,-n FROM held) x WHERE number<>'''' GROUP BY 1)
+    SELECT greatest(0,coalesce((SELECT sum(n) FROM took),0)-coalesce((SELECT sum(n) FROM held),0)),coalesce((SELECT jsonb_object_agg(number,n) FROM sums WHERE n>0),''{}'')',
+    cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId',CASE WHEN cols->>'trackingNumber' IS NULL THEN 'NULL::text' ELSE format('m.%I::text',cols->>'trackingNumber') END,reserved)
+    INTO pieces,numbers USING t,e,c,item,place,k->>'released',ARRAY(SELECT jsonb_array_elements_text(CASE WHEN k<>'null' THEN k->'live' ELSE '[]' END)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_kinds_kept(uuid,uuid,uuid,uuid,uuid,uuid),
-  north_star_internal.booking_kind_stock_keep(uuid,uuid,uuid,uuid,uuid,uuid,numeric,text[]),
+  north_star_internal.booking_kind_stock_keep(uuid,uuid,uuid,uuid,uuid,uuid,numeric,jsonb),
   north_star_internal.booking_kind_moved(uuid,uuid,uuid,uuid,regclass,jsonb,uuid,uuid) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION north_star_internal.booking_stock_left(t uuid,e uuid,r uuid,c uuid,root regclass,cols jsonb,item uuid,place uuid,
@@ -1412,7 +1407,7 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; r uuid; plan jsonb; k
     IF back THEN CONTINUE; END IF;
     s:=north_star_internal.booking_stock_left(t,e,r,made.c,format('north_star_module.%I',fact.tab)::regclass,fact.cols,made.item,made.place);
     IF NOT s.turned THEN PERFORM north_star_internal.booking_kind_stock_keep(t,e,r,made.c,made.item,made.place,made.pieces,
-      array_remove(ARRAY[nullif(north_star_internal.stock_number_key(made.number),'')],NULL)); END IF;
+      CASE WHEN north_star_internal.stock_number_key(made.number)<>'' THEN jsonb_build_object(north_star_internal.stock_number_key(made.number),made.pieces) END); END IF;
     IF s.held>0 AND NOT s.turned AND north_star_internal.stock_number_key(made.number)<>'' THEN PERFORM north_star_internal.booking_number_keep(
       t,e,r,made.c,format('north_star_module.%I',fact.tab)::regclass,fact.cols,made.item,made.place,north_star_internal.stock_number_key(made.number),true); END IF;
     IF s.held>0 AND NOT s.turned AND s.on_hand-s.reserved<s.held

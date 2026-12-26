@@ -42,8 +42,8 @@ export async function kindYard(
     stocked?: string;
     since?: string;
     stages?: boolean;
-    /** Every machine is stock by its own number. */
-    numbered?: boolean;
+    /** Every machine is stock by its own number, or all of one lot. */
+    numbered?: boolean | 'lot';
   } = {},
 ) {
   if (numbered) await followNumbers(w);

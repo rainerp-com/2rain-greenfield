@@ -27,27 +27,40 @@ export async function severalUnits(
   since?: string,
   /** Another set of pumps beside the first, in the same books. */
   code = '',
-  /** Each piece has the number of its pump, P-1 and so on. */
-  numbered = false,
+  /** Each piece has the number of its pump, P-1 and so on; or all are of one
+   * lot, L-7, and every pump is called that. */
+  numbered: boolean | 'lot' = false,
 ) {
   if (!code) await w.books();
   const item = await w.create('item', {
     sku: `PUMP${code}`,
     name: `Pump${code}`,
     base_unit: 'EA',
-    ...(numbered && { tracking: `${N}option.item_tracking_unit` }),
+    ...(numbered && {
+      tracking: `${N}option.item_tracking_${numbered === 'lot' ? 'batch' : 'unit'}`,
+    }),
   });
   const place = (code: string, name: string) =>
     w.create('location', { code, name, type: `${N}option.warehouse` });
   const depot = await place(`DEPOT${code}`, `Depot${code}`);
   const out = await place(`OUT${code}`, `With customers${code}`);
-  if (numbered)
+  if (numbered === true)
     for (let k = 1; k <= Number(stocked); k += 1)
       await openingStock(w.world, item, depot, '1', since, `P-${String(k)}`);
-  else await openingStock(w.world, item, depot, stocked, since);
+  else
+    await openingStock(
+      w.world,
+      item,
+      depot,
+      stocked,
+      since,
+      numbered ? 'L-7' : undefined,
+    );
   const pump = (name: string) =>
     w.create(PUMP, { name }, { stock_item: item, kept_at: depot, out_at: out });
-  const pumps = [await pump('P-1'), await pump('P-2'), await pump('P-3')];
+  const pumps = [];
+  for (const name of ['P-1', 'P-2', 'P-3'])
+    pumps.push(await pump(numbered === 'lot' ? 'L-7' : name));
   /** Pieces at the depot / with customers, by the stock's own list. */
   const pieces = async () => {
     const rows = await w.world.list(`${N}query.posted_stock_balance_list`);

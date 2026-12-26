@@ -140,8 +140,8 @@
       "name": "kc1-promised-number-asked-too",
       "claim": "A thing whose own number an order has reserved is not free for others.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "WHERE by_number AND (promised OR NOT here)) z",
-      "replacement": "WHERE by_number AND NOT here) z",
+      "original": "WHERE k=ANY(h0.own))-%12$s END AS own_pieces",
+      "replacement": "WHERE k=ANY(h0.own)) END AS own_pieces",
       "test": {
         "files": ["test/postgres/kind-count-apart.test.ts"]
       },
@@ -159,11 +159,28 @@
       ]
     },
     {
+      "name": "kc1-lot-out-with-one-piece",
+      "claim": "Of a lot as many things are free as pieces of it are left; one reserved piece takes no other out of the count.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "WHERE k=ANY(h0.own))-%12$s END AS own_pieces",
+      "replacement": "WHERE k=ANY(h0.own))-1000*%12$s END AS own_pieces",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "ten of one lot, three of them in the kind",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
       "name": "kc1-number-sold-from-under",
       "claim": "A thing with a number that leaves was there before it left, so its sale asks like any other.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "h0.own && h0.still OR (h0.numbered",
-      "replacement": "(h0.numbered",
+      "original": "            +(SELECT coalesce(sum(v::numeric),0) FROM jsonb_each_text(h0.still) x(k,v) WHERE k=ANY(h0.own))-",
+      "replacement": "            -",
       "test": {
         "files": ["test/postgres/kind-count-apart.test.ts"]
       },

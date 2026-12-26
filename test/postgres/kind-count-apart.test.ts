@@ -294,6 +294,36 @@ test('stopped', { timeout: 900_000 }, (t) =>
         }
       });
 
+      await t.test('ten of one lot, three of them in the kind', async () => {
+        const y = await oneShop('-7', { numbered: 'lot', stocked: '10' });
+        const buyer = await customerOf(w, 'Buyer');
+        const promise = async (quantity: string) => {
+          const order = await salesOrder(w.world, buyer, [
+            { item: y.item, quantity, price: '25.00' },
+          ]);
+          return outcome(
+            reserve(w.world, order, y.item, quantity, y.depot, 'L-7').then(
+              () => ({ outcome: 'succeeded' }),
+            ),
+          );
+        };
+        assert.equal(await y.free(), 3);
+        const birk = await y.lineOf('Birk');
+        assert.equal(await birk.asks.hold('1'), 'succeeded');
+        // 10 less 1 and 3: six are left for three things.
+        assert.equal(await promise('1'), 'succeeded');
+        assert.equal(await promise('3'), 'succeeded');
+        assert.equal(await birk.asks.cancel(), 'succeeded');
+        assert.equal(await y.free(), 3);
+        // 10 less 8: two are left.
+        assert.equal(await promise('4'), 'succeeded');
+        assert.equal(await y.free(), 2);
+        assert.equal(await birk.asks.hold('2'), 'succeeded');
+        assert.match(await promise('1'), NOT_WITHOUT);
+        assert.match(await y.slip('1', 'L-7'), NOT_WITHOUT);
+        assert.equal(await y.short(y.kind), null);
+      });
+
       await t.test(
         'one from its reservation and one that is free, on one slip',
         async () => {
