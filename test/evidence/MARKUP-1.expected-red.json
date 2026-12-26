@@ -16,6 +16,21 @@
           "file": "test/postgres/mark-up.test.ts",
           "name": "the cost changes: the price stays, and the page says what it would be",
           "expected": "168.75"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "0.00 is a cost, and an empty one is none",
+          "expected": "150.00"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "agreed: the price stays, up and down, and the note offers no way that is closed",
+          "expected": "It is agreed"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "what a person typed stays",
+          "expected": "which makes 168"
         }
       ]
     },
