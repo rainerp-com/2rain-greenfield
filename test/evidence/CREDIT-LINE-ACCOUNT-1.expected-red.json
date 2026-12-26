@@ -5,7 +5,7 @@
     {
       "name": "cla-each-line-its-own-account",
       "claim": "Each credited line lowers the account its own line was billed to, not the one account of the credit's rule.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "original": "coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')",
       "replacement": "l->>'role'",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "cla-entry-has-the-last-word",
       "claim": "What a line says is believed only where the invoice's entry bears it out to the cent.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "original": "IF ours IS DISTINCT FROM books THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "cla-asset-line-refused",
       "claim": "A credit never lowers a fixed asset's account beside the asset register, which keeps and writes down the full cost.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "original": "WHERE lines#>>ARRAY[l.value, 'role'] = 'northstar.ledger:role.fixed_asset')",
       "replacement": "WHERE false)",
       "test": {

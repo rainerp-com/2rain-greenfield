@@ -1241,6 +1241,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).lineAccountOffers(...args);
   }
 
+  override async lineAccountsToChoose(
+    ...args: Parameters<SemanticOperationGateway['lineAccountsToChoose']>
+  ): ReturnType<SemanticOperationGateway['lineAccountsToChoose']> {
+    return (await this.#gateway(args[0])).lineAccountsToChoose(...args);
+  }
+
   // LINKED-STEP S1: a move review is routed by the release its view names.
   override async prepareMoveReview(
     ...args: Parameters<SemanticOperationGateway['prepareMoveReview']>

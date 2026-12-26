@@ -115,6 +115,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   isOpenItemIssue,
+  type OpenItemTypeBinding,
   isOpenItemIssueApply,
   isOpenItemTargetIssue,
   type TargetIssueApplication,
@@ -1701,6 +1702,13 @@ export interface RegisteredCapabilityOperationExecutor {
       'view' | 'context' | 'definition' | 'company'
     >,
   ): Promise<readonly LineAccountOffer[] | null>;
+  /** The lines of a draft that must say one first, in words. */
+  lineAccountsToChoose?(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'context' | 'definition' | 'company' | 'recordId'
+    >,
+  ): Promise<string | null>;
   /** STEPS-2 (c): for whom and dated when, through the person's own reads.
    * Told and bound by a list that issues; it decides nothing. */
   describeIssued?(
@@ -3316,6 +3324,34 @@ export class SemanticOperationGateway {
     readonly roleId: string;
     readonly offers: readonly LineAccountOffer[];
   } | null> {
+    const found = await this.#saysAccount(
+      view,
+      company,
+      ({ lines }) => lines?.entityId === lineEntityId,
+    );
+    if (!found) return null;
+    const { role, fieldId, definition, executor } = found;
+    return {
+      fieldId,
+      roleFieldId: role.lineRoleFieldId,
+      roleId: role.defaultRoleId,
+      offers:
+        (await executor?.lineAccounts?.({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          company,
+        })) ?? [],
+    };
+  }
+
+  /** The issue of a document whose lines say their account, and its engine for
+   * a person who may issue it in this company. */
+  async #saysAccount(
+    view: IssuedRequestRuntimeView,
+    company: string,
+    wanted: (item: OpenItemTypeBinding) => boolean,
+  ) {
     assertRequestRuntimeView(view);
     for (const definition of readPinnedOperationCatalog(view)) {
       if (
@@ -3325,38 +3361,50 @@ export class SemanticOperationGateway {
         continue;
       const bound = definition.openItem;
       const issue = bound && 'issue' in bound ? bound.issue : bound;
-      if (
-        !isOpenItemIssue(issue) ||
-        issue.item.lines?.entityId !== lineEntityId
-      )
-        continue;
+      if (!isOpenItemIssue(issue) || !wanted(issue.item)) continue;
       const role = issue.item.posting?.counterRole;
       if (!role?.lineAccountFieldId) continue;
-      const executor = this.#capabilityExecutors.get(
-        definition.effect.capability.targetId,
+      const eligible = await this.previewTaskEligibility(
+        view,
+        [definition.operationId],
+        company,
       );
-      const offers =
-        executor?.lineAccounts &&
-        (await this.previewTaskEligibility(
-          view,
-          [definition.operationId],
-          company,
-        )) === 'eligible'
-          ? await executor.lineAccounts({
-              view,
-              context: trustedContextForRequestRuntimeView(view),
-              definition,
-              company,
-            })
-          : null;
       return {
+        role,
         fieldId: role.lineAccountFieldId,
-        roleFieldId: role.lineRoleFieldId,
-        roleId: role.defaultRoleId,
-        offers: offers ?? [],
+        definition,
+        executor:
+          eligible === 'eligible'
+            ? this.#capabilityExecutors.get(
+                definition.effect.capability.targetId,
+              )
+            : undefined,
       };
     }
     return null;
+  }
+
+  /** BILL-ACCOUNT-1: on the page of a draft, before anybody presses Issue:
+   * which lines must say their account first. Null where none must. */
+  async lineAccountsToChoose(
+    view: IssuedRequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    company: string,
+  ): Promise<string | null> {
+    const found = await this.#saysAccount(
+      view,
+      company,
+      ({ entityId }) => entityId === record.entityId,
+    );
+    return (
+      (await found?.executor?.lineAccountsToChoose?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition: found.definition,
+        company,
+        recordId: record.recordId,
+      })) ?? null
+    );
   }
 
   async prepareIssueConfirmation(

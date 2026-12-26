@@ -42,7 +42,7 @@
     {
       "name": "job-asked-at-the-issue",
       "claim": "The job of a line over months is asked once, at the issue: an archived one, or one this person may not read, is refused there, because no month asks again.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "original": "  PERFORM north_star_internal.ledger_recognition_hold_records(released, d.company_id, schedule);\n",
       "replacement": "",
       "test": {

@@ -251,7 +251,8 @@ test('every field of the posting of a ready form has an answer: only months wait
     );
   assert.deepEqual(
     [...names].filter(waits).sort(),
-    ['recognizeOverTime', 'spreadCosts'],
+    // BILL-ACCOUNT-1: and lines that say their account.
+    ['lineAccounts', 'recognizeOverTime', 'spreadCosts'],
     'income or costs over months are taken inside a set',
   );
   assert.deepEqual(

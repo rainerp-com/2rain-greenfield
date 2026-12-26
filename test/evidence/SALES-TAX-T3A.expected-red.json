@@ -110,7 +110,7 @@
     {
       "name": "t3a-own-tax-not-counted",
       "claim": "A credit counts against what the invoice billed with its own tax.",
-      "file": "db/migrations/0338_credit_line_accounts.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "original": " + (SELECT coalesce(sum((c->>'tax')::numeric), 0) FROM jsonb_array_elements(components) c)\n    INTO own",
       "replacement": "\n    INTO own",
       "test": {
@@ -161,7 +161,7 @@
     {
       "name": "t3a-credit-after-a-rollback",
       "claim": "A taxed invoice is never credited by a release that would keep its tax.",
-      "file": "db/migrations/0338_credit_line_accounts.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "original": "    RAISE EXCEPTION 'openItemPost.creditInvoiceTaxed'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {

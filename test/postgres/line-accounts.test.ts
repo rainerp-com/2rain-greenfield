@@ -15,7 +15,7 @@ import {
 
 const RENT = { account: '6050' };
 const SILENT =
-  'Line 1 says no account, and this company has more than one of the kind “Expense”: 6000 Operating expenses, 6050 Rent. Choose one in “Account number” on that line, then issue it again. Nothing was issued.';
+  'Line 1 says no account, and this company has more than one of the kind “Expense”: 6000 Operating expenses, 6050 Rent. Choose one in “Account number” on that line; until then it is not issued.';
 
 test(
   'a line of a bill goes to the account it says',
@@ -53,6 +53,7 @@ test(
         async () => {
           const owner = await w.company();
           const one = await w.bill(owner, '2025-01-10', [{ amount: '850' }]);
+          assert.equal(await w.asked(owner, one.recordId), SILENT);
           assert.equal(await w.said(one.review()), SILENT);
           const two = await w.bill(owner, '2025-01-10', [
             { amount: '850' },
@@ -62,13 +63,15 @@ test(
           ]);
           assert.match(
             await w.said(two.review()),
-            /^Line 1, line 3 say no account, .* on each of them, then/u,
+            /^Line 1, line 3 say no account, .* on each of them; until then/u,
+            'an account was chosen in silence',
           );
           assert.equal(await w.entries(owner), 0);
           // The kind with one account is never asked for.
           const other = await w.bill(owner, '2025-01-10', [
             { amount: '7', role: OTHER_EXPENSE },
           ]);
+          assert.equal(await w.asked(owner, other.recordId), null);
           await w.ok(other.issue('7'));
           assert.deepEqual(await w.byAccount(owner), {
             '2000': -700,

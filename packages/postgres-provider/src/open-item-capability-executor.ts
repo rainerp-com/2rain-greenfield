@@ -620,6 +620,10 @@ function decimal(value: bigint, scale: number): string {
 }
 
 /** A drafted line as a refusal names it. */
+type LineAccountRequest = Pick<
+  IssueReviewRequest,
+  'view' | 'context' | 'definition' | 'company' | 'recordId'
+>;
 interface NamedLine {
   readonly amount?: string | null;
   readonly record_id: string;
@@ -2607,10 +2611,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   /** BILL-ACCOUNT-1: the accounts lines may say, under the person's own right
    * to issue. The same database read a cash account is picked from. */
   async lineAccounts(
-    request: Pick<
-      IssueReviewRequest,
-      'view' | 'context' | 'definition' | 'company'
-    >,
+    request: Omit<LineAccountRequest, 'recordId'>,
   ): Promise<readonly LineAccountOffer[] | null> {
     return withTrustedRequestTransaction(
       this.context.pool,
@@ -2629,6 +2630,92 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
   }
 
+  /** BILL-ACCOUNT-1: the lines of a draft that must say their account before
+   * it can be issued, in words; null where none must, or it is no draft. */
+  async lineAccountsToChoose(
+    request: LineAccountRequest,
+  ): Promise<string | null> {
+    const bound = request.definition.openItem;
+    const issue = bound && 'issue' in bound ? bound.issue : bound;
+    if (!isOpenItemIssue(issue)) return null;
+    const lines = await this.#saidAccounts(request, issue);
+    return lines ? this.#accountsMissing(request, issue, lines) : null;
+  }
+
+  /** What each line of a document says of its account; null once issued. */
+  async #saidAccounts(
+    { view, context, recordId, company }: LineAccountRequest,
+    { item: type }: OpenItemIssueBinding,
+  ) {
+    const role = type.posting?.counterRole;
+    if (!role?.lineAccountFieldId || !type.lines) return null;
+    const item = this.#storage.item(type);
+    const entity = this.#storage.entity(type.lines.entityId);
+    const column = (fieldId: string | undefined) =>
+      entity.columns.some((c) => c.canonicalFieldId === fieldId)
+        ? `l.${this.#storage.column(entity, fieldId!)}::text`
+        : 'NULL';
+    const { rows } = await withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<
+            NamedLine & { role: string | null; said: string | null }
+          >(
+            `SELECT l.record_id::text, l.name, ${column(docgenLineNumberFieldId(entity.entityId))} AS number,
+                    ${column(role.lineRoleFieldId)} AS role, ${column(role.lineAccountFieldId)} AS said
+               FROM (SELECT *, ${lineNameExpression(view, entity)} AS name FROM ${item.lines!.table}) l
+               JOIN ${item.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${item.lines!.parent})
+              WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.record_id=$3 AND h.${item.company}=$4
+                AND h.${item.column(type.stateFieldId)}=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
+            [
+              context.tenantId,
+              context.environmentId,
+              recordId,
+              company,
+              type.states.draft,
+            ],
+          ),
+        ),
+    );
+    return rows
+      .sort(byLineNumber)
+      .map(({ record_id, name, number, role: own, said }) => ({
+        lineId: record_id,
+        called: number ? `line ${number}` : name ? `“${name}”` : 'a line',
+        roleId: own ?? role.defaultRoleId,
+        said: said?.trim() ?? '',
+      }));
+  }
+
+  async #accountsMissing(
+    request: LineAccountRequest,
+    { item }: OpenItemIssueBinding,
+    lines: readonly {
+      readonly called: string;
+      readonly roleId: string;
+      readonly said: string;
+    }[],
+  ): Promise<string | null> {
+    const silent = lines.filter(({ said }) => !said);
+    if (!silent.length) return null;
+    const offers = (await this.lineAccounts(request)) ?? [];
+    const missing = item.posting!.counterRole.allowedRoleIds.flatMap((kind) => {
+      const asked = accountsAsked(offers, kind);
+      const of = silent.filter(({ roleId }) => roleId === kind);
+      return asked.length && of.length
+        ? [
+            lineAccountsMissing(
+              of.map(({ called }) => called),
+              asked,
+            ),
+          ]
+        : [];
+    });
+    return missing.length ? missing.join(' ') : null;
+  }
+
   /** BILL-ACCOUNT-1: which line the database refused, in words. */
   async #lineAccountWords(
     error: unknown,
@@ -2636,64 +2723,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: OpenItemIssueBinding,
   ): Promise<string | undefined> {
     const role = binding.item.posting?.counterRole;
-    const field = role?.lineAccountFieldId;
-    if (!(error instanceof Error) || !role || !field) return undefined;
+    if (!(error instanceof Error) || !role?.lineAccountFieldId)
+      return undefined;
     const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];
     const about = lineOfAccountRefusal(error.message);
     if (!about && !(open && role.allowedRoleIds.includes(open)))
       return lineAccountSentence(error.message);
-    const { context, recordId, view } = request;
-    const item = this.#storage.item(binding.item);
-    const entity = this.#storage.entity(binding.item.lines!.entityId);
-    const column = (fieldId: string | undefined) =>
-      entity.columns.some((c) => c.canonicalFieldId === fieldId)
-        ? `${this.#storage.column(entity, fieldId!)}::text`
-        : 'NULL';
-    const rows = await withTrustedRequestTransaction(
-      this.context.pool,
-      context,
-      (client) =>
-        withModuleRuntimeRole(
-          client,
-          async () =>
-            (
-              await client.query<
-                NamedLine & { role: string | null; said: string | null }
-              >(
-                `SELECT record_id::text, ${lineNameExpression(view, entity)} AS name,
-                        ${column(docgenLineNumberFieldId(entity.entityId))} AS number,
-                        ${column(role.lineRoleFieldId)} AS role, ${column(field)} AS said
-                   FROM ${item.lines!.table}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines!.parent}=$3
-                    AND archived_at IS NULL`,
-                [context.tenantId, context.environmentId, recordId],
-              )
-            ).rows,
-        ),
-    );
-    const called = ({ name, number }: NamedLine) =>
-      number ? `line ${number}` : name ? `“${name}”` : 'a line';
-    if (about)
-      return lineAccountSentence(
-        error.message,
-        called(rows.find((row) => row.record_id === about) ?? rows[0]!),
-      );
-    const asked = accountsAsked(
-      (await this.lineAccounts(request)) ?? [],
-      open!,
-    );
-    return asked.length
-      ? lineAccountsMissing(
-          rows
-            .filter(
-              (row) =>
-                !row.said?.trim() && (row.role ?? role.defaultRoleId) === open,
-            )
-            .sort(byLineNumber)
-            .map(called),
-          asked,
+    const lines = (await this.#saidAccounts(request, binding)) ?? [];
+    return about
+      ? lineAccountSentence(
+          error.message,
+          lines.find(({ lineId }) => lineId === about)?.called,
         )
-      : undefined;
+      : ((await this.#accountsMissing(request, binding, lines)) ?? undefined);
   }
 
   async #reviewVisibleDraft(

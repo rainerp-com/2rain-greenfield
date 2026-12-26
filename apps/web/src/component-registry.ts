@@ -785,6 +785,8 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** BILL-ACCOUNT-1: the lines of this draft that must say an account. */
+      readonly accountsAsked?: string;
       /** LINE-HOST-1: the record this line belongs to. */
       readonly lineOf?: LineRecord;
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
@@ -7065,6 +7067,15 @@ export function taxSettingsBody(
   return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
 }
 
+/** BILL-ACCOUNT-1: said on the draft, above its lines, before Issue. */
+export function renderAccountsAsked(context: SurfaceComponentContext): string {
+  const asked =
+    context.data?.status === 'READY' ? context.data.accountsAsked : undefined;
+  return asked
+    ? `<section class="panel" role="status" data-line-accounts-asked><h2>Choose the account first</h2><p>${escapeHtml(asked)}</p></section>`
+    : '';
+}
+
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
 export function renderRaisedFrom(context: SurfaceComponentContext): string {
   const raised =
@@ -7993,6 +8004,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderReversalsWaiting(context, context.data.reversalsWaiting) +
         renderDueBooked(context) +
         renderDuePanel(context) +
+        renderAccountsAsked(context) +
         renderRaisedFrom(context) +
         renderCreditsWaiting(context) +
         renderBookedStock(context.data.bookedStock) +

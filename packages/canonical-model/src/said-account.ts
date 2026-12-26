@@ -39,7 +39,8 @@ const listed = (offers: readonly LineAccountOffer[]) => {
 export const lineAccountAsked = (offers: readonly LineAccountOffer[]) =>
   `Choose the account. This line can go to ${listed(offers)}.`;
 
-/** At Issue: which lines say none, and between what a person chooses. */
+/** On the page of the draft and at Issue: which lines say none, and between
+ * what a person chooses. */
 export function lineAccountsMissing(
   lines: readonly string[],
   offers: readonly LineAccountOffer[],
@@ -48,7 +49,7 @@ export function lineAccountsMissing(
   const which = lines.length ? lines.slice(0, 5).join(', ') : 'A line';
   const more =
     lines.length > 5 ? ` and ${String(lines.length - 5)} more lines` : '';
-  const text = `${which}${more} ${one ? 'says' : 'say'} no account, and this company has more than one of the kind ${kindOf(offers[0]!.roleId)}: ${listed(offers)}. Choose one in ${FIELD} on ${one ? 'that line' : 'each of them'}, then issue it again. Nothing was issued.`;
+  const text = `${which}${more} ${one ? 'says' : 'say'} no account, and this company has more than one of the kind ${kindOf(offers[0]!.roleId)}: ${listed(offers)}. Choose one in ${FIELD} on ${one ? 'that line' : 'each of them'}; until then it is not issued.`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

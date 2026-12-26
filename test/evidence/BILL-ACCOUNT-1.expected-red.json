@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "packet": "BILL-ACCOUNT-1",
+  "entries": [
+    {
+      "name": "ba1-goes-where-it-says",
+      "claim": "A line goes to the account it says, not to the first of its kind.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "      account := a.account_id;\n",
+      "replacement": "      SELECT x.account_id INTO account FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(company,line->>'role') ORDER BY x.account_code LIMIT 1;\n",
+      "test": {
+        "files": ["test/postgres/line-accounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "the rent goes to Rent, the rest where it says, and back at the void",
+          "expected": "a line did not go to the account it says"
+        }
+      ]
+    },
+    {
+      "name": "ba1-no-silent-choice",
+      "claim": "Where several accounts of the kind are in use, none is taken for a line that says none.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "IF cardinality(candidates) = 1 THEN",
+      "replacement": "IF cardinality(candidates) >= 1 THEN",
+      "test": {
+        "files": ["test/postgres/line-accounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "lines that say nothing are asked for by their numbers, before anything is posted",
+          "expected": "an account was chosen in silence"
+        }
+      ]
+    },
+    {
+      "name": "ba1-own-company-only",
+      "claim": "The number is looked up in the paper's own company.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_code)=(t,e,company,code);",
+      "replacement": "WHERE (x.tenant_id,x.environment_id,x.account_code)=(t,e,code) ORDER BY x.company_id <> company LIMIT 1;",
+      "test": {
+        "files": ["test/postgres/line-accounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "an account a line may not say is named",
+          "expected": "a line took an account of another company"
+        }
+      ]
+    },
+    {
+      "name": "ba1-own-kind-only",
+      "claim": "A line takes only an account of the kind it posts to.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "IF a.kind_role_id IS DISTINCT FROM line->>'role' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/line-accounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "an account a line may not say is named",
+          "expected": "a line took an account of another kind"
+        }
+      ]
+    },
+    {
+      "name": "ba1-month-where-it-said",
+      "claim": "A month goes to the account its line said.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "north_star_internal.ledger_dimension_join(s->'costObject', s->'dimensions'), (s->>'accountId')::uuid\n",
+      "replacement": "north_star_internal.ledger_dimension_join(s->'costObject', s->'dimensions'), (SELECT x.account_id FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(d.company_id,s->>'roleId') ORDER BY x.account_code LIMIT 1)\n",
+      "test": {
+        "files": ["test/postgres/line-accounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "months: each share goes to the account its line said",
+          "expected": "a month did not go to the account its line said"
+        }
+      ]
+    },
+    {
+      "name": "ba1-list-needs-the-right",
+      "claim": "Only who may issue the paper in that company reads its accounts.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "  IF binding#>>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL\n     AND north_star_internal.ledger_may(company,op->>'permissionId',binding#>>'{item,entityId}') THEN",
+      "replacement": "  IF binding#>>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/line-accounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "the list a person picks from: this company, the kinds of the lines, the right to issue",
+          "expected": "a person who may not issue read the accounts"
+        }
+      ]
+    },
+    {
+      "name": "ba1-credit-by-the-account-kept",
+      "claim": "A credit goes back to the account that was booked, whatever its number is now.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "AND (l.account_id = (leg->>'accountId')::uuid OR NOT EXISTS",
+      "replacement": "AND (l.account_id = (SELECT z.account_id FROM platform.ledger_lines z JOIN platform.ledger_accounts q USING (tenant_id,environment_id,company_id,account_id)\n          WHERE z.entry_id=entry AND z.role_id=leg->>'roleId' ORDER BY q.account_code DESC LIMIT 1) OR NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/line-accounts-credited.test.ts"],
+        "namePattern": "a credit goes back to the account its line said, with tax and after a new number"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts-credited.test.ts",
+          "name": "a credit goes back to the account its line said, with tax and after a new number",
+          "expected": "a credit followed the number and not the account"
+        }
+      ]
+    },
+    {
+      "name": "ba1-goods-take-no-account",
+      "claim": "A line that clears goods which came in never goes to an account a person picked.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "IF claims IS NOT NULL AND EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l WHERE l ? 'account') THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/line-accounts-goods.test.ts"],
+        "namePattern": "a line that clears goods that came in takes no account a person says"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts-goods.test.ts",
+          "name": "a line that clears goods that came in takes no account a person says",
+          "expected": "goods went to an account a person picked"
+        }
+      ]
+    },
+    {
+      "name": "ba1-closed-in-sql",
+      "claim": "In the real sign-in the part waits for its own review.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "@.kind == \"declareOpenItemPosting\").lineAccounts",
+      "replacement": "@.kind == \"declareOpenItemPosting\").lineAccounts_",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "lineAccounts"
+        }
+      ]
+    }
+  ]
+}

@@ -58,7 +58,7 @@
     },
     {
       "name": "mtb-cash-account-chosen-in-silence",
-      "file": "db/migrations/0238_money_to_bank.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "claim": "With two cash accounts a person says which one the money goes through: were the plan to take the first, a refund or payment would leave an account nobody picked.",
       "original": "        IF cardinality(candidates)>1 THEN RAISE EXCEPTION 'ledger.ambiguousRole: %',leg.role_id; END IF;\n",
       "replacement": "",
@@ -76,7 +76,7 @@
     },
     {
       "name": "mtb-picked-account-not-cash",
-      "file": "db/migrations/0238_money_to_bank.sql",
+      "file": "db/migrations/0353_line_accounts.sql",
       "claim": "Wrong account: only an active account of the cash kind can be picked; without the kind in the plan's check the money would be booked to a revenue account.",
       "original": "(a.tenant_id,a.environment_id,a.company_id,a.account_id,a.kind_role_id)=\n          (t,e,company,account,leg.role_id) AND a.active)",
       "replacement": "(a.tenant_id,a.environment_id,a.company_id,a.account_id)=\n          (t,e,company,account) AND a.active)",

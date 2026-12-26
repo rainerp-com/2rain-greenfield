@@ -373,6 +373,15 @@ async function bench(
           owner,
         ),
       ),
+    /** What a person who may issue is asked on the page of a draft. */
+    asked: (owner: string, recordId: string) =>
+      app.entry.run(MANAGER, (view) =>
+        app.operationGateway.lineAccountsToChoose(
+          view,
+          { entityId: `${NS}entity.custom_fee_note`, recordId },
+          owner,
+        ),
+      ),
     /** What the database answers for the manager, and for a stranger. */
     listed: (owner: string) =>
       app.entry.run(MANAGER, async (view) => {

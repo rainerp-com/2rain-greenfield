@@ -3449,8 +3449,11 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [margin, raisedFrom] = await Promise.all([
+          const [margin, accountsAsked, raisedFrom] = await Promise.all([
             besideMargin(gateways, view, compositionScope, page),
+            gateways.operationGateway
+              .lineAccountsToChoose(view, page, compositionScope)
+              .catch(() => null),
             gateways
               .raisedFrom?.(view, compositionScope, page)
               .catch(() => undefined),
@@ -3465,6 +3468,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             ...margin,
             ...(dueBooked.length && { dueBooked }),
+            ...(accountsAsked && { accountsAsked }),
             ...(raisedFrom?.records.length && { raisedFrom }),
           };
         }
