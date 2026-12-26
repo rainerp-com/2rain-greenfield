@@ -140,7 +140,6 @@ test(
       assert.ok((await right('clock_timestamp()')).rowCount);
       await assert.rejects(
         send(forMorgan),
-        undefined,
         'a name nobody may show a customer went out',
       );
       await right('NULL');
@@ -180,7 +179,6 @@ test(
       await right('clock_timestamp()');
       await assert.rejects(
         send(forTaylor),
-        undefined,
         'the name of the new customer went out without the right',
       );
       await right('NULL');
