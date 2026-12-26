@@ -1083,15 +1083,22 @@ export async function linkedBy(
   storage: StorageTargetPayloadV1,
   { relationId, recordIds }: Parameters<OpenedRecordHost['linked']>[0],
 ): ReturnType<OpenedRecordHost['linked']> {
-  const tables = new Tables(storage);
-  const relation = tables.relation(relationId);
-  const entity = tables.entity(relation.sourceEntityId);
-  const linked: Record<string, string | null> = {};
-  await withModuleRuntimeRole(client, async () => {
-    for (const recordId of recordIds)
-      linked[recordId] =
-        (await tables.row(client, entity, recordId, [relationId]))?.cells[0] ??
-        null;
-  });
+  const relation = new Tables(storage).relation(relationId);
+  // What is booked may be a type that all companies share.
+  const entity = storage.entities.find(
+    (one) => one.entityId === relation.sourceEntityId,
+  );
+  if (!entity) throw gone();
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string; linked: string | null }>(
+      `SELECT ${q(entity.recordIdentity.column)}::text AS id,
+              ${q(relation.relationColumn.physicalName)}::text AS linked
+         FROM north_star_module.${q(entity.physicalTableName)}
+        WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])
+          AND ${q(entity.archive.archivedAtColumn)} IS NULL`,
+      [recordIds],
+    ),
+  );
+  const linked = Object.fromEntries(rows.map((one) => [one.id, one.linked]));
   return { entityId: relation.targetEntityId, linked };
 }
