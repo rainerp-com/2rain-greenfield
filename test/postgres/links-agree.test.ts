@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 200 s)
+// postgres-suite: postgres-595 (estimate 200 s)
 /**
  * SMALL-GAPS-275 on PostgreSQL (REPAIR S5 and S7, HIRE S43): two links of one
  * record lead to the same customer, asked at every save or only at a move, and
