@@ -187,7 +187,7 @@ test('what one press and one draft never do', { timeout: 1_200_000 }, (t) =>
           notes: readonly string[];
         };
         assert.deepEqual(
-          await names(o, 'Order '),
+          (await names(o, 'Order ')).sort(),
           ['Order A', 'Order B'],
           'a work order was made where the section’s own button is not there',
         );
