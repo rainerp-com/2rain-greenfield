@@ -204,8 +204,8 @@
       "name": "lu1b-over-billed-silent",
       "claim": "Rent billed past the loss is said before the yes, with its invoice and amount.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          const told = charges.flatMap(({ overBilled, byHand, minimum }) =>\n            [overBilled, byHand, minimum]",
-      "replacement": "          const told = charges.flatMap(({ byHand, minimum }) =>\n            [byHand, minimum]",
+      "original": "            charges.flatMap(({ overBilled, byHand, minimum }) =>\n              [overBilled, byHand, minimum]",
+      "replacement": "            charges.flatMap(({ byHand, minimum }) =>\n              [byHand, minimum]",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:rent billed past the loss is named with its invoice and amount, never netted; its credit stops the undo)$"
