@@ -175,7 +175,13 @@ export async function timeBillingWorld(
       recordId,
       expectedRevision: await revisionOf(local, recordId),
     });
-  const issue = async (invoice: string, total: string, document = BILL) => {
+  const issue = async (
+    invoice: string,
+    total: string,
+    document = BILL,
+    /** CREDIT-FREES-1: what a credit takes back whole, and the answer. */
+    more: { readonly again?: string; readonly dueLines?: string[] } = {},
+  ) => {
     const { rows } = await admin.query<{ day: string }>(
       // The company's day: in its evening the UTC day is already tomorrow.
       // Its own calendar says which, where the test gave it one.
@@ -213,6 +219,7 @@ export async function timeBillingWorld(
         lineSetDigest: openItemLineSetDigest(
           set.map(({ recordId, revision }) => ({ recordId, revision })),
         ),
+        ...more,
       },
     });
   };

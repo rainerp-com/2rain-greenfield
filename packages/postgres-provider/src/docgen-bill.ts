@@ -56,6 +56,7 @@ import {
   billedShares,
   typedPercent,
   nextShare,
+  shareMoney,
   percentText,
   sameShare,
   shareDescription,
@@ -1298,6 +1299,29 @@ export async function executeBill(
       >();
       const notes: PressSentence[] = [];
       const refusals: PressSentence[] = [];
+      // CREDIT-FREES-1: the deposit of a share that was credited and is billed
+      // again is proposed a second time; whether it was used is said.
+      const again = [...shares].flatMap(([lineId, next]) =>
+        next.kind === 'share' && next.deposit?.minor ? [lineId] : [],
+      );
+      if (again.length) {
+        const { rows: freed } = await client.query<{
+          share_line_id: string;
+          item_id: string;
+          deposit: string;
+        }>(
+          `SELECT share_line_id::text, item_id::text, deposit_minor::text AS deposit
+             FROM platform.open_item_freed_deposits($1,$2::uuid[])`,
+          [company, again],
+        );
+        for (const one of freed)
+          notes.push({
+            text: `${shareMoney(BigInt(one.deposit))} of the deposit belonged to ${await billName(one.item_id)}, which was credited and is billed again here. If it was taken off that bill, it is the customer’s credit now: use that credit on this bill, and do not take it from the deposit a second time.`,
+            plain:
+              'A part of the deposit belonged to a bill that was credited and is billed again here. Look whether it was used there before you take it off.',
+            about: [...toldBillLines],
+          });
+      }
       const covered = new Set<string>();
       const candidates = new Map<
         string,

@@ -25,9 +25,10 @@ export interface PageFact {
  * worked out from what is stored and never kept as a flag, for "Ready to
  * bill" and for any later press that bills many records.
  *
- * - Held: a charge of the record was issued and then freed by a void, or
- *   stands on a removed draft, under whatever price rule, and nothing was
- *   drafted for it since. A credit frees no charge, so it holds nothing.
+ * - Held: a charge of the record was issued and then freed, by a void or by a
+ *   credit that said so (CREDIT-FREES-1), or stands on a removed draft, under
+ *   whatever price rule, and nothing was drafted for it since. Any other
+ *   credit frees no charge, so it holds nothing.
  * - Touched: a person changed the draft its charges stand on: its header, a
  *   line, a removed line, or a line they added. Corrected words are no such
  *   change (INVOICE-WORDS-1): the charges still stand as they were drafted.
@@ -106,6 +107,18 @@ export async function billingPageFacts(
       current: revision,
     })),
   );
+  const freed = rows.flatMap((r) => r.voided.map((v) => v.documentId));
+  const credited = new Set(
+    freed.length
+      ? (
+          await client.query<{ item: string }>(
+            `SELECT DISTINCT item_id::text AS item
+               FROM platform.open_item_freed_of($1::uuid[],$2::uuid[]) WHERE NOT taken_back`,
+            [[page.company], freed],
+          )
+        ).rows.map(({ item }) => item)
+      : [],
+  );
   const day = reading(page.zone);
   return new Map(
     rows.map(({ record, voided, drafts }) => {
@@ -146,7 +159,7 @@ export async function billingPageFacts(
         {
           drafts: [...standing.values()],
           hold: last
-            ? `Invoice ${last.number ?? 'without a number'} was voided on ${day(last.voidedAt)}, and it was not billed again since.`
+            ? `Invoice ${last.number ?? 'without a number'} was ${credited.has(last.documentId) ? 'credited' : 'voided'} on ${day(last.voidedAt)}, and it was not billed again since.`
             : removed
               ? 'Its draft invoice was removed, and it was not billed again since.'
               : null,

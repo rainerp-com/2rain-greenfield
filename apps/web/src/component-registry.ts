@@ -372,6 +372,7 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import {
+  type CreditFreed,
   BILL_AGAIN_LABEL,
   isLetGo,
   VOID_AGAIN_LABEL,
@@ -4280,7 +4281,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt?.creditRole === CREDIT_INVOICE_LINES
       ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the invoice line it takes back.</p>` +
         '<p>Issuing a credit reverses the accounts the invoice was booked on. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on an invoice, of any kind, never take more than it billed. An invoice with a credit cannot be voided until the credit is.</p>' +
-        '<p>A credited line stays billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided. The exception is a line billed for what was taken from stock: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a credit takes back an amount and frees nothing.</p>' +
+        '<p>A line credited in part stays billed. A line credited in full is asked for when the credit is issued: bill it again, or not. A line billed for what was taken from stock can also come back in part: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a part of it takes back an amount and frees nothing.</p>' +
         `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
         '<p>A credit moves no stock and no money and calculates no tax.</p>'
       : invoiceTarget &&
@@ -12390,18 +12391,28 @@ export function voidQuestionHtml(input: {
   readonly reason: string;
   readonly again: VoidAgain | null;
   readonly problem: string | null;
+  /** CREDIT-FREES-1: at a credit, whose own lines say what it is for. */
+  readonly credit?: { readonly earlier: string };
 }): string {
   const choice = (again: VoidAgain, words: string) =>
     `<p><label><input type="radio" name="${VOID_AGAIN_FIELD}" value="${again}"${input.again === again ? ' checked' : ''} required> ${VOID_AGAIN_LABEL[again]}</label><br><small>${words}</small></p>`;
   return (
     (input.problem ? `<p role="alert">${escapeHtml(input.problem)}</p>` : '') +
     voidDueHtml(input.due) +
-    `<div class="form-fields"><label><span>Why is it voided?</span><input name="${VOID_REASON_FIELD}" maxlength="${String(VOID_REASON_MAXIMUM)}" autocomplete="off" value="${escapeHtml(input.reason)}" required></label></div>` +
+    (input.credit
+      ? `<p>With this credit all of these lines is taken back.${input.credit.earlier ? ` ${escapeHtml(input.credit.earlier)}` : ''}</p>`
+      : `<div class="form-fields"><label><span>Why is it voided?</span><input name="${VOID_REASON_FIELD}" maxlength="${String(VOID_REASON_MAXIMUM)}" autocomplete="off" value="${escapeHtml(input.reason)}" required></label></div>`) +
     (input.due.status === 'none'
       ? ''
-      : `<fieldset><legend>What happens to the work on it?</legend>${choice('bill', 'Its lines are due again: the next press of the billing button bills them.')}${choice('notBilled', 'Its lines stay marked as not to be billed, with your name and this reason. That can be taken back on this document’s page.')}</fieldset>`)
+      : `<fieldset><legend>What happens to the work on it?</legend>${choice('bill', 'Its lines are due again: the next press of the billing button bills them.')}${choice('notBilled', input.credit ? 'Its lines stay billed, and no button bills them a second time. To change that later, void this credit and issue it again.' : 'Its lines stay marked as not to be billed, with your name and this reason. That can be taken back on this document’s page.')}</fieldset>`)
   );
 }
+
+/** CREDIT-FREES-1: on the page of a credit whose lines are billed again. */
+export const creditFreedPanel = (freed: CreditFreed | null): string =>
+  freed
+    ? `<section class="panel" aria-label="Billed again" data-credit-freed><h2>Billed again</h2><p>${escapeHtml(`What this credit takes back whole, ${freed.lineIds.length === 1 ? 'one line' : `${String(freed.lineIds.length)} lines`}, became due to be billed again on ${freed.on}, said by ${byWhom(freed.by)}.`)}${freed.takenBack ? ' That was taken back when a credit of it was voided: it counts as billed.' : ''}</p></section>`
+    : '';
 
 /** On the page of the voided document itself. */
 export function voidSaidPanel(input: {

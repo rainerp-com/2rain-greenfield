@@ -1,4 +1,4 @@
-// postgres-suite: postgres-597 (estimate 400 s)
+// postgres-suite: postgres-612 (estimate 400 s)
 /**
  * RHYTHM-CUSTOMER-1 on PostgreSQL: the units of one order, and the daily run.
  * Each unit is billed as it says itself, else as its order, else as the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-598 (estimate 400 s)
+// postgres-suite: postgres-613 (estimate 400 s)
 /**
  * RHYTHM-CUSTOMER-1 on PostgreSQL, through the product alone: Birch is billed
  * every month through its last day, Cedar each 28 days, whoever says nothing as
