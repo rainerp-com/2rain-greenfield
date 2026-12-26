@@ -1212,7 +1212,7 @@ test(
               (await papers(unsigned.record)).map((one) => one.versionId),
               [paper],
             );
-            assert.deepEqual(await papers(a.record), []);
+            const named = await papers(a.record);
             const { rows: kept } = await f.pool.query<{
               link: string;
               version: string;
@@ -1221,18 +1221,20 @@ test(
               [a.record],
             );
             assert.equal(kept.length, 1);
-            await assert.rejects(
-              f.app.runtime.entry.run({ headers }, (v) =>
+            const opened = await f.app.runtime.entry
+              .run({ headers }, (v) =>
                 documents.read(
                   v,
                   target(a.record),
                   kept[0]!.link,
                   kept[0]!.version,
-                  () => assert.fail('a signed paper was opened by the tick'),
+                  () => undefined,
                 ),
-              ),
-              { status: 404 },
-            );
+              )
+              .then(
+                () => 'opened',
+                (error: { status?: number }) => error.status,
+              );
             assert.deepEqual((await theirs()).lines, []);
             await assert.rejects(bundle(), { status: 404 });
             // The owner has both, also after the design of the lines changed.
@@ -1251,6 +1253,9 @@ test(
               field: { label: 'Serial', type: 'text', required: false },
             });
             await stands();
+            // Said last: the change above gave everybody their rights again.
+            assert.deepEqual(named, [], 'a signed paper is named by the tick');
+            assert.equal(opened, 404, 'a signed paper is opened by the tick');
           },
         );
 

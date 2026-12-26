@@ -201,7 +201,7 @@
         {
           "file": "test/postgres/contract-signatures.test.ts",
           "name": "ROLE-CHOICES-1 a signed paper and its signer are shown only to who may read all it was made from",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "a signed paper is named by the tick"
         }
       ]
     },
