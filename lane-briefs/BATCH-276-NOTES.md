@@ -27,3 +27,4 @@ OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-U
 - SELL-HOME-1 (in repair) at the join: `staff_member_closed_part` from the joined branch's last text (its own would reopen nine rows of 275); two code conflicts with 275, keep both sides; LOST-UNIT-2 only with its B1(b) cured. List in origin/claude/review-SELL-HOME-1.
 - **For every piece of 276:** migrations from 0335 on (275 ends at 0333 or 0334 with PARTS-BY-SECTION-1), surface readers from 246, and ONE last text each for `staff_member_closed_part` and `staff_part_waits` with the rows of all pieces.
 - CHARGE-FAST-1 is BUILT at `4bbeda804`: take that head (only its record moved since the accepted code).
+- BUILT now, take these heads: APP-SIZE-1 `f2119b52e` (its session finished the wide suites and the compile budget itself: not owed any more), OPENED-FILLS-1 `0d3b25841`.
