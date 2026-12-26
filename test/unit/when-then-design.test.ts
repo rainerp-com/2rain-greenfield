@@ -25,6 +25,7 @@ import {
   type RecordFact,
   type WhenThen,
 } from '../../packages/customization/src/index.js';
+import { whenThenValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { entity, field, N, relation } from '../helpers/proof-names.js';
 import {
   composeSteps,
@@ -176,6 +177,17 @@ test('what has no meaning is refused in words', () => {
     ),
     { kind: 'choice', field: choice, options: [customer!.id, ourselves!.id] },
   );
+  // A change that asks about a link says so, or nobody who admits it would see.
+  const { whenThen, ...unsaid } = whenThenValidationDraft(quote, {
+    rule: {
+      then: { kind: 'link', link: relation(`${QUOTE}_customer`), is: 'filled' },
+    },
+  });
+  assert.equal(whenThen, true);
+  const result = applyCustomizationPatches(structuredClone(made.authored), [
+    unsaid,
+  ]);
+  assert.match(JSON.stringify(result), /is written with “When …, then …”/u);
   const refused = (requires: Record<string, unknown>, more = {}) => {
     const result = applyCustomizationPatches(structuredClone(made.authored), [
       CustomizationPatchSchema.parse({

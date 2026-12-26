@@ -36,8 +36,19 @@ export function addValidation(
       'A validation rule already uses that ID.',
     );
   }
+  // What a rule may be bound to at all stays the compiler's to say.
+  const saves = new Set(
+    list(authored, 'operations').flatMap((operation) =>
+      ['createRecordEffect', 'updateRecordEffect'].includes(
+        String((operation.effect as Json | undefined)?.kind),
+      )
+        ? [String(operation.operationId)]
+        : [],
+    ),
+  );
   if (
     patch.whenThen !== true &&
+    patch.rule.boundOperationIds.every((id) => saves.has(id)) &&
     declaresLinkConditions({ ...authored, ...only, formulaRules: [patch.rule] })
   )
     return refusal(
