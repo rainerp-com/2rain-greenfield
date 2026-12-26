@@ -44,7 +44,8 @@ Declared: identity, prices, digests, `otherFormLines`, the line's `reached` mark
 B1 (time billed ahead under a rule in arrears was not given back): `mayGiveTimeBack` asks the declared rule in all six places; its rows are in the table, except that an invoice for days to come cannot be issued before they pass (CREDIT-AHEAD-1), so those rows issue on 29 June and write the return down late. Rulings 1 to 5 and 7 built. Ruling 6 (two customers merged) needs nothing: a merge is refused while a record of the duplicate still runs, and nothing open is moved, so no running hire can change its customer that way (`merge-running-time`).
 
 ## Code review: ACCEPT at 5e62e9bdf
-Taken since, words only: form and approver say that time billed ahead counts from the agreed start, so after a late hand-over it can come to more (330.00 afterwards, 600.00 ahead). What batch 275 must watch stands in the review: reader 240 is also PRICE-DAYS-1's.
+No blocking point. What batch 275 must watch stands in the review; reader 240 is also PRICE-DAYS-1's.
+**For the owner, no answer needed:** (1) “Billed ahead” counts from the agreed start, billing afterwards from the hand-over: agreed 1 June, out 5 June, back 11 June is 600.00 ahead and 330.00 afterwards; form and approver say it. (2) A customer's own answer can bill later than each 28 days; form and approver say it.
 
 ## Doors and functions that changed
 `billing.ts`, `billing-rhythm.ts` (rule), `-resolves.ts`, `billing-normalization.ts`, `occurrences.ts`, `postgres-provider/billing-rhythm.ts` (reads), `billing-quote.ts` (`reviewService`), `billing-generate.ts`, `charge-so-far.ts`, `unused-time-plan.ts`, `document-generation.ts`, `billing-pauses.ts`, `apply/billing-binding.ts`, both rule forms, `render.ts`, compiler `billing.ts`; SQL: new `billing_rhythm_said`, `billing_value_at`; `staff_member_closed_part`, `staff_part_waits` whole from 0325. No lock is added.
