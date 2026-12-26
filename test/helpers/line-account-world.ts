@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   draftLineBilling,
@@ -16,8 +17,8 @@ import {
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { billInitialWith, type creditBench } from './staff-credit-lines.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import { BILL } from './staff-held-money.js';
-import { planGrant } from './staff-planning-session.js';
+import { BILL, TYPED, TYPED_LINE } from './staff-held-money.js';
+import { planGrant, type planningSession } from './staff-planning-session.js';
 import { PHASE, PROJECT, projects } from './shares-setup.js';
 import {
   type composeSteps,
@@ -206,6 +207,38 @@ export async function lineAccountBench(
     billed: (...rows: readonly Row[]) => issued(BILL, 'customer', rows),
     supplied: (...rows: readonly Row[]) =>
       issued(SUPPLIER_BILL, 'supplier', rows),
+    /** What the page says before a typed credit is used on a bill. */
+    reviewUse: async (
+      session: Awaited<ReturnType<typeof planningSession>>,
+      source: string,
+      target: string,
+      amount: string,
+    ) => {
+      const path =
+        '/?' +
+        new URLSearchParams({
+          surface: `northstar.app:surface.${TYPED}_detail`,
+          record: source,
+          [`northstar.app:parameter.${TYPED}_get_legal_entity_scope`]:
+            f.company,
+          openBalances: '1',
+        });
+      const shown = await session.visit(path);
+      assert.equal(shown.status, 200);
+      const reviewed = await session.visit(
+        path,
+        new URLSearchParams({
+          _csrf: csrf(session.handle),
+          operationId: `northstar.app:operation.${TYPED_LINE}_create`,
+          paymentAction: 'review',
+          expectedRevision: String((await b.header(TYPED, source)).revision),
+          balanceTarget: target,
+          balanceAmount: amount,
+        }),
+      );
+      assert.equal(reviewed.status, 200, reviewed.html.slice(0, 400));
+      return reviewed.html;
+    },
     /** A draft credit of a supplier's bill, line by line. */
     supplierCredit: async (
       bill: { readonly id: string },

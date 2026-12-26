@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "CREDIT-LINE-ACCOUNT-1",
+  "entries": [
+    {
+      "name": "cla-each-line-its-own-account",
+      "claim": "Each credited line lowers the account its own line was billed to, not the one account of the credit's rule.",
+      "file": "db/migrations/0327_credit_line_accounts.sql",
+      "original": "coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')",
+      "replacement": "l->>'role'",
+      "test": {
+        "files": ["test/postgres/credit-line-accounts.test.ts"],
+        "namePattern": "a credit lowers the account each of its lines was billed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-line-accounts.test.ts",
+          "name": "a credit lowers the account each of its lines was billed to",
+          "expected": "a credit did not lower the accounts its lines were billed to"
+        }
+      ]
+    },
+    {
+      "name": "cla-entry-has-the-last-word",
+      "claim": "What a line says is believed only where the invoice's entry bears it out to the cent.",
+      "file": "db/migrations/0327_credit_line_accounts.sql",
+      "original": "IF ours IS DISTINCT FROM books THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/credit-line-accounts.test.ts"],
+        "namePattern": "a credit lowers the account each of its lines was billed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-line-accounts.test.ts",
+          "name": "a credit lowers the account each of its lines was billed to",
+          "expected": "a credit believed a line its entry does not bear out"
+        }
+      ]
+    }
+  ]
+}

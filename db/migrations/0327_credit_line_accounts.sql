@@ -140,9 +140,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           'northstar.ledger:role.payable','northstar.ledger:role.tax_recoverable')
         OR l.role_id IN (SELECT c->>'role' FROM jsonb_array_elements(facts->'lines') c)) ORDER BY a.account_code LIMIT 1;
   IF retired IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.creditAccountRetired: %', retired; END IF;
-  -- The credit's own rule names one account; its lines go where the invoice's went.
-  plan := north_star_internal.open_item_post_scheduled_plan(jsonb_set(binding, '{item,posting,counterRole,allowedRoleIds}',
-      (binding#>'{item,posting,counterRole,allowedRoleIds}') || (SELECT coalesce(jsonb_agg(DISTINCT c->'role'), '[]') FROM jsonb_array_elements(facts->'lines') c)),
+  -- The credit's own rule names one account, whatever the invoice's lines chose. What
+  -- it may lower is exactly what its lines are proven to have been booked on.
+  plan := north_star_internal.open_item_post_scheduled_plan(CASE WHEN entry IS NULL THEN binding
+      ELSE jsonb_set(binding, '{item,posting,counterRole,allowedRoleIds}',
+        (SELECT jsonb_agg(DISTINCT c->'role') FROM jsonb_array_elements(facts->'lines') c)) END,
     company, item_id, facts - 'creditedInvoice', components);
   IF plan->>'disposition' IS DISTINCT FROM 'posted' THEN RETURN plan; END IF;
   IF entry IS NULL THEN RAISE EXCEPTION 'openItemPost.creditInvoiceNotPosted'; END IF;

@@ -23,7 +23,7 @@ import {
 } from '../helpers/proof2-repair-world.js';
 
 for (const [name, run] of [
-  ['S2 h: no credit line by line with two accounts', noLineCredit],
+  ['S2 h: a credit line by line, also with two accounts', noLineCredit],
   [
     'S22, S24: not by the rules of the time clock itself, but by changes of their own',
     clockRules,

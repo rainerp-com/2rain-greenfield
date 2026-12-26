@@ -93,6 +93,82 @@ test('a credit lowers the account each of its lines was billed to', async () => 
         "a credit followed today's account and not the bill's",
       );
 
+      // ---- the setting goes back to one account for every line: the bill was
+      // issued under the earlier one, and that one is asked. Today's storage has
+      // no such field, and the credit's own rule allows 4000 alone.
+      const rolledBack = async (id: string) => {
+        const client = await f.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+            scope.slice(0, 2),
+          );
+          const { rows } = await client.query<{ legs: string[] }>(
+            `WITH now AS (
+               SELECT north_star_internal.open_item_post_binding(p.release_id,$1,'northstar.openitem:capability.open_item_issue') AS binding,
+                      north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') AS storage
+                 FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($2,$3)),
+             back AS (
+               SELECT binding, jsonb_set(storage,'{entities}',(SELECT jsonb_agg(CASE WHEN e->>'entityId'=$6
+                   THEN jsonb_set(e,'{columns}',(SELECT jsonb_agg(c) FROM jsonb_array_elements(e->'columns') c
+                     WHERE c->>'canonicalFieldId' IS DISTINCT FROM $7)) ELSE e END) FROM jsonb_array_elements(storage->'entities') e)) AS storage
+                 FROM now),
+             plan AS (
+               SELECT north_star_internal.open_item_post_plan(binding,$4,$5,
+                 north_star_internal.open_item_post_facts(binding,storage,$5,$4),'[]') AS plan FROM back)
+             SELECT array_agg(a.account_code||' '||(l->>'side')||' '||(l->>'amount') ORDER BY a.account_code) AS legs
+               FROM plan, jsonb_array_elements(plan->'legs') l JOIN platform.ledger_accounts a ON a.account_id=(l->>'accountId')::uuid`,
+            [
+              `northstar.app:operation.${CREDIT}_action_issue`,
+              ...scope,
+              id,
+              `northstar.app:entity.${BILL}_lines`,
+              `northstar.app:field.${BILL}_lines_posting_role`,
+            ],
+          );
+          return rows[0]!.legs;
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      };
+      assert.deepEqual(
+        await rolledBack(await credit(bill, [[hall, '5']])),
+        ['1100 C 500', '4500 D 500'],
+        'a setting put back changed which account a credit lowers',
+      );
+      assert.deepEqual(
+        await rolledBack(
+          await credit(bill, [
+            [work, '60'],
+            [hall, '30'],
+            [stage, '15'],
+          ]),
+        ),
+        ['1100 C 10500', '4000 D 6000', '4500 D 4500'],
+      );
+
+      // ---- a typed credit from before lowered 4000 alone, and stays so. The
+      // page says it at its use; a line by line credit after it still lowers
+      // each line's own account, together never more than the bill.
+      const older = await w.billed(['30', REVENUE], ['15', OTHER_INCOME]);
+      const goodwill = await c.typed('10');
+      assert.match(
+        await w.reviewUse(session, goodwill.id, older.id, '10'),
+        /This credit lowered one account when it was issued, and using it here moves nothing between them\./u,
+        'nobody is told that one account was lowered for all lines',
+      );
+      await c.useTyped(goodwill.id, older.id, '10');
+      const first = await credit(older, [[older.lines[0]!, '30']]);
+      await b.issue(CREDIT, first);
+      assert.deepEqual(await accounts(first), ['1100 C 3000', '4000 D 3000']);
+      await c.refusedAs(
+        await credit(older, [[older.lines[1]!, '5.01']]),
+        /only CAD 5\.00 is left to credit/u,
+        'two kinds of credit took more than the bill',
+      );
+
       // ---- a retired account stops only a credit that goes back to it
       const inUse = (active: boolean) =>
         c.tamper(
