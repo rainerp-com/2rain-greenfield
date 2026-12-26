@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
-import { NS } from '../agent/agent-world.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
 import { BILL, JOB, ORDER } from '../helpers/part-pairs-company.js';
 import {
   linkLaterPages,
@@ -93,6 +93,140 @@ test('what stands on an order keeps its customer', async (t) => {
       assert.equal(reasonOf(await pages.look(at)), said[1]);
     });
   }
+
+  /** What another engine left, as the owner of the database writes it. */
+  const asOwner = async (sql: string, args: readonly unknown[]) => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      await client.query(sql, [...args]);
+      await client.query('COMMIT');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  const leaves = (table: string, row: Readonly<Record<string, unknown>>) => {
+    const whole: Record<string, unknown> = {
+      tenant_id: w.time.tenant,
+      environment_id: w.time.environment,
+      ...row,
+    };
+    const names = Object.keys(whole);
+    const places = names.map((_name, at) => `$${String(at + 1)}`);
+    return asOwner(
+      `INSERT INTO platform.${table}(${names.join(',')}) VALUES (${places.join(',')})`,
+      Object.values(whole),
+    );
+  };
+  const HEX = 'a'.repeat(64);
+  const entity = `${NS}:entity.${ORDER}`;
+  const look = (order: string) =>
+    pages.look(pages.ask(ORDER, 'customer', order, oak));
+
+  await t.test('an email that went or may have gone', async () => {
+    const on = await w.start();
+    const message = randomUUID();
+    await leaves('document_emails', {
+      message_id: message,
+      entity_id: entity,
+      record_id: on.order,
+      email_no: 1,
+      company_id: COMPANY,
+      operation_id: `${NS}:operation.x`,
+      record_revision: 1,
+      counterparty_entity_id: `${NS}:entity.party`,
+      counterparty_id: on.customer,
+      to_address: 'office@maple.example',
+      subject: 'Quote',
+      words: 'Here it is.',
+      version_id: randomUUID(),
+      digest: HEX,
+      file_name: 'quote.pdf',
+      sender: 'test',
+      earlier_gone: 0,
+      marks_sent: false,
+      principal_id: randomUUID(),
+      approved_by: randomUUID(),
+      approved_on: '2026-07-02',
+      own_day: true,
+      invocation_id: randomUUID(),
+    });
+    assert.equal((await look(on.order)).kind, 'preview', 'not handed over yet');
+    await leaves('document_email_events', {
+      message_id: message,
+      event_no: 2,
+      state: 'unknown',
+      reason: 'noAnswer',
+    });
+    assert.equal(reasonOf(await look(on.order)), 'sent');
+  });
+
+  await t.test('what the customer signed', async () => {
+    const on = await w.start();
+    await leaves('signature_obligations', {
+      company_id: COMPANY,
+      definition_id: `${NS}:customer_link.x`,
+      entity_id: entity,
+      record_id: on.order,
+      field_id: `${NS}:field.x`,
+      version_id: randomUUID(),
+      digest: HEX,
+      consent_digest: HEX,
+      pointer_revision: 1,
+      status: 'complete',
+      release_id: randomUUID(),
+      fence: 1,
+    });
+    assert.equal(reasonOf(await look(on.order)), 'signed');
+  });
+
+  await t.test(
+    'an approval not used yet falls away, and it is told',
+    async () => {
+      const on = await w.start();
+      await leaves('record_move_approvals', {
+        approval_id: randomUUID(),
+        approval_kind: 'move',
+        record_type: entity,
+        record_id: on.order,
+        legal_entity_id: COMPANY,
+        operation_id: `${NS}:operation.${ORDER}_action_agree`,
+        transition_id: `${NS}:transition.${ORDER}_agree`,
+        arguments_digest: HEX,
+        release_id: randomUUID(),
+        pointer_fence: 1,
+        decider_permission_id: `${NS}:permission.x`,
+        decider_resource_id: `${NS}:operation.x`,
+        requester_may_decide: false,
+        image_digest: HEX,
+        requested_by: randomUUID(),
+      });
+      const seen = await look(on.order);
+      assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+      assert.deepEqual([seen.waits, seen.agreed], [1, false]);
+    },
+  );
+
+  await t.test('a booking that is only held, until its deadline', async () => {
+    const on = await w.start();
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const made = await w.press(ORDER, 'unit_hold', on.order, {
+      arguments: {
+        resourceId: on.unit,
+        quantity: '1',
+        interval: { kind: 'now', end: `${day.slice(0, 10)}T09:00` },
+      },
+    });
+    const { bookingId } = made.capabilityResult as { bookingId: string };
+    assert.equal(reasonOf(await look(on.order)), 'booked');
+    await asOwner(
+      `UPDATE platform.booking_commitments SET deadline=now()-interval '1 minute' WHERE booking_id=$1`,
+      [bookingId],
+    );
+    assert.equal(reasonOf(await look(on.order)), 'preview');
+  });
 
   const jobsOf = async (order: string) =>
     (

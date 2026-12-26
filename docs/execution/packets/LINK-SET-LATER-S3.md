@@ -48,5 +48,22 @@ Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: m
 ## Lock order
 As ADR-0094 point 9; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Whoever issues, bills, raises, books, signs or ships holds the record before it reads the customer or a price.
 
-## Waits for
-PRICE-LIST-ANY-1 (prices on open lines follow the customer) and LINK-START-1 (a link that starts from a link: the salesperson). Merged when their records say code final.
+## Test it yourself (5 minutes)
+1. Customize, Orders, "May be changed later": Customer and Salesperson, yes. Publish.
+2. Open an order of Maple Farm: 12 pieces at 8.50, 102.00. "Change customer", search Oak Hill.
+3. The page says before anything happens: Price 8.50 to 9.00, Amount 102.00 to 108.00, Salesperson Ann to Bob, and what stays. Press "Change customer".
+4. Back to Maple Farm: 102.00 and Ann again. The history has both lines, with your name.
+5. Bill the order and try again: "It is billed on ... Void that bill first".
+
+## Decisions made here, to read
+- A link that a button wrote stays on the records it made, also one that only names somebody (the owner's rule 3 as it is written).
+- An issued bill that was credited in full still counts: it is a paper with the old name, made from this order.
+- Held money counts from its draft on. A record of the same job that names somebody else does not count.
+- A person who edits but may not create such records gets no suggestion for the salesperson.
+- What is bound to the yes is a mark of this server process; after a restart the person is asked to look again.
+
+## Filed
+- Hours clocked on a job before its customer is put right are not told on the review.
+- A link to one record that the person may not open (their right to the type is there) is shown as "a record you cannot open" before and after.
+- A purchase order for goods that go straight to the customer, made from the buying list, takes no lock on the order; it counts as soon as it stands.
+- Partial returns are proved on the read itself (`link-later-goods`), not by clicking.

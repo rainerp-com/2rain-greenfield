@@ -4,18 +4,28 @@
   "entries": [
     {
       "name": "link-later-ignores-what-stands",
-      "claim": "Money and stock: an order that is billed, shipped, handed over or worked out into a job keeps its customer.",
+      "claim": "Money: a job that is billed, has money held for it or a record beside it with the same customer keeps its customer.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "    if (rests.length) throw linkSetRefusal('rests', relation.relationId);\n",
       "replacement": "    if (rests.length < 0) throw linkSetRefusal('rests', relation.relationId);\n",
       "test": {
-        "files": ["test/postgres/link-later-stands.test.ts"]
+        "files": ["test/postgres/link-later-money.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/link-later-stands.test.ts",
-          "name": "bill stands, then is taken back",
-          "expected": "billed"
+          "file": "test/postgres/link-later-money.test.ts",
+          "name": "50.00 held for it, in draft and issued",
+          "expected": "paying"
+        },
+        {
+          "file": "test/postgres/link-later-money.test.ts",
+          "name": "another record of it that names the same one",
+          "expected": "named"
+        },
+        {
+          "file": "test/postgres/link-later-money.test.ts",
+          "name": "a bill: in draft, issued, void",
+          "expected": "drafted"
         }
       ]
     },
@@ -23,8 +33,8 @@
       "name": "link-later-forgets-held-money",
       "claim": "Money: 50.00 held for a job keeps its customer until it is given back, in draft too.",
       "file": "packages/postgres-provider/src/link-rests.ts",
-      "original": "      const item = binding.issue?.item ?? binding.item;\n",
-      "replacement": "      const item = binding.item;\n",
+      "original": "        over: [item.states.void],\n",
+      "replacement": "        over: Object.values(item.states).map(String),\n",
       "test": {
         "files": ["test/postgres/link-later-money.test.ts"]
       },
@@ -97,6 +107,11 @@
         "files": ["test/postgres/link-later-stands.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "B3: the button is first: the change finds what it made",
+          "expected": "made"
+        },
         {
           "file": "test/postgres/link-later-stands.test.ts",
           "name": "B3: the change is first: the button makes nothing for the old customer",
