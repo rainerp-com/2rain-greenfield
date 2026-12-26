@@ -8,6 +8,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { Pool } from 'pg';
 
 import {
+  billedWithTime,
   billingEvidenceQuery,
   hasBillingPriceReached,
   mayGiveTimeBack,
@@ -19,6 +20,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import {
   goneForDays,
   liveCoverage,
+  type BillingCoverage,
   unknownCoveragePlans,
 } from '../../canonical-model/src/billing-charge-set.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
@@ -41,7 +43,10 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { nextDueWords } from '../../customization/src/rate-price-words.js';
+import {
+  feeWaitsWords,
+  nextDueWords,
+} from '../../customization/src/rate-price-words.js';
 import {
   billedLines,
   billsUse,
@@ -61,6 +66,8 @@ import {
   bindingRefusal,
   chargeFamily,
   chargeGroup,
+  endOfPeriod,
+  feeWithTime,
   isChargeStopped,
   stoppedSentence,
   pressedOnList,
@@ -92,6 +99,11 @@ import {
 import { creditsByLine, type CreditReads } from './billing-credited.js';
 import { letGoLines } from './let-go.js';
 import { billingPageFacts } from './billing-page-facts.js';
+import {
+  feesWithTime,
+  timeBilled,
+  type TimeBilled,
+} from './billing-with-time.js';
 import {
   askingWhatItComesTo,
   billingPlannedPrice,
@@ -328,6 +340,16 @@ function dueSince({ due, reviewed }: DraftedPeriod): string | null {
     due && 'advance' in due ? due.advance.map((cycle) => cycle.start) : [];
   return opened.sort()[0] ?? null;
 }
+/** FEE-AT-28-1: a fee that is not billed yet, and goes with its time. */
+const feeWaits = (r: {
+  readonly plan: Parameters<typeof billedWithTime>[0];
+  readonly drafting: readonly unknown[];
+  readonly coverage: BillingCoverage;
+}) =>
+  billedWithTime(r.plan) &&
+  !r.drafting.length &&
+  r.coverage.lines.every((line) => line.released);
+
 function whyDue(period: DraftedPeriod): string[] {
   const { due, plan, reviewed, set, reasons } = period;
   if (!set.lines.length) return [];
@@ -569,6 +591,10 @@ export function chargesSoFar(
       /** PRICE-KIND-1: also what the time until now comes to under this rule,
        * as if a price agreed on the one record asked were published. */
       readonly comesTo?: { readonly planId: string; readonly price?: object };
+      /** FEE-AT-28-1: what is billed of the lines of the one record asked, and
+       * where a line says what is billed of its time. */
+      readonly ofLines?: readonly TimeBilled[];
+      readonly tellTime?: (time: readonly TimeBilled[]) => void;
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -752,17 +778,41 @@ export function chargesSoFar(
           );
           firsts.push(review);
         }
-        const reviews = [];
+        const followed = [];
         for (const review of firsts) {
           rule = group.length > 1 ? review.plan.id : null;
-          const { periods, next } = await untilNothingIsDue(
-            review,
-            input.together ? row.ownPeriod : row.onePeriod,
-            input.due,
-          );
+          followed.push({
+            charge: review,
+            // FEE-AT-28-1: a fee that goes with its time is asked after it.
+            ...(billedWithTime(review.plan)
+              ? { periods: [], next: undefined }
+              : await untilNothingIsDue(
+                  review,
+                  input.together ? row.ownPeriod : row.onePeriod,
+                  input.due,
+                )),
+          });
+        }
+        const time = timeBilled(
+          followed.map(({ charge, periods, next }) => ({
+            charge: { ...charge, next },
+            periods,
+          })),
+          endOfPeriod,
+        );
+        input.tellTime?.(time);
+        const timeAtEnd = group.every(
+          ({ plan }) => plan.schedule.kind === 'onServiceEnd',
+        );
+        const reviews = [];
+        for (const one of followed) {
+          rule = group.length > 1 ? one.charge.plan.id : null;
+          const { charge, periods } = billedWithTime(one.charge.plan)
+            ? await feeWithTime(one.charge, [...(input.ofLines ?? []), ...time])
+            : one;
           reviews.push({
-            ...review,
-            next,
+            ...charge,
+            next: one.next,
             periods,
             drafting: periods.flatMap((period) => period.set.lines),
             reasons: periods.flatMap((period) => [...period.reasons.values()]),
@@ -795,8 +845,12 @@ export function chargesSoFar(
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
             reasons: r.reasons,
-            ...((r.rhythm || r.next) && {
-              waits: [r.rhythm, r.next && nextDueWords(r.plan, r.next)]
+            ...((r.rhythm || r.next || feeWaits(r)) && {
+              waits: [
+                r.rhythm,
+                r.next && nextDueWords(r.plan, r.next),
+                feeWaits(r) && feeWaitsWords(r.plan.id),
+              ]
                 .filter(Boolean)
                 .join(' '),
             }),
@@ -814,6 +868,8 @@ export function chargesSoFar(
             charged: r.coverage.chargeSets.length > 0,
             waitsForEnd:
               r.plan.schedule.kind === 'onServiceEnd' &&
+              // FEE-AT-28-1: it waits for the end only as far as its time does.
+              (!billedWithTime(r.plan) || timeAtEnd) &&
               !r.due?.cycle &&
               r.coverage.chargeSets.length === 0,
             upcoming: upcomingCharge(r.plan, r.reviewed.evidence, r.next),
@@ -1145,6 +1201,7 @@ export function chargesSoFar(
         readonly charge: Extract<ChargeSoFar, { status: 'charge' }>;
       }[] = [];
       const left: LeftOutLine[] = [];
+      const time: TimeBilled[] = [];
       const part = async (
         quoteQueryId: string,
         some: readonly {
@@ -1163,6 +1220,9 @@ export function chargesSoFar(
                 left.push(one);
               }
             : () => undefined,
+          ...(line
+            ? { tellTime: (of) => time.push(...of) }
+            : { ofLines: time }),
         });
         // Its rights were asked above, so this is a change meanwhile.
         if (read.status !== 'read')
@@ -1181,8 +1241,14 @@ export function chargesSoFar(
         }
         return null;
       };
-      if (group.length) {
-        const stopped = await part(group[0]!.b.quoteQueryId, [record], false);
+      const ofRecord = () =>
+        group.length
+          ? part(group[0]!.b.quoteQueryId, [record], false)
+          : Promise.resolve(null);
+      // FEE-AT-28-1: a fee of the record is asked after the time of its lines.
+      const after = feesWithTime(group);
+      if (!after) {
+        const stopped = await ofRecord();
         if (stopped) return stopped;
       }
       for (const { table, lines } of own) {
@@ -1209,6 +1275,10 @@ export function chargesSoFar(
               drafted: 0n,
               drafts: [],
             });
+      }
+      if (after) {
+        const stopped = await ofRecord();
+        if (stopped) return stopped;
       }
       return chargeTogether(
         parts,

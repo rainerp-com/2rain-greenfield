@@ -20,6 +20,7 @@ import {
 import {
   BILLING_GENERATE_CAPABILITY,
   BILLING_LINE_WORDS_LIMIT,
+  billedWithTime,
   billingPeriods,
   type BillingRateTable,
   billingEvidenceQuery,
@@ -142,6 +143,13 @@ import {
   type AheadLine,
 } from '../../canonical-model/src/unused-time.js';
 import { billingPageFacts, type PageFact } from './billing-page-facts.js';
+import {
+  feeTurn,
+  feesWithTime,
+  timeBilled,
+  type TimeBilled,
+} from './billing-with-time.js';
+import type { FeeTurn } from '../../domain/src/billing/arrears.js';
 import {
   billingPlanDigest,
   billingPlannedPrice,
@@ -1494,14 +1502,17 @@ export async function reviewChargeBinding(
     };
   }
   /** The charge set of the next Generate, against the coverage it finds.
-   * `together`: the periods before it are drafted with it, on one invoice. */
-  const against = async (coverage: BillingCoverage, together = false) => {
-    const prior = coverageEvidence(
-      coverage,
-      current,
-      first.evidence.anchor,
-      customerId,
-    );
+   * `together`: the periods before it are drafted with it, on one invoice.
+   * `withTime`: what the bills of its time say to a fee that goes with them. */
+  const against = async (
+    coverage: BillingCoverage,
+    together = false,
+    withTime?: FeeTurn,
+  ) => {
+    const prior = {
+      ...coverageEvidence(coverage, current, first.evidence.anchor, customerId),
+      ...(withTime && { withTime }),
+    };
     const reviewed = await billingServiceReview(
       o.pool,
       reviewRequest,
@@ -1578,6 +1589,8 @@ export async function reviewChargeBinding(
       !overBilled &&
       !settled &&
       !('waits' in outcome) &&
+      // FEE-AT-28-1: what is charged once has no periods to have got through.
+      !billedWithTime(plan) &&
       !!due?.cycle &&
       Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
     // PAUSE-RENT-1: later time costs already what too much was billed before.
@@ -2405,6 +2418,27 @@ export async function untilNothingIsDue(
     next = await review.against(coverage, together);
   }
 }
+/**
+ * FEE-AT-28-1: a fee that goes with the first bill of its time, asked once that
+ * time is: what of it this press drafts. It is one charge and has one period.
+ */
+export async function feeWithTime(
+  charge: Awaited<ReturnType<typeof reviewChargeBinding>>,
+  time: readonly TimeBilled[],
+): Promise<{
+  readonly charge: Awaited<ReturnType<typeof reviewChargeBinding>>;
+  readonly periods: readonly DraftedPeriod[];
+}> {
+  const turn = feeTurn(charge, time);
+  const { against } = charge;
+  const now = turn
+    ? { ...(await against(charge.coverage, false, turn)), against }
+    : charge;
+  return {
+    charge: now,
+    periods: now.set.status === 'draft' ? [{ ...now, set: now.set }] : [],
+  };
+}
 export type DraftedPeriod = Omit<ReviewedBinding, 'set'> & {
   readonly set: Extract<ReviewedBinding['set'], { readonly status: 'draft' }>;
 };
@@ -3004,6 +3038,8 @@ function generateExecutor(
           const reviewMember = async (
             m: ChargeMember,
             stored: readonly StoredCoverage[],
+            /** FEE-AT-28-1: what this press bills of the record's lines. */
+            ofLines: readonly TimeBilled[],
           ) => {
             const held = heldOf.get(m)!;
             const reads = readsOf(m);
@@ -3087,33 +3123,36 @@ function generateExecutor(
             for (const charge of charges)
               planned.push({
                 charge,
-                periods: !(press || each)
-                  ? charge.set.status === 'draft'
-                    ? [{ ...charge, set: charge.set }]
-                    : []
-                  : // GENERATE-POOL-1: these reviews read on this connection too.
-                    (
-                      await readsOnHeldConnection(
-                        ctx.pool,
-                        r.context,
-                        client,
-                        () =>
-                          untilNothingIsDue(
-                            charge,
-                            () =>
-                              periodsLeft-- <= 0
-                                ? refused(
-                                    `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`,
-                                  )
-                                : together && periodsTogether-- <= 0
+                // FEE-AT-28-1: a fee that goes with its time is asked after it.
+                periods: billedWithTime(charge.plan)
+                  ? []
+                  : !(press || each)
+                    ? charge.set.status === 'draft'
+                      ? [{ ...charge, set: charge.set }]
+                      : []
+                    : // GENERATE-POOL-1: these reviews read on this connection too.
+                      (
+                        await readsOnHeldConnection(
+                          ctx.pool,
+                          r.context,
+                          client,
+                          () =>
+                            untilNothingIsDue(
+                              charge,
+                              () =>
+                                periodsLeft-- <= 0
                                   ? refused(
-                                      `More than ${String(MOST_PERIODS_TOGETHER)} billing periods of this record and its lines are not billed yet. Open it and press Generate charges there: each press bills the next period of every line.`,
+                                      `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`,
                                     )
-                                  : Promise.resolve(),
-                            true,
-                          ),
-                      )
-                    ).periods,
+                                  : together && periodsTogether-- <= 0
+                                    ? refused(
+                                        `More than ${String(MOST_PERIODS_TOGETHER)} billing periods of this record and its lines are not billed yet. Open it and press Generate charges there: each press bills the next period of every line.`,
+                                      )
+                                    : Promise.resolve(),
+                              true,
+                            ),
+                        )
+                      ).periods,
               });
             if (each)
               for (const [k, { charge, periods }] of planned.entries())
@@ -3121,6 +3160,21 @@ function generateExecutor(
                   charge,
                   periods: preparedPeriods(periods),
                 };
+            const time = [...ofLines, ...timeBilled(planned, endOfPeriod)];
+            if (feesWithTime(m.bindings))
+              for (const [k, { charge }] of planned.entries()) {
+                if (!billedWithTime(charge.plan)) continue;
+                const fee = await readsOnHeldConnection(
+                  ctx.pool,
+                  r.context,
+                  client,
+                  () => feeWithTime(charge, time),
+                ).catch((error: unknown) => {
+                  throw named(error, charge.plan.id);
+                });
+                charges[k] = fee.charge;
+                planned[k] = fee;
+              }
             // Review B1: no day an earlier rule billed is billed again, at
             // whatever kind of price: asked of every period this would draft.
             await refuseChargedBefore(reads, allLines, drafted, {
@@ -3143,18 +3197,31 @@ function generateExecutor(
               m,
               charges,
               leftLines,
+              time,
               drafting: planned.flatMap(({ periods }) => periods),
             };
           };
           const reviews: Awaited<ReturnType<typeof reviewMember>>[] = [];
           const once = readsOnce();
           at = 0;
-          for (const m of members) {
-            const stored = all.slice(at, (at += m.bindings.length));
+          const asked = members.map((m) => ({
+            m,
+            stored: all.slice(at, (at += m.bindings.length)),
+          }));
+          // FEE-AT-28-1: a fee of the record goes with the first bill of any of
+          // its lines, so they are asked before it.
+          if (together && feesWithTime(bindings))
+            asked.sort(
+              (x, y) =>
+                Number(x.m.line === undefined) - Number(y.m.line === undefined),
+            );
+          for (const { m, stored } of asked) {
+            const ofLines =
+              m.line === undefined ? reviews.flatMap(({ time }) => time) : [];
             try {
               const review = await (together
-                ? once(() => reviewMember(m, stored))
-                : reviewMember(m, stored));
+                ? once(() => reviewMember(m, stored, ofLines))
+                : reviewMember(m, stored, ofLines));
               reviews.push(review);
               // Not due yet, and why: it is not out, and is named like the rest.
               if (
@@ -3188,6 +3255,7 @@ function generateExecutor(
               leftWithout.push({ recordId: m.recordId, lines: standing });
             }
           }
+          reviews.sort((x, y) => members.indexOf(x.m) - members.indexOf(y.m));
           const charges = reviews.flatMap((review) => review.charges);
           const customerId = charges[0]?.customerId;
           if (charges.some((c) => c.customerId !== customerId))
@@ -3985,6 +4053,10 @@ const endOfSupply = (supply: PeriodSupply) =>
       [...supply.lines].map((line) => line.periodEnd).sort()[0] ??
       '1970-01-01',
   );
+
+/** FEE-AT-28-1: the same of a period not supplied yet. */
+export const endOfPeriod = ({ due, set }: DraftedPeriod) =>
+  endOfSupply({ due, set, lines: set.lines } as unknown as PeriodSupply);
 
 /**
  * REPEAT-BILL-1: what is prepared, as one invoice for each period: every rule
