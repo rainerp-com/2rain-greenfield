@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   budgetRelease,
   budgetType,
@@ -203,6 +204,59 @@ void test(
                 ['Result', '', '', '', '3140.80'],
               ],
             );
+          },
+        );
+
+        await t.test(
+          'what the assistant reads has the same groups and sums',
+          async () => {
+            const factsOf = (ask: Record<string, string>) =>
+              w.f.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                async (view) => {
+                  const local = 'bookkeeping_income_statement';
+                  const { records } = await w.f.app.runtime.queryGateway.invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                      queryId: `${NS}:query.${local}`,
+                      arguments: {
+                        recordId: w.f.scope,
+                        [`${NS}:parameter.${local}_legal_entity_scope`]:
+                          w.f.scope,
+                        inquiry: ask,
+                      },
+                    },
+                  );
+                  const { facts } = records[0]!.values[
+                    `${NS}:metric.${local}`
+                  ] as unknown as {
+                    facts: {
+                      groups: {
+                        lines: { label: string; amounts: string[] }[];
+                      }[];
+                    };
+                  };
+                  return facts.groups[0]!.lines.map(({ label, amounts }) => [
+                    label,
+                    ...amounts,
+                  ]);
+                },
+              );
+            assert.deepEqual(await factsOf(APRIL), [
+              ['Income', '518800', '100000'],
+              ['Cost of sales', '46270', '40000'],
+              ['Gross result', '472530', '60000'],
+              ['Operating expenses', '158450', '0'],
+              ['Result', '314080', '60000'],
+            ]);
+            assert.deepEqual(await factsOf({ ...APRIL, by: 'shop' }), [
+              ['Income', '400000', '118800', '0', '518800'],
+              ['Cost of sales', '44960', '-1000', '2310', '46270'],
+              ['Gross result', '472530'],
+              ['Operating expenses', '0', '97000', '61450', '158450'],
+              ['Result', '314080'],
+            ]);
           },
         );
 

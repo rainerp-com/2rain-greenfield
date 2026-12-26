@@ -2,6 +2,8 @@
 
 Status: BUILDING
 CI tier: pending full
+**Read this first: depreciation in the company of TASKS-BOOKS.** There account 6200 has the kind “other expense”, chosen only because two accounts of the kind “expense” stop every bill (its F2). So that company reads Operating expenses 984.50 and Other costs 600.00, not the 1,584.50 of the brief; with 6200 of the kind “expense”, as in the test here, it reads 1,584.50, 584.50 over. The group follows the kind the company gave the account and nothing else. When BILL-ACCOUNT-1 cures F2 the kind can be the right one. Result and cost of sales are the same either way.
+
 Branch `packet/BUDGET-GROUPS-1` from `packet/BATCH-277` 13bc904ac. Critical: money that is read; one migration (0353, provisional), one new read, no function stated again. No role, permission, account, ledger role or tax rule is new. No question is open.
 
 ## The groups: from the kind every account already has
@@ -38,3 +40,27 @@ ONE-SHOP-ROLE-1 also takes 0353 and reads its own page. REPORT-OPENS-1: nothing 
 
 ## A company's own groups (Vehicles = fuel + repairs): not built, how it would be done
 As the budget is: the company makes a record type of its own with two fields, account code and name of the group, and one part in Customize names it. `ledger-groups.ts` would then add those lines under the standard ones, from the same rows. An account in no own group stays only in its standard one.
+
+## Controls
+`test/evidence/BUDGET-GROUPS-1.expected-red.json`, six, each run red for its own reason and restored: `groups-every-account-in-its-sum`, `groups-kept-figure-kept`, `groups-kind-not-guessed`, `groups-budget-in-its-own-group`, `groups-kinds-books-right`, `groups-kinds-of-this-company`.
+Older ones, repaired because they are about money (BUDGET-CHARTS-1): `budget-unknown-code-not-counted`, `budget-sum-says-what-has-none`, `budget-none-is-not-zero` point at the new text. Run red again with them: `budget-sum-with-a-partial-line-not-compared`, `budget-some-months-not-compared`, `budget-another-currency-not-compared`, `budget-cost-above-reads-over`. The static check of all is green.
+
+## Older tests that read the new words
+`company-budget` (unit and PostgreSQL), `ledger-result-read`, `ledger-statements`, `result-report` and its helper: “Revenue / Expense(s) / Net result” became the names of the groups, and “1 posted account has no budget” became “100.00 without a budget (6100)”. No figure in them changed.
+
+## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
+- **PostgreSQL, 0 failed, 0 skipped:** `statement-groups` 6 (new; @@SG@@), `company-budget` 7, `company-budget-limits` 7, `company-budget-clicks` 1, `ledger-statements` 3, `result-report` 12, `result-report-bill` 3, `result-report-clicks` 2, `result-report-speed` 3, `result-marks-goods` 1, `goods-marks-taken` 10, `batch-275-joined` 5, `price-difference-account` 1, `move-in-clicks` 1, `migrations` 10; `check-schema` green. The schema picture is made with `C.utf8`, as on the base.
+- **Speed by shop** with the new read: 311 and 400 ms over 200,000 lines (the gate is 1,000).
+- **Unit, compiler, integration:** @@UNIT@@
+- **Architecture:** 451 of 457. The six need a real Docker or a user who is not root, for the orchestrator: `matrix pre-lock guard sweeps a planted stale PostgreSQL container`, `matrix pre-lock guard does not touch a concurrent lane container`, `matrix refuses to start when a recent planted container remains after lock acquisition`, `matrix lock and legacy-process waits fail busy at their bounded deadline`, `the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`.
+- Types, eslint and prettier on the touched files, `regen-shared --check`, `pack --check`: green.
+- **Not verified:** hosted CI; the fresh-tenant picture; the unit files that load no changed module; a screen reader.
+
+## Filed
+- The sentences above the report by shop still say “revenue” and “expenses” for all income and all costs.
+- Of two companies with one budget currency nothing changes; the limit of one currency (BUDGET-CHARTS-1) stands.
+
+## Test it yourself
+1. Customize: a budget as in BUDGET-CHARTS-1; enter 500.00 for 5000 and 1,000.00 for 6000. Post 439.60 on 5000 and 23.10 on another account of the kind cost of sales.
+2. Company page, “Income statement”, a whole month: “Cost of sales 462.70, 500.00, 37.30 under budget; 23.10 without a budget (5200)”. Then “Balance sheet”, and “By Shop” where the company names a kind.
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/statement-groups.test.ts` (75 seconds).
