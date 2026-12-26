@@ -67,8 +67,14 @@ import {
   SUPPLIER_TAX_OPERATION_READER,
   declaresSupplierTax,
 } from './document-tax.js';
-import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
-import { declaresOpenedRecords } from './opened-record.js';
+import {
+  OPENED_RECORD_OPERATION_READER,
+  OPENING_CONFIRM_OPERATION_READER,
+} from './opened-record-schema.js';
+import {
+  declaresOpenedRecords,
+  declaresOpeningConfirms,
+} from './opened-record.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
@@ -429,6 +435,8 @@ export function postingOperationReaderFloors(
     declared.push(KEPT_RECORDS_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
+  if (declaresOpeningConfirms(revision))
+    declared.push(OPENING_CONFIRM_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
   // leave the record's bookings open.
   if (declaresCancellingMoves(revision))

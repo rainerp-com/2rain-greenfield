@@ -60,6 +60,38 @@ export function comesBackBy(
   );
 }
 
+/**
+ * OPENED-FILLS-1: the Confirm of a booking of one tracked unit. What it opens
+ * names the unit booked, which no earlier step knows. Only where the same role
+ * has a Return: that one's state read answers for the booking.
+ */
+export function confirmedUnitBooking(
+  revision: unknown,
+  operation: unknown,
+): { readonly owner: string; readonly booked: string } | null {
+  const b = (operation as Json | undefined)?.booking as Json | undefined;
+  return b?.bindingVersion === 'booking.commitment/v1' &&
+    b.operation === 'confirm' &&
+    b.kind === 'unit' &&
+    rows(revision, 'operations').some(
+      (one) =>
+        active(one) &&
+        one.confirmation === 'humanRequired' &&
+        returnedUnitBooking(one) !== null &&
+        (one.booking as Json).slotId === b.slotId,
+    )
+    ? { owner: String(b.ownerEntity), booked: String(b.resourceEntity) }
+    : null;
+}
+/** Does any Confirm open a record? */
+export const declaresOpeningConfirms = (revision: unknown): boolean =>
+  rows(revision, 'operations').some(
+    (op) =>
+      active(op) &&
+      opensOf(op) !== null &&
+      confirmedUnitBooking(revision, op) !== null,
+  );
+
 /** The step a record may be opened by: its record type, and what it books. */
 export function openingStep(
   revision: unknown,
@@ -67,8 +99,9 @@ export function openingStep(
 ): { readonly record: string; readonly booked: string | null } | null {
   if (!active(operation) || operation.confirmation !== 'humanRequired')
     return null;
-  const returned = comesBackBy(operation);
-  if (returned) return { record: returned.owner, booked: returned.booked };
+  const unit =
+    comesBackBy(operation) ?? confirmedUnitBooking(revision, operation);
+  if (unit) return { record: unit.owner, booked: unit.booked };
   const effect = operation.effect as Json | undefined;
   if (effect?.kind !== 'transitionStateEffect') return null;
   const transitionId = target(effect.transition);
@@ -87,6 +120,9 @@ export function openingStep(
     : { record: target(machine.entity), booked: null };
 }
 
+/** Why a Confirm that a booking set presses for its members opens nothing. */
+export const SET_AND_OPENED_RECORD =
+  'This booking is confirmed together with others as one set, and the set would open no record. Take it out of the set, or open the record from another action.';
 const isEngineStep = (step: MergedStep) => step.operationKind === 'action';
 /** STEPS-1: why an action does not do both, for the form and the compiler. */
 export const LIST_AND_OPENED_RECORD =
@@ -225,7 +261,7 @@ export function openedRecordProblem(
   if (!opens) return null;
   const step = openingStep(revision, operation);
   if (!step)
-    return 'Only a move a person confirms, without an approval or values of its own, or the Return or Exchange of a booked unit can open another record.';
+    return 'Only a move a person confirms, without an approval or values of its own, or the Confirm, Return or Exchange of a booked unit can open another record.';
   const created = rows(revision, 'entities').find(
     (e) => e.entityId === opens.entityId,
   );
@@ -372,6 +408,18 @@ export function openedRecordsProblem(
     if (problem) return { subject, rule: problem };
     if (hasEngineStep(revision, operation))
       return { subject, rule: LIST_AND_OPENED_RECORD };
+    // OPENED-FILLS-1: bookings confirmed as one set do not press each Confirm.
+    if (
+      rows(revision, 'operations').some(
+        (one) =>
+          active(one) &&
+          (
+            ((one.booking as Json | undefined)?.memberOperations ??
+              []) as readonly unknown[]
+          ).includes(subject),
+      )
+    )
+      return { subject, rule: SET_AND_OPENED_RECORD };
     opening.add(subject);
   }
   if (!opening.size) return null;
