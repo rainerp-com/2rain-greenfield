@@ -226,8 +226,8 @@
       "name": "role-choices-attach-only-what-is-read",
       "file": "packages/canonical-model/src/role-choices.ts",
       "claim": "Files are added only on record types the same role reads.",
-      "original": "    for (const entityId of reads)\n",
-      "replacement": "    for (const entityId of active)\n",
+      "original": "    for (const entityId of reads)\n      grants.push([\n        entityId.replace(':entity.', ':permission.document_attach_'),",
+      "replacement": "    for (const entityId of active)\n      grants.push([\n        entityId.replace(':entity.', ':permission.document_attach_'),",
       "test": {
         "files": ["test/unit/role-choices.test.ts"],
         "namePattern": "a tick brings only its own grants"

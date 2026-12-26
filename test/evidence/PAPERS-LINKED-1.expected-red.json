@@ -321,8 +321,8 @@
       "name": "papers-linked-bundle-unasked",
       "claim": "The signed copy of a paper with a figure or records that a person may not see does not open for them.",
       "file": "packages/postgres-provider/src/document-attachments.ts",
-      "original": "return signed ? this.paperShows(c, record, signed.o.versionId) : null;",
-      "replacement": "return signed && signed.o.versionId === '' ? this.paperShows(c, record, signed.o.versionId) : null;",
+      "original": "    await this.mayOpen(view, target, shown, documentDeadline(), false, whole);\n",
+      "replacement": "    void shown;\n    void whole;\n",
       "test": {
         "files": ["test/postgres/linked-paper-signed.test.ts"]
       },
