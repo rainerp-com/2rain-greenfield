@@ -1,4 +1,4 @@
-/** PAIRS-1: every pair of parts that worked still works, share 6 of 6. */
+/** PAIRS-1: every pair of parts that worked still works, share 6 of 10. */
 import test from 'node:test';
 
 import { pairsOfShare } from '../helpers/part-pairs-suite.js';
