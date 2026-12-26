@@ -1,6 +1,6 @@
 # KIND-COUNT-1 — things booked by name and asked for by kind, in one count
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/KIND-COUNT-1` from `packet/BATCH-276` cbb12a54e. Critical: bookings, stock, `db/migrations`. Trades: hire (small machines, numbered fence panels), repair (loan units, bays), making (jigs, trolleys). Slice 3 of SEVERAL-UNITS-1. No question to the owner: no role, account or tax rule, no permission beyond the one named below; the price is asked as for a named thing.
 
@@ -39,6 +39,8 @@ Units that are stock may not belong to a kind; a kind has no buttons; the one pi
 - **B4** Every sale, slip, write-off and reservation takes the row of each kind that has things of the item at the place, asked for or not (FOR NO KEY UPDATE, up to 0.7 s, then "try again").
 - Built in: money after the pick with figures (two asked for, 270.00 on each of two lines, nothing for one only asked for, nothing twice); what a slip takes beyond its reservation is asked for; 0091's solver is untouched again, so kinds of today keep their very function.
 
+**Verdict:** ACCEPT at 957d6ca55 (`origin/claude/review-KIND-COUNT-1`), after REVISE at 903b1dc09, 953b04e65 (R1, R2) and 782c504a3 (L1). After it only one test's clock, the evidence file and this record changed.
+
 ## Locks
 - `chooseUnit`: diaries {kind, picked thing} by key; request key; module rows of the claim's record, the receiving line, kind and thing in ONE call of `booking_lock_kit_endpoints`; policy; permissions; approval; owner cursors by key; then claim down BEFORE the named row goes in, the count compared before and after. The same order as `assignUnit`.
 - Taking a thing away by its stage takes no diary lock: it never refuses because of a claim, so either order of the two commits is a true one, and the later one is seen in the short list. A slip or reservation takes the kinds' rows last, after the stock locks and in key order; it waits less than PostgreSQL's deadlock time, because a hand-over holds a kind and then wants the item.
@@ -54,13 +56,13 @@ Migration 0345 states again, from their last texts: `booking_apply_class` (0131)
 - A return taken back is a fact and is written down although others count on the thing; theirs is short then, and named.
 
 ## Speed
-Kinds of today with 40 members and 28 bookings, same machine, median of 14 presses, before / after: Hold by kind 204 / 192 ms, Hold by name 225 / 259, Confirm 156 / 159; without kinds 193 / 192 and 170 / 179: within the spread of a busy machine. The count alone in SQL: 15 / 22 ms. New kinds: 400 alike with 300 asked for: page 0.6 s, Hold 0.3 s; 40 things with 300 places in a chain of days: 0.3 s each. **How often "cannot be proved" is said**, for a fleet whose bookings all differ, a month long, 1 to 14 days, 1 to 5 of a kind: with 50 things 0 of 295 answers below 65 % of all thing-days in use, 16 of 143 from 65 to 75 %, 92 of 202 above; with 200 things 0 of 236 below 75 %, 151 of 184 above. Of 58 let in unproved a long search found a full plan for 35; for the others the worst day still fits. An answer takes 10 to 40 ms with 50 things (95 % within 0.15 s) and 0.16 s with 200, 0.7 s when these are full; the search for more is cut off there, near the 100 ms asked for with 50. A design without kinds compiles to the same bytes (`company-rule` pins of the releases unchanged; only the assistant's list of changes grew).
+Before / after on the final code, same machine, median of 14 presses. Kinds of today with 40 members and 28 bookings: Hold by kind 185 / 198 ms, Hold by name 229 / 228, Confirm 156 / 145; the count alone in SQL 14 / 22 ms, because the release is read once to see whether the kind is a new one. A design without kinds: Hold 157 / 148, Confirm 136 / 134; a sale reserved and shipped 447 / 467 (25 sales). New kinds: 400 alike with 300 asked for: page 0.6 s, Hold 0.3 s; 40 things with 300 places in a chain of days: 0.3 s each. **How often "cannot be proved" is said**, for a fleet whose bookings all differ, a month long, 1 to 14 days, 1 to 5 of a kind: with 50 things 0 of 295 answers below 65 % of all thing-days in use, 16 of 143 from 65 to 75 %, 92 of 202 above; with 200 things 0 of 236 below 75 %, 151 of 184 above. Of 58 let in unproved a long search found a full plan for 35; for the others the worst day still fits. An answer takes 10 to 40 ms with 50 things (95 % within 0.15 s) and 0.16 s with 200, 0.7 s when these are full; the search for more is cut off there, near the 100 ms asked for with 50. A design without kinds compiles to the same bytes (`company-rule` pins of the releases unchanged; only the assistant's list of changes grew).
 
 ## Controls
-`test/evidence/KIND-COUNT-1.expected-red.json`, 21, each run red and restored here (names in the file). B1: kc1-shortage-of-another-shop, kc1-unproved-is-not-free; B2: kc1-number-sold-from-under, kc1-promised-number-asked-too, kc1-lot-out-with-one-piece; B3: kc1-days-pay-for-each-other; B4: kc1-first-request-overtaken. Older: 52 entries point at 0345 now (texts unchanged, but booking-class-shortfall-identity, which needed one line more to stand once) and two at the new text of `surface-contract.ts` and the executor (booking-slot-no-bare-unit-buttons, ue1-cancelled-record-exchanged). RERUN_NOTE
+`test/evidence/KIND-COUNT-1.expected-red.json`, 21, each run red and restored here (names in the file; those of numbers and lots on the last code, the others before the last rereads, their texts unchanged since). B1: kc1-shortage-of-another-shop, kc1-unproved-is-not-free; B2: kc1-number-sold-from-under, kc1-promised-number-asked-too, kc1-lot-out-with-one-piece; B3: kc1-days-pay-for-each-other; B4: kc1-first-request-overtaken. Older: 52 entries point at 0345 now (texts unchanged, but booking-class-shortfall-identity, which needed one line more to stand once) and two at the new text of `surface-contract.ts` and the executor (booking-slot-no-bare-unit-buttons, ue1-cancelled-record-exchanged). Not run again here one by one: these 54 re-pointed entries; the validator finds every text, and the orchestrator runs them on GitHub.
 
 ## Gates
-GATES_NOTE
+On the code of the verdict, PostgreSQL 16 in the sandbox. PostgreSQL: the packet's 9 files (60 passed) and 27 neighbours (272 passed), none failed. Unit: all 515 files once, before the rereads, and the 136 that touch bookings, Customize, words or readers again after them (1,890 passed, none failed). Compiler and integration: 52 files green (the speed budget alone, on a quiet machine). Architecture: the 47 files that need no Docker green. Types, eslint and prettier on every touched file, `regen-shared --check`, boundaries, app and demo release, 7,916 controls valid, schema snapshot written afresh without a difference. Not possible here: the tests that need a real Docker (`dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 4; the first and the last fail on the base too), and `check:schema` as it is (this PostgreSQL sorts two overloads of `attest_booking_approval` the other way round; put in main's order there is no difference). Not run: a browser; pages were read over HTTP.
 
 ## Filed
 - The item page's "Free to take" does not subtract what is asked for by kind; a slip or sale beyond it is refused with the reason.
@@ -68,7 +70,7 @@ GATES_NOTE
 - `hire-corrections-edges` (closed period) fails here on the base too: it depends on today's date.
 - A mixed slip after a partly used reservation counts all that was ever used of it as reserved; no page makes such a slip. A hand-over that already waits for the item may be the one PostgreSQL ends when a sale comes to the kind; the stock posting goes again by itself.
 - Things without a number: nobody knows which piece was a lost machine's, so the pieces that are left are those of the good ones.
-- Opening hours of a thing are asked at the pick, not in the count.
+- The list's sentence for an unproved answer could say that somebody may have to change machines half way.
 
 ## Test it yourself
 1. Customize, a booking role that books one thing by its name, "Ask by kind": choose the record type of the kinds and "Refuse the booking". Approve; tick "See ... availability" for your role.
