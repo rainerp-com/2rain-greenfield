@@ -32,13 +32,15 @@ function evaluate(expression: string, context: Results): boolean {
 }
 
 const quality = job('quality');
-const steps = quality
+const allSteps = quality
   .split(/\n(?= {6}- )/u)
   .slice(1)
   .map((text) => ({
     name: /- name: (.+)/u.exec(text)?.[1] ?? '',
     condition: /^ {8}if: (.+)$/mu.exec(text)?.[1],
   }));
+// CI-CHECKOUT-1: the download stands before the checkout and has no condition.
+const steps = allSteps.slice(1);
 const broken = /^ {4}outputs:\n {6}broken: (.+)$/mu.exec(quality)?.[1] ?? '';
 const stop = /^ {4}if: (.+)$/mu.exec(job('fail-fast'))?.[1] ?? '';
 
@@ -55,6 +57,10 @@ test('types and build run first in quality, right after the install', () => {
     ],
   );
   assert.ok(steps.slice(0, 6).every(({ condition }) => !condition));
+  assert.deepEqual(allSteps[0], {
+    name: 'Download the commit under test',
+    condition: undefined,
+  });
 });
 
 test('only red types or a red build stop the run', () => {

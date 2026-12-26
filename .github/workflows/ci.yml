@@ -47,6 +47,35 @@ env:
   # in all. Without a limit some took 11 to 24 minutes, their job's own time.
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '60'
+  # CI-CHECKOUT-1: the step before each checkout runs this text: `one` commit or
+  # the `whole` history, four tries, the pause between them growing (100 seconds
+  # in all). actions/checkout then finds the commit there and keeps it. The same
+  # commit, the same address and the same read-only token as that action's.
+  CI_COMMIT: ${{ inputs.merge_sha || github.sha }}
+  DOWNLOAD: |
+    set -uo pipefail
+    export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+    export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+    git init -q . && git config gc.auto 0 || exit 1
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" || exit 1
+    # The ref tells actions/checkout's own fetch what is here already.
+    want=(--no-tags --depth=1 origin "+$CI_COMMIT:refs/remotes/origin/ci-commit")
+    if [ "$1" = whole ]; then
+      want=(origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$CI_COMMIT")
+    fi
+    try=1
+    for pause in 10 30 60 0; do
+      if git fetch -q --no-recurse-submodules "${want[@]}"; then
+        exec git checkout -q --force --detach "$CI_COMMIT"
+      fi
+      if [ "$pause" = 0 ]; then break; fi
+      try=$((try + 1))
+      echo "The download of $CI_COMMIT failed; try $try of 4 starts in $pause seconds."
+      sleep "$pause"
+    done
+    echo "::error::GitHub did not deliver $CI_COMMIT in four tries. Run the failed job again."
+    exit 1
   # Downloads from a retried run can see artifacts from earlier attempts.
   # Scope the artifact names as well as the run ID inside each report.
   REACHABILITY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -72,6 +101,11 @@ jobs:
       browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run }}
     steps:
+      - name: Download the commit under test
+        env:
+          CI_COMMIT: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
@@ -162,6 +196,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -192,6 +230,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -222,6 +264,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -257,6 +303,10 @@ jobs:
     outputs:
       broken: ${{ steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure' }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -356,11 +406,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -373,6 +427,8 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-${{ matrix.part }}
       - name: Run unit tests part ${{ matrix.part }}
         run: corepack pnpm test:unit:core:${{ matrix.part }}
       - name: Retain unit executed-file evidence
@@ -404,11 +460,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -421,6 +481,8 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-compile-perf unit-walkthroughs
       # COMPILE-PERF-3 times one cold isolated compile of the combined
       # application against the worker's unchanged 90 s wall clock. Run beside
       # the walkthrough files (node runs three at a time here) it took 84.4 s
@@ -457,11 +519,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -474,6 +540,10 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        env:
+          CI_FILES: ${{ needs.select.outputs.files }}
+        run: node --import tsx test/helpers/older-commits.ts compiler integration agent contracts quick
       - name: Run compiler tests
         run: corepack pnpm test:compiler
       - name: Run integration tests
@@ -534,6 +604,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -591,6 +665,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -650,6 +728,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -936,11 +1018,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -951,6 +1037,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1237,11 +1325,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1252,6 +1344,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1535,11 +1629,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1550,6 +1648,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1583,6 +1683,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1614,6 +1718,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1647,6 +1755,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1681,6 +1793,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1712,6 +1828,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1745,6 +1865,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1776,6 +1900,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1807,6 +1935,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1821,6 +1953,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run browser tests
@@ -1854,6 +1988,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1890,6 +2028,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1926,6 +2068,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1960,6 +2106,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1995,6 +2145,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2009,6 +2163,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-surfaces
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run surfaces browser tests
@@ -2029,6 +2185,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2075,6 +2235,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2089,6 +2253,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-customization
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run customization browser tests
@@ -2110,6 +2276,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2145,6 +2315,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2179,11 +2353,15 @@ jobs:
     # Main's slowest green was 17.9 minutes, 7.5 of them installing Chromium.
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2194,6 +2372,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-rules
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run customization rules browser tests
@@ -2217,6 +2397,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2251,6 +2435,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2333,6 +2521,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2617,6 +2809,11 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
+      - name: Download the commit under test
+        env:
+          CI_COMMIT: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}

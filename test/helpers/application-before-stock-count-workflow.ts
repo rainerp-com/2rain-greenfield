@@ -22,6 +22,7 @@ import {
 import type { CustomPermissionBinding } from '../../packages/customization/src/apply.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { requireCommit } from './archived-commit.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
@@ -36,6 +37,7 @@ let historical: Record<string, unknown> | undefined;
 // were retired (ADR-0066); today's compiler refuses those types, so the
 // earlier pin (22d825a62, main before X14) no longer compiles.
 export function readBeforeCustomerLinks(path: string) {
+  requireCommit('9853af4f7572fb457c98063e121c554686a9cd99');
   return JSON.parse(
     execFileSync(
       'git',
@@ -310,6 +312,7 @@ function compileAfter(
 }
 
 function stockCountPrecedingAuthored() {
+  requireCommit(STOCK_COUNT_PRECEDING_READER);
   return (historical ??= JSON.parse(
     execFileSync(
       'git',
