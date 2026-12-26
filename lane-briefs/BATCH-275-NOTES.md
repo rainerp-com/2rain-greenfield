@@ -21,3 +21,6 @@ CREDIT-FREES-1 (0327), MARKUP-1, SMALL-GAPS-275 (0327), PARTS-BY-SECTION-1 (0327
 
 ## Controls
 List all new, changed and re-pointed ones by name; the orchestrator runs them on GitHub.
+
+## Plan (docs/execution/current-plan.md)
+The owner decided the trial on 25 December 2026: the version built from blocks wins. Say so where the hold and the trial stand (the lines "On hold until the trial reports" and "Trial, LOST-UNIT-1 built twice"): the hold has ended; LOST-UNIT-2 brings the winner onto today's code; PRICES-HOME-1 and COST-HOME-1 have started. Two or three lines, no private notes, no hidden example.
