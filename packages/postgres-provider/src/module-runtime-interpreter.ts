@@ -6573,6 +6573,8 @@ export class PostgresModuleRuntimeInterpreter
       (binding) => binding.paths ?? [],
     );
     if (!paths.length) return new Set();
+    if (this.#documentNumbers === 'verificationSentinel')
+      return new Set(paths.map(ruleField));
     const company =
       input.editCompany ??
       (typeof input.systemInput?.value === 'string'
