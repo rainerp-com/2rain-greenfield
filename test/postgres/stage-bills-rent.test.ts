@@ -64,8 +64,9 @@ test('270.00 of rent issued before 200.00 was agreed: refused by its number', as
   // line is marked in its table.
   const kind = column(`field.${EXTRAS}_kind`);
   const marked = await w.admin.query(
-    `UPDATE ${await w.table(EXTRAS)} SET ${kind}=$1 WHERE ${kind}=$2`,
-    [is('agreed_total'), is('ordinary')],
+    `UPDATE ${await w.table(EXTRAS)} SET ${kind}=$1
+      WHERE ${kind}=$2 AND ${column(`relation.${EXTRAS}_parent`)}=$3`,
+    [is('agreed_total'), is('ordinary'), hire],
   );
   assert.equal(marked.rowCount, 1);
   const reviewed = await w.review(CLOSE, hire);

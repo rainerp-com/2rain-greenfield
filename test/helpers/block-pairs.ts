@@ -1095,7 +1095,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'raise',
       'together',
-      'An action, a Return or an exchange opens one linked record with its lines, or an action makes a record from this one or bills its lines onto a draft, which the person reads first. Limit: one action does not do both; not the clocked time, and not collecting records onto an invoice.',
+      'An action, a Return or an exchange opens one linked record with its lines, or an action makes a record from this one or bills its lines onto a draft, which the person reads first. It also bills what was taken and the clocked time. Limit: one action does not do both, and not collecting records onto an invoice.',
       T + 'step-actions.test.ts',
       'bills its lines onto one draft; the amounts are read first, and nothing is issued',
     ],
@@ -2271,6 +2271,9 @@ export const CHOICES = {
     takeBack: ['record+raise', 'stage+raise', 'raise+owed', 'stock+raise'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
+    // STAGE-BILLS-1: what the lines are, what waits for a unit or a linked
+    // record, the price before a total was agreed, and a deposit that follows.
+    rules: ['line+raise', 'link+raise', 'raise+owed', 'raise+price'],
     // The page of what a button has not billed yet.
     ready: ['stage+raise', 'raise+view'],
   },
