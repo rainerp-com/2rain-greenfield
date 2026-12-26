@@ -292,6 +292,8 @@ import {
   type PickListShown,
   PICK_CHOICE,
   PICK_STAGE,
+  PICK_UNIT,
+  noPlaceSaid,
   pickSheetSaid,
   type PickSheetShown,
   type PickRecordView,
@@ -9972,7 +9974,7 @@ function renderPickSheet(page: PickSheetShown): string {
   const sections = sheet.groups
     .map(
       (group) =>
-        `<section class="${print ? '' : 'panel '}print-section" data-pick-place="${h(group.place ?? '')}"><h2>${h(group.place ?? 'No place named')}</h2>${
+        `<section class="${print ? '' : 'panel '}print-section" data-pick-place="${h(group.place ?? '')}"><h2>${h(group.place ?? 'No place known')}</h2>${
           group.items.length
             ? stockTable(
                 ['What', 'Needed', 'There', 'Short', 'For'],
@@ -9991,7 +9993,7 @@ function renderPickSheet(page: PickSheetShown): string {
                 group.units
                   .map(
                     (unit) =>
-                      `<tr data-pick-unit="${h(unit.what)}"><td>${h(unit.what)}</td><td>${of(unit.record)}</td><td>${h(bookedWords(unit.from!, unit.held))}</td></tr>`,
+                      `<tr data-pick-unit="${h(unit.what)}"><td>${h(unit.what)}</td><td>${of(unit.record)}</td><td>${h(bookedWords(unit.from!, unit.held))}${unit.noPlace && noPlaceSaid[unit.noPlace] ? ` <small>${h(noPlaceSaid[unit.noPlace])}</small>` : ''}</td></tr>`,
                   )
                   .join(''),
               )
@@ -10025,7 +10027,7 @@ function renderPickChoice(page: PickChoiceShown): string {
   const forms = types
     .map(
       (type) =>
-        `<section class="panel" data-pick-source="${h(type.entityId)}"><h2>${h(type.label)}</h2><p>${type.picked ? 'On the list.' : 'Not on the list.'}</p><form method="post">${stockHidden({ act: 'source', type: type.entityId })}${type.stages.length ? `<fieldset><legend>Their open lines are picked in these stages</legend>${type.stages.map((stage) => `<label class="stock-number"><input type="checkbox" name="${h(PICK_STAGE + stage.id)}"${stage.on ? ' checked' : ''}> ${h(stage.label)}</label>`).join('')}</fieldset>` : ''}<label>By this date <select name="by"><option value="">No date: every open one, on any day</option>${type.days.map((day) => `<option value="${h(day.fieldId)}"${day.on ? ' selected' : ''}>${h(day.label)}</option>`).join('')}</select></label> <button type="submit" class="primary-action">${type.picked ? 'Save' : 'Put them on the list'}</button></form>${type.picked ? off(type.entityId) : ''}</section>`,
+        `<section class="panel" data-pick-source="${h(type.entityId)}"><h2>${h(type.label)}</h2><p>${type.picked ? 'On the list.' : 'Not on the list.'}</p><form method="post">${stockHidden({ act: 'source', type: type.entityId })}${type.stages.length ? `<fieldset><legend>Their open lines are picked in these stages</legend>${type.stages.map((stage) => `<label class="stock-number"><input type="checkbox" name="${h(PICK_STAGE + stage.id)}"${stage.on ? ' checked' : ''}> ${h(stage.label)}${stage.takes ? '' : ' <small>(Take is not offered in this stage)</small>'}</label>`).join('')}</fieldset>` : ''}${type.units.map((unit) => `<label>Where the booked ${h(unit.label)} are kept <select name="${h(PICK_UNIT + unit.entityId)}">${unit.links.length === 1 ? '' : `<option value="">${unit.links.length ? 'Not chosen yet: they stand under “No place known”' : 'Nowhere: they stand under “No place known”'}</option>`}${unit.links.map((link) => `<option value="${h(link.id)}"${link.id === unit.chosen ? ' selected' : ''}>${h(link.label)}</option>`).join('')}<option value="off"${unit.chosen === 'off' ? ' selected' : ''}>Leave them off this list</option></select></label> `).join('')}<label>By this date <select name="by"><option value="">No date: every open one, on any day</option>${type.days.map((day) => `<option value="${h(day.fieldId)}"${day.on ? ' selected' : ''}>${h(day.label)}</option>`).join('')}</select></label> <button type="submit" class="primary-action">${type.picked ? 'Save' : 'Put them on the list'}</button></form>${type.picked ? off(type.entityId) : ''}</section>`,
     )
     .join('');
   const missing = gone

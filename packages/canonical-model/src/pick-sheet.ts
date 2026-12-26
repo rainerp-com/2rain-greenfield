@@ -62,6 +62,15 @@ export function sharePicks(
   for (const { number, quantity } of needs.flatMap(({ chosen }) => chosen))
     lots.set(number, (lots.get(number) ?? 0n) - quantity);
   const own = needs.map(({ take, held }) => least(take, held));
+  // A lot that was chosen by hand is that line's before anybody's turn: the
+  // rest of an older line could not be taken from it.
+  for (const [index, { take, chosen }] of needs.entries()) {
+    const named = least(take, total(chosen.map(({ quantity }) => quantity)));
+    const more = least(named - own[index]!, left);
+    if (more <= 0n) continue;
+    left -= more;
+    own[index] = own[index]! + more;
+  }
   const lines = needs.map((need, index) => {
     const given = least(need.take - own[index]!, left);
     left -= given;
@@ -97,7 +106,7 @@ export function sharePicks(
   const needed = total(needs.map(({ take }) => take));
   return {
     needed,
-    there: free + total(own),
+    there: free + total(needs.map(({ take, held }) => least(take, held))),
     short: needed - total(lines.map(({ gets }) => gets)),
     lines,
   };

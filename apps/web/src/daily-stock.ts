@@ -21,6 +21,8 @@ export const lotExpiryHref = (company: string | null, itemId?: string) =>
   `/?${new URLSearchParams({ [LOT_EXPIRY_PARAMETER]: '', ...(company && { company }), ...(itemId && { item: itemId }) }).toString()}`;
 export const PICK_CHOICE = 'choose';
 export const PICK_STAGE = 'stage:';
+/** Where a type of booked unit is kept, or `off`. */
+export const PICK_UNIT = 'unit:';
 export const pickChoiceHref = (company: string) =>
   `/?${new URLSearchParams({ [PICK_LIST_PARAMETER]: '', company, [PICK_CHOICE]: '1' }).toString()}`;
 export const pickListHref = () => `/?${PICK_LIST_PARAMETER}=`;
@@ -167,9 +169,15 @@ export interface PickSourceView {
   readonly entityId: string;
   readonly stages: readonly string[];
   readonly dayField: string | null;
+  readonly unitPlaces: Readonly<Record<string, string>>;
 }
 interface PickOfferView extends PickTypeView {
-  readonly stages: readonly string[];
+  readonly stages: readonly { readonly id: string; readonly takes: boolean }[];
+  readonly units: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly links: readonly { readonly id: string; readonly label: string }[];
+  }[];
 }
 export interface PickSheetLineView {
   readonly record: PickRecordView;
@@ -183,6 +191,7 @@ export interface PickSheetLineView {
   }[];
   readonly choose: 'lot' | 'serial' | null;
   readonly inUnit: string | null;
+  readonly notYet: boolean;
 }
 export interface PickSheetView {
   readonly made: {
@@ -207,7 +216,7 @@ export interface PickSheetView {
   readonly records: readonly PickRecordView[];
   readonly noDay: number;
   readonly earlier: number;
-  readonly noPlace: number;
+  readonly notAsked: number;
   readonly unitsUnread: readonly string[];
 }
 export interface ArrivingLotView {
@@ -293,6 +302,7 @@ export interface PickListView {
     readonly lots: string | null;
     readonly from: string | null;
     readonly held: { readonly until: string | null } | null;
+    readonly noPlace?: 'hidden' | 'links' | 'none' | 'empty';
     readonly unknown: 'expired' | 'unit' | 'place' | null;
   }[];
   readonly stockWithheld: boolean;
@@ -359,7 +369,19 @@ export interface PickChoiceShown extends PageHead {
     readonly stages: readonly {
       readonly id: string;
       readonly label: string;
+      readonly takes: boolean;
       readonly on: boolean;
+    }[];
+    /** The units they book, each type with where it is kept. */
+    readonly units: readonly {
+      readonly entityId: string;
+      readonly label: string;
+      readonly links: readonly {
+        readonly id: string;
+        readonly label: string;
+      }[];
+      /** The link that counts, `off`, or empty: still to be chosen. */
+      readonly chosen: string;
     }[];
     readonly days: readonly {
       readonly fieldId: string;
@@ -661,17 +683,25 @@ export function pickSheetSaid(sheet: PickSheetView): readonly string[] {
       `${count(sheet.noDay, 'record has no day', 'records have no day')} and still ${sheet.noDay === 1 ? 'needs' : 'need'} something: not on this list.`,
     sheet.earlier > 0 &&
       `${count(sheet.earlier, 'record has an earlier day', 'records have an earlier day')} and still ${sheet.earlier === 1 ? 'needs' : 'need'} something: not on this list. Choose an earlier From to see ${sheet.earlier === 1 ? 'it' : 'them'}.`,
-    sheet.noPlace > 0 &&
-      `${count(sheet.noPlace, 'line of these days names no place and is', 'lines of these days name no place and are')} not on this list.`,
+    sheet.notAsked > 0 &&
+      `${count(sheet.notAsked, 'more record of another day was', 'more records of other days were')} not asked what they booked.`,
     sheet.unitsUnread.length > 0 &&
       `What ${some(sheet.unitsUnread)} booked could not be read here, so it is not on this list.`,
     items.length > 0 &&
       'Short counts only what is on this list; the line that was made first is served first.',
   ].filter((said): said is string => typeof said === 'string');
 }
+/** Why the place of a booked unit is not known. */
+export const noPlaceSaid = {
+  hidden: '',
+  links:
+    'Its kind has more than one link to a place. The owner chooses which one counts.',
+  none: 'Its kind has no link to a place.',
+  empty: 'Its place is not filled in.',
+} as const;
 /** What one record takes of an item: "Order 102 takes 1 of 3". */
 export function pickLineSaid(line: PickSheetLineView): string {
-  const { take, gets, lots, choose, inUnit } = line;
+  const { take, gets, lots, choose, inUnit, notYet } = line;
   const from = [
     ...lots.map(
       ({ number, quantity, expires, chosen }) =>
@@ -683,6 +713,7 @@ export function pickLineSaid(line: PickSheetLineView): string {
         ]
       : []),
     ...(inUnit ? [`change the line to ${inUnit} before it is taken`] : []),
+    ...(notYet ? ['Take is not offered in its stage'] : []),
   ];
   return `${gets === null ? `needs ${take}` : `takes ${gets}${gets === take ? '' : ` of ${take}`}`}${from.length ? ` (${from.join(', ')})` : ''}`;
 }
@@ -754,6 +785,13 @@ async function choicePage(
           .filter((name) => name.startsWith(PICK_STAGE))
           .map((name) => name.slice(PICK_STAGE.length)),
         dayField: form.by || null,
+        unitPlaces: Object.fromEntries(
+          Object.entries(form).flatMap(([name, link]) =>
+            name.startsWith(PICK_UNIT) && link
+              ? [[name.slice(PICK_UNIT.length), link]]
+              : [],
+          ),
+        ),
       },
       form.act === 'source',
     );
@@ -777,14 +815,21 @@ async function choicePage(
     gone: [...on.keys()].filter(
       (id) => !offers.some(({ entityId }) => entityId === id),
     ),
-    types: offers.map(({ entityId, label, stages, days }) => {
+    types: offers.map(({ entityId, label, stages, days, units }) => {
       const chosen = on.get(entityId);
       return {
         entityId,
         label,
         picked: chosen !== undefined,
-        stages: stages.map((id) => ({
+        units: units.map((unit) => ({
+          ...unit,
+          chosen:
+            chosen?.unitPlaces[unit.entityId] ??
+            (unit.links.length === 1 ? unit.links[0]!.id : ''),
+        })),
+        stages: stages.map(({ id, takes }) => ({
           id,
+          takes,
           label: stageLabel(id, entityId),
           on: chosen?.stages.includes(id) === true,
         })),

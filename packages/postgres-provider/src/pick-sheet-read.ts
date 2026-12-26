@@ -53,9 +53,12 @@ import {
 } from './line-stock-position-read.js';
 import {
   neededLines,
+  linkLabel,
   pickListRead,
+  placeLinksOf,
   slotsOf,
   typeLabel,
+  UNITS_OFF,
   type NeededLine,
   type PickRecord,
   type PickRow,
@@ -78,18 +81,30 @@ type Bound = ReturnType<typeof frozenLineStockBindings>[number];
 /** Open records and lines one list reads. More are never left out unsaid. */
 const MOST_RECORDS = 5000;
 const MOST_LINES = 2000;
-/** Records whose booked units one list reads. */
-const MOST_BOOKING = 60;
+/** Records of other days that are asked whether they still book something. */
+const MOST_OTHERS = 500;
 
 export interface PickSource {
   readonly entityId: string;
   /** Empty: the type has no stages. */
   readonly stages: readonly string[];
   readonly dayField: string | null;
+  /** Of a type of unit they book: the link that says where it is kept, or
+   * that these units are not on the list. */
+  readonly unitPlaces: Readonly<Record<string, string>>;
 }
 /** A record type the owner can choose, with its stages in their order. */
 export interface PickSourceOffer extends PickType {
-  readonly stages: readonly string[];
+  readonly stages: readonly {
+    readonly id: string;
+    /** Whether the record's own Take is offered there. */
+    readonly takes: boolean;
+  }[];
+  readonly units: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly links: readonly { readonly id: string; readonly label: string }[];
+  }[];
 }
 export interface PickSheetLine {
   readonly record: PickRecord;
@@ -105,6 +120,8 @@ export interface PickSheetLine {
   readonly choose: 'lot' | 'serial' | null;
   /** Take refuses the line until it is in the item's own unit. */
   readonly inUnit: string | null;
+  /** Take is not offered in the stage its record is in. */
+  readonly notYet: boolean;
 }
 export interface PickSheetItem {
   readonly what: string;
@@ -135,8 +152,8 @@ export interface PickSheet {
   /** Records left out because of their day that still need something. */
   readonly noDay: number;
   readonly earlier: number;
-  /** Lines that name no place, where one place was asked for. */
-  readonly noPlace: number;
+  /** Records of other days beyond those that were asked what they book. */
+  readonly notAsked: number;
   /** Names of the records whose booked units are not on it. */
   readonly unitsUnread: readonly string[];
 }
@@ -162,7 +179,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         trustedContextForRequestRuntimeView(view),
         (client) =>
           client.query<PickSource>(
-            `SELECT entity_id AS "entityId",stages,day_field AS "dayField"
+            `SELECT entity_id AS "entityId",stages,day_field AS "dayField",unit_places AS "unitPlaces"
                FROM platform.pick_list_sources_on($1::uuid)`,
             [company],
           ),
@@ -204,10 +221,33 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
     company: string,
   ): Promise<readonly PickSourceOffer[]> => {
     const storage = await storageOf(pool, view);
-    return (await list.types(view, company)).map((type) => ({
-      ...type,
-      stages: stagesOf(view, storage, type.entityId),
-    }));
+    const bindings = frozenLineStockBindings(
+      view.projections.operation.payload,
+    );
+    return (await list.types(view, company)).map((type) => {
+      const takes = bindings
+        .filter(({ binding }) => binding.host.entity === type.entityId)
+        .map(({ binding }) => binding.host.takeIn?.states);
+      return {
+        ...type,
+        stages: stagesOf(view, storage, type.entityId).map((id) => ({
+          id,
+          takes:
+            !takes.length ||
+            takes.some((states) => !states || states.includes(id)),
+        })),
+        units: [
+          ...new Set(slotsOf(view).get(type.entityId)?.values() ?? []),
+        ].map((entityId) => ({
+          entityId,
+          label: typeLabel(view, entityId),
+          links: placeLinksOf(view, storage, entityId).map((id) => ({
+            id,
+            label: linkLabel(view, entityId, id),
+          })),
+        })),
+      };
+    });
   };
 
   /** Asked before anything is read: the sentence, or that all of it may be. */
@@ -407,13 +447,25 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
           return 'The lines of these records take nothing from stock, or you may not read them. Nothing was changed.';
         if (type.stages.length && !source.stages.length)
           return `Tick at least one stage in which “${type.label}” are picked. Nothing was changed.`;
-        if (source.stages.some((stage) => !type.stages.includes(stage)))
+        if (
+          source.stages.some(
+            (stage) => !type.stages.some(({ id }) => id === stage),
+          )
+        )
           return `“${type.label}” have other stages now, or a cancelled one was named. Nothing was changed. Choose again.`;
         if (
           source.dayField !== null &&
           !type.days.some(({ fieldId }) => fieldId === source.dayField)
         )
           return `“${type.label}” do not have that day any more. Nothing was changed. Choose again.`;
+        for (const [unit, link] of Object.entries(source.unitPlaces))
+          if (
+            link !== UNITS_OFF &&
+            !type.units
+              .find(({ entityId }) => entityId === unit)
+              ?.links.some(({ id }) => id === link)
+          )
+            return `“${type.label}” do not have that link to a place any more. Nothing was changed. Choose again.`;
       }
       try {
         await withTrustedRequestTransaction(
@@ -421,8 +473,15 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
           trustedContextForRequestRuntimeView(view),
           (client) =>
             client.query(
-              'SELECT platform.pick_list_source_set($1,$2,$3,$4,$5)',
-              [company, source.entityId, source.stages, source.dayField, on],
+              'SELECT platform.pick_list_source_set($1,$2,$3,$4,$5,$6)',
+              [
+                company,
+                source.entityId,
+                source.stages,
+                source.dayField,
+                source.unitPlaces,
+                on,
+              ],
             ),
         );
         return null;
@@ -553,14 +612,12 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             : record.day < asked.from
               ? 'earlier'
               : 'in';
+      // What has no known place may lie in this one: it is on every list.
       const here = (location: string | null) =>
-        asked.place === null || location === asked.place;
+        asked.place === null || location === null || location === asked.place;
       const left = { noDay: new Set<string>(), earlier: new Set<string>() };
-      let noPlace = 0;
       const lines = wanted.filter(({ line }) => {
         const when = dayOf(records.get(line.hostId)!);
-        if (when === 'in' && !line.location && asked.place !== null)
-          noPlace += 1;
         if (!here(line.location)) return false;
         if (when !== 'in') left[when].add(line.hostId);
         return when === 'in';
@@ -577,6 +634,11 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       );
 
       // In the item's own unit, by the company's own conversions.
+      const inUnit = ({ line }: (typeof lines)[number]) =>
+        // As Take compares them: another spelling is another unit there.
+        line.unit !== null && line.unit !== line.baseUnit
+          ? line.baseUnit
+          : null;
       const other = ({ line }: (typeof lines)[number]) =>
         line.unit !== null &&
         line.baseUnit !== null &&
@@ -730,7 +792,8 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
               gets: null,
               lots: [],
               choose: null,
-              inUnit: other(row) ? row.line.baseUnit : null,
+              inUnit: inUnit(row),
+              notYet: !row.offered,
             })),
           };
         }
@@ -760,7 +823,8 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
                 picked.gets
                 ? choose
                 : null,
-            inUnit: other(of[index]!) ? of[index]!.line.baseUnit : null,
+            inUnit: inUnit(of[index]!),
+            notYet: !of[index]!.offered,
           })),
         };
       };
@@ -768,33 +832,35 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       // Units that these records booked and that are not out yet.
       const units: PickRow[] = [];
       const unitsUnread: string[] = [];
-      for (const { entityId } of chosen) {
+      let notAsked = 0;
+      for (const { entityId, unitPlaces } of chosen) {
         if (!slotsOf(view).has(entityId)) continue;
-        // Those of these days first; of the others only that they are left out.
-        const booking = [...records.values()]
-          .filter((record) => record.entityId === entityId)
-          .sort(
-            (a, b) =>
-              Number(dayOf(a) !== 'in') - Number(dayOf(b) !== 'in') ||
-              a.name.localeCompare(b.name),
-          );
+        const mine = [...records.values()].filter(
+          (record) => record.entityId === entityId,
+        );
+        // Of the others only that they are left out, if they book anything.
+        const others = mine
+          .filter((record) => dayOf(record) !== 'in')
+          .sort((a, b) => (b.day ?? '9').localeCompare(a.day ?? '9'));
+        notAsked += Math.max(0, others.length - MOST_OTHERS);
         const read = await list.unitsOut(
           view,
           company,
           target,
           entityId,
-          booking.slice(0, MOST_BOOKING),
+          [
+            ...mine.filter((record) => dayOf(record) === 'in'),
+            ...others.slice(0, MOST_OTHERS),
+          ],
+          unitPlaces,
         );
         for (const unit of read.rows) {
+          if (!here(unit.placeId ?? null)) continue;
           const when = dayOf(unit.record);
           if (when === 'in') units.push(unit);
-          else if (here(unit.placeId ?? null))
-            left[when].add(unit.record.recordId);
+          else left[when].add(unit.record.recordId);
         }
-        unitsUnread.push(
-          ...read.unread.flatMap(({ names }) => names),
-          ...booking.slice(MOST_BOOKING).map(({ name }) => name),
-        );
+        unitsUnread.push(...read.unread.flatMap(({ names }) => names));
       }
 
       const placeName = list.placeNamer(view, company, ns);
@@ -834,7 +900,10 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         ].flatMap((id) => (id ? [id] : [])),
       ))
         places.push({ id, name: await placeName(id) });
-      const shown = new Set(rows.map(({ line }) => line.hostId));
+      const shown = new Set([
+        ...rows.map(({ line }) => line.hostId),
+        ...units.map(({ record }) => record.recordId),
+      ]);
       return {
         made,
         groups,
@@ -844,7 +913,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         ),
         noDay: left.noDay.size,
         earlier: left.earlier.size,
-        noPlace,
+        notAsked,
         unitsUnread,
       };
     },

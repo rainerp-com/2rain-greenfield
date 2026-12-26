@@ -1722,9 +1722,13 @@ async function handleRequest(
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderDailyStock(view, url, gateways, submission ?? null),
-      );
+      const daily = () =>
+        entry.run({ headers: request.headers }, (view) =>
+          renderDailyStock(view, url, gateways, submission ?? null),
+        );
+      // PICK-LIST-1: lines, stock and lots of one list are of one moment.
+      const page =
+        readSnapshot && !submission ? await readSnapshot(daily) : await daily();
       writeHtml(
         response,
         withLocalDemoIdentity(

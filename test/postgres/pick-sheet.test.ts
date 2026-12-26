@@ -30,6 +30,7 @@ import {
   fld,
   hostChange,
   lineStockMember,
+  op,
   rel,
 } from '../helpers/line-stock-fixture.js';
 import {
@@ -99,6 +100,15 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               take: {
                 when: 'button',
                 inStates: [`${NS}state.custom_kit_build_parts_used`],
+              },
+              // Begun, it holds its parts.
+              hold: {
+                on: [op('kit_build_action_parts_used')],
+                releaseOn: [
+                  op('kit_build_action_cancel'),
+                  op('kit_build_action_invoice'),
+                  op('kit_build_action_reopen'),
+                ],
               },
             },
           ),
@@ -176,7 +186,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             qty: string,
             unit?: string,
           ])[],
-          at = north,
+          at: string | null = north,
         ) => {
           const recordId = randomUUID();
           succeeded(
@@ -187,7 +197,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                 [fld(`${type}_name`)]: name,
                 ...(day && { [fld(`${type}_needed_by`)]: day }),
               },
-              relations: { [rel(`${type}_take_from`)]: at },
+              relations: at ? { [rel(`${type}_take_from`)]: at } : {},
             }),
           );
           const lineIds: string[] = [];
@@ -270,6 +280,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                     entityId: ent('repair_order'),
                     stages: STAGES.stages,
                     dayField: STAGES.by,
+                    unitPlaces: {},
                   },
                   true,
                 ),
@@ -427,14 +438,14 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                   `6 ${EA}`,
                   '10',
                   '0',
-                  'Order 101 takes 2; Kit 7 takes 4',
+                  'Order 101 takes 2; Kit 7 takes 4 (Take is not offered in its stage)',
                 ],
                 [
                   'FILTER (FILTER)',
                   `6 ${EA}`,
                   '2',
                   '4',
-                  'Order 101 takes 1; Order 100b takes 1 of 3; Kit 7 takes 0 of 2',
+                  'Order 101 takes 1; Order 100b takes 1 of 3; Kit 7 takes 0 of 2 (Take is not offered in its stage)',
                 ],
               ],
             );
@@ -479,6 +490,74 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
         );
 
         await t.test(
+          'what is held for the younger is its own; a line without a place is on every shop’s list',
+          async () => {
+            const JUNE = '2027-06-01';
+            const asked = { from: JUNE, to: JUNE };
+            const seal = await goods('SEAL', '5');
+            await make('repair_order', 'Order 107', JUNE, [[seal, '4']]);
+            const kit = await make('kit_build', 'Kit 8', JUNE, [[seal, '3']]);
+            await move('kit_build', 'parts_used', kit.recordId);
+            await choosePicks(base, ent('kit_build'), {
+              ...KITS,
+              stages: [
+                ...KITS.stages,
+                `${NS}state.custom_kit_build_parts_used`,
+              ],
+            });
+            const nut = await item('none', 'NUT');
+            await make('repair_order', 'Order 109', JUNE, [[nut, '2']], null);
+            const lost = [
+              '',
+              'NUT (NUT)',
+              `2 ${EA}`,
+              'Not known',
+              'Not known',
+              'Order 109 needs 2',
+            ];
+            assert.deepEqual(
+              sheetRows((await page({ ...asked, place: north })).html),
+              [
+                [
+                  'North',
+                  'SEAL (SEAL)',
+                  `7 ${EA}`,
+                  '5',
+                  '2',
+                  'Order 107 takes 2 of 4; Kit 8 takes 3',
+                ],
+                lost,
+              ],
+            );
+            const { html } = await page({ ...asked, place: south });
+            assert.deepEqual(sheetRows(html), [lost]);
+            assert.match(words(html), /No place known/u);
+          },
+        );
+        await t.test(
+          'a unit spelled another way is counted, and Take’s warning stays',
+          async () => {
+            const JULY = '2027-07-01';
+            const cap = await goods('CAP', '5');
+            await make('repair_order', 'Order 110', JULY, [
+              [cap, '4', EA.toLowerCase()],
+            ]);
+            assert.deepEqual(
+              sheetRows((await page({ from: JULY, to: JULY })).html).map(
+                (row) => row.slice(3),
+              ),
+              [
+                [
+                  '5',
+                  '0',
+                  `Order 110 takes 4 (change the line to ${EA} before it is taken)`,
+                ],
+              ],
+            );
+          },
+        );
+
+        await t.test(
           'lots: the one a slip names stays, then the first to go',
           async () => {
             const paint = await item('batch', 'PAINT');
@@ -516,6 +595,38 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               row![5],
               'Job 1 takes 4 (2 of Z-OLD, 2 of A-NEW); Job 2 takes 3 (3 of B-NEW, chosen)',
             );
+            // A lot past its day is not there, and nobody is sent to it.
+            await openDailyStock(pool, scope, ['lotExpiry']);
+            const { rows } = await pool.query<{ day: string }>(
+              `SELECT (north_star_internal.inventory_business_period($1,clock_timestamp())-1)::text AS day`,
+              [scope.tenantId],
+            );
+            const expiry = `${base}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, item: paint }).toString()}`;
+            for (const form of [
+              { act: 'on' },
+              { act: 'date', lot: 'Z-OLD', expires: rows[0]!.day },
+              { act: 'date', lot: 'A-NEW', expires: '2098-01-31' },
+            ] as Record<string, string>[])
+              assert.equal(
+                (
+                  await fetch(expiry, {
+                    method: 'POST',
+                    redirect: 'manual',
+                    headers: { ...MANAGER.headers, origin: base },
+                    body: new URLSearchParams(form),
+                  })
+                ).status,
+                303,
+              );
+            assert.deepEqual(
+              sheetRows((await page({ from: WED, to: WED })).html)[0]!.slice(2),
+              [
+                `7 ${EA}`,
+                '8',
+                '0',
+                'Job 1 takes 4 (4 of A-NEW, expires 2098-01-31); Job 2 takes 3 (3 of B-NEW, chosen)',
+              ],
+            );
           },
         );
 
@@ -524,8 +635,11 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
           async () => {
             const FAR = '2027-09-01';
             const many: string[] = [];
-            for (let n = 0; n < 50; n++)
-              many.push(await item('none', `PART-${String(n)}`));
+            // Every item followed by lot: each shelf reads its own lots.
+            for (let n = 0; n < 50; n++) {
+              many.push(await item('batch', `PART-${String(n)}`));
+              await comesIn(world, many[n]!, north, [[`P-${String(n)}`, '5']]);
+            }
             for (let n = 0; n < 100; n++)
               await make(
                 'repair_order',
@@ -543,7 +657,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             t.diagnostic(`500 lines: ${String(Math.round(took))} ms`);
             assert.equal(rows.length, 50);
             for (const row of rows)
-              assert.deepEqual(row.slice(2, 5), [`20 ${EA}`, '0', '20']);
+              assert.deepEqual(row.slice(2, 5), [`20 ${EA}`, '5', '15']);
             assert.ok(took < 5_000, `500 lines took ${String(took)} ms`);
           },
         );
@@ -613,27 +727,120 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
         );
 
         await t.test(
-          'the choice is one company’s: the other has no list and no choice',
+          'a second company has its own choice, records and stock, and nothing of the first',
           async () => {
-            const { rows } = await pool.query<{ company: string }>(
-              `SELECT DISTINCT company_id::text AS company FROM platform.pick_list_sources`,
+            const cog = await goods('COG', '4');
+            const theirs = await make('repair_order', 'Theirs 1', MONDAY, [
+              [cog, '6'],
+            ]);
+            const before = sheetRows(
+              (await page({ from: TUESDAY, to: TUESDAY })).html,
             );
-            assert.deepEqual(rows, [{ company: COMPANY }]);
-            // FIXTURE: a second company that added the list and chose nothing.
             const beside = randomUUID();
+            succeeded(
+              await world.invoke('legal_entity_create', {
+                recordId: beside,
+                relations: {},
+                values: {
+                  [`${NS}field.legal_entity_name`]: 'Second company',
+                  [`${NS}field.legal_entity_code`]: 'SECOND',
+                  [`${NS}field.legal_entity_is_default`]: false,
+                  [`${NS}field.legal_entity_status`]: `${NS}option.legal_entity_status_active`,
+                },
+              }),
+            );
+            // FIXTURE: one order and all of one item's stock are the second
+            // company's from now on.
+            const session = await pool.connect();
+            try {
+              await session.query('SET session_replication_role = replica');
+              const ids = [theirs.recordId, ...theirs.lineIds];
+              for (const type of ['repair_order', 'repair_order_lines'])
+                await session.query(
+                  `UPDATE ${w.table(ent(type))} SET legal_entity_id=$2 WHERE record_id=ANY($1::uuid[])`,
+                  [ids, beside],
+                );
+              for (const type of [
+                'inventory_movement',
+                'posted_stock_balance',
+              ]) {
+                const stock = `${NS}entity.${type}`;
+                assert.equal(
+                  (
+                    await session.query(
+                      `UPDATE ${w.table(stock)} SET legal_entity_id=$2 WHERE ${w.column(stock, `${NS}field.${type}_item_id`)}::text=$1`,
+                      [cog, beside],
+                    )
+                  ).rowCount,
+                  1,
+                );
+              }
+            } finally {
+              await session.query('RESET session_replication_role');
+              session.release();
+            }
+            assert.equal(
+              (
+                await fetch(pickListUrl(base, { company: beside }), {
+                  method: 'POST',
+                  redirect: 'manual',
+                  headers: { ...MANAGER.headers, origin: base },
+                  body: new URLSearchParams({ act: 'on' }),
+                })
+              ).status,
+              303,
+            );
+            const sources = (company: string, actor = 'manager') =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: `northstar-demo-actor=${actor}` } },
+                (view) =>
+                  pickSheetRead(
+                    runtimePool,
+                    w.app.runtime.queryGateway,
+                  ).sources(view, company),
+              );
+            assert.deepEqual(await sources(beside), []);
+            assert.equal(
+              (
+                await choosePicks(
+                  base,
+                  ent('repair_order'),
+                  { stages: STAGES.stages },
+                  { company: beside },
+                )
+              ).status,
+              303,
+            );
+            assert.equal((await sources(COMPANY)).length, 2);
+            assert.deepEqual(
+              sheetRows((await page({ ...day, company: beside })).html),
+              [
+                [
+                  'North',
+                  'COG (COG)',
+                  `6 ${EA}`,
+                  '4',
+                  '2',
+                  'Theirs 1 takes 4 of 6',
+                ],
+              ],
+            );
+            assert.doesNotMatch((await page(day)).html, /COG|Theirs/u);
+            assert.deepEqual(
+              sheetRows((await page({ from: TUESDAY, to: TUESDAY })).html),
+              before,
+            );
+            // Somebody who works in the second company alone.
+            const buyer = await w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=buyer' } },
+              (view) => Promise.resolve(view.principalId),
+            );
             await pool.query(
-              `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,turned_on,principal_id)
-               SELECT tenant_id,environment_id,$1,part,true,principal_id
-                 FROM platform.stock_part_switches WHERE part='pickList' LIMIT 1`,
-              [beside],
+              'UPDATE platform.current_policy_memberships SET legal_entity_id=$2 WHERE principal_id=$1',
+              [buyer, beside],
             );
-            const other = await w.app.runtime.entry.run(MANAGER, (view) =>
-              pickSheetRead(runtimePool, w.app.runtime.queryGateway).sources(
-                view,
-                beside,
-              ),
-            );
-            assert.deepEqual(other, []);
+            assert.equal((await sources(beside, 'buyer')).length, 1);
+            assert.deepEqual(await sources(COMPANY, 'buyer'), []);
           },
         );
         await t.test('taken off again, the page is as before', async () => {

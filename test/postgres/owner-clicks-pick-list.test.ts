@@ -169,6 +169,14 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
               .click();
             assert.match(await repairs.innerText(), /On the list\./u);
             const hires = card(names.find((name) => /visit/iu.test(name))!);
+            // Its one link to a place counts already.
+            assert.match(
+              await hires
+                .getByLabel(/^Where the booked .* are kept/u)
+                .locator('option:checked')
+                .innerText(),
+              /kept at/iu,
+            );
             for (const box of await hires.getByRole('checkbox').all())
               await box.check();
             await hires

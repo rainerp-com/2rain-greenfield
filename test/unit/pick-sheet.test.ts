@@ -87,6 +87,32 @@ test('PICK-LIST-1: more there than needed is said, less than nothing is none', (
   });
 });
 
+test('PICK-LIST-1: a lot chosen by hand is served before the older line', () => {
+  // The rest of the first could only come from the lot the second one named.
+  assert.deepEqual(
+    said(
+      [
+        need('1', '4'),
+        need('2', '3', { chosen: [{ number: 'B', quantity: n('3') }] }),
+      ],
+      '5',
+      [
+        ['A', '2'],
+        ['B', '3'],
+      ],
+    ),
+    {
+      needed: '7',
+      there: '5',
+      short: '2',
+      lines: [
+        ['2', '2 A'],
+        ['3', '3 B!'],
+      ],
+    },
+  );
+});
+
 test('PICK-LIST-1: a lot chosen on a slip stands, and nobody else is sent to it', () => {
   assert.deepEqual(
     said(
