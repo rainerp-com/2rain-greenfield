@@ -1,4 +1,31 @@
-Verdict: REVISE
+Verdict: ACCEPT
+3942c58a180b17a12cb944e0b8cbbbd88121a3a8
+
+Second read, of 4a2b619a4..3942c58a18, by reading; no test was run. B1 is cured. No blocking point.
+
+## B1, door by door
+
+- **The rule** (`0327_credit_line_accounts.sql:101-106`): a credited line whose bill line was booked on Fixed asset is refused, whatever its amount. The role is the one proven against the bill's entry, so a bill type with one single account is covered too.
+- **Page, button, assistant:** each issues through the same facts (`open_item_post_saved_facts`, line 202), in the review and again in the post.
+- **A credit approved earlier:** the post works the plan out again, so it is refused then, with nothing posted.
+- **Part of the line, or together with other lines:** refused as a whole. A credit of the other lines goes through.
+- **Registered, withdrawn or disposed at the same moment:** the refusal does not ask the register whether to refuse; it only reads the number for the sentence. So there is no race and no lock is needed, and registering later finds the full cost on the account.
+- **Test and control:** both orders, a part, a mixed credit and the 30.00 that goes through. With the rule taken out, the first refusal is missing and the test fails with "a credit took a fixed asset off its account". That is the control's text.
+- **What else changed:** the text of the guarantee, the snapshot, one control and its count, and the S2 h test of PROOF-2, renamed and moved out of "cannot be set up". Nothing in it is weaker.
+
+## Filed (no round)
+
+- **The number of the asset** is told to anybody who may issue the credit, also without the right to see the register (`0191:587` asks for one of two rights there). It is only a number: no name, cost or value, and the refused void already says that such an asset exists. The house rule for credits is to name only what the person may read. Cure: read the number only where `ledger_may` holds for `assets_depreciate` or `assets_configure`; otherwise say "It may be in the asset register: ask whoever keeps it."
+- **A disposed asset** is named too, with "withdraw that asset first", which cannot be done (`0206:149`). The advice to void the bill then takes its cost off the account a second time, because the void's guard lets a disposed asset pass (`0212`, older gap: 1,200.00 bought, disposed, voided gives -1,200.00). Cure for the words: name only an asset that is not disposed, and for a disposed one point to a journal entry. The guard itself deserves its own small piece.
+- **The record** does not mention B1 yet, and "Gates" and the status are open. Stock, months and jobs are answered in its point 4, the cost added to stock under "Filed".
+
+The join list and the runs of the earlier read below still hold. Add the new control `cla-asset-line-refused` to those that name the migration's file, and add the changed count in `expected-red-live-target.test.ts` to what the join must work out again.
+
+---
+
+# Earlier read, of 31e059b01d (B1 answered above)
+
+Earlier verdict: REVISE
 31e059b01d1786ebf24d702c60918bff86f6e70c
 
 Code review by reading, against base 610cd3762. No test was run. One blocking point; everything else asked about holds.
