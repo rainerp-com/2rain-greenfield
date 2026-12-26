@@ -23,7 +23,16 @@ import {
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
 import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
-import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
+import {
+  TIMELINE_DETAIL_SURFACE_READER,
+  WORK_PLAN_TOGETHER_READER,
+} from '../../packages/canonical-model/src/resource-timeline.js';
+import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
+import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
+import {
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+} from '../../packages/canonical-model/src/surface-presentation-schema.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
@@ -51,7 +60,10 @@ import {
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
-import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
+import {
+  REPORT_CHART_GRID_SURFACE_READER,
+  REPORT_CHART_SURFACE_READER,
+} from '../../packages/canonical-model/src/report-chart.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
 import {
@@ -351,13 +363,21 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // START-UNDO-1, in the family of pages.
     TAKE_BACK_SURFACE_READER,
     FINISHED_PIECE_OPERATION_READER,
+    // SCREENS-UPGRADE-1: this and the next five of its own, in the family of
+    // pages; each shares its number with one of operations.
+    TIMELINE_DETAIL_SURFACE_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
+    PRESENTATION_BAR_SURFACE_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
+    REPORT_CHART_GRID_SURFACE_READER,
     // SELL-HOME-1.
     NOBODY_HAS_OPERATION_READER,
+    COMPANY_LOOK_SURFACE_READER,
     EXCHANGE_ASKS_OPERATION_READER,
+    LAYOUT_SHOW_WHEN_SURFACE_READER,
     SET_STOCK_PLACE_OPERATION_READER,
+    PRESENTATION_PAGE_SURFACE_READER,
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,

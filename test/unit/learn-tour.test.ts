@@ -193,6 +193,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     // BUDGET-CHARTS-1: reading pasted rows, and the yes that adds them.
     '<button type="submit" class="primary-action" name="budgetStep" value="ad': 1,
+    // SCREENS-UPGRADE-1: Save, on a list row edited in place.
+    '<button type="submit" class="primary-action" aria-label="${escapeHtml(`S': 1,
     '<button type="submit" name="budgetStep" value="check"${state.kind === \'r': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
@@ -217,7 +219,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
-    '<button type="submit">': 44,
+    // SCREENS-UPGRADE-1: + Show, on a list's Display menu.
+    '<button type="submit">': 45,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -288,6 +291,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
+    // SCREENS-UPGRADE-1: light or dark, in the page's menu; kept in the
+    // browser, so no step of a declared Task.
+    '<button type="button" value="">': 1,
+    '<button type="button" value="light">': 1,
+    '<button type="button" value="dark">': 1,
     // MOVE-IN-1: Read, Confirm and Change of "Open bills at the start day", its
     // own page from a type's list; no step of a declared Task.
     '<button class="primary-action">': 2,
