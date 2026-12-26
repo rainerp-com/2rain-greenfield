@@ -14,7 +14,7 @@
       "kills": [
         {
           "file": "test/postgres/pick-sheet.test.ts",
-          "name": "nobody but the owner chooses, and only once the list is added",
+          "name": "the database itself lets nobody but the owner choose",
           "expected": "The input did not match the regular expression"
         }
       ]

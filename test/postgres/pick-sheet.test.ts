@@ -56,6 +56,13 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
       const w = await prepareLineStockWorld(connection, pool, 'pick-sheet', {
         lineStock: false,
       });
+      /** The server's own login, for the reads asked beside the pages. */
+      const runtimePool = new pg.Pool({
+        host: String(connection.host),
+        port: Number(connection.port),
+        database: String(connection.database),
+        user: 'north_star_runtime',
+      });
       try {
         const { world, succeeded, baseUnit: EA } = w;
         const base = w.app.baseUrl;
@@ -222,14 +229,6 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
           });
           return { status: response.status, html: await response.text() };
         };
-        /** The server's own login, for the reads asked beside the pages. */
-        const runtimePool = new pg.Pool({
-          host: String(connection.host),
-          port: Number(connection.port),
-          database: String(connection.database),
-          user: 'north_star_runtime',
-        });
-        t.after(() => runtimePool.end());
         const day = { from: MONDAY, to: MONDAY };
         const STAGES = {
           stages: [`${NS}state.custom_repair_order_open`],
@@ -255,13 +254,10 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
         await move('repair_order', 'cancel', off.recordId);
         await make('repair_order', 'Order 104', MONDAY, [[filter, '6']], south);
 
+        await openDailyStock(pool, scope, ['pickList']);
         await t.test(
-          'nobody but the owner chooses, and only once the list is added',
+          'the database itself lets nobody but the owner choose',
           async () => {
-            await openDailyStock(pool, scope, ['pickList']);
-            const open = await choosePicks(base, ent('repair_order'), STAGES);
-            assert.equal(open.status, 403, 'not the owner yet');
-            // The database says so itself, whatever page was asked.
             assert.match(
               (await w.app.runtime.entry.run(MANAGER, (view) =>
                 pickSheetRead(
@@ -280,6 +276,13 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               )) ?? 'changed',
               /^Only the owner can change this/u,
             );
+          },
+        );
+        await t.test(
+          'nobody but the owner chooses, and only once the list is added',
+          async () => {
+            const open = await choosePicks(base, ent('repair_order'), STAGES);
+            assert.equal(open.status, 403, 'not the owner yet');
             const owner = await managerIsOwner(w, pool, scope);
             await switchStockTracking(pool, scope, owner, COMPANY);
             assert.equal(
@@ -642,6 +645,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
           assert.match((await page()).html, /data-pick-day/u);
         });
       } finally {
+        await runtimePool.end();
         await w.close();
       }
     },
