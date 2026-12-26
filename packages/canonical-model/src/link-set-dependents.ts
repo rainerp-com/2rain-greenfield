@@ -128,6 +128,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the lines of an issued paper are booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
   },
+  'ledgerDimensions[].goodsLinks[]': {
+    class: 'emit',
+    reason:
+      'read once when goods are taken and kept with the taking; a later change counts for the next one (SHOP-RESULT-2, 0330 stock_marks_fixed)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:

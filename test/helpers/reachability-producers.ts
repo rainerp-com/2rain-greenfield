@@ -547,6 +547,7 @@ export const reachabilityProducers = [
     'test/unit/money-asks.test.ts',
     'test/unit/several-units.test.ts',
     'test/unit/ledger-result-read.test.ts',
+    'test/unit/goods-marks-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

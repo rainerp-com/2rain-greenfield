@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "packet": "SHOP-RESULT-2",
+  "entries": [
+    {
+      "name": "goods-kept-as-they-went",
+      "claim": "A take that waited for the books is booked for the shop its shelf had when the goods went, not for the one it has at the release.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "SELECT b2.marks INTO marks FROM platform.stock_accounting_obligations b2\n      WHERE (b2.tenant_id,b2.environment_id,b2.company_id,b2.transaction_id)=(t,e,c,tx); END IF;",
+      "replacement": "marks:=north_star_internal.stock_marks_of(r,c,(SELECT jsonb_agg(jsonb_build_object('movement',b2.movement_id,'cost_entity',b2.cost_object_entity_id,\n      'cost',b2.cost_object_record_id,'location',b2.location_id)) FROM platform.inventory_movement_facts b2\n      WHERE (b2.tenant_id,b2.environment_id,b2.company_id,b2.transaction_id)=(t,e,c,tx))); END IF;",
+      "test": {
+        "files": ["test/postgres/goods-marks-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "held in May on the shelf of North, released in June when it is of South",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "who takes the goods need not see the shop, nor must it be open",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "an open edit of the shop does not stop the goods",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "the slip's own line decides before the job and the shelf",
+          "expected": "goods stand on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-record-before-place",
+      "claim": "The record that goods are taken for decides before the shelf they lay on: a sale and its cost stand in one column.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "WHEN 3 THEN g->>'cost_entity'=link->>'entityId' ELSE link->'place'='true'::jsonb END;",
+      "replacement": "WHEN 3 THEN link->'place'='true'::jsonb AND g->>'cost_entity'=link->>'entityId' ELSE link->'place'='true'::jsonb END;",
+      "test": {
+        "files": ["test/postgres/goods-marks-taken.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "the page says whose cost it will be",
+          "expected": "the page names another shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "the job decides before the shelf",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "nothing names one: not marked, not stopped",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "held in May on the shelf of North, released in June when it is of South",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "who takes the goods need not see the shop, nor must it be open",
+          "expected": "goods stand on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-taken.test.ts",
+          "name": "an open edit of the shop does not stop the goods",
+          "expected": "goods stand on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-finished-once",
+      "claim": "A job that took parts for two shops goes into stock at its cost, not at twice that: each line counts the goods of its own shop.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "            AND coalesce(north_star_internal.stock_mark(c,m.movement_id),'[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/goods-marks-finished.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-finished.test.ts",
+          "name": "60.00 and 40.00 are 100.00, and back",
+          "expected": "at CAD 200\\.00"
+        },
+        {
+          "file": "test/postgres/goods-marks-finished.test.ts",
+          "name": "who may not see the shops finishes it all the same",
+          "expected": "the cost of a job stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-finished.test.ts",
+          "name": "30.00 taken for North without the job still refuses the finish",
+          "expected": "the cost of a job stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-finish-asks-for-the-job",
+      "claim": "Parts whose cost names a shop but not the job still refuse the finish; otherwise the goods cost too little.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "          AND d.members @> '[{\"dimensionId\":\"costObject\"}]') AND",
+      "replacement": "          AND d.members @> '[]') AND",
+      "test": {
+        "files": ["test/postgres/goods-marks-finished.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-finished.test.ts",
+          "name": "30.00 taken for North without the job still refuses the finish",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "goods-count-undone-whole",
+      "claim": "The undo of a count claims its lines with the shop they were booked for.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "        CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END ORDER BY l.line_number) INTO legs\n      FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s\n        ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id) WHERE",
+      "replacement": "        '{}'::jsonb ORDER BY l.line_number) INTO legs\n      FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s\n        ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id) WHERE",
+      "test": {
+        "files": ["test/postgres/goods-marks-counted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-counted.test.ts",
+          "name": "3 of 10.00 short: North 30.00; undone: 0.00",
+          "expected": "PostgreSQL rejected inventory posting"
+        },
+        {
+          "file": "test/postgres/goods-marks-counted.test.ts",
+          "name": "found goods take cost off the shop",
+          "expected": "a difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-counted.test.ts",
+          "name": "scrap on two shelves, one document",
+          "expected": "a difference stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-credit-undone-whole",
+      "claim": "The void of a supplier's credit claims the price difference with the shop it was booked for.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "ledger_dimension_split(s.members) END ORDER BY l.line_number) INTO mirror",
+      "replacement": "ledger_dimension_split(s.members)-'dimensions' END ORDER BY l.line_number) INTO mirror",
+      "test": {
+        "files": ["test/postgres/goods-marks-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "10.00 and -10.00: the books show both, whole 0.00",
+          "expected": "ledger\\.originClaimRequired"
+        },
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "25.00 in all: 5.00 and 20.00",
+          "expected": "a price difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "the owner rolled the kind back: goods of North are credited, and undone",
+          "expected": "ledger\\.originClaimRequired"
+        }
+      ]
+    },
+    {
+      "name": "goods-credit-by-shop",
+      "claim": "The price difference of a credit stands on the shop each of its goods came in for, also where two of them cancel out.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "CASE WHEN apart IS NOT NULL THEN apart WHEN difference=0",
+      "replacement": "CASE WHEN false THEN apart WHEN difference=0",
+      "test": {
+        "files": ["test/postgres/goods-marks-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "10.00 and -10.00: the books show both, whole 0.00",
+          "expected": "the review names no shop for a price difference"
+        },
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "25.00 in all: 5.00 and 20.00",
+          "expected": "a price difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "the owner rolled the kind back: goods of North are credited, and undone",
+          "expected": "a price difference stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-credit-copied",
+      "claim": "The price difference of a supplier's credit has a copied mark: after the owner rolled the kind back the credit is still posted, for the shop its goods came in for.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": " AND b.marks->d.movement_id::text @> jsonb_build_array(member))",
+      "replacement": " AND false)",
+      "test": {
+        "files": ["test/postgres/goods-marks-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "the owner rolled the kind back: goods of North are credited, and undone",
+          "expected": "ledger\\.dimensionKind"
+        }
+      ]
+    },
+    {
+      "name": "goods-later-cost-follows",
+      "claim": "A cost that arrives later counts, for goods already gone, on the shop that took them.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "          north_star_internal.stock_mark(c,m.movement_id) AS marks,sum(z.carried::numeric) AS part",
+      "replacement": "          NULL::jsonb AS marks,sum(z.carried::numeric) AS part",
+      "test": {
+        "files": ["test/postgres/goods-marks-later-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-later-cost.test.ts",
+          "name": "goods already gone: each shop that took them, to the cent",
+          "expected": "a later cost stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/goods-marks-later-cost.test.ts",
+          "name": "one job of two shops: two lines, one sum",
+          "expected": "a later cost stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-copied-not-asked",
+      "claim": "A mark copied from the bill's line, or from what a job holds, is not asked again: who may not see shops adds the cost all the same.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "pg_current_xact_id()) AND q.taken_from IS NOT NULL AND (",
+      "replacement": "pg_current_xact_id()) AND false AND (",
+      "test": {
+        "files": ["test/postgres/goods-marks-later-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-later-cost.test.ts",
+          "name": "Ben, who may not see shops, adds the 100.00 of North to the goods",
+          "expected": "ledger\\.dimensionUnavailable"
+        },
+        {
+          "file": "test/postgres/goods-marks-later-cost.test.ts",
+          "name": "goods already gone: each shop that took them, to the cent",
+          "expected": "a later cost stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "goods-finish-not-asked",
+      "claim": "The marks of what a job holds are copied when it is finished into stock: who may not see shops, or a closed shop, stops nobody.",
+      "file": "db/migrations/0330_goods_marks.sql",
+      "original": "              AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND",
+      "replacement": "              AND false AND",
+      "test": {
+        "files": ["test/postgres/goods-marks-finished.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-finished.test.ts",
+          "name": "who may not see the shops finishes it all the same",
+          "expected": "PostgreSQL rejected inventory posting"
+        },
+        {
+          "file": "test/postgres/goods-marks-finished.test.ts",
+          "name": "30.00 taken for North without the job still refuses the finish",
+          "expected": "the cost of a job stands on the wrong shop"
+        }
+      ]
+    }
+  ]
+}

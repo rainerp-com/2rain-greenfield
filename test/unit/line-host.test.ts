@@ -25,6 +25,7 @@ import {
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
+import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -305,6 +306,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     RECORDS_APART_OPERATION_READER,
     // RHYTHM-CUSTOMER-1.
     BILLING_RHYTHM_SURFACE_READER,
+    // SHOP-RESULT-2, in the family of operations.
+    GOODS_MARK_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
