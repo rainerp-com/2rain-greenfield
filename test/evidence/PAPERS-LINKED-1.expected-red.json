@@ -127,7 +127,7 @@
     {
       "name": "papers-linked-figure-undisclosed",
       "claim": "A worked-out figure reaches a customer only when its own disclosure is permitted, as a printed field does.",
-      "file": "db/migrations/0324_papers_linked.sql",
+      "file": "db/migrations/0348_link_rests.sql",
       "original": "        OR NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))",
       "replacement": "        OR figure IS NULL))",
       "test": {
@@ -196,9 +196,9 @@
     {
       "name": "papers-linked-part-offered",
       "claim": "A paper with parts left out is not offered to send.",
-      "file": "db/migrations/0324_papers_linked.sql",
-      "original": "      AND NOT v.generated_source ? 'leftOut'\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
-      "replacement": "      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
+      "file": "db/migrations/0348_link_rests.sql",
+      "original": "      AND NOT v.generated_source ? 'leftOut'\n      AND NOT platform.contact_paper_ended(v)\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
+      "replacement": "      AND NOT platform.contact_paper_ended(v)\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
       "test": {
         "files": ["test/postgres/linked-paper-signed.test.ts"]
       },
