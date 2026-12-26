@@ -25,11 +25,43 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     WHERE p.effective_end IS NULL OR (f.state='returned' AND north_star_internal.booking_ended_with_use(p))
 $$;
 
+-- When the charge of a booking by its use ended, or will: when it stopped, else when it was collected,
+-- else when it came back; null while it goes on. The one answer for whatever counts the time of a hire.
+CREATE FUNCTION north_star_internal.booking_charge_ended(f platform.booking_commitments) RETURNS timestamptz
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT least(m.stopped,m.collected,CASE WHEN f.state='returned' THEN (SELECT max(u.effective_end)
+    FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided) END) FROM north_star_internal.booking_moments(f) m
+$$;
+
+-- A stop planned for later that nobody took back: a return, an earlier time of it, or a collection took it
+-- off, because it came before. It counts again where that is put right, but never beside a stop that was
+-- recorded since. (`but`: one that is being taken back now.)
+CREATE FUNCTION north_star_internal.booking_stop_taken_off(p platform.booking_use_revisions,but uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT p.voided AND p.evidence_kind='pause' AND p.reason='operatorRequested' AND EXISTS (SELECT FROM platform.booking_use_revisions u
+      WHERE (u.tenant_id,u.environment_id,u.booking_id,u.booking_revision)=(p.tenant_id,p.environment_id,p.booking_id,p.booking_revision) AND NOT u.voided
+        AND (u.evidence_kind='use' AND u.effective_end<=p.effective_start
+          OR u.evidence_kind='pause' AND u.reason='collected' AND u.effective_start<p.effective_start))
+    AND NOT EXISTS (SELECT FROM platform.booking_use_revisions s WHERE (s.tenant_id,s.environment_id,s.booking_id)=(p.tenant_id,p.environment_id,p.booking_id)
+      AND s.evidence_kind='pause' AND s.reason='operatorRequested' AND s.evidence_id<>p.evidence_id AND s.evidence_id IS DISTINCT FROM but
+      AND s.booking_revision>p.booking_revision AND NOT s.voided
+      AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n WHERE (n.tenant_id,n.environment_id,n.evidence_id)=(s.tenant_id,s.environment_id,s.evidence_id)
+        AND n.revision>s.revision))
+$$;
+-- 0293, asked of a return that is put right: also one that a collection took off, once that stands no more.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_stop_passed(p platform.booking_use_revisions) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.booking_stop_taken_off(p,NULL) AND NOT EXISTS (SELECT FROM platform.booking_use_revisions c
+    WHERE (c.tenant_id,c.environment_id,c.booking_id)=(p.tenant_id,p.environment_id,p.booking_id) AND c.evidence_kind='pause' AND c.reason='collected'
+      AND NOT c.voided AND c.effective_start<p.effective_start AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n
+        WHERE (n.tenant_id,n.environment_id,n.evidence_id)=(c.tenant_id,c.environment_id,c.evidence_id) AND n.revision>c.revision))
+$$;
+
 -- One of the two put right, with what hangs on it; the caller writes the moment itself.
 CREATE FUNCTION north_star_internal.booking_correct_moment(f platform.booking_commitments,was platform.booking_use_revisions,
   input jsonb,decision timestamptz,zone_name text,days integer)
 RETURNS platform.booking_use_revisions LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE ev platform.booking_use_revisions:=was; now_ record; went timestamptz; back timestamptz; until timestamptz; p platform.booking_use_revisions; BEGIN
+DECLARE ev platform.booking_use_revisions:=was; now_ record; went timestamptz; back timestamptz; until timestamptz; again timestamptz; p platform.booking_use_revisions; BEGIN
   IF was.evidence_kind<>'pause' OR was.reason NOT IN ('operatorRequested','collected') OR input ?| ARRAY['end','outcome','takeBack']
     OR (input ? 'start')=(input ? 'void') OR (input ? 'void' AND input->'void'<>'true'::jsonb) THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
   SELECT m.stopped,m.collected INTO now_ FROM north_star_internal.booking_moments(f) m;
@@ -48,21 +80,19 @@ DECLARE ev platform.booking_use_revisions:=was; now_ record; went timestamptz; b
     IF ev.effective_start=was.effective_start THEN RAISE EXCEPTION 'booking.invalidCorrection'; END IF;
     IF ev.effective_start<went OR ev.effective_start>back OR (was.reason='operatorRequested' AND ev.effective_start>now_.collected)
       OR (was.reason='collected' AND ev.effective_start<now_.stopped) THEN RAISE EXCEPTION 'booking.momentOrder'; END IF; END IF;
-  -- A stop still to come that this collection took off counts again where it now lies before the end.
-  IF was.reason='collected' THEN
-    until:=coalesce(CASE WHEN ev.voided THEN back ELSE ev.effective_start END,'infinity');
-    FOR p IN SELECT * FROM north_star_internal.booking_current_evidence(f) x WHERE x.evidence_kind='pause' AND x.reason='operatorRequested'
-        AND x.voided AND x.effective_start<until AND EXISTS (SELECT FROM platform.booking_use_revisions c
-          WHERE (c.tenant_id,c.environment_id,c.booking_id,c.evidence_id,c.booking_revision)=(was.tenant_id,was.environment_id,was.booking_id,was.evidence_id,x.booking_revision)
-            AND NOT c.voided AND c.effective_start<x.effective_start) LOOP
-      p.voided:=false; p.effective_end:=back; now_.stopped:=p.effective_start;
+  -- A stop still to come that was taken off counts again where it now lies before the end.
+  IF was.reason='collected' OR ev.voided THEN
+    until:=least(CASE WHEN was.reason<>'collected' THEN now_.collected WHEN NOT ev.voided THEN ev.effective_start END,back,'infinity');
+    FOR p IN SELECT * FROM north_star_internal.booking_current_evidence(f) x WHERE x.effective_start<until
+        AND north_star_internal.booking_stop_taken_off(x,CASE WHEN was.reason='operatorRequested' THEN was.evidence_id END) LOOP
+      p.voided:=false; p.effective_end:=back; again:=p.effective_start;
       PERFORM north_star_internal.booking_write_evidence(f,p,decision); END LOOP; END IF;
   -- Down time that this moment ended, and nobody else, ends with it as it stands now, or goes on.
   FOR p IN SELECT * FROM north_star_internal.booking_current_evidence(f) d WHERE d.evidence_kind='pause' AND d.reason='serviceInterrupted'
       AND NOT d.voided AND d.effective_end=greatest(was.effective_start,d.effective_start) AND EXISTS (SELECT FROM platform.booking_use_revisions c
         WHERE (c.tenant_id,c.environment_id,c.booking_id,c.evidence_id,c.booking_revision)=(was.tenant_id,was.environment_id,was.booking_id,was.evidence_id,d.booking_revision)) LOOP
-    until:=CASE WHEN NOT ev.voided THEN ev.effective_start WHEN was.reason='operatorRequested' THEN coalesce(now_.collected,back)
-      ELSE coalesce(now_.stopped,back) END;
+    until:=CASE WHEN NOT ev.voided THEN ev.effective_start WHEN was.reason='operatorRequested' THEN coalesce(again,now_.collected,back)
+      ELSE coalesce(again,now_.stopped,back) END;
     p.effective_end:=CASE WHEN until<=decision THEN greatest(until,p.effective_start) END;
     PERFORM north_star_internal.booking_write_evidence(f,p,decision); END LOOP;
   RETURN ev; END $$;
@@ -112,8 +142,9 @@ $$;
 
 -- Where what is booked is now, for its own page and list (`of_entity` is what is booked) and for those of
 -- the records that booked it: with the one who has it, on its way back, or lost; no row where it is home.
--- With the role, whose names a page writes, and since when. It names no record and nobody.
-CREATE FUNCTION north_star_internal.booking_places(of_entity text,ids uuid[]) RETURNS TABLE(record_id uuid,slot_id text,place text,since timestamptz,stopped timestamptz)
+-- With the role, whose names a page writes, since when, and the company of the record that has it, in which
+-- a person's right to its bookings is asked: what is booked may be shared. It names no record and nobody.
+CREATE FUNCTION north_star_internal.booking_places(of_entity text,ids uuid[]) RETURNS TABLE(record_id uuid,slot_id text,place text,since timestamptz,stopped timestamptz,company uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   WITH mine AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e),
   out_ AS (SELECT d.record_id AS id,f.booking_id FROM mine JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id)=(mine.t,mine.e,of_entity)
@@ -121,13 +152,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET time
     UNION ALL SELECT o.record_id,f.booking_id FROM mine JOIN platform.booking_owner_cursors o ON (o.tenant_id,o.environment_id,o.entity_id)=(mine.t,mine.e,of_entity)
       JOIN platform.booking_commitments f USING (tenant_id,environment_id,owner_key) WHERE o.record_id=ANY(ids) AND f.state='inUse' AND f.parent_id IS NULL)
   SELECT out_.id,f.slot_id,CASE WHEN m.collected IS NULL THEN 'out' ELSE 'onTheWay' END,coalesce(m.collected,(SELECT max(u.effective_start)
-      FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided)),m.stopped
+      FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided)),m.stopped,o.company_id
     FROM mine JOIN out_ ON true JOIN platform.booking_commitments f ON (f.tenant_id,f.environment_id,f.booking_id)=(mine.t,mine.e,out_.booking_id)
+    JOIN platform.booking_owner_cursors o ON (o.tenant_id,o.environment_id,o.owner_key)=(f.tenant_id,f.environment_id,f.owner_key)
     CROSS JOIN LATERAL north_star_internal.booking_moments(f) m
-  UNION ALL SELECT d.record_id,NULL,'lost',NULL,NULL FROM mine JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id)=(mine.t,mine.e,of_entity)
+  UNION ALL SELECT d.record_id,NULL,'lost',NULL,NULL,NULL FROM mine JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.entity_id)=(mine.t,mine.e,of_entity)
     WHERE d.record_id=ANY(ids) AND north_star_internal.booking_unit_lost(d.resource_key)
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_moments(platform.booking_commitments),
+  north_star_internal.booking_charge_ended(platform.booking_commitments),
+  north_star_internal.booking_stop_taken_off(platform.booking_use_revisions,uuid),
   north_star_internal.booking_correct_moment(platform.booking_commitments,platform.booking_use_revisions,jsonb,timestamptz,text,integer),
   north_star_internal.booking_late_moment(platform.booking_commitments,jsonb,timestamptz,text,integer),
   north_star_internal.booking_stop_day(text,uuid,text,boolean,boolean),
@@ -823,6 +857,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
         WHERE (b.tenant_id,b.environment_id,b.booking_id)=(f.tenant_id,f.environment_id,f.booking_id)
           AND u.evidence_kind='pause' AND NOT u.voided),'[]'::jsonb))
       -- RENT-STOPS-1: when it came back, by which a stop or a collection that stands is known.
+      -- And a stop planned for later that was taken off, which counts again once that is put right.
+      ||CASE WHEN f.moments THEN jsonb_build_object('off',(SELECT max(v.effective_start) FROM platform.booking_commitments b
+        CROSS JOIN LATERAL north_star_internal.booking_current_evidence(b) v WHERE (b.tenant_id,b.environment_id,b.booking_id)=(f.tenant_id,f.environment_id,f.booking_id)
+          AND north_star_internal.booking_stop_taken_off(v,(SELECT s.evidence_id FROM north_star_internal.booking_current_evidence(b) s
+            WHERE s.evidence_kind='pause' AND s.reason='operatorRequested' AND NOT s.voided AND s.effective_start=(north_star_internal.booking_moments(b)).stopped LIMIT 1)))) ELSE '{}'::jsonb END
       ||CASE WHEN f.moments AND f.state='returned' THEN jsonb_build_object('back',(SELECT max(v.effective_end) FROM platform.booking_commitments b
         CROSS JOIN LATERAL north_star_internal.booking_current_evidence(b) v WHERE (b.tenant_id,b.environment_id,b.booking_id)=(f.tenant_id,f.environment_id,f.booking_id)
           AND v.evidence_kind='use' AND NOT v.voided)) ELSE '{}'::jsonb END ORDER BY f.slot_id) FROM latest f),'[]'::jsonb) END

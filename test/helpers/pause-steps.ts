@@ -82,8 +82,8 @@ export function pauseSteps(
   /** Heard of only after the return. */
   const lateMoment = (on: On, which: 'stop' | 'collected', start: string) =>
     step(on, 'correct_moment', { moment: which, start });
-  /** RENT-STOPS-1: the return never happened: it is still out. */
-  const notBack = async (on: On) => {
+  /** RENT-STOPS-1: another time of the return, or none: it is still out. */
+  const returnedAt = async (on: On, end?: string) => {
     const {
       rows: [use],
     } = await pool.query<{ id: string; revision: number }>(
@@ -96,12 +96,13 @@ export function pauseSteps(
     await step(on, 'correct', {
       evidenceId: use!.id,
       evidenceRevision: use!.revision,
-      takeBack: true,
+      ...(end === undefined ? { takeBack: true } : { end }),
     });
   };
   return {
     step,
-    notBack,
+    returnedAt,
+    notBack: (on: On) => returnedAt(on),
     lateMoment,
     moment,
     correctMoment,

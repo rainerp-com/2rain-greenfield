@@ -154,8 +154,13 @@ export interface DatesPriceRequest {
      * when none would be; left out, as it is recorded now. */
     readonly use?: PlannedUse | null;
     /** RENT-STOPS-1: one stop or collection of its use as it would be put
-     * right: from then on, or taken back (null). */
-    readonly moment?: { readonly id: string; readonly start: string | null };
+     * right: from then on, or taken back (null). `stop`: a stop planned for
+     * later that counts again with it. */
+    readonly moment?: {
+      readonly id: string;
+      readonly start: string | null;
+      readonly stop?: string;
+    };
   }[];
   /** Also what is owed after the last of the dates, with the booking that is
    * asked about: what was billed by hand for it is found by it. */

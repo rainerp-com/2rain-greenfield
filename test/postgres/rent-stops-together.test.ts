@@ -274,6 +274,42 @@ test(
                 )?.get(unit!),
               );
             assert.equal(await place(), 'On its way back');
+            // The hire is of another company, whose bookings this person may not
+            // read; what is booked may be shared by both.
+            const elsewhere = async (company: string, own: string | null) => {
+              const client = await pool.connect();
+              try {
+                await client.query("SET session_replication_role = 'replica'");
+                await client.query(
+                  'UPDATE platform.booking_owner_cursors SET company_id=$2 WHERE record_id=$1',
+                  [on.recordId, company],
+                );
+                await client.query(
+                  `UPDATE platform.current_policy_memberships m SET legal_entity_id=$1
+                    WHERE m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=$2)`,
+                  [own, COMPANY],
+                );
+              } finally {
+                await client.query("SET session_replication_role = 'origin'");
+                client.release();
+              }
+            };
+            const { rows: whole } = await pool.query(
+              'SELECT 1 FROM platform.current_policy_memberships WHERE legal_entity_id=$1',
+              [COMPANY],
+            );
+            assert.equal(
+              whole.length,
+              0,
+              'every membership is for all companies',
+            );
+            await elsewhere(randomUUID(), COMPANY);
+            try {
+              assert.equal(await place(), 'With the customer');
+            } finally {
+              await elsewhere(COMPANY, null);
+            }
+            assert.equal(await place(), 'On its way back');
             const { host, port, database } = pool.options;
             const runtime = new pg.Pool({
               host,

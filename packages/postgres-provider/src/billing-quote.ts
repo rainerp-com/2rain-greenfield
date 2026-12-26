@@ -1428,13 +1428,14 @@ async function readServiceUse(
 function putRight<
   T extends {
     readonly id: string;
+    readonly revision: string;
     readonly start: string;
     readonly end: string | null;
     readonly reason?: PauseReason | undefined;
   },
 >(
   pauses: readonly T[],
-  { id, start }: NonNullable<PlannedDates['moment']>,
+  { id, start, stop }: NonNullable<PlannedDates['moment']>,
 ): T[] {
   const was = pauses.find((p) => p.id === id);
   if (!was) return [...pauses];
@@ -1444,8 +1445,8 @@ function putRight<
       p.end === was.end &&
       (p.reason === 'collected' || p.reason === 'operatorRequested'),
   );
-  const until = start ?? other?.start ?? was.end;
-  return pauses.flatMap((p) =>
+  const until = start ?? stop ?? other?.start ?? was.end;
+  const standing = pauses.flatMap((p) =>
     p.id === id
       ? start === null
         ? []
@@ -1454,6 +1455,19 @@ function putRight<
         ? [{ ...p, end: until !== null && until < p.start ? p.start : until }]
         : [p],
   );
+  // The stop that this moment, or a return, had taken off.
+  return stop === undefined
+    ? standing
+    : [
+        ...standing,
+        {
+          ...was,
+          id: 'planned.stop',
+          revision: '1',
+          start: stop,
+          reason: 'operatorRequested' as const,
+        },
+      ];
 }
 
 /** The whole price of a service as it is planned (`PlannedDates`). */

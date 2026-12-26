@@ -61,6 +61,7 @@ test(
           lateMoment,
           moment,
           notBack,
+          returnedAt,
         } = pauseSteps({ pool, world }, TYPE);
         const priced = await hire(TYPE, START, 5);
         const done = await priced.post(
@@ -355,6 +356,132 @@ test(
             await correctMoment(again, 'collected');
             await back(again, 14);
             assert.equal(await generated(again), 330);
+          },
+        );
+        /** What the page says before the yes of a correction of a moment. */
+        const reads = async (on: Hire, verb: string, when?: number) => {
+          const own = (kind: string, rest: string) =>
+            `northstar.app:${kind}.custom_hires_pumps_${rest}`;
+          const launch = { compositionAction: own('action', verb) };
+          const task = await on.post(launch);
+          const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
+            task.html,
+          )?.[1];
+          assert.ok(taskToken, words(task.html).slice(-900));
+          const day = `2026-05-${String(4 + (when ?? 0)).padStart(2, '0')}`;
+          const seen = await on.post({
+            ...launch,
+            taskToken,
+            taskStage: 'prepare',
+            [own('input', `${verb}_reason`)]: 'It was another one',
+            ...(when !== undefined && {
+              bookingWhen: `${day}T09:00`,
+            }),
+          });
+          return words(seen.html);
+        };
+        await t.test(
+          'a planned stop is never lost, in whichever order the mistake is taken back',
+          async () => {
+            // Planned for day 11; the wrong one was booked as collected and back.
+            const mistaken = async () => {
+              const on = await out();
+              await on.elapsed(7 * DAY);
+              await stop(on, at(11));
+              await on.elapsed(8 * DAY);
+              await collect(on);
+              await back(on, 10);
+              await correctMoment(on, 'collected');
+              return on;
+            };
+            const first = await mistaken();
+            await notBack(first);
+            await back(first, 14);
+            assert.equal(await generated(first), 330);
+            const moved = await mistaken();
+            await moved.elapsed(14 * DAY + HOUR);
+            await returnedAt(moved, at(14));
+            assert.equal(await generated(moved), 330);
+            // The one moment others may count to: day 11, not the return.
+            const {
+              rows: [ended],
+            } = await pool.query<{ at: Date }>(
+              `SELECT north_star_internal.booking_charge_ended(f) AS at FROM platform.booking_commitments f
+                 JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1`,
+              [moved.recordId],
+            );
+            assert.equal(ended!.at.toISOString(), at(11));
+          },
+        );
+        await t.test(
+          'the page prices the stop that counts again, while it is out and once it is back',
+          async () => {
+            const again =
+              /The charge was to stop on 2026-05-15 09:00, and that stop was taken off\. It counts again/u;
+            const on = await out();
+            await on.elapsed(7 * DAY);
+            await stop(on, at(11));
+            await on.elapsed(8 * DAY);
+            await collect(on);
+            await on.elapsed(9 * DAY);
+            const early = await reads(on, 'moment_undo');
+            assert.match(early, again);
+            assert.match(early, /CAD 330\.00 before tax/u);
+            await back(on, 14);
+            const never = await reads(on, 'moment_undo');
+            assert.match(never, again);
+            assert.match(never, /Price: CAD 330\.00 before tax/u);
+            const later = await reads(on, 'correct_collected', 12);
+            assert.match(later, again);
+            assert.match(later, /Price: CAD 330\.00 before tax/u);
+            // Before it: that stop stays off, and nobody says otherwise.
+            const sooner = await reads(on, 'correct_collected', 9);
+            assert.doesNotMatch(sooner, /It counts again/u);
+            assert.match(sooner, /Price: CAD 270\.00 before tax/u);
+            await correctMoment(on, 'collected');
+            assert.equal(await generated(on), 330);
+          },
+        );
+        await t.test(
+          'a mistaken collection or return is always taken back; a stop comes back only where no other stands',
+          async () => {
+            // Planned for day 11; she had called on day 7.
+            const on = await out();
+            await on.elapsed(7 * DAY);
+            await stop(on, at(11));
+            await on.elapsed(8 * DAY);
+            await collect(on);
+            await stop(on, at(7));
+            await correctMoment(on, 'collected');
+            await back(on, 14);
+            assert.equal(await generated(on), 210);
+            const returned = async () => {
+              const one = await out();
+              await one.elapsed(7 * DAY);
+              await stop(one, at(11));
+              await back(one, 8);
+              await lateMoment(one, 'stop', at(7));
+              return one;
+            };
+            const undone = await returned();
+            await notBack(undone);
+            await back(undone, 14);
+            assert.equal(await generated(undone), 210);
+            const moved = await returned();
+            await moved.elapsed(13 * DAY + HOUR);
+            await returnedAt(moved, at(13));
+            assert.equal(await generated(moved), 210);
+            // She never called on day 7 either: day 11 again.
+            const neither = await out();
+            await neither.elapsed(7 * DAY);
+            await stop(neither, at(11));
+            await neither.elapsed(8 * DAY);
+            await collect(neither);
+            await stop(neither, at(7));
+            await correctMoment(neither, 'collected');
+            await correctMoment(neither, STOP);
+            await back(neither, 14);
+            assert.equal(await generated(neither), 330);
           },
         );
         await t.test(

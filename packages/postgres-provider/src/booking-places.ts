@@ -6,8 +6,8 @@
  * its return (`records: moments`) has places, so no other company reads any.
  *
  * It names nobody. That something is on its way back, and since when, is told
- * only to who may read the bookings of the record that has it; anybody else
- * reads no more than that it is out.
+ * only to who may read the bookings of the record that has it, in the company
+ * of that record; anybody else reads no more than that it is out.
  */
 import type { Pool, PoolClient } from 'pg';
 
@@ -60,6 +60,8 @@ interface PlaceRow {
   readonly place: 'out' | 'onTheWay' | 'lost';
   readonly since: Date | null;
   readonly stopped: Date | null;
+  /** Whose record has it; null where that type is shared. */
+  readonly company: string | null;
 }
 /** What the database says of these records now; in the caller's transaction. */
 export const readPlaces = async (
@@ -70,7 +72,7 @@ export const readPlaces = async (
   ids.length
     ? (
         await client.query<PlaceRow>(
-          'SELECT record_id::text, slot_id, place, since, stopped FROM north_star_internal.booking_places($1,$2::uuid[])',
+          'SELECT record_id::text, slot_id, place, since, stopped, company::text FROM north_star_internal.booking_places($1,$2::uuid[])',
           [entityId, [...ids]],
         )
       ).rows
@@ -99,15 +101,18 @@ export function bookingPlacesRead(
     ];
     if (!booked.length && !booking.length) return null;
     const seen = new Map<string, boolean>();
-    const maySee = async (ownerEntity: string) => {
-      const known = seen.get(ownerEntity);
+    // In the company whose record has it, not in that of the page: what is
+    // booked may be shared by companies whose hires are their own.
+    const maySee = async (ownerEntity: string, of: string) => {
+      const key = `${of} ${ownerEntity}`;
+      const known = seen.get(key);
       if (known !== undefined) return known;
       const query = ownerBookingsQuery(view, ownerEntity);
       const may =
         query !== null &&
-        (await queries.previewEligibility(view as never, query, company)) ===
+        (await queries.previewEligibility(view as never, query, of)) ===
           'eligible';
-      seen.set(ownerEntity, may);
+      seen.set(key, may);
       return may;
     };
     const { rows, zone } = await withTrustedRequestRead(
@@ -132,7 +137,7 @@ export function bookingPlacesRead(
       const said = await (async () => {
         if (row.place === 'lost') return booked.length ? 'Lost' : null;
         if (!role) return null;
-        if (!(await maySee(role.ownerEntity)))
+        if (!(await maySee(role.ownerEntity, row.company ?? company)))
           return booked.includes(role) ? role.names.out : null;
         const since = (at: Date | null) =>
           at ? ` since ${zoned(at.toISOString(), zone)}` : '';

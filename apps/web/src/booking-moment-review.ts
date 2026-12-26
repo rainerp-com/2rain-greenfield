@@ -81,12 +81,29 @@ export async function momentReview(
     const order = momentOrder(name, of, statedAt, at);
     if (order) return refusal(order);
   }
+  // A stop planned for later that was taken off counts again where it now lies
+  // before the end, as the booking engine puts it back.
+  const before = [
+    name === 'collected' ? statedAt : collected?.start,
+    of.back,
+  ].flatMap((end) => (end ? [Date.parse(end)] : []));
+  const again =
+    of.off &&
+    (name === 'collected' || !statedAt) &&
+    before.every((end) => Date.parse(of.off!) < end)
+      ? of.off
+      : null;
   const lines = [
     statedAt
       ? `${NAMES[name]} on ${at(statedAt)}, not on ${at(which.start)}.`
       : name === 'stop'
-        ? `The stop of the charge on ${at(which.start)} is taken back. ${of.state === 'returned' ? 'Time is charged until it came back.' : 'Time is charged on, until it is collected or back.'}`
-        : `The collection on ${at(which.start)} is taken back. ${stop ? `The charge still stopped on ${at(stop.start)}.` : of.state === 'returned' ? 'Time is charged until it came back.' : 'It is with the one who has it, and time is charged on.'}`,
+        ? `The stop of the charge on ${at(which.start)} is taken back. ${again ? '' : of.state === 'returned' ? 'Time is charged until it came back.' : 'Time is charged on, until it is collected or back.'}`.trimEnd()
+        : `The collection on ${at(which.start)} is taken back. ${again ? '' : stop ? `The charge still stopped on ${at(stop.start)}.` : of.state === 'returned' ? 'Time is charged until it came back.' : 'It is with the one who has it, and time is charged on.'}`.trimEnd(),
+    ...(again
+      ? [
+          `The charge was to stop on ${at(again)}, and that stop was taken off. It counts again: no time is charged from then on.`,
+        ]
+      : []),
   ];
   const live = bookings.slots.get(what.slotId);
   const agreed =
@@ -109,7 +126,11 @@ export async function momentReview(
             {
               record: {},
               booked,
-              moment: { id: which.id, start: statedAt && iso(statedAt) },
+              moment: {
+                id: which.id,
+                start: statedAt && iso(statedAt),
+                ...(again && { stop: iso(again) }),
+              },
             },
           ],
         }),

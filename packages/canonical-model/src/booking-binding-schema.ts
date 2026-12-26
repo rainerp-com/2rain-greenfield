@@ -489,6 +489,9 @@ const bookingPauses = z.object({
   state: z.enum(['inUse', 'returned']),
   /** RENT-STOPS-1: when it came back; absent while it is out. */
   back: z.string().optional(),
+  /** A stop planned for later that was taken off, because it came back or was
+   * collected before; it counts again once that is put right. */
+  off: z.string().nullish(),
   /** The booking engine's own clock, which says whether a stop has begun. */
   now: z.string(),
   times: z.array(

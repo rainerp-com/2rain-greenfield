@@ -23,8 +23,8 @@
       "name": "rs1-planned-stop-lost",
       "claim": "A stop planned for a later day counts again when the collection that took it off is taken back: 330.00, not 420.00.",
       "file": "db/migrations/0348_rent_stops.sql",
-      "original": "p.voided:=false; p.effective_end:=back; now_.stopped",
-      "replacement": "p.effective_end:=back; now_.stopped",
+      "original": "p.voided:=false; p.effective_end:=back; again:=",
+      "replacement": "p.effective_end:=back; again:=",
       "test": {
         "files": ["test/postgres/rent-stops-moments.test.ts"]
       },
@@ -32,6 +32,11 @@
         {
           "file": "test/postgres/rent-stops-moments.test.ts",
           "name": "a planned stop that a collection took off counts again without it",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "the page prices the stop that counts again, while it is out and once it is back",
           "expected": "strictly equal"
         }
       ]
@@ -118,7 +123,7 @@
       "name": "rs1-place-told-without-the-right",
       "claim": "That a unit is on its way back is told only to who may read the bookings of the record that has it.",
       "file": "packages/postgres-provider/src/booking-places.ts",
-      "original": "        if (!(await maySee(role.ownerEntity)))",
+      "original": "        if (!(await maySee(role.ownerEntity, row.company ?? company)))",
       "replacement": "        if (!role.ownerEntity)",
       "test": {
         "files": ["test/postgres/rent-stops-together.test.ts"]
@@ -145,6 +150,40 @@
           "file": "test/postgres/rent-stops-lost.test.ts",
           "name": "RENT-STOPS-1: lost before it was collected is refused; lost on its way back is charged until the stop",
           "expected": "inconsistentTimeline"
+        }
+      ]
+    },
+    {
+      "name": "rs1-stop-lost-behind-the-return",
+      "claim": "A planned stop that a collection took off is not lost when the collection is taken back before the return: 330.00, not 420.00.",
+      "file": "db/migrations/0348_rent_stops.sql",
+      "original": "          OR u.evidence_kind='pause' AND u.reason='collected' AND u.effective_start<p.effective_start))",
+      "replacement": "          ))",
+      "test": {
+        "files": ["test/postgres/rent-stops-moments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "a planned stop is never lost, in whichever order the mistake is taken back",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rs1-place-of-another-company",
+      "claim": "What another company has on its way is told to nobody who may not read bookings in that company.",
+      "file": "packages/postgres-provider/src/booking-places.ts",
+      "original": "row.company ?? company",
+      "replacement": "company",
+      "test": {
+        "files": ["test/postgres/rent-stops-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-together.test.ts",
+          "name": "another company, and who may not read the bookings, learn nothing of it",
+          "expected": "With the customer"
         }
       ]
     }

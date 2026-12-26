@@ -389,7 +389,7 @@ export async function correctionReview(
       : null;
   if (stop)
     lines.push(
-      `The charge was to stop on ${at(stop)}, and that return took the stop off. It counts again: nothing is charged from then on.`,
+      `The charge was to stop on ${at(stop)}, and it was taken off because it came back or was collected before. It counts again: nothing is charged from then on.`,
     );
   // The billing engine reads one spelling of an instant.
   const iso = (instant: string) => new Date(instant).toISOString();
