@@ -1,7 +1,7 @@
 # RECORD-FOLLOWS-1 — A linked record that follows: made, moved and called off with the first one, in the same press
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960
 Branch `packet/RECORD-FOLLOWS-1` from f55ba1a51 (batches 271 and 272 joined). Critical by content: records, rights. No migration, permission, grant, role, account or tax rule. Operation reader 238 (234 in the lane). Review: ACCEPT at 012fcc3d0; joined in BATCH-274. Slice 1; slice 2 (one list of jobs for delivery AND collection) follows once slice 1 is accepted.
 
 ## Looked first: what the parts of today already did

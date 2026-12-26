@@ -1,7 +1,7 @@
 # SHOP-RESULT-1A — The marks: which shop, department or place an income or a cost belongs to
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960
 Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: money, one migration (0326; 0325 in the lane). Review: ACCEPT at 4305e5548; joined in BATCH-274. Design: SHOP-RESULT-1, slice 1a, whole: nothing was cut off. "Shop" is only an example; the company names its own kind. No question is open here, and no role, permission, account kind, grant, table or tax rule is new.
 
 ## What a person gets

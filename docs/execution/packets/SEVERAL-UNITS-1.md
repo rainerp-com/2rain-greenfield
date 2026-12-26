@@ -1,7 +1,7 @@
 # SEVERAL-UNITS-1 — one order holds several units, each on a line of its own, and one press bills it
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960
 Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 and `packet/BATCH-273` d977a47d0 (it holds 271 and 272) merged. Critical: money. Code review: ACCEPT at 438940067, reread ACCEPT at 6db97bf02; joined in BATCH-274. Built: slices 1, 2a and 2b, which go live together. Not built: 3 (kind beside name for stock, waits for the lost-unit lanes) and 4 (the rhythm follows the customer). Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word stands in the code.
 
 ## What it is
