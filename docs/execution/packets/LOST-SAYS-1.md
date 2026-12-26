@@ -1,6 +1,6 @@
 # LOST-SAYS-1 — a list of steps says what happened, in the company's own day
 
-Status: BUILDING (code complete, gates running)
+Status: code final (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LOST-SAYS-1` from `packet/BATCH-276` 45ab775a9 (all 17 pieces joined), later heads merged. Migration 0348 (the join renumbers it). Critical: money, stock, bookings (part 7). No new role, permission, ledger role, account or tax rule. No question is open.
 
@@ -51,7 +51,13 @@ REVISE at dda891fb9, two small points in `press-steps.ts`, cured: a step taken o
 REVISE at 5ab1c7c55, one point, cured: the two together (a loss whose step on a linked record is gone from the list since) no longer refuse; what the press had and stored is told, not the list of today. No further read of this branch: it is read with the join of batch 278.
 
 ## Gates
-RUNNING
+Run in the lane; product code last changed at fb5778677.
+- Types and Prettier over the whole tree, ESLint on every touched file: clean. `regen-shared --check` current. `expected-red validate`: OK, 7971 entries. Schema picture: 348 migrations, no drift.
+- Unit, architecture, compiler and integration at fb5778677: 8532 tests, 8521 green, 8 red. Two are the compile budget, green alone on an idle machine (`compile-perf-combined` too: 5 of 5). **Six this sandbox cannot run:** three of `dependency-boundaries` (real Docker), one of `repository-hygiene` and two of `test-lock-observability` (a user that is not root).
+- PostgreSQL at fb5778677, own files: `lost-says` 18, `lost-says-locks` 11, `lost-says-pairs` 8, `lost-unit` 11, `-pages` 11, `-bare` 13, `-dates` 8, `-ahead` 2, `-taxed` 2, `lost-of-several` 9, `-locks` 3, `batch-276-lost-beside` 5, `-lost-money` 6, `-lost-free` 1, `-undo-order` 3, `-undo-choice` 3, `kept-at-change` 13, `migrations` 10 (with the C order of names, as in the picture). Neighbours there: `step-actions` 11, `step-posting` 7, `linked-step` 14, `-return` 7, `approved-linked-step` 8, `bill-taken` 23, `record-follows` 9, `transfer-in-books` 7, `prepaid-costs` 16, `delivered-unit-invoice` 3. At earlier heads of this branch, 33 more files (steps, followers, several units, stock, counts, bills, tax, assets, merges). In all 61 files, green in the end. Red on the way: runs that ended for want of memory, three whose migration was edited under them, `step-actions` (a repeated press left out the record it had made; repaired), and tests of this piece that shared a world with too little stock or another case's bills.
+- Browser: `lost-unit-clicks` 1, `record-follows-clicks` 5, on the installed Chromium instead of the pinned build.
+- Controls: all 9 and the four repaired ones red for their reason and restored; five of the nine at 526b0d449 or before, the text they stand on unchanged since.
+- **Not run:** the other PostgreSQL files and browser specs, and the older controls (their text is checked). They ride the batch.
 
 ## Decisions
 - Giving a machine back to its job in an undo needs which move had taken it, which `record_hold_write` neither tells nor takes; so it is refused, not half done.
