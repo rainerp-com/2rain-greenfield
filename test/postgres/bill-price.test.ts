@@ -258,7 +258,10 @@ test('BILL-PRICE-1: the difference of a bill follows the goods', async (t) => {
         const { bill } = await w.billed(lot, '10', '13');
         const sent = await w.draftReturn(lot, [{ quantity: '4' }]);
         const review = await w.review(sent.id, op.sendBack);
-        assert.match(review.review.summary, /SENTBACK: 6, worth CAD 78\.00/u);
+        assert.match(
+          review.review.summary,
+          /Send back 4 of 10 at the cost they were received at, or at the price of their bill where that is another, CAD 52\.00\..*SENTBACK: 6, worth CAD 78\.00/u,
+        );
         assert.doesNotMatch(review.review.summary, /cost added later/u);
         assert.deepEqual(await changed(() => w.confirm(sent.id, op.sendBack)), {
           accrued_liability: 5200,

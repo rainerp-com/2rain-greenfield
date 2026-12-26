@@ -276,6 +276,8 @@ export interface DocumentStockLine {
   returnPlace?: string;
   /** SUPPLIER-CREDIT-1: the supplier had billed this line when it was read. */
   billed?: boolean;
+  /** BILL-PRICE-1: they leave at the price of their bill. */
+  atBillPrice?: true;
   /** DROP-SHIP-1: the arrival's line these goods came with and leave at once:
    * at its cents, and only in the transaction that received it. */
   deliveredWith?: string;
@@ -591,7 +593,12 @@ export async function readDocumentStock(
         ? { returnPlace: stated.returnPlace }
         : {}),
       ...(b.block.effect === 'sendBack'
-        ? { billed: positions?.get(id)?.billed ?? false }
+        ? {
+            billed: positions?.get(id)?.billed ?? false,
+            ...(positions?.get(id)?.atBillPrice && {
+              atBillPrice: true as const,
+            }),
+          }
         : {}),
       id,
       revision,

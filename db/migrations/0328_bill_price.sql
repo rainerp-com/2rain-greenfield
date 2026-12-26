@@ -677,7 +677,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
               ON (d.tenant_id,d.environment_id,d.company_id,d.movement_id)=(t,e,c,own.movement_id)) ELSE p.booked AND p.billed END,
           'units',trim_scale(p.units)::text,'minor',p.minor::text,'goneUnits',trim_scale(p.gone_units)::text,'goneMinor',p.gone_minor::text,
           'unitMinorN',trim_scale(p.unit_minor_n)::text,'unitMinorD',trim_scale(p.unit_minor_d)::text)
-          ||CASE WHEN p.booked AND NOT p.billed AND north_star_internal.bill_price_billed(c,(fact->>'movement_id')::uuid) THEN '{"partBilled":true}'::jsonb ELSE '{}'::jsonb END)
+          ||CASE WHEN p.booked AND NOT p.billed AND north_star_internal.bill_price_billed(c,(fact->>'movement_id')::uuid) THEN '{"partBilled":true}'::jsonb
+          WHEN p.booked AND p.billed AND north_star_internal.bill_price_on(c,(fact->>'movement_id')::uuid)<>0 THEN '{"atBillPrice":true}'::jsonb ELSE '{}'::jsonb END)
       FROM north_star_internal.stock_receipt_position(t,e,c,(fact->>'movement_id')::uuid,(SELECT own.transaction_id FROM own)) p)
   ELSE (SELECT jsonb_build_object('returned_quantity',coalesce((SELECT due.used_units FROM due),-(fact->>'quantity_delta')::numeric),
       'own_quantity',(SELECT own.quantity_delta FROM own),'position',(SELECT jsonb_build_object('billed',true,

@@ -22,6 +22,8 @@ export interface BackPosition {
   readonly unitMinorD?: string;
   /** BILL-PRICE-1: these are the units of an arrival billed in part that are not billed. */
   readonly partBilled?: true;
+  /** BILL-PRICE-1: billed at another price than they came in at, and leave at it. */
+  readonly atBillPrice?: true;
 }
 
 const scale = 10n ** 18n;

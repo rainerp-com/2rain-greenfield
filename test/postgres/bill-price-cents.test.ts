@@ -53,7 +53,7 @@ test('BILL-PRICE-1: every cent has one place', async (t) => {
       const item = await w.item('TWOPRICES');
       const lot = await w.lot(item, '10', '12');
       const { bill: first } = await w.billed(lot, '6', '13');
-      await w.billed(lot, '4', '14');
+      const { bill: second } = await w.billed(lot, '4', '14');
       assert.deepEqual(await told(item), ['10', 'CAD 134.00', 'CAD 13.4']);
       // Which bill's pieces go back is not known: they leave at the mean.
       const sent = await w.draftReturn(lot, [{ quantity: '5' }]);
@@ -62,10 +62,11 @@ test('BILL-PRICE-1: every cent has one place', async (t) => {
         inventory_asset: -6700,
       });
       // While they are away neither bill is void.
-      await assert.rejects(
-        w.voidIt(T.bill, first),
-        /Goods of this bill went back to the supplier/u,
-      );
+      for (const bill of [first, second])
+        await assert.rejects(
+          w.voidIt(T.bill, bill),
+          /Goods of this bill went back to the supplier/u,
+        );
       await w.confirm(await w.draftAgain(sent, lot, '5'), op.takeBack);
       await w.voidIt(T.bill, first);
       assert.deepEqual(await told(item), ['10', 'CAD 128.00', 'CAD 12.8']);
