@@ -35,9 +35,40 @@ Locks (ADR-0094 point 9): stock keys of all held items, the lines by ID, the com
 - **B7.** The way back is the same move with the same checks, while the moved lines are untouched; changes elsewhere on the records do not stop it. A new record is archived if nothing else happened with it, else it stays and the page says so.
 - **B8.** The rights: edit both records, edit each line table that moves, add a new one. A record of somebody else answers as unknown to who sees only own ones. A reason a person may not read is one neutral sentence. History names the other record only to who may read it.
 
+## What a person sees
+“Move chosen lines” on W-1: tick two of five tasks, “Into a new one”, W-2, Review: *“Confirm moves these 2 lines from W-1 to a new one, W-2, with what goes along, all of it or nothing”*, and for each line what goes along (*“Parts 1 Rod (2 held)”, “its hours”, “what is ordered for it”*) and what stays (*“1 taken, CAD 7.25, and 1 still held for it”*). One yes: 225.25 and 101.25. A line that cannot go has no box to tick and says why. “Take the last move back: 2 lines from W-2” stands in the same list.
+
 ## Decided here
 - Both sides are one record type: a line belongs to one line table. Another type's lines come in by a "Make ..." button (point 4).
 - A part of which some was taken is not cut in two; its open rest can still be taken where it is.
+- A role kept to its own records and this button exclude each other in Customize, both ways: the rule of READ-SCOPE-1 for every button that makes a record. So nobody is told of another person's record here.
+- The place on the two records always agrees, held or not: one rule, and no hold has to be let go first.
+
+## Found by the tests and cured in this packet
+- The lines were offered to who asked in the name of another company of theirs.
+- A line with a running clock ended in an error for who may not read clocked time; it is one neutral sentence now.
+- Customize named a link by its ID.
+
+## Test it yourself
+1. Customize, a record of yours with lines: “Move chosen lines of ...”, tick the stages, approve, activate.
+2. Open such a record, More, “Move chosen lines”; tick two, choose “Into a new one”, name it, Review, Confirm.
+3. Open both and look at their history; press the button again and choose “Take the last move back”.
+
+## Tests
+PostgreSQL: `lines-move` (7: planned cost, join, only alike, clock, the yes, no plain edit, a second delivery), `lines-move-made` (4: the once-store, the undo of a press, 108.00 and 120.00), `lines-move-stock` (7: 6 held before and after, taken stays, 3 of 4 free, place, waiting slip, a take and a receipt at once, kept plans 43.50 = 29.00 + 14.50), `lines-move-credit` (5: 1,051.25 refused, 950.00 stays, customer, currency, bills), `lines-move-agreed` (3), `lines-move-ordered` (3: 125.00 and the pump of 32.00), `lines-move-people` (10: two at once, a clock, way back, another company, rights one by one), `lines-move-clicks` (4, a real browser, also 390 wide). Unit: `line-move` (7).
+
+## Controls: `test/evidence/LINES-MOVE-1.expected-red.json`, twelve
+Not run yet.
+Older ones pointed at the text as it stands: `credit-limit-line-back-not-asked`, `undo-own-right`, `undo-read-before-locks`. None deleted.
+
+## Gates in the sandbox
+Running.
 
 ## Where it meets its neighbours
-LINES-FOLLOW-1 changes how a hold follows a lowered line: both write `line-stock-hold.ts`; this packet adds one function. CLOCKS-1 changes sums of running clocks: a line with one does not move here.
+LINES-FOLLOW-1 changes how a hold follows a lowered line: both write `line-stock-hold.ts`; this packet adds three functions and changes none. It also claims migration 0348 and states `staff_member_closed_part` again: one last text with both rows at the join. CLOCKS-1 changes sums of running clocks: a line with one does not move here. Provisional: migration 0348, surface reader 248, shards 675 to 682.
+
+## Slice 2, not begun
+“One for all or one each” with the changed key of `docgen_raised_records`, and the cut of a partly delivered line; only after slice 1 is accepted.
+
+## Filed
+- A hold keeps the name of the record that made it in its number.
