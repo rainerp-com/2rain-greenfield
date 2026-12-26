@@ -6,6 +6,7 @@
 import {
   bindRecordFollowers,
   recordFollowersOf,
+  stoppingRoles,
   withArticle,
   type BoundFollower,
 } from '../../canonical-model/src/record-follower.js';
@@ -65,9 +66,18 @@ function sentence(def: Row, one: BoundFollower): string {
         return `“${String(state?.label ?? id)}”`;
       }),
     );
+  const role = stoppingRoles(def, one.sourceEntityId).find(
+    ({ id }) => id === one.date?.stopOf,
+  )?.label;
   const { sourceLabel: source, label: made, date, stateIds, above } = one;
   const when = [
-    date ? `has a date in ${field(date.from)}` : '',
+    // RENT-STOPS-1: a stop of the charge, a date of its own, or either.
+    [
+      date?.stopOf ? `has a stop of the charge for “${role!}”` : '',
+      date?.from ? `has a date in ${field(date.from)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' or '),
     stateIds ? `is ${stages(stateIds)}` : '',
     above
       ? `the ${named('entities', 'entityId', one.aboveEntityId).slice(1, -1)} it links to by “${relationLabels(def)(above.relationId)}” is ${stages(above.stateIds)}`
@@ -79,10 +89,13 @@ function sentence(def: Row, one: BoundFollower): string {
     posts(def, [one.sourceEntityId, one.aboveEntityId])
       ? `A press that posts to stock or to the books does nothing to the ${made}: with its result it says what is left to do, and a person presses that.`
       : '',
-    date
+    date?.stopOf
+      ? `${field(date.to)} of the ${made} is the day the charge for “${role!}” stops, however it is stopped: at once, on a day to come, or put right later. When the stop is taken back${date.from ? `, ${field(date.from)} counts again` : `, the ${made} is no longer needed`}.`
+      : '',
+    date?.from
       ? `When ${field(date.from)} changes, ${field(date.to)} of the ${made} changes with it, unless somebody planned it on another day.`
       : '',
-    one.moment === 'day'
+    one.moment === 'day' && given
       ? `${given!} has a time: its day counts, as it was typed.`
       : one.moment === 'time'
         ? `${their!} gets the time as well.`

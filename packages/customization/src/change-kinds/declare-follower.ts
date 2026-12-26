@@ -6,6 +6,7 @@ import {
   followerButton,
   followerDates,
   ownedByCompany,
+  stoppingRoles,
 } from '../../../canonical-model/src/record-follower.js';
 import { applyFollower } from '../apply/declare-follower.js';
 import { relationLabels } from '../relation-labels.js';
@@ -26,6 +27,8 @@ export interface FollowerOffer {
   /** The dates the button copies, both of them in one value and one name. */
   readonly datesFrom: readonly Choice[];
   readonly datesTo: readonly Choice[];
+  /** RENT-STOPS-1: what the first record books whose charge can stop. */
+  readonly stopsOf: readonly Choice[];
   readonly stages: readonly Choice[];
   readonly aboves: readonly Choice[];
   readonly aboveStages: readonly Choice[];
@@ -49,6 +52,8 @@ export const FollowerPatch = z.strictObject({
   remove: z.literal('yes').optional(),
   dateFrom: draftId.optional(),
   dateTo: draftId.optional(),
+  /** RENT-STOPS-1: the booking role whose stop gives the day. */
+  stopOf: draftId.optional(),
   stages: stages.optional(),
   above: draftId.optional(),
   aboveStages: stages.optional(),
@@ -97,6 +102,7 @@ export function followerOffers(
       const theirs = followerActions(definition, target.entityId);
       const over = calledOffStages(definition, target.entityId);
       const plain = theirs.actions.filter((one) => one.plain);
+      const stopsOf = stoppingRoles(definition, from).map(choice);
       const aboves = rows(definition, 'relations').filter(
         (r) =>
           r.lifecycle !== 'retired' &&
@@ -115,8 +121,10 @@ export function followerOffers(
           .filter(({ id }) => sources.has(id))
           .map(choice),
         datesTo: followerDates(definition, target.entityId, true)
-          .filter(({ id }) => targets.has(id))
+          // A stop is copied by no button, so any date a person may change.
+          .filter(({ id }) => targets.has(id) || stopsOf.length > 0)
           .map(choice),
+        stopsOf,
         stages: followerActions(definition, from).stages.map(choice),
         aboves: aboves.map((r) => ({
           value: String(r.relationId),
@@ -155,7 +163,10 @@ export function followerOffers(
         now: there.has(operationId),
       };
     })
-    .filter((offer) => offer.datesFrom.length || offer.stages.length)
+    .filter(
+      (offer) =>
+        offer.datesFrom.length || offer.stages.length || offer.stopsOf.length,
+    )
     .sort((a, b) =>
       `${a.label} ${a.buttonLabel}`.localeCompare(
         `${b.label} ${b.buttonLabel}`,
@@ -168,6 +179,7 @@ const pick =
     key:
       | 'datesFrom'
       | 'datesTo'
+      | 'stopsOf'
       | 'stages'
       | 'aboves'
       | 'aboveStages'
@@ -195,7 +207,7 @@ export const followerKind = defineChangeKind({
   drafter: {
     input: FollowerPatch,
     guidance:
-      'Use declareFollower when one record of a type must always have one record of another type that goes with it: a job on the day a line ends, a test at the end of a repair, an assembly order once a part reaches a stage. `madeBy` is the declareDocumentGeneration action (repeat once, with a link back) on `entity` that makes it; add that button first when there is none, and let it copy the date. `dateFrom` is the date of `entity` that makes it needed and `dateTo` the date of the follower that moves with it; `stages` are the stages of `entity` in which it is needed; give one of the two or both. `above` is a link of `entity` to a record that must be in one of `aboveStages` as well (the order a line belongs to). `follows` are the stages of the follower in which it still follows (its first one when left out); in any other it is started and left alone. `callOff` are its actions from those stages to a called off stage, one for each, `takeUp` the one back. A date with a time may be followed, also the start or end a booking takes from the record: into a date its day counts, into a date with a time the hour goes along. For two jobs of one type on one record (a delivery on the first day, a collection on the last) add two declareDocumentGeneration buttons that each write their own choice (writesChoice), and one declareFollower for each. `withoutRight: "goOn"` lets the first record be saved by somebody who may not make the follower, and says what was not made; otherwise that press is refused. Naming the same `madeBy` again changes the entry; `remove: "yes"` takes it off. It adds no permission. Nothing runs by itself: the follower is made, moved or called off inside the press of a person who reads it first, and one that was started, billed or planned on another day by hand is left alone.',
+      'Use declareFollower when one record of a type must always have one record of another type that goes with it: a job on the day a line ends, a test at the end of a repair, an assembly order once a part reaches a stage. `madeBy` is the declareDocumentGeneration action (repeat once, with a link back) on `entity` that makes it; add that button first when there is none, and let it copy the date. `dateFrom` is the date of `entity` that makes it needed and `dateTo` the date of the follower that moves with it; `stages` are the stages of `entity` in which it is needed; give one of the two or both. `above` is a link of `entity` to a record that must be in one of `aboveStages` as well (the order a line belongs to). `follows` are the stages of the follower in which it still follows (its first one when left out); in any other it is started and left alone. `callOff` are its actions from those stages to a called off stage, one for each, `takeUp` the one back. A date with a time may be followed, also the start or end a booking takes from the record: into a date its day counts, into a date with a time the hour goes along. `stopOf` is a booking role of `entity` whose charge can stop before the return: the follower is needed on the day of that stop, moves when the stop is moved or put right, and is called off when it is taken back; with `dateFrom` as well, that date counts until there is a stop. For two jobs of one type on one record (a delivery on the first day, a collection on the last) add two declareDocumentGeneration buttons that each write their own choice (writesChoice), and one declareFollower for each. `withoutRight: "goOn"` lets the first record be saved by somebody who may not make the follower, and says what was not made; otherwise that press is refused. Naming the same `madeBy` again changes the entry; `remove: "yes"` takes it off. It adds no permission. Nothing runs by itself: the follower is made, moved or called off inside the press of a person who reads it first, and one that was started, billed or planned on another day by hand is left alone.',
     examples: [
       {
         kind: 'declareFollower',
@@ -225,6 +237,13 @@ export const followerKind = defineChangeKind({
         label: 'and this date of it follows',
         control: 'select',
         options: pick('datesTo'),
+      },
+      {
+        name: 'stopOf',
+        label:
+          'It is needed on the day the charge stops for (with a date above as well, that day counts until the charge stops)',
+        control: 'select',
+        options: pick('stopsOf'),
       },
       {
         name: 'stages',

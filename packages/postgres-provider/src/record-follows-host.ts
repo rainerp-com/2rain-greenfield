@@ -102,6 +102,24 @@ const dayCell = (
     )) ||
   cell(entity, alias, id);
 
+/** RENT-STOPS-1: the day of a first record: that of the stop of what it booked,
+ * where the rule asks for it, else its own date. */
+const sourceDay = (
+  entity: Entity,
+  alias: string,
+  entry: BoundFollower,
+): string => {
+  const { date, moment } = entry;
+  const own = dayCell(entity, alias, date?.from, entry);
+  if (date?.stopOf === undefined) return own;
+  return `COALESCE(north_star_internal.booking_stop_day(${literal(entry.sourceEntityId)}, ${alias}.record_id, ${literal(date.stopOf)}, ${date.from === undefined ? 'false' : `${own} IS NOT NULL`}, ${String(moment === 'time')}), ${own})`;
+};
+/** An ID of the release inside a statement: canonical IDs have no quote. */
+const literal = (id: string): string => {
+  if (!/^[a-z0-9._:-]+$/iu.test(id)) throw new Error(`follows: ${id}`);
+  return `'${id}'`;
+};
+
 /** The column of a type's stage. A type that only engines move (an invoice) has
  * no action of its own to read it from; its state field is stored all the same. */
 const stageColumn = (scope: FollowScope, entity: Entity) => {
@@ -162,7 +180,9 @@ async function sourceIds(
     const column = stageColumn(scope, source);
     const matters = [
       ...(entry.date
-        ? [`${cell(source, 's', entry.date.from)} IS NOT NULL`]
+        ? [
+            `${entry.date.stopOf === undefined ? cell(source, 's', entry.date.from) : sourceDay(source, 's', entry)} IS NOT NULL`,
+          ]
         : []),
       ...(entry.stateIds
         ? [column ? `s.${column}::text = ANY($2::text[])` : 'false']
@@ -214,7 +234,7 @@ export async function followSources(
       }>(
         `SELECT s.record_id::text AS id, s.revision::text AS revision,
                 s.${identifier(source.legalEntity!.column)}::text AS company,
-                ${dayCell(source, 's', entry.date?.from, entry)} AS day,
+                ${sourceDay(source, 's', entry)} AS day,
                 ${cell(source, 's', entry.sourceTitleFieldId)} AS title,
                 ${stage(source, 's')} AS state,
                 ${above ? stage(above, 'a') : 'NULL::text'} AS above_state,

@@ -281,7 +281,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'losses',
       'asks',
       'placeChanges',
+      // RENT-STOPS-1: a collection, and both moments put right.
+      'moments',
     ],
+    declareFollower: ['stopOf'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
@@ -416,6 +419,7 @@ const onNoForm = (change: unknown): boolean => {
             'asks',
             'placeChanges',
             'losses',
+            'moments',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&

@@ -200,6 +200,13 @@ import {
   type SlotStopTarget,
 } from '../../../packages/customization/src/booking-slot-stop.js';
 import {
+  draftSlotMoments,
+  slotMomentsRemovedSentence,
+  slotMomentsSentence,
+  type SlotMomentsTarget,
+} from '../../../packages/customization/src/booking-slot-moments.js';
+import { BOOKING_PLACES } from '../../../packages/canonical-model/src/booking-binding-schema.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogMessage,
@@ -412,6 +419,7 @@ interface CustomizationTargets {
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
+  readonly bookingSlotMoments?: ServiceTargets['bookingSlotMoments'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1998,6 +2006,32 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.momentsAction
+        ) {
+          const slotId = String(submission.slotId ?? '');
+          const named = (key: string) => String(submission[key] ?? '').trim();
+          return drafted(
+            await service.draft(
+              draftSlotMoments(
+                (await loadTargets()).bookingSlotMoments ?? [],
+                submission.momentsAction === 'removeCollection'
+                  ? { action: 'removeCollection', slotId }
+                  : {
+                      action: 'allowCollection',
+                      slotId,
+                      placeOut: named('placeOut'),
+                      placeOnTheWay: named('placeOnTheWay'),
+                      placeHome: named('placeHome'),
+                    },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -3092,6 +3126,7 @@ function overviewGroups(
         lifecycleActionForms(targets.lifecycleActions ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
+        bookingSlotMomentsForms(targets.bookingSlotMoments ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -5132,6 +5167,10 @@ function describe(patch: PatchSummary): string {
         return choices.chargeStop
           ? 'The charge can stop before the booked record is back'
           : 'The charge can no longer stop before the booked record is back';
+      if (choices && 'moments' in choices)
+        return choices.moments
+          ? 'It can be recorded that the booked record was collected, before it is back'
+          : 'It can no longer be recorded that the booked record was collected';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -8922,6 +8961,27 @@ function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
             'Review stop',
           ] as const);
       return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="chargeStopAction" value="${action}"><button>${button}</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** RENT-STOPS-1: whether what a role books is collected before its return, and
+ * what the company calls the places it can be. */
+function bookingSlotMomentsForms(
+  targets: readonly SlotMomentsTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.allowed && t.problem)
+        return `<fieldset class="panel"><legend>It is collected before it is back: ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const hidden = (action: string) =>
+        `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="momentsAction" value="${action}">`;
+      if (t.allowed)
+        return `<form method="post"><fieldset class="panel"><legend>No more collection before the return: ${name}</legend><p>${escapeHtml(slotMomentsRemovedSentence(t))}</p>${hidden('removeCollection')}<button>Review removal</button></fieldset></form>`;
+      const input = (field: string, words: string, value: string) =>
+        `<label>${words} <input name="${field}" maxlength="60" required value="${escapeHtml(value)}"></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>It is collected before it is back: ${name}</legend><p>${escapeHtml(slotMomentsSentence(t, BOOKING_PLACES))}</p>${hidden('allowCollection')}${input('placeOut', 'While it is out, its page says', BOOKING_PLACES.out)}${input('placeOnTheWay', 'Once it is collected', BOOKING_PLACES.onTheWay)}${input('placeHome', 'Once it is back', BOOKING_PLACES.home)}<button>Review collection</button></fieldset></form>`;
     })
     .join('');
 }

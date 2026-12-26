@@ -1297,6 +1297,7 @@ export function chargesSoFar(
             record: dates.record,
             booked: byUse ? dates.booked : null,
             ...(byUse && dates.use !== undefined && { use: dates.use }),
+            ...(byUse && dates.moment && { moment: dates.moment }),
           });
           issued.set(planId, price.issued);
           if ((currency ??= price.currency) !== price.currency)
@@ -1308,7 +1309,7 @@ export function chargesSoFar(
         }
         amounts.push(centsAmount(cents));
       }
-      const { use, ...last } = input.dates.at(-1)!;
+      const { use, moment, ...last } = input.dates.at(-1)!;
       return {
         status: 'price',
         currency: currency!,
@@ -1333,7 +1334,8 @@ export function chargesSoFar(
                 id: (byUse ? input.bookingId : undefined) ?? recordId,
                 // Generate asks the same (`corrected`): a rule that bills
                 // by the use is not changed by other agreed dates.
-                unchanged: byUse && use === undefined && !told?.corrected,
+                unchanged:
+                  byUse && use === undefined && !moment && !told?.corrected,
                 // A hand-over that never was is credited by a person.
                 givesBack: givesBack && use !== null,
                 again: told?.again,
@@ -1348,6 +1350,7 @@ export function chargesSoFar(
                     record: last.record,
                     booked: byUse ? last.booked : null,
                     ...(byUse && use !== undefined && { use }),
+                    ...(byUse && moment && { moment }),
                     byNow: goesOn,
                   }),
               };

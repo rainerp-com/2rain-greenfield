@@ -411,6 +411,16 @@ function slotStopPhrase(member: { readonly kind: string }): string | null {
     : 'Lets a charge stop before the booked record is back';
 }
 
+/** RENT-STOPS-1: whether what a role books is collected before its return. */
+function slotMomentsPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('moments' in choices)) return null;
+  return choices.moments === null
+    ? 'No longer records that a booked record was collected'
+    : 'Records that a booked record was collected before it is back';
+}
+
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addLinkedStep') return null;
@@ -458,6 +468,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
+    slotMomentsPhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
@@ -500,6 +511,8 @@ export function changeMemberKindEffects(member: {
     slotLossesPhrase(member) !== null
   )
     return ['permission', 'stock'];
+  // RENT-STOPS-1: the right to correct now changes what is charged.
+  if (slotMomentsPhrase(member) !== null) return ['permission'];
   const carriesStock =
     member.kind === 'extendLifecycle' &&
     (member as { readonly stock?: unknown }).stock !== undefined;

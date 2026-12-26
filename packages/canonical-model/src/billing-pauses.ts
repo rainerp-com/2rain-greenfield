@@ -19,15 +19,16 @@ const target = (value: unknown) =>
 export function recordsPauses(
   source: unknown,
   ownerEntity: string,
-  records?: 'pauses' | 'chargeStops',
+  /** `stops`: whatever ends the charge before the return. */
+  records?: 'stops',
 ): boolean {
   return rows(source, 'operations').some(
     (op) =>
       op.lifecycle !== 'retired' &&
-      ['pauses', 'chargeStops'].includes(
-        String((op.booking as Row | undefined)?.records),
-      ) &&
-      (records === undefined || (op.booking as Row).records === records) &&
+      (records === 'stops'
+        ? ['chargeStops', 'moments']
+        : ['pauses', 'chargeStops', 'moments']
+      ).includes(String((op.booking as Row | undefined)?.records)) &&
       (op.booking as Row).ownerEntity === ownerEntity,
   );
 }

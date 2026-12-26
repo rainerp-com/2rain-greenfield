@@ -153,6 +153,10 @@ import {
   slotPauseTargets,
   type SlotPauseTarget,
 } from './booking-slot-pause.js';
+import {
+  slotMomentsTargets,
+  type SlotMomentsTarget,
+} from './booking-slot-moments.js';
 import { slotStopTargets, type SlotStopTarget } from './booking-slot-stop.js';
 import {
   bookingSlotTasksTargets,
@@ -372,6 +376,7 @@ export interface CustomizationTargets {
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
   readonly bookingSlotChargeStop?: readonly SlotStopTarget[];
+  readonly bookingSlotMoments?: readonly SlotMomentsTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -2388,6 +2393,7 @@ function formOffers(definition: unknown): {
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
+  bookingSlotMoments?: readonly SlotMomentsTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -2537,6 +2543,11 @@ function formOffers(definition: unknown): {
     () => slotStopTargets(definition),
     [],
   );
+  const bookingSlotMoments = safe(
+    'booking role collection',
+    () => slotMomentsTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
     ...(shareBilling.length ? { shareBilling } : {}),
@@ -2559,6 +2570,7 @@ function formOffers(definition: unknown): {
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
+    ...(bookingSlotMoments.length ? { bookingSlotMoments } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(openedRecords.length ? { openedRecords } : {}),

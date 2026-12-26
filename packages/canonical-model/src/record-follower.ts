@@ -366,6 +366,38 @@ export function followerDates(
     }));
 }
 
+/** RENT-STOPS-1: the booking roles of a type whose charge can stop before the
+ * return, by the name of the role. */
+export function stoppingRoles(
+  def: unknown,
+  entityId: string,
+): readonly { readonly id: string; readonly label: string }[] {
+  const booked = rows(def, 'operations').flatMap((op) => {
+    const booking = op.booking as Row | undefined;
+    return active(op) && booking?.ownerEntity === entityId
+      ? [{ op, booking }]
+      : [];
+  });
+  return booked
+    .filter(
+      ({ booking }) =>
+        booking.records === 'chargeStops' && booking.operation === 'pause',
+    )
+    .map(({ booking }) => ({
+      id: String(booking.slotId),
+      label: String(
+        booked.find(
+          (one) =>
+            one.booking.slotId === booking.slotId &&
+            one.booking.operation === 'start',
+        )?.op.label ?? 'What is booked',
+      ).replace(/^Hand over /u, ''),
+    }));
+}
+/** RENT-STOPS-1: whether a design needs what that rung reads. */
+export const declaresFollowedStop = (def: unknown): boolean =>
+  recordFollowersOf(def).some(({ date }) => date?.stopOf !== undefined);
+
 function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   const generation = (
     rows(
@@ -389,6 +421,14 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     );
   if (date) {
     if (
+      date.stopOf !== undefined &&
+      !stoppingRoles(def, sourceEntityId).some(({ id }) => id === date.stopOf)
+    )
+      return unfit(
+        `Choose something booked for ${withArticle(sourceLabel)} whose charge can stop before its return. Let it stop first.`,
+      );
+    if (
+      date.from !== undefined &&
       !followerDates(def, sourceEntityId, false).some((f) => f.id === date.from)
     )
       return unfit(
@@ -396,15 +436,29 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       );
     if (!followerDates(def, entityId, true).some((f) => f.id === date.to))
       return unfit(`Choose a date of ${label} that a person may change.`);
-    if (isMoment(def, date.to) && !isMoment(def, date.from))
+    if (
+      date.from !== undefined &&
+      isMoment(def, date.to) &&
+      !isMoment(def, date.from)
+    )
       return unfit(
         `The date of ${label} has a time and the date of ${sourceLabel} has none, so nobody would know the hour. Choose a date without a time to follow it.`,
       );
-    if (isMoment(def, date.to) && !sameCalendar(def, [date.from, date.to]))
+    if (
+      isMoment(def, date.to) &&
+      !sameCalendar(def, [...(date.from ? [date.from] : []), date.to])
+    )
       return unfit(
         `Both dates must keep their time by the company's calendar, so that the ${label} is at the same time.`,
       );
-    if (!target.header.some((m) => m.from === date.from && m.to === date.to))
+    if (date.from === undefined && target.header.some((m) => m.to === date.to))
+      return unfit(
+        `“${buttonLabel}” copies a date of its own into the ${label}. Choose that date to be followed as well, or take the copy off.`,
+      );
+    if (
+      date.from !== undefined &&
+      !target.header.some((m) => m.from === date.from && m.to === date.to)
+    )
       return unfit(
         `“${buttonLabel}” does not copy that date into the ${label}. Let the button copy it, so the ${label} is made on the right day.`,
       );
@@ -578,7 +632,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     backLinkRelationId,
     updateOperationId: update,
     ...(mark ? { apart: true as const } : {}),
-    ...(date && isMoment(def, date.from)
+    ...(date && (date.stopOf !== undefined || isMoment(def, date.from))
       ? {
           moment: isMoment(def, date.to) ? ('time' as const) : ('day' as const),
         }
@@ -592,7 +646,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
         }
       : {}),
     ...(link ? { aboveEntityId: ref(link.targetEntity) } : {}),
-    ...(date && readsAbove(def, sourceEntityId, date.from)
+    ...(date?.from && readsAbove(def, sourceEntityId, date.from)
       ? { dateFromAbove: true as const }
       : {}),
     ...(sourceTitle ? { sourceTitleFieldId: sourceTitle } : {}),

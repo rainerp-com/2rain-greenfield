@@ -145,6 +145,32 @@ const commitment = z.strictObject({
   /** On an Overbook Hold only: it may exceed the plan's capacity. */
   overbook: z.literal(true).optional(),
 });
+/** RENT-STOPS-1: where a booked thing is, in the company's own words: with the
+ * one who has it, on its way back, or where it is kept. */
+const placeName = z
+  .string()
+  .min(1)
+  .max(60)
+  .refine((name) => name.trim() === name);
+export const BookingPlaceNames = z.strictObject({
+  out: placeName,
+  onTheWay: placeName,
+  home: placeName,
+});
+export type BookingPlaceNames = z.infer<typeof BookingPlaceNames>;
+export const BOOKING_PLACES: BookingPlaceNames = Object.freeze({
+  out: 'With the customer',
+  onTheWay: 'On its way back',
+  home: 'Yard',
+});
+/** The names a binding gives, each it leaves out by the plain one. */
+export const bookingPlaceNames = (
+  booking: { readonly places?: unknown } | undefined,
+): BookingPlaceNames =>
+  BookingPlaceNames.parse({
+    ...BOOKING_PLACES,
+    ...(booking?.places as Partial<BookingPlaceNames> | undefined),
+  });
 const fulfilment = commitment.extend({
   bindingVersion: z.literal('booking.fulfilment/v1'),
   operation: z.enum([
@@ -174,8 +200,13 @@ const fulfilment = commitment.extend({
    * LOST-UNIT-1B: `losses`, on a unit role's `return` and `correctActuals`
    * only, both under its right to return: the unit is lost, so its use ends on
    * a stated day, as far back as its hand-over, and nothing comes back; and
-   * exactly that is taken back. Only a step of an action runs them. */
-  records: z.enum(['pauses', 'chargeStops', 'losses']).optional(),
+   * exactly that is taken back. Only a step of an action runs them.
+   * RENT-STOPS-1: `moments`, on a unit role's `pause` (it was collected and is
+   * on its way back) and `correctActuals` (when the charge stopped or it was
+   * collected is put right, or taken back). No unit moves with either. */
+  records: z.enum(['pauses', 'chargeStops', 'losses', 'moments']).optional(),
+  /** RENT-STOPS-1: on that `pause` only: what the company calls the places. */
+  places: BookingPlaceNames.optional(),
   /** EXCHANGE-ASKS-1: on a unit role's `swap` only: what the company wants to
    * know of an exchange, and the record it is written down as. */
   asks: ExchangeAsks.optional(),
@@ -456,6 +487,8 @@ const bookingPauses = z.object({
   bookingId: z.string(),
   revision: z.number().int().positive(),
   state: z.enum(['inUse', 'returned']),
+  /** RENT-STOPS-1: when it came back; absent while it is out. */
+  back: z.string().optional(),
   /** The booking engine's own clock, which says whether a stop has begun. */
   now: z.string(),
   times: z.array(

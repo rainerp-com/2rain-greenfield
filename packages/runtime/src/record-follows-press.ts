@@ -330,11 +330,19 @@ async function pressed<V, R extends FollowResult>(
         text,
       });
     const deed = act.act in DONE ? (act.act as FollowDeed) : null;
+    // RENT-STOPS-1: a button copies no day out of a booking, so what it makes
+    // gets the day of the stop by its own Edit, as one that is taken up does.
     const redated =
-      deed === 'takeUp' && !!entry.date && follower?.day !== source.day;
+      !!entry.date &&
+      (deed === 'takeUp'
+        ? follower?.day !== source.day
+        : deed === 'make' && entry.date.stopOf !== undefined);
     if (deed) {
       const needs = {
-        make: [entry.operationId],
+        make: [
+          entry.operationId,
+          ...(redated ? [entry.updateOperationId] : []),
+        ],
         move: [entry.updateOperationId],
         takeUp: [
           entry.takeUpOperationId!,
@@ -407,15 +415,19 @@ async function pressed<V, R extends FollowResult>(
         );
       if (redated) {
         const now = (await host.followers(view, entry, source)).find(
-          ({ recordId }) => recordId === follower!.recordId,
+          (one) =>
+            follower ? one.recordId === follower.recordId : !one.calledOff,
         );
-        await part(
-          'date',
-          entry.updateOperationId,
-          follower!.recordId,
-          now?.revision ?? follower!.revision,
-          patch,
-        );
+        const it = now ?? follower;
+        if (!it) throw new Error(`follows: ${entry.operationId} made nothing`);
+        if (it.day !== source.day)
+          await part(
+            'date',
+            entry.updateOperationId,
+            it.recordId,
+            it.revision,
+            patch,
+          );
       }
     } catch (error) {
       if (

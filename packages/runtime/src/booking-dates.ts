@@ -1,5 +1,6 @@
 import type { ImmutableJsonValue } from './request-runtime-view.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import { boundFollowersOf } from '../../canonical-model/src/record-follower.js';
 
 const BOOKING_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
 
@@ -136,6 +137,36 @@ export const datedOwner = (
     ? booking.ownerEntity
     : undefined;
 };
+
+/** RENT-STOPS-1: the type of the record whose stop, or what stands of it, a
+ * press on its booking may change, where a record that follows it is needed on
+ * that day; undefined for every other operation. `posts`: whether the press
+ * moves stock with it, so that nothing else is done in its commit. */
+export function followedStop(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  definition: object,
+  posts: boolean,
+): string | undefined {
+  const { booking } = definition as {
+    readonly booking?: {
+      readonly operation?: string;
+      readonly slotId?: string;
+      readonly ownerEntity?: string;
+      readonly stock?: unknown;
+    };
+  };
+  return booking?.ownerEntity !== undefined &&
+    (booking.stock !== undefined) === posts &&
+    ['start', 'return', 'pause', 'resume', 'correctActuals'].includes(
+      booking.operation ?? '',
+    ) &&
+    boundFollowersOf(view.projections.surface.payload).some(
+      ({ date }) =>
+        date?.stopOf !== undefined && date.stopOf === booking.slotId,
+    )
+    ? booking.ownerEntity
+    : undefined;
+}
 
 /** HIRE-CORRECT-1: what that update is asked: these values on this record. */
 export const ownerDatesInput = (

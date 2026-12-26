@@ -973,7 +973,7 @@ export function bindRatePlan(
       `A ${billedLabel} records when its booked record did not work, and that time is not charged. This rule would charge it by the agreed dates or in advance. Bill it from the hand-over to the return.`,
     );
   if (
-    recordsPauses(work, patch.billedType, 'chargeStops') &&
+    recordsPauses(work, patch.billedType, 'stops') &&
     stopsUndoneBy(work, patch.billedType).includes(patch.plan.id)
   )
     return invalid(

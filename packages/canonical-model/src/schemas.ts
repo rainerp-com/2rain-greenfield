@@ -979,6 +979,16 @@ const compositionValue = z.discriminatedUnion('source', [
       'lastPauseRevision',
       // 'none', 'planned', 'stopped' or 'returned'; null before a hand-over.
       'stopState',
+      // RENT-STOPS-1: 'out', 'collected' or 'returned'; null before a
+      // hand-over. Then what a correction names: the stop and the collection
+      // that stand, also after the return, and the last of the two.
+      'collectedState',
+      'stopId',
+      'stopRevision',
+      'collectedId',
+      'collectedRevision',
+      'momentId',
+      'momentRevision',
     ]),
   }),
   /**

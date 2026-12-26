@@ -16,8 +16,13 @@ export const SERVICE_USE_SNAPSHOT_VERSION = 'northstar.service-use/v1';
 
 const id = z.string().min(1).max(180);
 const instant = z.iso.datetime({ precision: 3 });
-/** Why use stopped for a while: it did not work, or somebody asked for it. */
-export const PauseReason = z.enum(['serviceInterrupted', 'operatorRequested']);
+/** Why use stopped for a while: it did not work, somebody asked for it, or it
+ * was collected and is on its way back (RENT-STOPS-1). */
+export const PauseReason = z.enum([
+  'serviceInterrupted',
+  'operatorRequested',
+  'collected',
+]);
 export type PauseReason = z.infer<typeof PauseReason>;
 const span = { id, revision: id, start: instant, end: instant.nullable() };
 

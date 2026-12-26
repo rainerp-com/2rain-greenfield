@@ -33,7 +33,9 @@ export const END_PAUSE_CHOICES = [
 ] as const;
 
 const isStop = (time: Time) => time.reason === 'operatorRequested';
-const downs = (of: Pauses) => of?.times.filter((time) => !isStop(time)) ?? [];
+const isCollected = (time: Time) => time.reason === 'collected';
+const downs = (of: Pauses) =>
+  of?.times.filter((time) => !isStop(time) && !isCollected(time)) ?? [];
 const engineNow = (of: BookingPauses) => Date.parse(of.now);
 /** Marked as down, and not as working again. */
 export const openPause = (of: Pauses): Time | undefined =>
@@ -43,6 +45,26 @@ const openStop = (of: Pauses) =>
   of?.times.find((time) => isStop(time) && time.end === null);
 const begun = (of: BookingPauses, time: Time) =>
   Date.parse(time.start) <= engineNow(of);
+/**
+ * RENT-STOPS-1: the stop and the collection that stand, also once it is back: a
+ * stop after which the charge went on again ended before the return.
+ */
+export function momentsOf(of: Pauses): {
+  readonly stop: Time | undefined;
+  readonly collected: Time | undefined;
+  /** The one that came last in the order: what is taken back first. */
+  readonly last: Time | undefined;
+} {
+  const stands = (is: (time: Time) => boolean) =>
+    of?.times.findLast(
+      (time) =>
+        is(time) &&
+        (time.end === null ||
+          (of.back !== undefined && time.end === of.back)),
+    );
+  const [stop, collected] = [stands(isStop), stands(isCollected)];
+  return { stop, collected, last: collected ?? stop };
+}
 
 /** A pause value of a Task: null where there is nothing of the kind. */
 export function pauseValue(
@@ -53,7 +75,14 @@ export function pauseValue(
     | 'pausedRevision'
     | 'lastPauseId'
     | 'lastPauseRevision'
-    | 'stopState',
+    | 'stopState'
+    | 'collectedState'
+    | 'stopId'
+    | 'stopRevision'
+    | 'collectedId'
+    | 'collectedRevision'
+    | 'momentId'
+    | 'momentRevision',
 ): string | number | null {
   // The entry that started last: the one the undo takes off.
   const last = downs(of).at(-1);
@@ -78,6 +107,26 @@ export function pauseValue(
               ? 'stopped'
               : 'planned';
     }
+    case 'collectedState':
+      return !of
+        ? null
+        : of.state === 'returned'
+          ? 'returned'
+          : momentsOf(of).collected
+            ? 'collected'
+            : 'out';
+    case 'stopId':
+      return momentsOf(of).stop?.id ?? null;
+    case 'stopRevision':
+      return momentsOf(of).stop?.revision ?? null;
+    case 'collectedId':
+      return momentsOf(of).collected?.id ?? null;
+    case 'collectedRevision':
+      return momentsOf(of).collected?.revision ?? null;
+    case 'momentId':
+      return momentsOf(of).last?.id ?? null;
+    case 'momentRevision':
+      return momentsOf(of).last?.revision ?? null;
     case 'pausedBookingId':
       return of?.bookingId ?? null;
     case 'pausedRevision':
@@ -116,6 +165,7 @@ export function pauseNotice(
   zone: string | null,
 ): string | null {
   const [open, stop] = [openPause(of), openStop(of)];
+  const { collected } = momentsOf(of);
   const out = of.state === 'inUse';
   return (
     [
@@ -128,6 +178,9 @@ export function pauseNotice(
           ? `The charge stopped on ${zoned(stop.start, zone)}; it is not back yet.`
           : `The charge stops on ${zoned(stop.start, zone)}, as planned.`
         : '',
+      collected && out
+        ? `It was collected on ${zoned(collected.start, zone)} and is on its way back.`
+        : '',
     ]
       .filter(Boolean)
       .join(' ') || null
@@ -138,7 +191,7 @@ export interface StatedTimes {
   readonly from: string | null;
   readonly until: string | null;
 }
-type Operation = 'pause' | 'resume' | 'stop' | 'goOn';
+type Operation = 'pause' | 'resume' | 'stop' | 'goOn' | 'collected';
 
 /** Whether an entry fits what is recorded, before the engine is asked: the
  * sentence, and which of the two times it is about. */
@@ -158,7 +211,21 @@ export function pauseProblem(
           sentence: `The charge stopped on ${zoned(stop.start, zone)}, so it cannot start again before that.`,
         }
       : null;
-  if (operation === 'stop') return null;
+  const { collected } = momentsOf(of);
+  if (operation === 'stop')
+    return collected && start > Date.parse(collected.start)
+      ? {
+          at: 'from',
+          sentence: `It was collected on ${zoned(collected.start, zone)}, so the charge cannot stop after that. The order is out, stopped, collected, back.`,
+        }
+      : null;
+  if (operation === 'collected')
+    return stop && begun(of, stop) && start < Date.parse(stop.start)
+      ? {
+          at: 'from',
+          sentence: `The charge stopped on ${zoned(stop.start, zone)}, so it cannot have been collected before that. The order is out, stopped, collected, back.`,
+        }
+      : null;
   if (of.state === 'returned' && (!from || !until))
     return {
       at: from ? 'until' : 'from',
@@ -200,6 +267,9 @@ export function returnProblem(
 ): string | null {
   if (!back) return null;
   const at = Date.parse(back);
+  const { collected } = momentsOf(of);
+  if (collected && Date.parse(collected.start) > at)
+    return `It was collected on ${zoned(collected.start, zone)}, so it cannot have come back before that. Correct the collection first, or enter a later time.`;
   const later = downs(of).find((time) =>
     time.end === null ? Date.parse(time.start) > at : Date.parse(time.end) > at,
   );
@@ -258,6 +328,21 @@ export function pauseReviewLines(
             ]
           : []),
         ...(start < now ? [BILLED] : []),
+      ];
+    case 'collected':
+      return [
+        `It is on its way back. ${stop && begun(of, stop) ? `Nothing is charged since the charge stopped on ${zoned(stop.start, zone)}.` : 'Nothing is charged from then on.'} It stays out, and nobody else can have it, until its return is recorded.`,
+        ...(stop && Date.parse(stop.start) > start
+          ? [
+              `The stop planned for ${zoned(stop.start, zone)} is taken off: it is collected before that.`,
+            ]
+          : []),
+        ...(open
+          ? [
+              `It is marked as down since ${zoned(open.start, zone)}: that ends here.`,
+            ]
+          : []),
+        ...(start < now && !(stop && begun(of, stop)) ? [BILLED] : []),
       ];
     case 'goOn':
       return !stop
@@ -330,6 +415,8 @@ export function pauseTaskOf(
   )
     return null;
   const stop = booking?.records === 'chargeStops';
+  if (booking?.records === 'moments')
+    return booking.operation === 'pause' ? 'collected' : null;
   switch (booking?.operation) {
     case 'pause':
       return stop ? 'stop' : 'pause';

@@ -14,7 +14,16 @@ export function recordFollowerSchemas(id: z.ZodType<string>) {
     /** The button that makes it; it names both types, copies and link back. */
     operationId: id,
     /** The first record's date, and the follower's date that goes with it. */
-    date: z.strictObject({ from: id, to: id }).optional(),
+    date: z
+      .strictObject({
+        from: id.optional(),
+        to: id,
+        /** RENT-STOPS-1: the booking role of the first record whose stop of the
+         * charge gives the day; while there is none, `from` does, if named. */
+        stopOf: id.optional(),
+      })
+      .refine((date) => date.from !== undefined || date.stopOf !== undefined)
+      .optional(),
     /** The stages of the first record in which it is needed. */
     stateIds: stages.optional(),
     /** The stages of a record the first one links to, needed as well. */

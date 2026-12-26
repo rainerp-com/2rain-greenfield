@@ -38,7 +38,7 @@ import {
 } from '../../canonical-model/src/starting-value.js';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { passOn } from './waiting-stock.js';
-import { datedOwner } from '../../runtime/src/booking-dates.js';
+import { datedOwner, followedStop } from '../../runtime/src/booking-dates.js';
 import { exchangeAsksOf } from '../../canonical-model/src/exchange-asks.js';
 import { ownerDatesKey } from './booking-capability-executor.js';
 import {
@@ -2776,10 +2776,26 @@ export class PostgresModuleRuntimeInterpreter
         ],
       );
       if (before.rowCount) return 'done';
+      // RENT-STOPS-1: a press on a booking alone leaves the booking's receipt.
+      if (
+        definition &&
+        followedStop(view, definition, false) &&
+        (
+          await withModuleRuntimeRole(client, () =>
+            client.query<{ done: boolean }>(
+              'SELECT north_star_internal.booking_pressed($1) AS done',
+              [press.idempotencyKey],
+            ),
+          )
+        ).rows[0]!.done
+      )
+        return 'done';
       const booked =
         own &&
         definition &&
-        (datedOwner(view, definition) || exchangeAsksOf(definition)?.record)
+        (datedOwner(view, definition) ||
+          followedStop(view, definition, false) ||
+          exchangeAsksOf(definition)?.record)
           ? bookedStep(view, definition, own)
           : undefined;
       if (

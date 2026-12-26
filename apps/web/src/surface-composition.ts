@@ -60,6 +60,7 @@ import {
   recordStage,
   type CorrectionReview,
 } from './booking-correction-review.js';
+import { momentReview, recordedMoment } from './booking-moment-review.js';
 import { opensSentence, stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
@@ -6783,7 +6784,11 @@ async function submitTaskStage(
       }
       if (move.operation === 'swap' && openPause(pausesOf()))
         current.keepsPause = typed(END_PAUSE) === 'no';
-      if (move.operation === 'stop' || move.operation === 'goOn') {
+      if (
+        move.operation === 'stop' ||
+        move.operation === 'goOn' ||
+        move.operation === 'collected'
+      ) {
         const problem =
           whenProblem === '' &&
           pauseProblem(
@@ -7223,6 +7228,38 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      // RENT-STOPS-1: a press on a booking that moves no stock may move, make or
+      // call off a record that follows its stop. One that posts tells it after.
+      const pressed = firstStepBooking(view, current.action);
+      const followStep = current.action.steps[0];
+      const bookingFollow =
+        followStep &&
+        pressed?.bindingVersion === 'booking.fulfilment/v1' &&
+        !pressed.stock &&
+        pressed.operation !== 'swap'
+          ? await bookingPressFollows(
+              view,
+              gateways.operationGateway,
+              gateways.operationMediation,
+              followStep,
+              current.data,
+              inputs,
+              move?.inputId
+                ? { ...(statedAt ? { start: statedAt } : {}) }
+                : statedAt
+                  ? { effectiveAt: statedAt }
+                  : {},
+            )
+          : null;
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (bookingFollow && 'refusal' in bookingFollow)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(bookingFollow.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
+        );
       const correction = await correctionReview(
         view,
         current.action,
@@ -7240,7 +7277,21 @@ async function submitTaskStage(
           stage: recordStage(view, current.data.record),
           forDates: gateways.chargesSoFar?.forDates?.bind(null, view),
         },
-      ).catch((failure: unknown) => ({
+      )
+        .then(
+          (review) =>
+            review ??
+            momentReview(
+              view,
+              current.action,
+              current.data.bookings,
+              current.data.record,
+              current.data.scope,
+              statedAt,
+              gateways.chargesSoFar?.forDates?.bind(null, view),
+            ),
+        )
+        .catch((failure: unknown) => ({
         refusal:
           bookingRefusal(
             bookingCode(failure) ?? '',
@@ -7541,7 +7592,7 @@ async function submitTaskStage(
             : null,
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
-        ...(exchangeFollow ?? {}),
+        ...(exchangeFollow ?? bookingFollow ?? {}),
         ...(dates ? { dates } : {}),
         ...(correction ? { correction } : {}),
         ...(move
@@ -8713,6 +8764,11 @@ async function submitTaskStage(
           move.operation,
           current.when ??
             // HIRE-CORRECT-1: until the person types, what is recorded.
+            recordedMoment(
+              current.action,
+              firstStepBooking(view, current.action),
+              (renderData ?? current.data).bookings,
+            ) ??
             recordedWhen(
               move.operation,
               current.action,
@@ -8861,8 +8917,11 @@ export function renderWhenInput(
     until: 'Until when it did not work',
     correctStart: 'When it was really handed over',
     correctEnd: 'When it really came back',
+    collected: 'When it was collected',
+    correctStop: 'When the charge really stopped',
+    correctCollected: 'When it was really collected',
   }[operation];
-  const corrects = operation === 'correctStart' || operation === 'correctEnd';
+  const corrects = operation.startsWith('correct');
   const until = operation === 'until';
   const [atName, offsetName] = until
     ? [UNTIL_AT, UNTIL_OFFSET]

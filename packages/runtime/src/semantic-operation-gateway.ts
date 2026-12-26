@@ -1,6 +1,6 @@
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
-import { datedOwner, ownerDatesInput } from './booking-dates.js';
+import { datedOwner, followedStop, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
@@ -4328,7 +4328,8 @@ export class SemanticOperationGateway {
       const target = generationTarget(view, operationId);
       return target ? [target] : [];
     };
-    const dated = datedOwner(view, definition);
+    const dated =
+      datedOwner(view, definition) ?? followedStop(view, definition, false);
     return entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
@@ -4355,7 +4356,8 @@ export class SemanticOperationGateway {
     definition: RegisteredOperationDefinition,
   ): readonly BoundFollower[] {
     const entries = boundFollowersOf(view.projections.surface.payload);
-    const own = postedType(definition);
+    const own =
+      postedType(definition) ?? followedStop(view, definition, true);
     if (
       !entries.length ||
       !own ||
@@ -4397,16 +4399,22 @@ export class SemanticOperationGateway {
     if (typeof input.recordId === 'string') {
       const { recordId } = input;
       const fills = 'lineFill' in definition ? definition.lineFill : undefined;
+      const stopOwner =
+        followedStop(view, definition, false) ??
+        followedStop(view, definition, true);
       const entityId =
         'entity' in definition.effect
           ? definition.effect.entity.targetId
           : (fills?.targetEntity ??
             postedType(definition) ??
             datedOwner(view, definition) ??
+            stopOwner ??
             exchangeOwner(definition));
       const change: FollowChange | undefined = fills
         ? { kind: 'lines' }
-        : (datedOwner(view, definition) ?? exchangeOwner(definition))
+        : (datedOwner(view, definition) ??
+            stopOwner ??
+            exchangeOwner(definition))
           ? { kind: 'values' }
           : followChange(definition);
       if (entityId)
