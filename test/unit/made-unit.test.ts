@@ -48,7 +48,7 @@ const problem = (
   const forged = structuredClone(made);
   const { opens } = finishOf(forged) as { opens: Json };
   Object.assign(opens, { header }, more);
-  return openedRecordsProblem(normalized(forged))?.rule ?? null;
+  return openedRecordsProblem(normalized(forged))?.rule ?? '';
 };
 const all = Object.entries(COPIES).map(([to, from]) => ({ to, from }));
 const without = (to: string) => all.filter((pair) => pair.to !== to);
@@ -97,16 +97,16 @@ test('only a design with it needs a newer server, and nothing else changes', () 
 });
 
 test('a unit that is stock is the finished piece: number, item and place', () => {
-  assert.equal(problem(all), null);
+  assert.equal(problem(all), '');
   assert.match(
-    problem(without(field(`${UNIT}_name`)))!,
+    problem(without(field(`${UNIT}_name`))),
     /needs its Name, and nothing fills it/u,
   );
   assert.match(
     problem([
       ...without(field(`${UNIT}_name`)),
       { to: field(`${UNIT}_name`), from: field(`${FINISHED}_name`) },
-    ])!,
+    ]),
     /Say which field of Equipment the lot or serial number of the finished piece is copied into/u,
   );
   assert.match(
@@ -116,7 +116,7 @@ test('a unit that is stock is the finished piece: number, item and place', () =>
         to: relation(`${UNIT}_available_at`),
         from: relation(`${JOB}_rents_out_at`),
       },
-    ])!,
+    ]),
     /its link to Location is the stock location of the finished line/u,
   );
   // The job's own item would be another thing after the job was edited.
@@ -124,7 +124,7 @@ test('a unit that is stock is the finished piece: number, item and place', () =>
     problem([
       ...without(relation(`${UNIT}_stock_item`)),
       { to: relation(`${UNIT}_stock_item`), from: relation(`${JOB}_makes`) },
-    ])!,
+    ]),
     /its link to Item is the item of the finished line/u,
   );
   // The number in another field than the one its bookings read.
@@ -134,7 +134,7 @@ test('a unit that is stock is the finished piece: number, item and place', () =>
       ...without(field(`${UNIT}_name`)).filter(({ to }) => to !== elsewhere),
       { to: field(`${UNIT}_name`), from: field(`${FINISHED}_name`) },
       { to: elsewhere, from: field(`${FINISHED}_lines_lot_or_serial_number`) },
-    ])!,
+    ]),
     /its Name is the lot or serial number of the finished line/u,
   );
   // Its own lines would keep it from being archived.
@@ -146,7 +146,7 @@ test('a unit that is stock is the finished piece: number, item and place', () =>
         of: 'record',
         map: [{ to: 'x.y:field.a', from: 'x.y:field.b' }],
       },
-    })!,
+    }),
     /starts without lines/u,
   );
 });

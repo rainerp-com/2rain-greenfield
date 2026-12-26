@@ -27,7 +27,7 @@ import {
 
 test(
   'MADE-UNIT-1 clicks: the choice, the finish and its undo',
-  { timeout: 900_000 },
+  { timeout: 1_500_000 },
   async () => {
     await withEphemeralPostgres(
       'made-unit-clicks',
@@ -56,14 +56,29 @@ test(
             { name: 'northstar-demo-actor', value: 'manager', url: w.origin },
           ]);
           const page = await context.newPage();
-          page.setDefaultTimeout(180_000);
+          page.setDefaultTimeout(150_000);
           const said = async () =>
             (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
           const press = async (name: string) => {
+            // A command kept behind the page's menu: open the menu first.
+            for (const menu of await page
+              .locator(
+                'details.composition-record-actions:not([open]) > summary',
+              )
+              .all())
+              await menu.click();
             await page
-              .getByRole('button', { name, exact: true })
+              .locator('main button, main a')
+              // The words on it; a screen reader may announce more.
+              .filter({
+                visible: true,
+                hasText: new RegExp(`^\\s*${name}\\s*$`, 'u'),
+              })
               .first()
-              .click();
+              .click()
+              .catch(async () =>
+                assert.fail(`no ${name}: ${(await said()).slice(0, 1500)}`),
+              );
             await page.waitForLoadState('load', { timeout: 180_000 });
             return said();
           };

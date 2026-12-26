@@ -37,6 +37,7 @@ import { followUpKeys, openFollowUpOfNew } from './due-follow-up.js';
 import type { LinkedStepState } from './linked-step-runner.js';
 import { dateTimeCheck } from './date-time-storage.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { mergedInto } from './record-merge-state.js';
 import {
   finishedLinks,
   holdLinks,
@@ -1077,7 +1078,8 @@ export interface StoredPiece extends StoodOnPiece {
  * MADE-UNIT-1: the live records the finish of this undo made. Found by the ID
  * that follows from the finish, in every type that links to it, so the answer
  * does not change when the choice was taken off since. `gone`: it made one of a
- * type this application does not have.
+ * type this application does not have. `merged`: the live record that one was
+ * merged into; it stands for the piece now, and the finish did not make it.
  */
 export async function piecesOfUndo(
   client: PoolClient,
@@ -1091,6 +1093,10 @@ export async function piecesOfUndo(
 ): Promise<{
   readonly pieces: readonly StoredPiece[];
   readonly gone: boolean;
+  readonly merged?: {
+    readonly from: StoodOnPiece;
+    readonly into: StoodOnPiece;
+  };
 }> {
   const binding = documentStockBinding(
     storage,
@@ -1119,7 +1125,7 @@ export async function piecesOfUndo(
         .map((r) => r.sourceEntityId),
     );
     const pieces: StoredPiece[] = [];
-    let known = false;
+    const archived: StoodOnPiece[] = [];
     for (const entity of storage.entities) {
       if (!types.has(entity.entityId) || !entity.legalEntity) continue;
       const found = await client.query<{ revision: string; live: boolean }>(
@@ -1132,18 +1138,38 @@ export async function piecesOfUndo(
       );
       const [row] = found.rows;
       if (!row) continue;
-      known = true;
-      if (row.live)
+      if (!row.live) archived.push({ entityId: entity.entityId, recordId: id });
+      else
         pieces.push({
           entityId: entity.entityId,
           recordId: id,
           revision: Number(row.revision),
         });
     }
-    return { finish, pieces, known };
+    return { finish, pieces, archived };
   });
   if (!read) return none;
-  if (read.known) return { pieces: read.pieces, gone: false };
+  for (const from of read.archived) {
+    const kept = (
+      await mergedInto(client, storage, from.entityId, [from.recordId], (run) =>
+        withModuleRuntimeRole(client, run),
+      )
+    ).get(from.recordId);
+    const tables = new Tables(storage);
+    if (
+      kept &&
+      (await withModuleRuntimeRole(client, () =>
+        tables.row(client, tables.entity(from.entityId), kept, []),
+      ))
+    )
+      return {
+        pieces: [],
+        gone: false,
+        merged: { from, into: { ...from, recordId: kept } },
+      };
+  }
+  if (read.pieces.length || read.archived.length)
+    return { pieces: read.pieces, gone: false };
   const { rowCount } = await client.query(
     `SELECT 1 FROM platform.semantic_operation_receipts
       WHERE (tenant_id, environment_id, idempotency_key) = ($1, $2, $3)`,

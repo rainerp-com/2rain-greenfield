@@ -2624,7 +2624,11 @@ export class PostgresModuleRuntimeInterpreter
     const step = request.definition.label ?? 'This step';
     return withRecordWrite(this.pool, context, async (client) => {
       const storage = await this.#loadPinnedStorageTarget(client, request);
-      const { pieces, gone } = await piecesOfUndo(client, storage, request);
+      const { pieces, gone, merged } = await piecesOfUndo(
+        client,
+        storage,
+        request,
+      );
       const refuse = (why: string): never => {
         throw failure(
           'MODULE_PIECE_STAYS',
@@ -2638,14 +2642,13 @@ export class PostgresModuleRuntimeInterpreter
       const catalog = parsePinnedOperationCatalog(
         view.projections.operation.payload,
       );
-      // One that would follow it is asked for too: it stays with nobody here.
-      const stays = keptAfterArchive(view.projections.operation.payload);
-      const made: MadePiece[] = [];
-      for (const piece of pieces) {
-        const on = await standsOnPiece(client, storage, piece, stays);
+      /** Type and title of each, as this person may read them. */
+      const said = async (
+        ones: readonly { entityId: string; recordId: string }[],
+      ): Promise<string[]> => {
         const reads = new Map<string, string>();
         const permissions = new Map<string, string>();
-        for (const { entityId } of on ? [piece, on] : [piece]) {
+        for (const { entityId } of ones) {
           const get = catalog.find(
             ({ lifecycle, effect }) =>
               lifecycle !== 'retired' &&
@@ -2663,17 +2666,31 @@ export class PostgresModuleRuntimeInterpreter
           context,
           () => this.#grantedReads(view, permissions, company, null, new Set()),
         );
-        const [words, named] = await withModuleRuntimeRole(client, async () => {
+        return withModuleRuntimeRole(client, async () => {
           const names = recordNames(client, storage, reads, readable);
-          const say = async (one: { entityId: string; recordId: string }) => {
-            const title = await names.title(one.entityId, one.recordId);
-            return `${names.type(one.entityId)}${title ? ` “${title}”` : ''}`;
-          };
-          return [await say(piece), on && (await say(on))] as const;
+          const words: string[] = [];
+          for (const { entityId, recordId } of ones) {
+            const title = await names.title(entityId, recordId);
+            words.push(`${names.type(entityId)}${title ? ` “${title}”` : ''}`);
+          }
+          return words;
         });
+      };
+      if (merged) {
+        const [from, into] = await said([merged.from, merged.into]);
+        refuse(
+          `${from!} was made of this piece and was merged into ${into!}, which stands for it now. Restore the first one, then take the goods out.`,
+        );
+      }
+      // One that would follow it is asked for too: it stays with nobody here.
+      const stays = keptAfterArchive(view.projections.operation.payload);
+      const made: MadePiece[] = [];
+      for (const piece of pieces) {
+        const on = await standsOnPiece(client, storage, piece, stays);
+        const [words, named] = await said(on ? [piece, on] : [piece]);
         if (named)
           refuse(
-            `${words} was made of this piece, and ${named} still names it. Archive that one first; if it has to stay, the piece stays in stock too.`,
+            `${words!} was made of this piece, and ${named} still names it. Archive that one first; if it has to stay, the piece stays in stock too.`,
           );
         const archive = catalog.find(
           ({ lifecycle, effect }) =>
@@ -2683,7 +2700,7 @@ export class PostgresModuleRuntimeInterpreter
         );
         if (!archive)
           return refuse(
-            `${words} was made of this piece, and records of that kind cannot be archived.`,
+            `${words!} was made of this piece, and records of that kind cannot be archived.`,
           );
         await client.query('SAVEPOINT piece_bookings');
         try {
@@ -2702,10 +2719,10 @@ export class PostgresModuleRuntimeInterpreter
             throw error;
           await client.query('ROLLBACK TO SAVEPOINT piece_bookings');
           refuse(
-            `${words} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
+            `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
           );
         }
-        made.push({ ...piece, archive: archive.operationId, words });
+        made.push({ ...piece, archive: archive.operationId, words: words! });
       }
       return made;
     });

@@ -91,6 +91,28 @@
           "expected": "!=="
         }
       ]
+    },
+    {
+      "name": "mu-merged-forgotten",
+      "claim": "A made record that was merged into another one keeps its goods in stock (silent harm: the one that stayed can be booked and is in no stock).",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "      kept &&\n      (await",
+      "replacement": "      kept === '' &&\n      (await",
+      "test": {
+        "files": ["test/postgres/made-unit-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-unit-undo.test.ts",
+          "name": "merged into another record of a unit",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/made-unit-undo.test.ts",
+          "name": "MADE-UNIT-1: the undo takes the record with it, or says what stands on it",
+          "expected": "subtest"
+        }
+      ]
     }
   ]
 }

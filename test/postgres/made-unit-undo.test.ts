@@ -10,11 +10,12 @@ import { randomUUID } from 'node:crypto';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { IDS } from '../helpers/finish-world.js';
-import { REPAIR, unitsWorld } from '../helpers/made-unit-world.js';
+import { REPAIR, UNIT, unitsWorld } from '../helpers/made-unit-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { entity } from '../helpers/part-for-record-designs.js';
 import { unitStockWorld } from '../helpers/unit-stock-world.js';
 
 const EVEN = [{ difference: '0', first: null }];
@@ -127,6 +128,47 @@ test(
               assert.deepEqual(await w.held(cart), ['1', '80.00']);
             },
           );
+
+          await t.test('merged into another record of a unit', async () => {
+            const { finish, unit } = await made('SN-6');
+            const { recordId: keepId } = await w.world.create(
+              UNIT,
+              { name: 'OLD-9' },
+              { stock_item: cart, available_at: w.main, out_at: w.out },
+            );
+            const pair = { entityId: entity(UNIT), duplicateId: unit, keepId };
+            const merges = w.runtime.recordMerges;
+            const answer = await w.runtime.entry.run(w.manager, (view) =>
+              merges.preview(view, pair),
+            );
+            assert.ok(
+              answer.kind === 'preview' && answer.confirmation,
+              JSON.stringify(answer),
+            );
+            const { confirmation } = answer;
+            const done = await w.runtime.entry.run(w.manager, (view) =>
+              merges.confirm(view, {
+                ...pair,
+                ...confirmation,
+                requestKey: randomUUID(),
+              }),
+            );
+            assert.equal(done.kind, 'merged', JSON.stringify(done));
+            const document = await undo(finish);
+            await refused(
+              document,
+              /Equipment “SN-6” was made of this piece and was merged into Equipment “OLD-9”, which stands for it now\. Restore the first one/u,
+            );
+            w.succeeded(
+              await w.world.invoke(`${UNIT}_restore`, {
+                recordId: unit,
+                expectedRevision: (await w.units()).find((x) => x.id === unit)!
+                  .revision,
+              }),
+            );
+            await w.takeOut(document);
+            assert.ok(!(await w.names()).includes('SN-6'));
+          });
 
           await t.test('booked between the reading and the yes', async () => {
             const { finish, unit } = await made('SN-5');
