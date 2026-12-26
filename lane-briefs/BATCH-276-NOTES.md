@@ -50,3 +50,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - ASSET-VOID-GUARD-1: ACCEPT also at `b19cdbc26`; its code may be joined now. When you renumber its migration, also change FIXED-ASSETS-WIRING-1.expected-red.json and test/postgres/fixed-assets.test.ts; run fixed-assets-product on the joined tree.
 - LOST-UNIT-2: code ACCEPT at `59b1c0318`; a regenerated schema snapshot follows. Join it LAST, and only after I write here that the hidden examples are read.
 - EXCHANGE-ASKS-1: BUILT, take `8c9dd61dd`.
+- SCAN-CLEAN-2: ACCEPT, take `6b38cb614` (four later one-line trims read by the orchestrator, 08:25Z).
