@@ -574,6 +574,11 @@ export async function lockFollows(
   lockFirst?: () => Promise<() => Promise<unknown>>,
   /** LOST-UNIT-2: filled by `lockFirst`: what it found is locked with the rows. */
   also: readonly StepLockRecord[] = [],
+  /** LOST-SAYS-1: the coverage of the charges a list drafts: after every key
+   * and before the first diary, the one order of all lists. */
+  lockCharges?: () => Promise<unknown>,
+  /** What the drafts of the list only name: shared, among the same rows. */
+  shared: readonly StepLockRecord[] = [],
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -648,6 +653,7 @@ export async function lockFollows(
         `northstar.docgen:${JSON.stringify([view.tenantId, view.environmentId, company, recordId])}`,
     );
     await take([...new Set([...engines, ...turns, ...sources])].sort());
+    await lockCharges?.();
     const booked = [
       ...listed
         .filter(({ compiled }) => stepFamily(compiled) === 'booking')
@@ -682,12 +688,18 @@ export async function lockFollows(
         )
       : [];
   await under(async () =>
-    lockStepRecords(client, storage, view, [
-      ...rows,
-      ...press.named,
-      ...acted,
-      ...also,
-      ...(await billedLineRecords(client, storage, view, view, listed)),
-    ]),
+    lockStepRecords(
+      client,
+      storage,
+      view,
+      [
+        ...rows,
+        ...press.named,
+        ...acted,
+        ...also,
+        ...(await billedLineRecords(client, storage, view, view, listed)),
+      ],
+      shared,
+    ),
   );
 }

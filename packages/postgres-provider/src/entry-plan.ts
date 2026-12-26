@@ -291,8 +291,12 @@ export async function lockOpenDrafts(
   scope: Scope,
   company: string,
   steps: readonly ListedStep[],
+  /** LOST-SAYS-1: those that charges of the list stand on (`lockStepCharges`). */
+  charged: readonly StepLockRecord[] = [],
 ): Promise<readonly StepLockRecord[]> {
   const drafts = new Map<string, string[]>();
+  for (const { entityId, recordId } of charged)
+    drafts.set(entityId, [...(drafts.get(entityId) ?? []), recordId]);
   for (const { compiled, reviewed } of steps) {
     const generation = generationsOf(view).find(
       ({ operationId }) => operationId === compiled.operationId,

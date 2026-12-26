@@ -124,6 +124,10 @@ export async function lostOfSeveral(
     stops?: string,
     /** By place in the order: a price a day agreed for that line alone. */
     own: Readonly<Record<number, string>> = {},
+    /** By place in the order: a unit of another product, kept elsewhere. */
+    stocks: Readonly<
+      Record<number, { item: string; depot: string; out: string }>
+    > = {},
   ) => {
     await w.clock(start);
     const one = await s.order(alder, `Order ${String((named += 1))}`);
@@ -155,7 +159,11 @@ export async function lostOfSeveral(
       const pump = await w.create(
         PUMP,
         { name, replacement_price: '9400' },
-        { stock_item: s.item, kept_at: s.depot, out_at: s.out },
+        {
+          stock_item: (stocks[k] ?? s).item,
+          kept_at: (stocks[k] ?? s).depot,
+          out_at: (stocks[k] ?? s).out,
+        },
       );
       if (stops === undefined) await unit.move('agree');
       else

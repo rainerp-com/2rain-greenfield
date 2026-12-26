@@ -213,6 +213,33 @@ export const REPEAT_CASES: readonly LostCase[] = [
       );
     },
   },
+  {
+    name: 'a press that found nothing to bill bills nothing when it is sent again, though there is something by then',
+    async run(w) {
+      const { job } = await jobInRepair(w, 'T3');
+      await drafted(w, JOB, 'Bill lines', job);
+      const [bill] = (await w.bills()).slice(-1);
+      const reviewed = await w.review(FINISH_JOB, job);
+      const key = randomUUID();
+      const first = notesOf(await w.confirm(FINISH_JOB, reviewed, key));
+      assert.ok(!first.some((note) => note.startsWith('“Bill lines”')));
+      // The line is taken off that draft by hand: it could be billed now.
+      const line = bill!.lines.find(({ amount }) => Number(amount) === 250)!;
+      await w.world.invoke(`${TYPES.invoice}_lines_archive`, {
+        recordId: line.id,
+        expectedRevision: await w.revision(`${TYPES.invoice}_lines`, line.id),
+      });
+      const known = [await w.bills(), await w.stock(), await w.journal()];
+      assert.deepEqual(
+        notesOf(await w.confirm(FINISH_JOB, reviewed, key)),
+        first,
+      );
+      assert.deepEqual(
+        [await w.bills(), await w.stock(), await w.journal()],
+        known,
+      );
+    },
+  },
 ];
 
 const AGO = /on \w+ \d+, \d{4}, .+, a moment ago/u;
@@ -454,6 +481,61 @@ export const CODE_CASES: readonly LostCase[] = [
           ['BOTH', 'NONE', 'ONLY-A'],
         );
         assert.doesNotMatch(told.said, /\d{4}-\d{2}-\d{2}T\d{2}|UTC/u);
+      } finally {
+        await p.close();
+      }
+    },
+  },
+];
+
+export const PLACE_CASES: readonly LostCase[] = [
+  {
+    name: 'the place of a lost machine is refused because it is lost, with the day, and opens again once the report is taken back',
+    async run(w) {
+      const unit = await w.unit('Loader Y1');
+      const rental = await w.out('Place', unit, 10);
+      await w.report(rental, w.day(-3));
+      const yard = randomUUID();
+      await w.world.invoke('location_create', {
+        recordId: yard,
+        relations: {},
+        values: {
+          [`${NS}:field.location_code`]: `YARD-${unit.slice(0, 6)}`,
+          [`${NS}:field.location_name`]: 'Second yard',
+          [`${NS}:field.location_type`]: `${NS}:option.warehouse`,
+        },
+      });
+      const p = await lostPages(w);
+      const place = async () => {
+        const form = {
+          expectedRevision: String(await w.revision(UNIT, unit)),
+          newPlace: yard,
+        };
+        const asked = await p.send(UNIT, unit, {
+          ...form,
+          placeAction: 'review',
+        });
+        return asked.form.confirmationGrant
+          ? p.send(UNIT, unit, {
+              ...form,
+              placeAction: 'confirm',
+              confirmationGrant: asked.form.confirmationGrant,
+            })
+          : asked;
+      };
+      const day = new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+      }).format(new Date(w.day(-3)));
+      try {
+        const lost = await place();
+        const words = `This was reported lost on ${day}, so it lies nowhere and its place cannot change. Nothing was changed. Take that report back where it was made; its place can then be changed again.`;
+        assert.ok(lost.said.includes(words), lost.said);
+        await w.undo(rental);
+        // It is out again: the reason is another one, and a true one.
+        const out = await place();
+        assert.match(out.said, /This is out on a booking/u);
+        assert.doesNotMatch(out.said, /reported lost/u);
       } finally {
         await p.close();
       }

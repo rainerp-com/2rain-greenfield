@@ -7,6 +7,7 @@ import {
   type MadeTotal,
   type MadeTotalPlan,
 } from './made-totals-read.js';
+import { companyDayWords } from '../../runtime/src/company-time.js';
 import type {
   CompiledMadeSource,
   UnreadTotal,
@@ -2841,48 +2842,55 @@ export class PostgresModuleRuntimeInterpreter
             )
           : null);
       const also: StepLockRecord[] = [];
+      const shared: StepLockRecord[] = [];
+      const chargedDrafts: StepLockRecord[] = [];
+      const undone =
+        own && definition
+          ? await this.#keysOfTakeBack(
+              client,
+              {
+                view,
+                context,
+                definition:
+                  definition as SemanticOperationExecutionRequest['definition'],
+              },
+              press.steps,
+              own.recordId,
+              company,
+            )
+          : null;
       await lockFollows(
         scope,
         {
           ...press,
           company,
           ...(booked ? { booked } : {}),
-          customers: own
-            ? (
-                await this.#keysOfTakeBack(
-                  client,
-                  {
-                    view,
-                    context,
-                    definition:
-                      definition as SemanticOperationExecutionRequest['definition'],
-                  },
-                  press.steps,
-                  own.recordId,
-                  company,
-                )
-              ).customers
-            : [],
+          customers: undone?.customers ?? [],
         },
         (id) => lockActiveCompany(client, storage, id),
         // SEVERAL-UNITS-1: what the removal of a line takes by itself comes
         // before its row here too, as in Generate and a booking; the draft it
         // comes off is taken after the company, as by whoever types a line.
         async () => {
-          const none = () => Promise.resolve();
-          // LOST-UNIT-2: what a list that ends a booking or generates charges
-          // takes before its rows, here too.
+          // LOST-SAYS-1: the open drafts of the list, first of all rows.
+          const none = async () => {
+            if (company && press.steps.length)
+              shared.push(
+                ...(
+                  await lockOpenDrafts(
+                    client,
+                    storage,
+                    view,
+                    context,
+                    company,
+                    press.steps.filter(({ compiled }) => !compiled.madeBy),
+                    chargedDrafts,
+                  )
+                ).filter(({ entityId }) => !entityId.endsWith(':entity.item')),
+              );
+          };
+          // LOST-UNIT-2: the diaries of a list that ends a booking, here too.
           if (own && company && press.steps.length) {
-            also.push(
-              ...(await lockStepCharges(
-                client,
-                storage,
-                view,
-                context,
-                company,
-                press.steps,
-              )),
-            );
             const booked = (
               await this.#bookedByList(
                 client,
@@ -2895,15 +2903,20 @@ export class PostgresModuleRuntimeInterpreter
                 press.steps,
                 own.recordId,
               )
-            ).of
-              .map(({ unit }) => unit)
-              .sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
-            for (const unit of booked)
+            ).of.map(({ unit }) => unit);
+            for (const unit of [
+              ...new Map(
+                [...booked, ...(undone?.units ?? [])].map((unit) => [
+                  unit.recordId,
+                  unit,
+                ]),
+              ).values(),
+            ].sort((a, b) => (a.recordId < b.recordId ? -1 : 1)))
               await client.query(
                 'SELECT platform.lock_record_allocations($1,$2)',
                 [unit.entityId, unit.recordId],
               );
-            also.push(...booked);
+            also.push(...booked, ...(undone?.records ?? []));
           }
           if (!own || definition?.effect.kind !== 'archiveRecordEffect')
             return none;
@@ -2925,6 +2938,23 @@ export class PostgresModuleRuntimeInterpreter
           return holdDrafts;
         },
         also,
+        // LOST-SAYS-1: the coverage of the charges before the first diary, as
+        // a list without followers takes it (`lockStepKeys`).
+        async () => {
+          if (own && company && press.steps.length) {
+            const { records, drafts } = await lockStepCharges(
+              client,
+              storage,
+              view,
+              context,
+              company,
+              [...press.steps, ...(undone?.charges ?? [])],
+            );
+            also.push(...records);
+            chargedDrafts.push(...drafts);
+          }
+        },
+        shared,
       );
       return 'new';
     });
@@ -5563,7 +5593,8 @@ export class PostgresModuleRuntimeInterpreter
     company: string | null | undefined,
   ): ReturnType<typeof keysOfTakeBack> {
     const undoing = steps.filter(({ compiled }) => compiled.undoes);
-    if (!undoing.length || !company) return { stock: [], customers: [] };
+    if (!undoing.length || !company)
+      return { stock: [], customers: [], units: [], records: [], charges: [] };
     return keysOfTakeBack(
       {
         client,
@@ -5663,6 +5694,16 @@ export class PostgresModuleRuntimeInterpreter
       (await under(() => readActionTarget(client, storage, own, recordId)))
         ?.company;
     const charged: StepLockRecord[] = [];
+    const chargedDrafts: StepLockRecord[] = [];
+    // LOST-SAYS-1: what a list that takes back a press will change, told by
+    // that press's own receipts: each in its place of the one order.
+    const undone = await this.#keysOfTakeBack(
+      client,
+      request,
+      all,
+      recordId,
+      company,
+    );
     if (company)
       await lockStepKeys(
         client,
@@ -5683,9 +5724,7 @@ export class PostgresModuleRuntimeInterpreter
               all,
             ),
           )),
-          ...(
-            await this.#keysOfTakeBack(client, request, all, recordId, company)
-          ).customers,
+          ...undone.customers,
         ],
         await under(() =>
           sharedDrafts(
@@ -5699,25 +5738,30 @@ export class PostgresModuleRuntimeInterpreter
         ),
         // LOST-UNIT-2: after every key and before the first diary and row.
         async () => {
-          charged.push(
-            ...(await lockStepCharges(
-              client,
-              storage,
-              request.view,
-              request.context,
-              company,
-              steps,
-            )),
+          const { records, drafts } = await lockStepCharges(
+            client,
+            storage,
+            request.view,
+            request.context,
+            company,
+            [...steps, ...undone.charges],
           );
+          charged.push(...records);
+          chargedDrafts.push(...drafts);
         },
       );
     // LOST-UNIT-1B: the diary of each booked one, before its record, as the
     // booking engine takes them.
     const booked = (await this.#bookedByList(client, request, all, recordId))
       .of;
-    for (const { unit } of [...booked].sort((a, b) =>
-      a.unit.recordId < b.unit.recordId ? -1 : 1,
-    ))
+    for (const unit of [
+      ...new Map(
+        [...booked.map(({ unit }) => unit), ...undone.units].map((unit) => [
+          unit.recordId,
+          unit,
+        ]),
+      ).values(),
+    ].sort((a, b) => (a.recordId < b.recordId ? -1 : 1)))
       await client.query('SELECT platform.lock_record_allocations($1,$2)', [
         unit.entityId,
         unit.recordId,
@@ -5749,22 +5793,24 @@ export class PostgresModuleRuntimeInterpreter
     const isItem = ({ entityId }: { readonly entityId: string }) =>
       entityId.endsWith(':entity.item');
     // The open draft a bill of the list goes onto comes first of all rows.
-    const drafted =
-      entries && company
-        ? await lockOpenDrafts(
-            client,
-            storage,
-            request.view,
-            request.context,
-            company,
-            steps,
-          )
-        : [];
+    // LOST-SAYS-1: in every list, and those its charges stand on too: Issue
+    // holds such a draft and then wants the records.
+    const drafted = company
+      ? await lockOpenDrafts(
+          client,
+          storage,
+          request.view,
+          request.context,
+          company,
+          steps,
+          chargedDrafts,
+        )
+      : [];
     // DELIVER-UNIT-1: and the places a unit of the list moves between.
     const others = [
       ...[...drafted, ...(await under(named))].filter((one) => !isItem(one)),
       ...(entries ? plannedUnitStock(storage, all).places : []),
-      ...booked.flatMap(({ locationId }) =>
+      ...[...booked, ...undone.stock].flatMap(({ locationId }) =>
         locationId
           ? [
               {
@@ -5785,6 +5831,7 @@ export class PostgresModuleRuntimeInterpreter
         [
           ...records,
           ...charged,
+          ...undone.records,
           ...booked.map(({ unit }) => unit),
           ...(await billedLineRecords(
             client,
@@ -15279,6 +15326,12 @@ async function prepareLinkSet(
       },
       request.context,
     );
+    if (rests && typeof rests === 'object')
+      throw failure(
+        'MODULE_LINK_SET_PLACE_LOST',
+        `This was reported lost on ${companyDayWords(rests.lostOn, 'UTC')}, so it lies nowhere and its place cannot change. Nothing was changed. Take that report back where it was made; its place can then be changed again.`,
+        relation.relationId,
+      );
     if (rests)
       throw linkSetRefusal(STOCK_PLACE_REASONS[rests], relation.relationId);
   }

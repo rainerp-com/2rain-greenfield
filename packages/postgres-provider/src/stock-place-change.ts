@@ -105,6 +105,10 @@ export type StockPlaceRest =
   | 'ownOut'
   | 'stockHere'
   | 'stockNotThere';
+/** LOST-SAYS-1: it is lost, since that day of the company. */
+export interface PlaceOfLost {
+  readonly lostOn: string;
+}
 
 /** Asked under the record's lock: what rests on the old place, or null. */
 export async function stockPlaceRest(
@@ -113,7 +117,7 @@ export async function stockPlaceRest(
   catalog: unknown,
   write: StockPlaceWrite,
   scope: Scope,
-): Promise<StockPlaceRest | null> {
+): Promise<StockPlaceRest | PlaceOfLost | null> {
   const keys = await stockPlaceIdentities(
     client,
     storage,
@@ -127,5 +131,15 @@ export async function stockPlaceRest(
     'SELECT north_star_internal.unit_place_rests($1,$2,$3,$4) AS rests',
     [write.relationId, write.company, write.recordId, write.target],
   );
-  return rows[0]!.rests;
+  const rest = rows[0]!.rests;
+  if (!rest || rest === 'ownOut') return rest;
+  // What is refused is said by its real reason: one that is lost lies nowhere.
+  const entityId = storage.relations.find(
+    ({ relationId }) => relationId === write.relationId,
+  )?.sourceEntityId;
+  const { rows: lost } = await client.query<{ day: string | null }>(
+    'SELECT north_star_internal.unit_lost_on($1,$2,$3)::text AS day',
+    [write.company, entityId, write.recordId],
+  );
+  return lost[0]?.day ? { lostOn: lost[0].day } : rest;
 }

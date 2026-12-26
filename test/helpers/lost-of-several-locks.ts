@@ -18,6 +18,7 @@ import { LOST_OF_SEVERAL, REPORT, UNDO } from './lost-of-several-steps.js';
 import { at } from './lost-unit-world.js';
 import { entity, withProofWorld, type ProofWorld } from './proof-world.js';
 import { INVOICE, ORDER, RULE, UNIT } from './several-units.js';
+import type { Step } from './three-in-one-setup.js';
 import {
   anyoneWaits,
   endWriters,
@@ -28,7 +29,7 @@ import {
 } from './two-connections.js';
 
 /** The company of these proofs, and the connections that hold a lock. */
-async function locksOf(w: ProofWorld) {
+export async function locksOf(w: ProofWorld) {
   const context = await w.app.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },
     (view) => Promise.resolve(trustedContextForRequestRuntimeView(view)),
@@ -78,7 +79,7 @@ async function locksOf(w: ProofWorld) {
     },
   };
 }
-type Locks = Awaited<ReturnType<typeof locksOf>>;
+export type Locks = Awaited<ReturnType<typeof locksOf>>;
 
 const CASES: readonly {
   readonly name: string;
@@ -190,26 +191,33 @@ const CASES: readonly {
 ];
 
 /** One world for all of them, opened by the first and closed after the last. */
-let opened: Promise<Locks> | undefined;
-let finish: () => void = () => undefined;
-let whole: Promise<void> | undefined;
-export const locksWorld = {
-  open: () =>
-    (opened ??= new Promise<Locks>((resolve, reject) => {
-      whole = withProofWorld('lost-of-several-locks', LOST_OF_SEVERAL, (w) =>
-        locksOf(w).then(async (locks) => {
-          resolve(locks);
-          await new Promise<void>((done) => (finish = done));
-          await locks.end();
-        }),
-      );
-      whole.catch(reject);
-    })),
-  close: async () => {
-    finish();
-    await whole;
-  },
-};
+/** One world for a file: opened by its first case, closed after its last. */
+export function locksWorldOf(name: string, steps: readonly Step[]) {
+  let opened: Promise<Locks> | undefined;
+  let finish: () => void = () => undefined;
+  let whole: Promise<void> | undefined;
+  return {
+    open: () =>
+      (opened ??= new Promise<Locks>((resolve, reject) => {
+        whole = withProofWorld(name, steps, (w) =>
+          locksOf(w).then(async (locks) => {
+            resolve(locks);
+            await new Promise<void>((done) => (finish = done));
+            await locks.end();
+          }),
+        );
+        whole.catch(reject);
+      })),
+    close: async () => {
+      finish();
+      await whole;
+    },
+  };
+}
+export const locksWorld = locksWorldOf(
+  'lost-of-several-locks',
+  LOST_OF_SEVERAL,
+);
 export const LOCK_CASES = CASES.map(({ name, run }) => ({
   name,
   run: async (locks: Locks) => {

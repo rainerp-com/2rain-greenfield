@@ -496,6 +496,9 @@ export async function lockStepRecords(
    * same one order, and no more than the engines take, so two lists for one
    * customer still go on beside each other. */
   named: readonly StepLockRecord[] = [],
+  /** LOST-SAYS-1: `never`: a row that is not held yet and that somebody else
+   * has is not waited for with other rows in hand (55P03: try again). */
+  waits: 'may' | 'never' = 'may',
 ): Promise<void> {
   const at = [scope.tenantId, scope.environmentId] as const;
   const wanted = new Map<string, StepLockRecord>();
@@ -544,7 +547,7 @@ export async function lockStepRecords(
   for (const { entityId, recordId } of ordered.rows)
     await client.query(
       `SELECT 1 FROM ${fulfillmentTable(storage.entities.find((e) => e.entityId === entityId)!)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR ${shared.has(`${entityId}\u0000${recordId}`) ? 'SHARE' : 'UPDATE'}`,
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR ${shared.has(`${entityId}\u0000${recordId}`) ? 'SHARE' : 'UPDATE'}${waits === 'never' ? ' NOWAIT' : ''}`,
       [...at, recordId],
     );
 }

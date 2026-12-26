@@ -967,6 +967,10 @@ export function pressStep(
   }
 }
 
+interface PressedRecord {
+  readonly entityId: string;
+  readonly recordId: string;
+}
 interface EarlierPress {
   readonly key: string;
   readonly principal: string;
@@ -1096,19 +1100,60 @@ export async function keysOfTakeBack(
 ): Promise<{
   readonly stock: readonly { itemId: string; locationId: string }[];
   readonly customers: readonly string[];
+  /** LOST-SAYS-1: the booked ones, whose diaries come before every row. */
+  readonly units: readonly PressedRecord[];
+  /** The invoices, slips, added lines and booked ones it changes: they are
+   * locked with the list's own rows, in the one order of all. */
+  readonly records: readonly PressedRecord[];
+  /** The charges that press drafted: their coverage comes before the diaries. */
+  readonly charges: readonly {
+    readonly compiled: CompiledLinkedStep;
+    readonly reviewed: { readonly targetRecordId: string };
+  }[];
 }> {
   const stock: { itemId: string; locationId: string }[] = [];
   const customers = new Set<string>();
+  const units = new Map<string, PressedRecord>();
+  const records: PressedRecord[] = [];
+  const charges: {
+    compiled: CompiledLinkedStep;
+    reviewed: { targetRecordId: string };
+  }[] = [];
   for (const { undoes } of steps) {
     if (!undoes) continue;
     const { press, steps: done } = await lastPress(read, undoes, record);
     if (!press) continue;
+    for (const step of done) {
+      if (step.acts === 'endLost') {
+        const { loss } = await lossFacts(
+          read.client,
+          read.view,
+          step.operationId,
+          record.recordId,
+        );
+        if (loss) units.set(loss.unit.recordId, loss.unit);
+      }
+      if (step.acts === 'billTime') {
+        const above = step.relationId
+          ? (await cellsOf(read, record, [step.relationId]))[step.relationId]
+          : record.recordId;
+        if (above)
+          charges.push({ compiled: step, reviewed: { targetRecordId: above } });
+      }
+      if (step.acts !== 'moveBooked' && step.acts !== 'addLine') continue;
+      const recordId = await madeBy(read, press, step);
+      if (!recordId) continue;
+      const made = { entityId: step.targetEntityId, recordId };
+      records.push(made);
+      if (step.acts === 'moveBooked') units.set(recordId, made);
+    }
     for (const step of done.filter(postsItsRecord)) {
       const maker = done.find(({ stepId }) => stepId === step.madeBy);
       const recordId =
         (maker && (await madeBy(read, press, maker))) ??
         (await madeBy(read, press, step));
       if (!recordId) continue;
+      records.push({ entityId: step.targetEntityId, recordId });
       const item = issuedItem(
         catalogOf(read.view).find(
           ({ operationId }) => operationId === step.operationId,
@@ -1133,7 +1178,15 @@ export async function keysOfTakeBack(
         stock.push({ itemId, locationId: place });
     }
   }
-  return { stock, customers: [...customers].sort() };
+  return {
+    stock,
+    customers: [...customers].sort(),
+    units: [...units.values()].sort((a, b) =>
+      a.recordId < b.recordId ? -1 : 1,
+    ),
+    records: [...records, ...units.values()],
+    charges,
+  };
 }
 
 /**
@@ -1387,6 +1440,8 @@ export async function takeBackPlan(
           recordId: locationId,
         })),
       ),
+      // The list holds them already (`keysOfTakeBack`).
+      'never',
     ),
   );
   // Read before the locks: whoever was faster is seen now.

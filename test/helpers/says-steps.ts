@@ -4,6 +4,7 @@
  * leave stock and are billed, and the invoice is issued. No step of it is one
  * of a hire, so what holds for both holds for any list.
  */
+import { keptLater } from './lost-beside-steps.js';
 import { doesOn, LOST_TOLD_STEPS } from './lost-unit-design.js';
 import { entity, set, TYPES, type Step } from './three-in-one-setup.js';
 
@@ -11,7 +12,12 @@ const job = entity(TYPES.job);
 const finishes = doesOn(job);
 export const FINISH = 'Finish job';
 export const SAYS_STEPS: readonly Step[] = [
-  ...LOST_TOLD_STEPS,
+  // Where a unit is kept may be changed on a saved one, as stock allows.
+  ...LOST_TOLD_STEPS.map((step) =>
+    step.name === 'Hand over and Return move the unit in stock'
+      ? keptLater
+      : step,
+  ),
   {
     name: 'A job is finished in one press, and that can be taken back',
     draft: () =>

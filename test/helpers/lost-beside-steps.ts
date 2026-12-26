@@ -76,7 +76,7 @@ const exchanged: Step = {
       },
     }),
 };
-const keptLater: Step = {
+export const keptLater: Step = {
   name: 'Where a unit is kept may be changed later',
   draft: (authored) =>
     draftSlotStock(slotStockTargets(authored), {
