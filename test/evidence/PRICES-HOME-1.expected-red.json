@@ -141,7 +141,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "who may not read one of them, or another company counts, reads no figure",
-          "expected": "commercial_lines"
+          "expected": "query\\.customer_invoice_list[\\s\\S]*CAD 90\\.00"
         }
       ]
     }
