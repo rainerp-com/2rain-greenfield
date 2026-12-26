@@ -66,3 +66,4 @@ These go in together with whatever the join review of the whole batch (BATCH-277
 - LINK-START-1: BUILT, record final: merge `086ecf678` (record only since the join). KIND-COUNT-1 `4b22ffe78` is in; its record still owes GATES_NOTE.
 - `74280b5bd` on this branch is the orchestrator's: `rc-given-back-after-ahead` names the third test it turns red (found by the nightly controls of main).
 - As soon as batch 276 is on main (about 19:30Z): merge origin/main once, before the last quick checks.
+- KIND-COUNT-1: BUILT, record final: merge `b05efd986`. PRICE-LIST-ANY-1 `9626e5a52` is in.
