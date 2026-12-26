@@ -1,4 +1,4 @@
-// postgres-suite: postgres-491 (estimate 230 s)
+// postgres-suite: postgres-542 (estimate 230 s)
 /**
  * MADE-PLAN-1, parts 1 and 2, in a second trade: a rental yard puts kits for
  * its own fleet together. By hand: 5 kits wanted, 1 on the shelf, 1 being laid

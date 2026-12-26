@@ -1,5 +1,10 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
+import {
+  resultKinds,
+  resultMarkNames,
+  type ResultMark,
+} from './result-marks.js';
 import { costSpreadSentence } from '../../canonical-model/src/recognition.js';
 import { readRecordLabels } from './record-labels.js';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
@@ -795,7 +800,10 @@ function spreadSummary(run: {
 }
 
 /** ME-3a: one review column per bound kind, in the binding's order. */
-function dimensionColumns(definition: object): string[] {
+function dimensionColumns(
+  definition: object,
+  kinds: ReadonlyMap<string, string>,
+): string[] {
   const binding =
     'documentPosting' in definition ? definition.documentPosting : undefined;
   if (
@@ -806,11 +814,17 @@ function dimensionColumns(definition: object): string[] {
   )
     return ['Cost object'];
   return binding.dimensions.map((d: { dimensionId: string }) =>
-    dimensionColumn(d.dimensionId),
+    dimensionColumn(d.dimensionId, kinds),
   );
 }
 
-function dimensionColumn(id: string): string {
+function dimensionColumn(
+  id: string,
+  kinds: ReadonlyMap<string, string>,
+): string {
+  // SHOP-RESULT-1A: a kind the company named itself reads as it named it.
+  const named = kinds.get(id);
+  if (named !== undefined && named !== id) return named;
   return id === 'costObject'
     ? 'Cost object'
     : id.charAt(0).toUpperCase() +
@@ -891,7 +905,9 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       return reviewedReversal(
         request.recordId,
         mirror,
-        mirror.kinds.map(dimensionColumn),
+        mirror.kinds.map((id) =>
+          dimensionColumn(id, resultKinds(request.view)),
+        ),
       );
     }
     return {
@@ -913,7 +929,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         'Account',
         'Debit ' + plan.currency,
         'Credit ' + plan.currency,
-        ...dimensionColumns(request.definition),
+        ...dimensionColumns(request.definition, resultKinds(request.view)),
       ],
       rows: plan.rows,
     };
@@ -941,6 +957,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       readonly amount: string;
       /** JOB-MARK-1: the record a month's cost or income belongs to. */
       readonly costObject?: { entityId: string; recordId: string };
+      /** SHOP-RESULT-1A: and its shop, department or place. */
+      readonly dimensions?: readonly ResultMark[];
     }
     const review = await withTrustedRequestTransaction(
       this.service.pool,
@@ -1003,6 +1021,12 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           true,
         ))
           named.set(id, label);
+    const markOf = await resultMarkNames(
+      this.service.queryGateway,
+      request.view,
+      request.company,
+      this.action === RECOGNITION_REVERSE ? [] : review.legs,
+    );
     const columns = ['Account', 'Debit', 'Credit'];
     const rows = (legs: readonly Leg[]) =>
       legs.map((leg) => [
@@ -1011,7 +1035,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           leg.label +
           (leg.costObject
             ? `, for ${named.get(leg.costObject.recordId)!}`
-            : ''),
+            : '') +
+          (leg.dimensions ?? [])
+            .map((mark) => `, for ${markOf(mark)}`)
+            .join(''),
         leg.side === 'D' ? money(leg.amount) : '',
         leg.side === 'C' ? money(leg.amount) : '',
       ]);

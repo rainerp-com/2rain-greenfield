@@ -259,6 +259,13 @@ export function costSpreadSentence(message: string): string | null {
           'A line names a record that is archived, that you may not read, or that is not in this company. Restore the record, ask for access to it, or choose another one, then try again. Nothing was booked.',
         'openItemPost.costObjectRole':
           'Only a line of income or cost can name a record that collects costs. Choose such an account for the line, or clear its record. Nothing was booked.',
+        // SHOP-RESULT-1A: the company's own kinds, whatever it calls them.
+        'openItemPost.dimensionRole':
+          'A line names a shop, department or place, and its amount is neither income nor cost: goods, a machine or money paid ahead stand in the balance and belong to none. Clear it on that line, or choose an income or cost account. Nothing was booked.',
+        'ledger.dimensionRole':
+          'A line names a shop, department or place, and its account is neither income nor cost. Clear it on that line, or choose such an account. Nothing was booked.',
+        'ledger.dimensionUnavailable':
+          'A line names a shop, department or place that is archived, that you may not read, or that is not in this company. Restore it, ask for access to it, or choose another one, then try again. Nothing was booked.',
       } as Readonly<Record<string, string>>
     )[message] ?? null
   );

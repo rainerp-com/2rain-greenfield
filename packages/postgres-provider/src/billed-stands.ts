@@ -1151,6 +1151,8 @@ export async function laterSharesStand(
   itemId: string,
   inTurn: () => Promise<unknown>,
   reader: InvoiceReader,
+  /** What the words say waits, when it is not the void of this bill. */
+  waits?: string,
 ): Promise<string | null> {
   const { client, storage, view, company } = scope;
   const { rows: mine } = await asRuntime(client, () =>
@@ -1248,5 +1250,6 @@ export async function laterSharesStand(
       reader,
     ),
     creditsLines(view, stand),
+    waits,
   );
 }

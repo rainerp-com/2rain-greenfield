@@ -201,8 +201,8 @@
       "name": "t4a-rules-of-all-companies",
       "claim": "The page shows the rules of one company only.",
       "file": "db/migrations/0321_tax_rules.sql",
-      "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)); END $$;",
-      "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e)); END $$;",
+      "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company));",
+      "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e));",
       "test": {
         "files": ["test/postgres/tax-rules-entry.test.ts"]
       },
@@ -475,7 +475,7 @@
         {
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a fixed code that a person cleared, with a reason, is not put back when the line is drafted again: 84.00, not 0.00",
-          "expected": "a cleared tax code was put back"
+          "expected": "no form with confirmationGrant"
         }
       ]
     },

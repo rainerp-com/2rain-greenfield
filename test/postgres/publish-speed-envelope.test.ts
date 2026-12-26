@@ -1,4 +1,4 @@
-// postgres-suite: postgres-136 (estimate 6 s)
+// postgres-suite: postgres-177 (estimate 6 s)
 /**
  * PUBLISH-SPEED-1: the trusted envelope keeps its checks when its statements
  * share a round trip. The connection's return to the pool sends `RESET ROLE;

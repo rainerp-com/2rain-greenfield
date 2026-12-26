@@ -1,4 +1,4 @@
-// postgres-suite: postgres-502 (estimate 240 s)
+// postgres-suite: postgres-575 (estimate 240 s)
 /**
  * SALES-TAX-T4A: the company's own rules name the tax code of each line, by its
  * kind and its place, and the invoice says why. Invented: tax A 10 %, tax B 4 %.

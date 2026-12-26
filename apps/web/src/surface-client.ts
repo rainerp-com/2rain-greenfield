@@ -912,10 +912,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     });
     for (const form of panel.querySelectorAll('[data-document-generate]')) {
       let retryKey = null;
+      let without = null;
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const button = form.querySelector('button');
         const url = requestURL('generate');
+        if (without) url.searchParams.set('without', without);
+        without = null;
         retryKey ??= window.crypto.randomUUID();
         url.searchParams.set('retryKey', retryKey);
         url.searchParams.set('template', form.dataset.documentGenerate);
@@ -927,6 +930,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
           if (!response.ok) {
             const refusal = await response.json();
             if (response.status === 409) retryKey = null;
+            without = refusal.without || null;
             throw new Error(refusal.message);
           }
           retryKey = null;

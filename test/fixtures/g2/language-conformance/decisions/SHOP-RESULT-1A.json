@@ -1,0 +1,13 @@
+{
+  "packet": "SHOP-RESULT-1A",
+  "rationale": {
+    "unobserved": "Which shop, department or place an income or a cost belongs to is a company's own kind, turned on with “Result by...” in Customize: its name (`ledgerDimensions[].label`), the links of a paper or its lines that give it (`openItemPostings[].counterRole.dimensionLinks`) and the journal's own choice behind those of its lines (`documentPosting.dimensions[].otherwise`). No first-party sample declares one. The change, its refusals and the compiler's are exercised in test/unit/declare-result-mark-customize.test.ts, the amounts on PostgreSQL in test/postgres/result-marks-bill.test.ts, result-marks-credit.test.ts, result-marks-journal.test.ts and result-marks-same.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.ledgerDimensions[].label.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.dimensionLinks.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.dimensionLinks[].headerRelationId.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.dimensionLinks[].lineRelationId.$presence",
+    "authoredLanguage:$.operations[].documentPosting.dimensions[].otherwise.$presence"
+  ]
+}

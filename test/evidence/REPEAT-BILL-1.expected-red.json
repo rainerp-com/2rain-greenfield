@@ -75,8 +75,8 @@
       "name": "rb1-periods-on-one-draft",
       "claim": "Each missed period has a draft of its own (harm: two months on one invoice nobody asked for).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "    const end = endOf(supply);\n",
-      "replacement": "    const end = Math.min(0, endOf(supply));\n",
+      "original": "    const at = endOfSupply(supply);\n",
+      "replacement": "    const at = Math.min(0, endOfSupply(supply));\n",
       "test": {
         "files": ["test/unit/ready-to-check.test.ts"]
       },

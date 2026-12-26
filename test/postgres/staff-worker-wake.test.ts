@@ -1,4 +1,4 @@
-// postgres-suite: postgres-333 (estimate 294 s)
+// postgres-suite: postgres-451 (estimate 294 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';

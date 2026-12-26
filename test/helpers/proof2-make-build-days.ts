@@ -313,19 +313,20 @@ export async function missingParts(w: Workshop) {
   const job = await w.job('Valves', [[valve, '5']], {}, {}, false);
   const page = () => w.page(JOB, job.id);
   assert.match(await page(), /Sample VALVE: 3 EA still to order\./u);
-  const opened = await refused(w.move(JOB, job.id, 'open'));
+  // The 2 on the shelf are held at once, and the page says what is short.
+  await w.move(JOB, job.id, 'open');
+  const opened = await page();
   const order = await w.buy([[valve, '3', '12']], { forLine: job.lines[0]! });
   assert.match(await page(), /Line 1 · Sample VALVE Order 3 EA — 0 EA/u);
   await order.receive();
-  assert.match(await page(), /3 EA here and held for this record/u);
-  await w.move(JOB, job.id, 'open');
   assert.match(
     await page(),
     /5 EA here and held for this record\. Nobody else can take it\./u,
   );
+  const other = await w.job('Other', [[valve, '1']]);
   assert.match(
-    await refused(w.job('Other', [[valve, '1']])),
-    /Only 0 of VALVE\S* is free/u,
+    await w.page(JOB, other.id),
+    /Sample VALVE: 1 EA still to order\./u,
   );
   const net = await w.since();
   const slip = await w.take(job.id);
@@ -344,23 +345,20 @@ export async function whoWaits(w: Workshop) {
     await w.job('L', [[seal, '4']], {}, {}, false),
   ];
   await (await w.buy([[seal, '6', '1']])).receive();
-  const held = [];
-  for (const { id } of [k, l])
-    held.push(
-      /(\d+) EA here and held for this record/u.exec(
-        await w.page(JOB, id),
-      )?.[1] ?? '0',
-    );
-  // Whoever presses Open first gets them, here the younger one.
+  const here = async (id: string) =>
+    /(\d+) EA here and held for this record/u.exec(
+      await w.page(JOB, id),
+    )?.[1] ?? '0';
+  const held = [await here(k.id), await here(l.id)];
+  // Whoever presses Open first gets them, here the younger one; the other
+  // opens too and holds the 2 that are left.
   await w.move(JOB, l.id, 'open');
-  assert.match(
-    await refused(w.move(JOB, k.id, 'open')),
-    /Only 2 of SEAL\S* is free at this location; line 1 needs 4/u,
-  );
-  // Undo: the held ones let go are free again.
+  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['4', '2']);
+  // Undo: what the cancelled one lets go serves the one that still waits.
   await w.edit(JOB, l.id, { reason: 'Later' });
   await w.move(JOB, l.id, 'cancel');
-  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['0', '4']);
   return held;
 }
 /** 25: parts and materials, each needed once; and what is not stock. */

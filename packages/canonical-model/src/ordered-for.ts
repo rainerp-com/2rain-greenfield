@@ -459,3 +459,98 @@ export function orderedByForm(
     steps: walk(new Map(before)),
   };
 }
+
+/** TAKEN-LINE-1 (d): what is still to come on one order for a line of a record
+ * that is about to end. */
+export interface StillToCome {
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly unit: string | null;
+  readonly order: string;
+  readonly coming: string;
+  /** DROP-SHIP-1: the supplier delivers it to the customer, so it never is
+   * free stock: after the move it can `still` be delivered, or `never`. */
+  readonly direct?: 'still' | 'never';
+}
+
+/** What becomes of what stays on its order after the move. */
+export const afterTheEnd = (
+  lines: readonly Pick<StillToCome, 'direct'>[],
+  /** Of goods for the shelf. */
+  stock: string,
+): string => {
+  const has = (direct: StillToCome['direct']) =>
+    lines.some((line) => line.direct === direct);
+  return [
+    ...(has(undefined) ? [stock] : []),
+    ...(has('still')
+      ? [
+          'what the supplier delivers to the customer can still be received for it',
+        ]
+      : []),
+    ...(has('never')
+      ? [
+          'what the supplier delivers to the customer cannot be received for it any more',
+        ]
+      : []),
+  ].join(', and ');
+};
+
+/** The same with the order line behind it. */
+export interface ComingFact extends StillToCome {
+  readonly orderId: string;
+  readonly orderLineId: string;
+  readonly ordered: string;
+  /** What came and is still here: what went back to the supplier is not. */
+  readonly received: string;
+}
+
+/** TAKEN-LINE-1 (d): the order lines behind what is still to come. */
+export interface OrderedAtEnd {
+  readonly lineEntityId: string;
+  /** The order line's quantity field. */
+  readonly quantity: string;
+  /** Some money of the order line is typed, so a lower quantity leaves it. */
+  readonly typedMoney: boolean;
+  readonly lines: readonly (ComingFact & {
+    readonly orderLineNumber: number;
+    readonly revision: number;
+    /** A confirmed receipt stands for it, also where all of it went back. */
+    readonly receipted: boolean;
+    /** The order's stage lets none of its lines be changed; the actions that
+     * take it to one that does. Null when they can be changed as it stands. */
+    readonly closedTo: {
+      readonly state: string;
+      readonly actions: readonly string[];
+    } | null;
+  })[];
+}
+
+/** TAKEN-LINE-1: a line that holds less than it still needs. */
+export interface HeldInPart {
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly unit: string | null;
+  readonly needs: string;
+  readonly held: string;
+  /** What of it nobody holds for the line. */
+  readonly open: string;
+}
+export const heldInPartSentence = (line: HeldInPart): string => {
+  const count = (quantity: string) =>
+    `${quantity}${line.unit ? ` ${line.unit}` : ''}`;
+  return `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}: it still needs ${count(line.needs)}, and ${line.held === '0' ? 'nothing' : count(line.held)} is held for this record. ${line.held === '0' ? 'Nobody keeps it' : `Nobody keeps the other ${count(line.open)}`} for this record.`;
+};
+
+/** Before the yes to a move that ends the record's need, on every door. */
+export const stillToComeSentence = (lines: readonly StillToCome[]): string =>
+  `Still on order for this record: ${lines
+    .map(
+      (line) =>
+        `line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}, ${line.coming}${line.unit ? ` ${line.unit}` : ''} on ${line.order}`,
+    )
+    .join(
+      '; ',
+    )}. Unless it is taken off the order, it stays there, and ${afterTheEnd(lines, 'what arrives after this is not kept for this record')}.`;
+export const STILL_TO_COME_HIDDEN =
+  'Whether something is still on order for this record is not shown to you. What is stays on its order.';

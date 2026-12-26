@@ -139,7 +139,7 @@
     {
       "name": "prepaid-open-in-sql",
       "claim": "Rights: the same in the database, which asks for itself.",
-      "file": "db/migrations/0320_income_over_months_waits.sql",
+      "file": "db/migrations/0325_several_units.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").spreadCosts')\n",
       "replacement": "",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "prepaid-credit-takes-rows-first",
       "claim": "A credit note locks the rows of the invoice it names before the journal's counter, in the order a void and a run take them. Without it a credit note and a void of one invoice wait in a circle until the database ends one (40P01).",
-      "file": "db/migrations/0319_job_mark.sql",
+      "file": "db/migrations/0326_result_marks.sql",
       "original": "  IF facts ? 'credits' THEN\n    PERFORM FROM platform.ledger_recognition_schedule s\n",
       "replacement": "  IF false THEN\n    PERFORM FROM platform.ledger_recognition_schedule s\n",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "prepaid-account-at-issue",
       "claim": "A bill whose months have no one account to go to is refused when it is issued. Accepted, it stops the company's one run of the month, income included, and Close with it.",
-      "file": "db/migrations/0319_job_mark.sql",
+      "file": "db/migrations/0326_result_marks.sql",
       "original": "      FROM (SELECT DISTINCT s->>'roleId' AS role FROM jsonb_array_elements(schedule) s) x; END IF;\n",
       "replacement": "      FROM (SELECT DISTINCT s->>'roleId' AS role FROM jsonb_array_elements(schedule) s WHERE false) x; END IF;\n",
       "test": {

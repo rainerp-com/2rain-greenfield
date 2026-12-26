@@ -1,4 +1,4 @@
-// postgres-suite: postgres-213 (estimate 363 s)
+// postgres-suite: postgres-300 (estimate 363 s)
 /**
  * STOCK-DIMENSIONS-1 on PostgreSQL, through the Customize service a person
  * uses: a record type built in Customize whose lines take stock in a unit

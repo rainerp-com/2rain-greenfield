@@ -104,8 +104,8 @@
       "name": "rf1-preview-writes",
       "claim": "The charge preview stops before the first business write and rolls back (silent harm: opening the review drafts the charges with nobody confirming).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          if (previews.has(r)) throw new ChargesPreviewed(charges);\n",
-      "replacement": "",
+      "original": "          if (previews.has(r))\n            throw new ChargesPreviewed(\n",
+      "replacement": "          if (previews.has(r) && r === null)\n            throw new ChargesPreviewed(\n",
       "test": {
         "files": ["test/postgres/rate-price-form.test.ts"]
       },

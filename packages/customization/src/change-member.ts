@@ -141,6 +141,7 @@ const KIND_EFFECTS: Readonly<
   declareBuyingOrders: NONE,
   // SALES-TAX-T7A: what a journal by hand must say before it posts.
   declareJournalTax: POSTING,
+  declareResultMark: POSTING,
   // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
   // the rights they have.
   declareMonthlyBooks: NONE,
@@ -153,14 +154,19 @@ const KIND_EFFECTS: Readonly<
   declareClockStages: LIFECYCLE,
   declareTimeCorrections: PERMISSION,
   declareDayClock: PERMISSION,
+  // MONEY-ASKS-1: more than the price is refused, or shown.
+  declareHeldMoney: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
   // READ-SCOPE-1: what a role of the company does not see.
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   declareFirstPage: NONE,
   declareStepDeadline: NONE,
+  declareFollower: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
   declareStartingValue: PRICE,
+  // CUSTOMER-TERMS-1: when an invoice is due, never an amount.
+  declareDueTerms: PRICE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -244,6 +250,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
   declareJournalTax: 'Names the tax of a journal line',
+  declareResultMark: 'Keeps income and costs apart by a list of your own',
   declareMonthlyBooks: 'Adds a part to the monthly books',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
@@ -255,12 +262,15 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareClockStages: 'Limits where a clock may start',
   declareTimeCorrections: 'Lets named people correct time',
   declareDayClock: 'Adds a clock for the whole day',
+  declareHeldMoney: 'Says whether held money is part of the price',
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',
   declareStepDeadline: 'Says by when a stage must be done',
+  declareDueTerms: 'Says when an invoice or bill is due',
+  declareFollower: 'Makes a record that follows',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

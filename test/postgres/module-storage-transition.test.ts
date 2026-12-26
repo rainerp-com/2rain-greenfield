@@ -1,4 +1,4 @@
-// postgres-suite: postgres-298 (estimate 172 s)
+// postgres-suite: postgres-400 (estimate 172 s)
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';
 import assert from 'node:assert/strict';

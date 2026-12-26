@@ -41,6 +41,7 @@ import {
   documentReminderReader,
 } from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
+import { openItemVoids } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { dailyStockScreens } from '../../../packages/postgres-provider/src/daily-stock-screens.js';
 import { STOCK_PARTS_SHOWN } from '../../../packages/postgres-provider/src/lot-expiry-screens.js';
@@ -385,6 +386,8 @@ export async function createPilotApplication(options: {
         preparedBills: preparedBills(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
         documentSends: documentSendReader(pool, queryGateway),
+        // MONEY-ASKS-1: what a void said, and what it makes due again.
+        itemVoids: openItemVoids(pool, queryGateway),
         // SEND-MAIL-1: the emails of a document and what became of each.
         documentEmails: {
           read: documentEmailReader(pool, queryGateway),

@@ -228,8 +228,8 @@
       "name": "t5-issue-without-the-proof",
       "claim": "Issue follows the proof that the review showed.",
       "file": "db/migrations/0322_tax_customer_proofs.sql",
-      "original": "  RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines); END $$;",
-      "replacement": "  RETURN exemptions; END $$;",
+      "original": "RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines);",
+      "replacement": "RETURN exemptions;",
       "test": {
         "files": ["test/postgres/sales-tax-proofs.test.ts"]
       },

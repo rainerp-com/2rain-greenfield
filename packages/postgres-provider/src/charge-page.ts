@@ -116,8 +116,8 @@ async function flush(scope: PendingScope): Promise<void> {
 }
 
 const current = new AsyncLocalStorage<{
-  readonly page: Page;
-  readonly row: RowState;
+  /** None while one press reviews the lines of a record (`readsOnce`). */
+  readonly page?: { readonly of: Page; readonly row: RowState };
   /** The row's own reads, each made once (`rowRead`). */
   readonly reads: Map<string, Promise<unknown>>;
 }>();
@@ -147,7 +147,7 @@ export async function readPageRows<T>(
         const row: RowState = { parked: false, release };
         page.started();
         const done = current
-          .run({ page, row, reads: new Map() }, () => readRow(id))
+          .run({ page: { of: page, row }, reads: new Map() }, () => readRow(id))
           .then((value) => {
             results.set(id, value);
           })
@@ -172,9 +172,9 @@ export function pageBatchedRead<V>(
   loadMany: (keys: readonly string[]) => Promise<ReadonlyMap<string, V>>,
   alone: () => Promise<V>,
 ): Promise<V> {
-  const store = current.getStore();
-  if (!store) return alone();
-  return store.page.park<V>(store.row, scope, key, loadMany);
+  const page = current.getStore()?.page;
+  if (!page) return alone();
+  return page.of.park<V>(page.row, scope, key, loadMany);
 }
 
 /**
@@ -194,5 +194,20 @@ export function rowRead<V>(key: string, load: () => Promise<V>): Promise<V> {
   return value;
 }
 
-/** Whether this read is a page's: read only, nothing is locked for a write. */
+/**
+ * SEVERAL-UNITS-1: reviews run in the scope it returns read once what many
+ * lines of one record share (the prices of one rule for one customer), and
+ * once each line's own use.
+ * Only for reviews that end before anything is written, by a caller that
+ * afterwards holds the bookings of all of them and compares what was read: a
+ * use that moved in between is refused there, for all lines in one call.
+ */
+export const readsOnce = () => {
+  const shared = { reads: new Map<string, Promise<unknown>>() };
+  return <T>(review: () => Promise<T>): Promise<T> =>
+    current.run(shared, review);
+};
+
+/** Whether this read is a page's (read only, nothing is locked for a write) or
+ * one of many whose use is held together afterwards (`readsOnce`). */
 export const readingPage = (): boolean => current.getStore() !== undefined;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-265 (estimate 326 s)
+// postgres-suite: postgres-213 (estimate 420 s)
 /**
  * RETURN-PART-2, review round 1: a change made after part returns were used is
  * rolled back as ever and keeps the setting. And the hold of a record follows
@@ -77,7 +77,16 @@ test('RETURN-PART-2: a later change is rolled back and keeps part returns', asyn
                 }),
               );
             const heldSlip = await takeAll(held.id);
-            await quantity('5');
+            // TAKEN-LINE-1: no door lowers it below what is out any more. Lines
+            // from before that rule stand there; the table's owner still can.
+            await assert.rejects(quantity('5'), {
+              code: 'LINE_STOCK_PARTS_OUT',
+            });
+            const LINES = `${NS}entity.custom_repair_order_lines`;
+            await pool.query(
+              `UPDATE ${w.table(LINES)} SET ${w.column(LINES, `${NS}field.custom_repair_order_lines_qty`)}=5, revision=revision+1 WHERE record_id=$1`,
+              [held.line],
+            );
             await confirmBack(await part(heldSlip, '2', false));
             await quantity('6');
             await move('parts_used');

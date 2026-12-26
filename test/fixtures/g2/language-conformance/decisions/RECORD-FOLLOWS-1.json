@@ -1,0 +1,16 @@
+{
+  "packet": "RECORD-FOLLOWS-1",
+  "rationale": {
+    "unobserved": "Which record follows which (recordFollowers). No first-party package declares one, so the coverage packages do not observe it. recordFollowerProblem is its one check, called by Customize apply and the compiler; test/unit/declare-follower-customize.test.ts takes every option through apply, normalization, compilation, the refusals and the words, and test/postgres/record-follows.test.ts, record-follows-people, record-follows-doors, record-follows-steps, record-follows-billed, record-follows-posting and record-follows-clicks what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.recordFollowers.$presence",
+    "authoredLanguage:$.recordFollowers[].above.$presence",
+    "authoredLanguage:$.recordFollowers[].callOffOperationIds.$presence",
+    "authoredLanguage:$.recordFollowers[].date.$presence",
+    "authoredLanguage:$.recordFollowers[].followStateIds.$presence",
+    "authoredLanguage:$.recordFollowers[].stateIds.$presence",
+    "authoredLanguage:$.recordFollowers[].takeUpOperationId.$presence",
+    "authoredLanguage:$.recordFollowers[].withoutRight"
+  ]
+}

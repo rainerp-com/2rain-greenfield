@@ -1,4 +1,4 @@
-// postgres-suite: postgres-525 (estimate 200 s)
+// postgres-suite: postgres-576 (estimate 200 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { draftSupplierSettlement } from '../../packages/customization/src/index.js';
@@ -152,7 +152,7 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
 
           await o.sidebar('Office bill');
           await o.open('Policy of the year');
-          await o.press('Void');
+          await o.pressVoid('Entered by mistake');
           const refused = await o.pressRefused('Confirm Void');
           assert.match(
             refused,

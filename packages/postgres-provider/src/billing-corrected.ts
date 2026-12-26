@@ -15,7 +15,11 @@ import {
   type BillingPlan,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
-import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
+import {
+  owedOf,
+  type ChargeBalance,
+} from '../../canonical-model/src/charge-balance.js';
+import type { LetGoLine } from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -30,6 +34,7 @@ import {
   type CreditReads,
   type LineCredits,
 } from './billing-credited.js';
+import type { LetGoLines } from './let-go.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
@@ -349,10 +354,13 @@ export async function standingOf(
 }
 
 interface NetLine {
+  readonly lineId?: string;
   readonly componentId: string;
   /** Without what the charges bill again (`own`). */
   readonly cents: string;
   readonly other: bigint;
+  /** MONEY-ASKS-1: kept as billed on a voided invoice. */
+  readonly letGo?: LetGoLine | undefined;
 }
 /** The issued lines as the charges count them. */
 export const notBilledAgain = (
@@ -362,11 +370,20 @@ export const notBilledAgain = (
     readonly cents: string;
   }[],
   credits: LineCredits,
+  letGo: LetGoLines,
 ): readonly NetLine[] =>
   lines.map(({ lineId, componentId, cents }) => {
     const { own, other } = credits.get(lineId) ?? { own: 0n, other: 0n };
-    return { componentId, cents: String(BigInt(cents) - own), other };
+    return {
+      lineId,
+      componentId,
+      cents: String(BigInt(cents) - own),
+      other,
+      letGo: letGo.get(lineId),
+    };
   });
+const WAIVED_UNTOLD_WHY =
+  'some of it was billed on an invoice that was voided and is not to be billed, and what those days cost now cannot be told.';
 
 /** What one rule is owed for the booking that stands, from what stands of it
  * and what its use costs. */
@@ -382,6 +399,8 @@ export async function chargeBalance(
   price: () => Promise<{
     readonly cents: string;
     readonly parts: Readonly<Record<string, string>>;
+    /** What the lines that were let go count as billed under that price. */
+    readonly waived?: ReadonlyMap<string, bigint | null>;
   }>,
 ): Promise<ChargeBalance> {
   const { exchanged, givesBack, ...rest } = told;
@@ -397,13 +416,28 @@ export async function chargeBalance(
       'the booked one was exchanged for another, and an invoice line does not say for which it was.',
     );
   try {
-    const { cents, parts } = await price();
+    const { cents, parts, waived } = await price();
     const issued = new Map<string, bigint>();
-    for (const line of lines)
+    // MONEY-ASKS-1: a line that was let go is settled for what its own days
+    // cost now, and nothing above that is anybody's to give back.
+    const free: LetGoLine[] = [];
+    let letGo = 0n;
+    let untold = false;
+    for (const line of lines) {
+      let billed = BigInt(line.cents);
+      if (line.letGo) {
+        const counts = waived?.get(line.lineId ?? '');
+        // Not told: as nothing, so that only what is surely too much is said.
+        untold ||= counts === null;
+        if (counts !== undefined) billed = counts ?? 0n;
+        letGo += billed;
+        free.push(line.letGo);
+      }
       issued.set(
         line.componentId,
-        (issued.get(line.componentId) ?? 0n) + BigInt(line.cents),
+        (issued.get(line.componentId) ?? 0n) + billed,
       );
+    }
     // A charge bills what a part of its rule costs above its own lines.
     let next = 0n;
     // Its own draft gives back what is above, less what other credits gave.
@@ -413,12 +447,16 @@ export async function chargeBalance(
       if (more > 0n) next += more;
       else above -= more;
     }
-    return {
+    const balance = {
       ...known,
       cost: cents,
       next: String(next),
+      ...(free.length && { letGo: { cents: String(letGo), lines: free } }),
       ...(givesBack && { drafts: String(above > 0n ? above : 0n) }),
     };
+    return untold && owedOf(balance).owed >= 0n
+      ? unknown(WAIVED_UNTOLD_WHY)
+      : balance;
   } catch (error) {
     return unknown(
       error instanceof BillingReviewRefusal

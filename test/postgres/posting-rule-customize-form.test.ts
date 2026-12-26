@@ -1,4 +1,4 @@
-// postgres-suite: postgres-157 (estimate 411 s)
+// postgres-suite: postgres-116 (estimate 522 s)
 /**
  * POSTING-RULES-3 on PostgreSQL: an owner builds a posting rule with the
  * Customize form "When <record> posts to the books", publishes it, and the

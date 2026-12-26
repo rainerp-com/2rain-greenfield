@@ -1,4 +1,4 @@
-// postgres-suite: postgres-88 (estimate 510 s)
+// postgres-suite: postgres-126 (estimate 510 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { netByRole } from '../helpers/from-blank-journey.js';
@@ -100,7 +100,7 @@ test(
         await o.press('Confirm release of an applied amount');
         await o.sidebar('Held money');
         await o.open('Held for the visit');
-        await o.press('Void');
+        await o.pressVoid('Entered by mistake');
         await o.press('Confirm Void');
         assert.match(
           await o.text(),

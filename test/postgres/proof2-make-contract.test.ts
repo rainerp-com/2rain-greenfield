@@ -1,4 +1,4 @@
-// postgres-suite: postgres-512 (estimate 350 s)
+// postgres-suite: postgres-327 (estimate 350 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 1, 11, 13, 15, 16, 29 to 33 and 37 to 39: work
  * agreed in sections, each billed up to a percent with its share of a deposit,
@@ -70,7 +70,7 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       },
     );
     await t.test(
-      'TODAY WRONG 32: a deposit of 10,000.01 on a job of 10,000.00 and a second deposit are held, expected refused',
+      '32 a deposit of 10,000.01 on a job of 10,000.00 and a second one are held where the owner sets no limit; with it 10,000.01 is refused, in money-asks-deposit',
       async () => {
         assert.deepEqual(await days.depositSize(o), {
           tooMuch: 'done',

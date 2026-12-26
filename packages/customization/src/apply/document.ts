@@ -13,6 +13,7 @@ import {
 } from '../../../canonical-model/src/documents.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { customerDecisionBookingRefusal } from '../../../canonical-model/src/cancel-effects.js';
+import { recordFollowerProblem } from '../../../canonical-model/src/record-follower.js';
 import { lockedStatesOf } from '../../../canonical-model/src/locked-stages.js';
 import { statePrecondition } from './editor.js';
 import { editLimitOf, rulesWaitingFor, signedStates } from '../signed-terms.js';
@@ -425,6 +426,9 @@ export function applyCustomerLink(
       purpose: patch.purpose,
     },
   ];
+  // RECORD-FOLLOWS-1: nobody of the company reads what follows that answer.
+  const follower = recordFollowerProblem(authored);
+  if (follower) return refusal('CUSTOMIZE_FOLLOWER_INVALID', follower);
   return null;
 }
 

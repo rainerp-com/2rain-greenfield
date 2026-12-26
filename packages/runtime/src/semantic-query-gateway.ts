@@ -2326,9 +2326,12 @@ export class SemanticQueryGateway {
                 intervalSource.interval.end.fieldId,
                 ...Object.keys(timelineAsk.filters),
               ],
-          intervalSource.kind === 'plannedWork' &&
-          intervalSource.afterRelationId
-            ? [intervalSource.relationId, intervalSource.afterRelationId]
+          intervalSource.kind === 'plannedWork'
+            ? [
+                intervalSource.relationId,
+                intervalSource.afterRelationId,
+                intervalSource.withRelationId,
+              ].filter((relationId) => relationId !== undefined)
             : [intervalSource.relationId],
         ],
       ] as const) {

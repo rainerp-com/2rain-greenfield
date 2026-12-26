@@ -1,4 +1,4 @@
-// postgres-suite: postgres-429 (estimate 243 s)
+// postgres-suite: postgres-559 (estimate 243 s)
 /**
  * PART-FOR-JOB-1 with SUPPLIER-CREDIT-1 on PostgreSQL: goods that came for a
  * record's line go back to the supplier, and come in again. By hand, for a line
@@ -129,6 +129,21 @@ test(
               await row(a.j.recordId),
               [['0', '0 of 3', '0']],
               'what went back still counts as received',
+            );
+            // TAKEN-LINE-1: its receipt stands, so the line is not removed
+            // from the order when the job ends.
+            const atEnd = await w.runtime.entry.run(w.manager, (view) =>
+              w.runtime.orderedFor.endsWith(
+                view,
+                COMPANY,
+                `${ns}operation.${JOB}_action_cancel`,
+                a.j.recordId,
+              ),
+            );
+            assert.deepEqual(
+              atEnd?.lines.map((l) => [l.received, l.coming, l.receipted]),
+              [['0', '3', true]],
+              'an order line whose goods went back is taken for one that nothing came on',
             );
           });
 

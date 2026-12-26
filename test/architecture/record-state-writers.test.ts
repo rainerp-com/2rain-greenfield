@@ -112,6 +112,11 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company. LINK-SET-LATER-S1: setRecordLink writes one optional link column and the revision (never a state field).',
     },
+    'packages/postgres-provider/src/billed-line-removal.ts': {
+      updates: 1,
+      reason:
+        'SEVERAL-UNITS-1: archives the draft invoice lines of a line that is removed. No machine moves.',
+    },
     'packages/postgres-provider/src/purchasing-order-lifecycle.ts': {
       updates: 2,
       machines: ['purchase_order_lifecycle'],
@@ -676,6 +681,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Choice fields of types with no lifecycle machine: postingRule.step.',
     'packages/postgres-provider/src/document-stock.ts':
       'Moves only a stock documentPosting header: postingRule.postedElsewhere.',
+    'packages/postgres-provider/src/billed-line-removal.ts':
+      'Archives draft invoice lines: moves no record.',
     'packages/postgres-provider/src/line-stock-owed.ts':
       'A quantity of a stock documentPosting line: moves no record.',
     'packages/postgres-provider/src/stock-count-route.ts':

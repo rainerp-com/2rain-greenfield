@@ -254,6 +254,14 @@ export function documentGenerationTargets(
         !isLine(String(e.entityId)),
     )
     .map((e) => String(e.entityId));
+  // RECORD-FOLLOWS-1: a line makes one record of a type the owner built, once.
+  const lineSources = [...entities.keys()].filter(
+    (id) =>
+      active(entities.get(id)) &&
+      /:entity\.custom_/u.test(id) &&
+      entities.get(id)?.companyOwnership === 'entityOwned' &&
+      isLine(id),
+  );
   // DOCUMENT-FROM-SOURCE-1: built-in documents their own module admits
   // (`generationTarget`), with the fields a button may fill.
   const admitted = new Map(
@@ -595,11 +603,11 @@ export function documentGenerationTargets(
   const builtInSources = [...entities.keys()].filter((entityId) =>
     builtInGenerationSource(def, entityId),
   );
-  for (const sourceId of [...headers, ...builtInSources])
+  for (const sourceId of [...headers, ...builtInSources, ...lineSources])
     for (const entityId of [...headers, ...admitted.keys()]) {
       const admission = admitted.get(entityId);
       if (admission) {
-        if (sourceId === entityId) continue;
+        if (sourceId === entityId || lineSources.includes(sourceId)) continue;
         const target = builtInTarget(sourceId, entityId, admission);
         if (target) targets.push(target);
         continue;

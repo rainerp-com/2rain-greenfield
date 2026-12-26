@@ -244,6 +244,11 @@
           "file": "test/postgres/approval-composes.test.ts",
           "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
           "expected": "\\+   '2'"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "TAKEN-LINE-1: after a declined approval a line’s own step holds nothing, so the approved move holds for every line",
+          "expected": "a declined approval let go of nothing"
         }
       ]
     },
@@ -459,6 +464,11 @@
           "file": "test/postgres/approval-composes.test.ts",
           "name": "ruling (c): a declined approval releases the hold placed before it, in the decision itself",
           "expected": "\\+ \\[\\]"
+        },
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "TAKEN-LINE-1: after a declined approval a line’s own step holds nothing, so the approved move holds for every line",
+          "expected": "one touched line kept the approved move from holding the others"
         }
       ]
     },

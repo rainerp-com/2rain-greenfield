@@ -1,4 +1,4 @@
-// postgres-suite: postgres-136 (estimate 7 s)
+// postgres-suite: postgres-191 (estimate 7 s)
 /**
  * SCHED-2b (docs/design-notes/SCHEDULER-SHARED.md §5, §6; design read amendments
  * 14, 15, 24, 31; SCHED-2a confirm item 13; migration 0149): pause, resume, end,

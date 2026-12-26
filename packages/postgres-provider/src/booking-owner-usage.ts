@@ -15,6 +15,7 @@ import {
   SERVICE_USE_LATEST,
 } from '../../canonical-model/src/service-evidence.js';
 import {
+  StaleUseError,
   registerServiceUseFence,
   registerServiceUseSameThings,
 } from './service-use-fence.js';
@@ -153,13 +154,18 @@ registerServiceUseFence(
     );
     if (
       current.schemaVersion !== 'booking.ownerCursorFence/v1' ||
-      current.owners.length !== expected.size ||
-      current.owners.some((row) => {
-        const id = key(row.ownerRef.entityId, row.ownerRef.recordId);
-        return expected.get(id) !== row.cursor || !expected.delete(id);
-      })
+      current.owners.length !== expected.size
     )
       throw new Error('Stale service-use cursor');
+    const stale = current.owners.filter((row) => {
+      const id = key(row.ownerRef.entityId, row.ownerRef.recordId);
+      return expected.get(id) !== row.cursor || !expected.delete(id);
+    });
+    if (stale.length)
+      throw new StaleUseError(
+        'Stale service-use cursor',
+        stale.map(({ ownerRef }) => ownerRef.recordId),
+      );
   },
 );
 

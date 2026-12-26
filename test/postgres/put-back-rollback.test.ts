@@ -1,4 +1,4 @@
-// postgres-suite: postgres-311 (estimate 304 s)
+// postgres-suite: postgres-411 (estimate 304 s)
 /**
  * RETURN-PART-2, review round 1 (defect 2): before any return used it, a change
  * to part returns is rolled back, and whole returns stay what they were.

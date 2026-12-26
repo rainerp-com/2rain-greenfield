@@ -181,6 +181,9 @@ test('the assistant always asks before a link change, whatever the catalog says 
  * but the record and its revision, at the person's press, spent at once.
  * MOVE-IN-1: "Open bills at the start day" mints one for each bill a person
  * reads, for its number and amount; the person's one Confirm spends them.
+ * TAKEN-LINE-1: a move that ends a record may take off what is still on order:
+ * one for the order line's own Update or Remove, only when the person chose it,
+ * only for the lines and quantities the page showed, spent at once.
  */
 test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   const callers = (name: string) =>
@@ -208,6 +211,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/api/src/measure-page.ts',
     'apps/web/src/board.ts',
     'apps/web/src/document-editor.ts',
+    // TAKEN-LINE-1: after the yes that named each line, the order line's own
+    // Update or Remove by the same person, under their own rights.
+    'apps/web/src/still-to-come.ts',
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',

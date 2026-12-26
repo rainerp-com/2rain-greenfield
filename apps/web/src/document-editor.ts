@@ -14,6 +14,12 @@ import {
   renderLayoutSection,
   surfaceHref,
 } from './component-registry.js';
+import {
+  FOLLOWS_AGAIN,
+  followsRefusalSentence,
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+} from '../../../packages/runtime/src/record-follows.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
   extraSentences,
@@ -95,6 +101,7 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   DATE_TIME_VALUE_VERSION,
@@ -121,6 +128,8 @@ type DraftRow = {
 type SaveStep = {
   label: string;
   templateReview?: string;
+  /** RECORD-FOLLOWS-1: a digest of what the person read this step also does. */
+  follows?: string | undefined;
   operation: CompiledSurfaceOperationBinding;
   input: Values;
   key: string;
@@ -151,6 +160,8 @@ type Buffer = {
   touched: number;
   notice: string;
   withheld: 'none' | 'operation' | 'partial';
+  /** What presses said that nobody read before their yes (RECORD-FOLLOWS-1). */
+  said: string[];
   /** Search results per row and field, bound to this buffer's principal and scope. */
   lookups: Map<string, LookupState>;
   /** Highest lookup request number seen per row|field; a lower one is stale. */
@@ -386,8 +397,12 @@ async function editorResponse(
       html: warning({ code: 'OPERATION_INPUT_INVALID' }),
       statusCode: 422,
     };
-  const committed = () => ({
-    html: warning({ code: 'OPERATION_COMMITTED_READBACK_WITHHELD' }),
+  const saidHtml = (notes: readonly string[]) =>
+    pressNotesHtml({ notes, nothingDrafted: false });
+  const committed = (said: readonly string[] = []) => ({
+    html:
+      warning({ code: 'OPERATION_COMMITTED_READBACK_WITHHELD' }) +
+      saidHtml(said),
     statusCode: 200,
   });
   const partialCommitted = () => ({
@@ -417,7 +432,8 @@ async function editorResponse(
       throw error;
     }
   };
-  if (continuation?.withheld === 'operation') return committed();
+  if (continuation?.withheld === 'operation')
+    return committed(continuation.said);
   if (continuation?.withheld === 'partial') return partialCommitted();
   if (continuation?.completedLocation) {
     try {
@@ -591,6 +607,7 @@ async function editorResponse(
       touched: performance.now(),
       notice: '',
       withheld: 'none',
+      said: [],
       lookups: new Map(),
       seqs: new Map(),
       generations: new Map(),
@@ -3350,12 +3367,24 @@ async function editorResponse(
                       idempotencyKey: step.key,
                       confirmationGrant: step.grant,
                     },
-                    gateways.operationMediation.issueInvocation(view, 'UI'),
+                    gateways.operationMediation.issueInvocation(
+                      view,
+                      'UI',
+                      undefined,
+                      undefined,
+                      submission.draftAction === 'confirm'
+                        ? step.follows
+                        : undefined,
+                    ),
                   );
                   if (result.outcome !== 'succeeded')
                     throw new Error('Save step returned non-success');
                   step.done = true;
                   acknowledge(buffer, step, result.trust);
+                  if (!step.follows)
+                    buffer.said.push(
+                      ...pressNotes(result.capabilityResult).notes,
+                    );
                   if (
                     !result.readBack ||
                     result.readBack.recordId !== step.row.id
@@ -3372,6 +3401,17 @@ async function editorResponse(
                     buffer.recordId = result.readBack.recordId;
                   }
                 } catch (error) {
+                  // RECORD-FOLLOWS-1: each line that changes a record that
+                  // follows it is read and confirmed; what stands before it
+                  // in this save is saved, and the page says so.
+                  if (error instanceof RecordFollowsReview) {
+                    step.follows = error.sentences.length
+                      ? error.digest
+                      : undefined;
+                    const saved = buffer.pending.filter((one) => one.done);
+                    buffer.notice = `<div role="alert" class="draft-note" data-follows><p>${h(`${error.changed ? `${FOLLOWS_AGAIN} ` : ''}Not saved yet: ${step.label}. With it:`)}</p><ul>${error.sentences.map((one) => `<li>${h(one)}</li>`).join('')}</ul><p>${h(saved.length ? `Saved already: ${saved.map((one) => one.label).join(', ')}.` : 'Nothing is saved yet.')} Confirm to save this and go on with the rest.</p></div>`;
+                    break;
+                  }
                   const rule = validationRefusalForOperation(
                     view,
                     step.operation.operationId,
@@ -3381,11 +3421,21 @@ async function editorResponse(
                   const extra =
                     error instanceof Error &&
                     (error as { code?: unknown }).code === 'ORDERED_FOR_EXTRA';
-                  buffer.notice = rule
-                    ? `<p role="alert" data-form-validation-refusal>${h(rule.message)}</p>`
-                    : extra
-                      ? `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>${h(plainRefusalSentence(error)!)}</p></div>`
-                      : warning(operationMessageRef(error));
+                  // TAKEN-LINE-1: the line's parts are out; said in words.
+                  const partsOut =
+                    error instanceof Error &&
+                    (error as { code?: unknown }).code ===
+                      'LINE_STOCK_PARTS_OUT';
+                  buffer.notice =
+                    error instanceof RecordFollowsRefusal
+                      ? `<div role="alert" class="draft-note draft-note--problem" data-follows-refused><p>${h(plainRefusalSentence(error)!)}</p></div>`
+                      : rule
+                        ? `<p role="alert" data-form-validation-refusal>${h(rule.message)}</p>`
+                        : extra
+                          ? `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>${h(plainRefusalSentence(error)!)}</p></div>`
+                          : partsOut
+                            ? `<div role="alert" class="draft-note draft-note--problem" data-parts-out><p>${h(plainRefusalSentence(error)!)}</p></div>`
+                            : warning(operationMessageRef(error));
                   if (rule?.fieldAnchors[0])
                     buffer.focus = controlId(step.row.id, rule.fieldAnchors[0]);
                   statusCode = 422;
@@ -3403,6 +3453,7 @@ async function editorResponse(
                         'MODULE_RESOLVED_OVERRIDE_DENIED',
                         'MODULE_RESOLUTION_HEADER_LOCKED',
                         'ORDERED_FOR_EXTRA',
+                        'LINE_STOCK_PARTS_OUT',
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),
@@ -3529,6 +3580,9 @@ async function editorResponse(
                       );
                     step.done = true;
                     acknowledge(buffer, step, result.trust);
+                    buffer.said.push(
+                      ...pressNotes(result.capabilityResult).notes,
+                    );
                     if (
                       !result.readBack ||
                       result.readBack.recordId !== buffer.header.id ||
@@ -3536,10 +3590,13 @@ async function editorResponse(
                         buffer.header.record?.entityId
                     ) {
                       buffer.withheld = 'operation';
-                      return committed();
+                      return committed(buffer.said);
                     }
                     buffer.header.record = result.readBack;
-                  } catch {
+                  } catch (error) {
+                    // RECORD-FOLLOWS-1: this press has no place for that yes;
+                    // the record's own page has one.
+                    const follows = followsRefusalSentence(error);
                     // The draft already committed. Read its current state before
                     // naming the outcome, and retain the saved document for recovery.
                     const latest = await requiredRead(buffer, () =>
@@ -3560,7 +3617,7 @@ async function editorResponse(
                       record: latest.value,
                       slots: {
                         titleStatus: '<h1>Document saved</h1>',
-                        keyFacts: `<section class="panel" role="status" data-save-then-recovery><p>${draft ? 'Draft saved. Placement could not be completed. Open the saved draft to try again.' : 'Your document was saved. Open it to check its current status.'}</p><a class="button" href="${h(location)}">${draft ? 'Open saved draft' : 'Open document'}</a></section>`,
+                        keyFacts: `<section class="panel" role="status" data-save-then-recovery>${follows ? `<p data-follows-refused>${h(follows)}</p>` : ''}<p>${draft ? 'Draft saved. Placement could not be completed. Open the saved draft to try again.' : 'Your document was saved. Open it to check its current status.'}</p><a class="button" href="${h(location)}">${draft ? 'Open saved draft' : 'Open document'}</a></section>`,
                         sections: '',
                         commandBar: '',
                       },
@@ -3568,6 +3625,22 @@ async function editorResponse(
                   }
                 }
                 buffer.completedLocation = location;
+                // RECORD-FOLLOWS-1: what is left to do is read before the
+                // record is opened, which does not say it again.
+                if (buffer.said.length)
+                  return {
+                    html: '',
+                    statusCode: 200,
+                    ...(buffer.header.record
+                      ? { record: buffer.header.record }
+                      : {}),
+                    slots: {
+                      titleStatus: '<h1>Document saved</h1>',
+                      keyFacts: `<section class="panel" role="status" data-save-said>${saidHtml(buffer.said)}<a class="button" href="${h(location)}">Open document</a></section>`,
+                      sections: '',
+                      commandBar: '',
+                    },
+                  };
                 return {
                   html: '',
                   statusCode: 303,
@@ -3587,11 +3660,7 @@ async function editorResponse(
       }
     }
   }
-  if (buffer.withheld === 'operation')
-    return {
-      html: warning({ code: 'OPERATION_COMMITTED_READBACK_WITHHELD' }),
-      statusCode: 200,
-    };
+  if (buffer.withheld === 'operation') return committed(buffer.said);
   if (buffer.withheld === 'partial') return partialCommitted();
   try {
     const authorization = await authorizePersisted();
@@ -3867,7 +3936,7 @@ async function editorResponse(
       }
     }
     const commands = buffer.pending
-      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>`
+      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>`
       : saveThenOffered
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
         : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-25 (estimate 708 s)
+// postgres-suite: postgres-43 (estimate 708 s)
 /**
  * EVERY-LINKED-1 on PostgreSQL: a job is closed only when every task that
  * links to it is done, and it stays so. Also with checks as its own lines, by

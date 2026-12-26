@@ -1,4 +1,4 @@
-// postgres-suite: postgres-515 (estimate 330 s)
+// postgres-suite: postgres-353 (estimate 330 s)
 /**
  * MOVE-IN-1, by clicking, on the signed-in pages: a business that already runs
  * moves over. Customers owe 1,200.00 and 300.00, one supplier is owed 450.00,
@@ -158,7 +158,7 @@ test(
         // Something is paid on it: it is not taken back. The other one is.
         await ownList(o, 'Customer invoices');
         await o.openRow('Customer B', 'Open');
-        await o.press('Void');
+        await o.pressVoid('Entered by mistake');
         await o.press('Confirm Void');
         assert.match(await o.text(), /Void complete\./u);
         await bringIn(shop, 'Customer invoices', '', [

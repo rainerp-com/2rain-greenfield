@@ -1,4 +1,4 @@
-// postgres-suite: postgres-434 (estimate 239 s)
+// postgres-suite: postgres-331 (estimate 345 s)
 /**
  * MERGE-RECORDS-1, review round 3, on PostgreSQL with record types an owner
  * drafts by the two rental forms: "nothing is due yet" is not billed. A record

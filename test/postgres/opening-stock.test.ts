@@ -1,4 +1,4 @@
-// postgres-suite: postgres-487 (estimate 130 s)
+// postgres-suite: postgres-436 (estimate 130 s)
 /**
  * MOVE-IN-1: stock a business already had when its books start, on real
  * PostgreSQL through the released operations. The expected cents are this

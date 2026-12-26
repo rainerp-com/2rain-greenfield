@@ -233,6 +233,7 @@ export function mountDocumentHttp(
               url.searchParams.get('retryKey') ?? '',
               controller.signal,
               deadline,
+              url.searchParams.get('without'),
             );
             if (!publicationCommitting) remainingMilliseconds();
             return json(response, 201, metadata);
@@ -353,7 +354,7 @@ export function mountDocumentHttp(
                 404,
                 'This attachment or record is unavailable.',
               );
-        documentError(response, refusal.status, refusal.message);
+        documentError(response, refusal.status, refusal.message, refusal.ask);
       }
     } finally {
       await responseDone;
@@ -375,8 +376,9 @@ function documentError(
   response: ServerResponse,
   status: number,
   message: string,
+  ask?: DocumentRequestError['ask'],
 ) {
   if (response.destroyed) return;
   response.setHeader('connection', 'close');
-  json(response, status, { message });
+  json(response, status, { message, ...ask });
 }

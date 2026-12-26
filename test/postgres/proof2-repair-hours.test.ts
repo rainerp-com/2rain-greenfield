@@ -1,4 +1,4 @@
-// postgres-suite: postgres-501 (estimate 745 s)
+// postgres-suite: postgres-30 (estimate 745 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S1 f and h, S7, S9, S12, S13, S15, S21
  * to S24, S28, S30, S31, S37 and S38: hours and their price, what is found out
@@ -73,7 +73,7 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
     await say('S28 lots and serial numbers', days.lots);
     await say('S30 parts come back at the cost they left at', days.broken);
     await say(
-      'TODAY WRONG S30: a line with 5 parts out is removed, expected a word about them, got none',
+      'S30 a line with 5 parts out is lowered and removed only once they are back',
       days.lineGone,
     );
     await say('S31 the average to the cent', days.average);
@@ -83,12 +83,12 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
       days.oldestFirst,
     );
     await say(
-      'TODAY WRONG S35: the 2 still to come stay on the order, expected cancelled; what was held is let go',
+      'S35 what was held is let go; the 2 still to come stay on the order unless a person takes them off',
       days.stillToCome,
     );
     await say('S37 14 days to pay', days.dueDay);
     await say(
-      'TODAY WRONG S38: Void asks no reason and always bills again, expected a question',
+      'S38 a void whose answer is "do not bill it again" leaves nothing to bill; without an answer the work is billed again',
       days.voiding,
     );
   }),
