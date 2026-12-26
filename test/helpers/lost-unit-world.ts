@@ -76,6 +76,8 @@ export interface LostOptions {
   readonly steps?: readonly Step[];
   /** With them: what a day and a week cost, where the rule has no more. */
   readonly daily?: true;
+  /** STAGE-BILLS-1: another price of a day. */
+  readonly day?: string;
 }
 export function lostRelease(options: LostOptions = {}) {
   const company = composeLost(
@@ -272,7 +274,7 @@ export async function lostOver(
               ? options.dates
                 ? { price: '100.00' }
                 : {
-                    day: '100.00',
+                    day: options.day ?? '100.00',
                     week: '400.00',
                     ...(!options.bare &&
                       !options.daily && { hour: '25.00', month: '1000.00' }),
