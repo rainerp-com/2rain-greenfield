@@ -38,8 +38,9 @@ No new role, permission, ledger role, account, tax rule, option or change kind. 
 - Rulings 1 to 7 are built and tested. **Income by day over two months cannot be tested together:** the compiler refuses a credit by line for an invoice whose lines are recognized over months (0241), and the credit that lowers such months names no line, so it frees nothing.
 
 ## Code review (same branch, given at 34cdc1b44): REVISE with two points, both right, both cured
-- **B1, money.** 270.00 under version 1, 240.00 under version 2 with another part name: the void of the credit was accepted, 510.00 for three days. Now refused, B-2 named. A version that keeps its parts holds nothing by a fee of its own. A rule moved from the order to its lines: refused both ways round. `credit-frees-rules`, red before the cure, with one control.
+- **B1, money.** 270.00 under version 1, 240.00 under version 2 with another part name: the void of the credit was accepted, 510.00 for three days. Now refused, B-2 named. A version that keeps its parts holds nothing by a fee of its own. A rule moved from the order to its lines: refused both ways round. `credit-frees-rules`, red before the cure, with one control. The reread found that the control's second kill would not happen: the moved rule now names its part otherwise in the test, and both kills are measured.
 - **B2.** Every credit of a part said that work "may become due to be billed again". The lines are asked for only when there are any; the test asks that the sentence is absent (red before).
+- Reread: **ACCEPT** at 45a17629f6fcde88dbfa080cff69334200a61cb3. Since then only that test, this record and no product code.
 
 ## Decisions
 - Not the version's number but what the drafting design still bills decides: a number can be used again after a roll back, and an order's own fee beside the rent of its lines is no second bill of it.
@@ -52,20 +53,21 @@ No new role, permission, ledger role, account, tax rule, option or change kind. 
 - Shares: every share of one job line counts as the same work, so the void of the 60 % credit is refused while only the 40 % is billed again. Too strict, no money lost; compare the ranges.
 - What stood "beside" a line is only what was live then: hours of 128.00 and their correction of 32.00, freed by two credits; after the first void the second is refused for good. The 32.00 stays billable.
 - The deposit sentence comes again on each later share, also where the deposit is not billed again.
-- A rule with another ID, or one that moved, drafted for the first time at the same moment as the void: its coverage row is not there to lock yet. Very narrow.
+- Two people at once, a rule replaced or moved: the void does not lock the coverage rows of the new rule (or of the order's lines), so a draft of 240.00 can stand beside the 270.00 taken back. Very narrow; not checked whether Issue stops that draft.
+- Too strict: a version that renames the part and has a fee of its own: that fee alone holds the void of the days' credit. The days stay billable.
 - A typed credit used on the bill caps the credits by line: such a line never becomes whole and is never asked about.
 - After "Do not bill it again" the review still shows the table "What would be due to be billed again".
 - No control for the new condition of `open_item_supplied_forward`.
 - "Raised from" on the credited bill no longer names the record, as after a void.
 
 ## Controls and gates (sandbox PostgreSQL 16)
-- **7 of 7 own controls red and restored**, in `test/evidence/CREDIT-FREES-1.expected-red.json`. The two that name the code changed last (B1, and the void taking back) ran again on c394369f6. One older one, `el-figures-not-frozen`, points at 0333 now; not run here. `validate`: 7,765 entries name live text.
-- **Own files, on c394369f6, 0 failed:** `credit-frees` 16, `-taken` 6, `-work` 6, `-ahead` 6, `-rent` 7, `-shares` 1; new cases in `clock-corrections` 16, `sales-tax-live` 8, `sections-job-credits` 4, `proof2-hire-stock` 12.
-- **Older files on the same doors, 0 failed:** 41 more, about credits by line, typed and returned, time ahead, goods taken, shares, Void, deposits, tax, supplier credits, "Ready to bill", merges, open items and `proof2-hire-money`. Seven of them ran on c394369f6, the others shortly before its last change (which Issue takes the two locks).
+- **Controls:** the new one, `newer-rule-bills-the-days-twice`, red (2 killed) and restored on 7fce7e984. The 7 older own ones were red and restored before this round and were not run again; their text is unchanged. One older, `el-figures-not-frozen`, points at 0333 now; not run here. `validate`: 7,766 entries name live text.
+- **Own files, with the last product code (613c05d61), 0 failed:** `credit-frees` 16, `-taken` 6, `-work` 6, `-ahead` 6, `-rent` 7, `-shares` 1, `-rules` 4 (again on 7fce7e984); with new cases `clock-corrections` 16, `sales-tax-live` 8, `sections-job-credits` 4, `proof2-hire-stock` 12.
+- **Older files on the same doors, with that code, 0 failed:** `proof2-hire-money` 8, `credit-ahead-issue` 1, `-by-hand` 7, `-rollback` 2, `money-asks-hire` 1, `-void` 10, `credit-invoice-lines` 1, `bill-taken-credits` 12, `made-totals-credited` 1, `return-credit` 2. The other 30 or so ran in the first round only.
 - **`migrations` 7 pass, 3 fail here, for the order of two old functions only** (`attest_booking_approval`, sorted by this machine's language files). With the picture made here all 10 pass. The committed picture keeps the base's order; GitHub decides.
-- **Unit, compiler, integration, web:** all files, in two parts. Red here and on the base: `surface-runtime-contract` 5 (an import of payment-run) and `new-change-kind` "a dry run". Green when run alone: the two compile budgets and the language ledger (killed for memory). Green on Node 22.22.2: `determinism`, `zone-data-entries`. Everything else ran on Node 22.24.0.
-- **Architecture:** 447 pass, 8 fail, the same 8 on the base: they need a real Docker or a user who is not root (`dependency-boundaries` 17 to 19, `repository-hygiene` 9, `test-lock-observability` 8, 16, 17, 20).
-- tsc, eslint, prettier, boundaries, app release, shards and `regen-shared --check` are clean.
+- **Unit** 6,585 of 6,587 in five parts, walkthroughs 511, compile budgets 5, **compiler** 239 and 1 skipped, **integration** 480 and 2 skipped, **web** 91 of 92. Red: `new-change-kind` "a dry run" and `surface-runtime-contract` 5, both also red before this round; the language ledger was killed for memory and passes alone (24).
+- **Architecture:** 447 pass, 8 fail, the same 8 as on the base: they need a real Docker or a user who is not root (`dependency-boundaries` 17 to 19, `repository-hygiene` 9, `test-lock-observability` 8, 16, 17, 20).
+- tsc, eslint, prettier, boundaries, app release, shards and `regen-shared --check` are clean. All on Node 22.22.2.
 - **Not verified:** full CI; `check:language-coverage` and `check:reachability` (they need a run's files); an order with several units; the question clicked in a browser (posted as a form, in the local application and the staff sign-in); two people issuing two credits that free lines of one bill at once; no control for the lock order, only the test with two connections.
 
 ## Test it yourself
