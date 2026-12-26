@@ -12,7 +12,13 @@ export interface ChangedSince {
   readonly you: boolean;
   readonly who: string | null;
   readonly at: string;
-  readonly zone: string;
+  readonly zone: string | null;
+  /** LOST-SAYS-1: other records it moved, with the stage it brought them to. */
+  readonly moved?: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly stage: string;
+  }[];
 }
 export interface PressToldGateway {
   /** LOST-SAYS-1: the zone of a company's own calendar, null without one. */
@@ -44,11 +50,39 @@ export const recordMovedOn = (error: unknown): boolean =>
 export const MOVED_ON =
   'This record changed after you opened it, or it is already past this step, so nothing was done here. Open it again to see how it stands.';
 
-export function meanwhileWords(since: ChangedSince): string {
-  const who = since.you ? 'You' : (since.who ?? 'Somebody else');
-  const when = `on ${displayInstant(since.at, since.zone)}`;
+/** Within these minutes it was a moment ago: the two pressed together. */
+const JUST_NOW = 5 * 60_000;
+const whoAndWhen = (since: ChangedSince, now: number) => ({
+  who: since.you ? 'You' : (since.who ?? 'Somebody else'),
+  when: `on ${displayInstant(since.at, since.zone ?? 'UTC')}${since.zone ? '' : ' UTC'}${
+    Math.abs(now - Date.parse(since.at)) < JUST_NOW ? ', a moment ago' : ''
+  }`,
+});
+
+/** LOST-SAYS-1: somebody else was faster on a record that a list acts on: what
+ * they did there, for who may read that record. */
+export function linkedMeanwhileWords(
+  since: ChangedSince,
+  /** "Fleet unit Loader 2". */
+  record: string,
+  now: number = Date.now(),
+): string {
+  const { who, when } = whoAndWhen(since, now);
+  return `${who} ${since.action === null ? `changed ${record}` : `did “${since.action}” on ${record}`} ${when}, after you read this, so nothing was done.`;
+}
+
+export function meanwhileWords(
+  since: ChangedSince,
+  /** The records it moved that this reader may open: "Loader 2", “Lost”. */
+  moved: readonly { readonly name: string; readonly stage: string }[] = [],
+  now: number = Date.now(),
+): string {
+  const { who, when } = whoAndWhen(since, now);
+  const became = moved
+    .map(({ name, stage }) => ` ${name} is ${stage} since then.`)
+    .join('');
   return since.same
-    ? `${who} did “${since.action ?? 'this'}” here already, ${when}. It was done once; your own press did nothing. Open the record to see how it stands.`
+    ? `${who} did “${since.action ?? 'this'}” here already, ${when}.${became} It was done once; your own press did nothing. Open the record to see how it stands.`
     : `${who} ${since.action === null ? 'changed this record' : `did “${since.action}” on this record`} ${when}, after you opened it. Your own press did nothing. Open the record again to see how it stands.`;
 }
 

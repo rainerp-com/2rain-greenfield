@@ -5,7 +5,7 @@
  * own rule for it (0298). And which roles hold every right a press asks for: a
  * role's name and nothing of what it may see. It reads only.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { companyRoleKey } from '../../canonical-model/src/role-reads.js';
@@ -22,6 +22,7 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { companyAccountHorizon } from './open-item-detail.js';
+import { stageLabel } from './press-steps.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 export interface ChangedSince {
@@ -33,7 +34,15 @@ export interface ChangedSince {
   /** Null: automatic, or a person whose name is not for this reader. */
   readonly who: string | null;
   readonly at: string;
-  readonly zone: string;
+  /** Null: the record has no company, or no calendar is known. */
+  readonly zone: string | null;
+  /** LOST-SAYS-1: other records that this press moved, each with the stage it
+   * brought them to. IDs: whoever tells them reads each name first. */
+  readonly moved: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly stage: string;
+  }[];
 }
 export interface PressTold {
   /** LOST-SAYS-1: the zone of a company's own calendar, for the moments a page
@@ -58,6 +67,71 @@ export interface PressTold {
     company: string,
     operationIds: readonly string[],
   ): Promise<readonly string[]>;
+}
+
+/** What the steps of one press moved beside its record: written by the same
+ * transaction, so nothing of another press is among it. */
+async function movedWith(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  press: { readonly id: string; readonly action: string },
+): Promise<ChangedSince['moved']> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const pressed = catalog.find(
+    ({ operationId }) => operationId === press.action,
+  )?.effect;
+  const steps =
+    pressed?.kind === 'transitionStateEffect'
+      ? (pressed.linkedSteps ?? [])
+      : [];
+  const moves = steps.flatMap(({ operationId }) => {
+    const effect = catalog.find((op) => op.operationId === operationId)?.effect;
+    return effect?.kind === 'transitionStateEffect'
+      ? [
+          {
+            operationId,
+            entityId: effect.entity.targetId,
+            to: effect.toStateId,
+          },
+        ]
+      : [];
+  });
+  if (!moves.length) return [];
+  const { rows } = await client.query<{
+    action: string;
+    entity: string;
+    record: string;
+  }>(
+    `SELECT m.action_id AS action,m.record_type AS entity,m.record_id::text AS record
+       FROM platform.trust_business_change_documents d
+       JOIN platform.trust_business_change_documents m
+         ON (m.tenant_id,m.environment_id)=(d.tenant_id,d.environment_id) AND m.xmin=d.xmin
+        AND m.stored_order BETWEEN d.stored_order-500 AND d.stored_order+500
+      WHERE (d.tenant_id,d.environment_id,d.change_document_id)=($1,$2,$3)
+        AND m.action_id=ANY($4::text[]) AND m.record_type=ANY($5::text[]) AND m.invocation_outcome='SUCCEEDED'
+      ORDER BY m.stored_order`,
+    [
+      view.tenantId,
+      view.environmentId,
+      press.id,
+      moves.map(({ operationId }) => operationId),
+      moves.map(({ entityId }) => entityId),
+    ],
+  );
+  return rows.flatMap(({ action, entity, record }) => {
+    const move = moves.find(({ operationId }) => operationId === action);
+    return move && move.entityId === entity
+      ? [
+          {
+            entityId: entity,
+            recordId: record,
+            stage: stageLabel(view, move.to),
+          },
+        ]
+      : [];
+  });
 }
 
 export function createPressTold({
@@ -156,8 +230,9 @@ export function createPressTold({
           at: last.at.toISOString(),
           zone:
             company === null
-              ? 'UTC'
+              ? null
               : (await companyAccountHorizon(client, company)).zone,
+          moved: await movedWith(client, view, last),
         };
       });
     },

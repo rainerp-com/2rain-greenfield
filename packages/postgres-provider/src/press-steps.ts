@@ -141,6 +141,9 @@ const labelOf = (
     .find(({ optionId }) => optionId === id)?.label;
   return typeof label === 'string' ? `“${label}”` : 'another stage';
 };
+/** “Lost”: the label of a stage by its own ID. */
+export const stageLabel = (view: RequestRuntimeView, id: string): string =>
+  labelOf(view, 'states', id);
 const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,

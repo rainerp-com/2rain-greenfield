@@ -672,9 +672,11 @@ import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
 import { setFieldNames, stepActionLine } from './step-actions.js';
 import {
+  linkedMeanwhileWords,
   meanwhileWords,
   recordMovedOn,
   rolesWords,
+  type ChangedSince,
   type PressToldGateway,
 } from './press-told.js';
 import {
@@ -12377,12 +12379,81 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 409,
           html: plainRefusalPage(
             `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
-            meanwhileWords(since),
+            meanwhileWords(since, await movedNames(since)),
             backHere(requestUrl),
             reference,
           ),
         }
       : null;
+  };
+  /** LOST-SAYS-1: the records a press moved, by name, that this person may
+   * open. */
+  const movedNames = async (since: ChangedSince) =>
+    (
+      await Promise.all(
+        (since.moved ?? []).map(async ({ entityId, recordId, stage }) => ({
+          name: await linkedName(entityId, recordId),
+          stage,
+        })),
+      )
+    ).flatMap(({ name, stage }) => (name ? [{ name, stage }] : []));
+  const linkedName = (entityId: string, recordId: string) =>
+    recordDisplayName(
+      view,
+      selection.surfaces,
+      gateways,
+      entityId,
+      recordId,
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? '',
+    ).catch(() => null);
+  /** LOST-SAYS-1: a list that was refused because a record it acts on moved on
+   * since the person read it: who did what there. Null: nothing is known, or
+   * it is not for this person; then today's words stand. */
+  const linkedMeanwhile = async (steps: unknown): Promise<string | null> => {
+    const company =
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? null;
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const own = catalog.find(
+      ({ operationId }) => operationId === operation.operationId,
+    )?.effect;
+    for (const told of ReviewedLinkedSteps.safeParse(steps).data ?? []) {
+      const step =
+        own?.kind === 'transitionStateEffect'
+          ? own.linkedSteps?.find(({ stepId }) => stepId === told.stepId)
+          : undefined;
+      if (
+        !step?.relationId ||
+        !('targetRecordId' in told) ||
+        !('targetRevision' in told) ||
+        typeof told.targetRevision !== 'number'
+      )
+        continue;
+      const { targetEntityId: entityId } = step;
+      const since = await gateways.pressTold
+        ?.changedSince(
+          view,
+          company,
+          { entityId, recordId: told.targetRecordId },
+          step.operationId,
+          told.targetRevision,
+        )
+        .catch(() => null);
+      const name = since && (await linkedName(entityId, told.targetRecordId));
+      if (name)
+        return linkedMeanwhileWords(
+          since,
+          `${resourceLabel(view, entityId)} ${name}`,
+        );
+    }
+    return null;
   };
   /** A review that could not be drawn: why. That access is denied is said for a
    * missing right alone. */
@@ -14003,13 +14074,17 @@ async function submitSurfaceRuntimeIntentInContext(
       return showMoveReview(
         stepRefusal === 'stale'
           ? (linkedStepRefusalMessage(error) ??
+              (await linkedMeanwhile(input.linkedSteps)) ??
               'Something changed since you checked; check and confirm again.')
           : stepRefusal === 'tryAgain'
             ? (passingWords(refusedPassing(error)) ??
+              (await linkedMeanwhile(input.linkedSteps)) ??
               'Something changed while you confirmed; try again.')
             : stepRefusal === 'rule'
               ? (linkedStepRefusalMessage(error) ?? undefined)
-              : undefined,
+              : stepRefusal === 'wrongState'
+                ? ((await linkedMeanwhile(input.linkedSteps)) ?? undefined)
+                : undefined,
         moveArgumentsOf(input),
         linkedStepEngineRefusal(error),
         statedIn(input.linkedSteps),

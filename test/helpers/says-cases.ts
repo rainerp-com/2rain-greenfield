@@ -8,10 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { NS } from '../agent/agent-world.js';
 import type { LostCase } from './lost-unit-cases.js';
 import { pages } from './lost-unit-page-cases.js';
+import { managerWithout } from './lost-unit-told-cases.js';
 import { REPORT, type LostWorld } from './lost-unit-world.js';
 import { TYPES } from './three-in-one-setup.js';
 
-const { job: JOB, rental: RENTAL } = TYPES;
+const { job: JOB, rental: RENTAL, unit: UNIT } = TYPES;
 export const FINISH_JOB = `${NS}:operation.${JOB}_action_finish_job`;
 const LONG = /This took too long, so nothing was done; try again\./u;
 const CHANGED = /Something changed|changed since|changed; check/u;
@@ -195,6 +196,110 @@ export const REPEAT_CASES: readonly LostCase[] = [
         notesOf(await w.confirm(REPORT, reviewed, key))[0]!,
         /^It was taken back since/u,
       );
+    },
+  },
+];
+
+const AGO = /on \w+ \d+, \d{4}, .+, a moment ago/u;
+export const SECOND_CASES: readonly LostCase[] = [
+  {
+    name: 'who comes second reads what became of the machine and who did it, by its name only where they may read it: a loss and a finished job',
+    async run(w) {
+      const rental = await w.out('Second', await w.unit('Loader U1'), 10);
+      const { job } = await jobInRepair(w, 'U2');
+      await pages(w, async ({ p, review }) => {
+        for (const [type, record, name, stage, ask] of [
+          [
+            RENTAL,
+            rental,
+            'Loader U1',
+            '“Lost”',
+            (actor: string) => review(rental, 'report_lost', actor),
+          ],
+          [
+            JOB,
+            job,
+            'Truck U2',
+            '“Available”',
+            (actor: string) => p.ask(JOB, job, 'finish_job', {}, actor),
+          ],
+        ] as const) {
+          const [mona, bo] = [await ask('manager'), await ask('buyer')];
+          const first = await p.yes(type, record, bo, 'buyer');
+          assert.equal(first.status, 200, first.said);
+          const second = await p.yes(type, record, mona, 'manager');
+          assert.equal(second.status, 409, second.said);
+          assert.match(second.said, /Bo Buyer did “.+” here already/u);
+          assert.match(second.said, AGO);
+          assert.ok(
+            second.said.includes(`${name} is ${stage} since then.`),
+            second.said,
+          );
+          await managerWithout(w, `${UNIT}_read`, async () => {
+            const told = await p.yes(type, record, mona, 'manager');
+            assert.match(told.said, /did “.+” here already/u);
+            assert.ok(!told.said.includes(name), told.said);
+          });
+        }
+      });
+    },
+  },
+  {
+    name: 'a machine that somebody else changed between the review and the yes is told by who did it, and nothing of the job is done',
+    async run(w) {
+      const { job, unit } = await jobInRepair(w, 'U3');
+      const known = (await w.bills()).length;
+      await pages(w, async ({ p }) => {
+        const mona = await p.ask(JOB, job, 'finish_job', {}, 'manager');
+        assert.equal(mona.status, 200, mona.said);
+        await w.world.invoke(
+          `${UNIT}_update`,
+          {
+            recordId: unit,
+            expectedRevision: await w.revision(UNIT, unit),
+            patch: { [`${NS}:field.${UNIT}_name`]: 'Truck U3 red' },
+          },
+          { actor: 'buyer' },
+        );
+        const told = await p.yes(JOB, job, mona, 'manager');
+        // The new review is there to be confirmed; the old yes did nothing.
+        assert.equal(told.status, 200, told.said);
+        assert.match(told.said, /Confirm Finish job/u);
+        assert.match(
+          told.said,
+          /Bo Buyer changed Fleet units Truck U3 red on .+, a moment ago, after you read this, so nothing was done\./u,
+        );
+        assert.doesNotMatch(told.said, LONG);
+        assert.equal((await w.bills()).length, known);
+        assert.equal(await w.state(JOB, job), 'unit_in_repair');
+      });
+    },
+  },
+  {
+    name: 'a lock that somebody else keeps is told as that, and not as a change',
+    async run(w) {
+      const unit = await w.unit('Loader U4');
+      const rental = await w.out('Locked', unit, 10);
+      const holder = await w.admin.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(
+          `SELECT FROM ${await w.table(UNIT)} WHERE record_id=$1 FOR UPDATE`,
+          [unit],
+        );
+        await pages(w, async ({ review }) => {
+          const page = await review(rental, 'report_lost');
+          assert.equal(page.status, 422, page.said);
+          assert.match(
+            page.said,
+            /Somebody else is working on the same records at this moment, so nothing was done; try again\./u,
+          );
+          assert.doesNotMatch(page.said, CHANGED);
+        });
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
     },
   },
 ];
