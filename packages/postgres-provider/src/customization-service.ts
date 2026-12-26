@@ -66,6 +66,7 @@ import {
 import {
   compileInSandboxWithStepCache,
   createSandboxStepCache,
+  replayInSandbox,
   stepCacheHoldsChain,
   type SandboxStepCache,
   SandboxFailure,
@@ -121,6 +122,8 @@ import {
   type ChangeSetPreview,
   type CustomizationPatch,
   type SandboxRunnerOptions,
+  type SandboxReplay,
+  type SandboxRequest,
   type SandboxStep,
   signatureLineageRefusal,
   consentRevisionPlan,
@@ -6913,32 +6916,32 @@ export class PostgresCustomizationService {
       base.compiled.releaseRoot,
       false,
     );
-    const compiled = await this.#compile(
+    // APP-SIZE-1: every recorded release is proved, in order, whether its step
+    // was kept or compiled just now; only the last two are handed back.
+    const replayed = await this.#replay(
       patches,
       base,
       parent,
       offset,
-      false,
       chain.slice(offset).map((record) => record.compilerAcknowledgement),
       origins,
-      undefined,
       // ADR-0047 §5: each recorded link reproduces under the profile its own
       // release was compiled at, not today's adopted one.
       await this.#recordedProfiles(
         context,
         chain.slice(offset).map((record) => record.resultingReleaseId),
       ),
-      false,
-      true,
+      (index, releaseRoot) => {
+        assertReproducedRoot(chain[index]!, releaseRoot);
+      },
     );
-    if (compiled.status !== 'compiled') {
+    if (replayed.status !== 'compiled') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        compiled.message,
+        replayed.message,
       );
     }
-    this.#assertReproduced(chain.slice(offset), compiled.steps);
-    const releases = compiled.steps.map((step) =>
+    const releases = replayed.last.map((step) =>
       parseSerializedRelease(step.release),
     );
     const previous = releases.at(-2) ?? parent;
@@ -7369,6 +7372,80 @@ export class PostgresCustomizationService {
     return origins;
   }
 
+  /** APP-SIZE-1: recorded changes, compiled again and proved one by one. */
+  async #replay(
+    chain: readonly CustomizationPatch[],
+    base: ParsedRelease,
+    parent: ParsedRelease,
+    startAt: number,
+    pins: readonly (AcknowledgementInput | null | undefined)[],
+    origins: readonly ReplayOrigin[],
+    stepProfiles: readonly CompilerSemanticProfileVersion[],
+    prove: (index: number, releaseRoot: string | undefined) => void,
+  ): Promise<SandboxReplay> {
+    return replayInSandbox(
+      this.#sandboxRequest(
+        chain,
+        base,
+        parent,
+        startAt,
+        false,
+        pins,
+        origins,
+        undefined,
+        stepProfiles,
+        false,
+        true,
+      ),
+      this.#steps,
+      this.options.sandbox ?? {},
+      prove,
+    );
+  }
+
+  #sandboxRequest(
+    chain: readonly CustomizationPatch[],
+    base: ParsedRelease,
+    parent: ParsedRelease,
+    startAt: number,
+    upgrade: boolean,
+    pins: readonly (AcknowledgementInput | null | undefined)[] | undefined,
+    origins: readonly ReplayOrigin[] | undefined,
+    activeRoleKeys: readonly string[] | undefined,
+    stepProfiles: readonly CompilerSemanticProfileVersion[] | undefined,
+    changeSetPreview: boolean,
+    recorded: boolean,
+  ): SandboxRequest {
+    if (pins?.some((pin) => !pin))
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'The historical compile has no recorded permission acknowledgement.',
+      );
+    return {
+      acknowledgement: this.options.acknowledgement,
+      ...(activeRoleKeys && { activeRoleKeys }),
+      ...(pins
+        ? { stepAcknowledgements: pins as readonly AcknowledgementInput[] }
+        : {}),
+      base:
+        base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+          ? this.options.firstPartyAuthored
+          : (canonicalAuthoredProjection(
+              parseNormalizedApplicationPackageJson(
+                base.normalizedDefinitionBytes,
+              ),
+            ) as unknown as Record<string, unknown>),
+      chain,
+      ...(origins && { origins }),
+      ...(stepProfiles && { stepProfiles }),
+      tip: serializeRelease(parent),
+      startAt,
+      ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
+      ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
+      ...(recorded && { recorded: true }),
+    };
+  }
+
   async #compile(
     chain: readonly CustomizationPatch[],
     base: ParsedRelease = this.#tip,
@@ -7387,36 +7464,20 @@ export class PostgresCustomizationService {
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
   > {
-    const missing = pins?.some((pin) => !pin);
-    if (missing)
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        'The historical compile has no recorded permission acknowledgement.',
-      );
     const response = await compileInSandboxWithStepCache(
-      {
-        acknowledgement: this.options.acknowledgement,
-        ...(activeRoleKeys && { activeRoleKeys }),
-        ...(pins
-          ? { stepAcknowledgements: pins as readonly AcknowledgementInput[] }
-          : {}),
-        base:
-          base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
-            ? this.options.firstPartyAuthored
-            : (canonicalAuthoredProjection(
-                parseNormalizedApplicationPackageJson(
-                  base.normalizedDefinitionBytes,
-                ),
-              ) as unknown as Record<string, unknown>),
+      this.#sandboxRequest(
         chain,
-        ...(origins && { origins }),
-        ...(stepProfiles && { stepProfiles }),
-        tip: serializeRelease(parent),
+        base,
+        parent,
         startAt,
-        ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
-        ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
-        ...(recorded && { recorded: true }),
-      },
+        upgrade,
+        pins,
+        origins,
+        activeRoleKeys,
+        stepProfiles,
+        changeSetPreview,
+        recorded,
+      ),
       this.#steps,
       this.options.sandbox,
     );
@@ -7448,12 +7509,7 @@ export class PostgresCustomizationService {
     steps: readonly SandboxStep[],
   ): void {
     chain.forEach((record, index) => {
-      if (steps[index]?.release.releaseRoot !== record.resultingReleaseRoot) {
-        throw new CustomizationServiceRefusal(
-          'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-          `re-applying the recorded patch ${record.patchId} to its base did not reproduce release ${record.resultingReleaseRoot}`,
-        );
-      }
+      assertReproducedRoot(record, steps[index]?.release.releaseRoot);
     });
   }
 
@@ -7845,6 +7901,18 @@ const PATCH_SELECT = `SELECT patch.assistant_helped, patch.compiler_acknowledgem
    AND release.release_id = patch.resulting_release_id`;
 
 /** The 64 KiB row limit on a recorded patch (migration 0121). */
+/** The proof that a stored change still makes the release it was approved as. */
+function assertReproducedRoot(
+  record: PatchRecord,
+  releaseRoot: string | undefined,
+): void {
+  if (releaseRoot !== record.resultingReleaseRoot)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+      `re-applying the recorded patch ${record.patchId} to its base did not reproduce release ${record.resultingReleaseRoot}`,
+    );
+}
+
 const MAX_RECORDED_PATCH_BYTES = 65_536;
 
 /**

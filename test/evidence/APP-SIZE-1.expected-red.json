@@ -19,6 +19,24 @@
           "expected": "a figure worked out from the cost is shown after the go-live"
         }
       ]
+    },
+    {
+      "name": "every-kept-release-is-proved",
+      "file": "packages/customization/src/sandbox-step-cache.ts",
+      "claim": "A Save builds on the recorded releases only after each of them is proved against its record, also one kept from before: were a kept one taken as it is, a release nobody approved, with other rights in it, could stand under the next change.",
+      "original": "    prove(index, hit.releaseRoot);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-size-replay.test.ts"],
+        "namePattern": "a release that is not the recorded one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-size-replay.test.ts",
+          "name": "a release that is not the recorded one is refused, compiled now or kept from before, and nothing is built on it",
+          "expected": "a kept release was not proved"
+        }
+      ]
     }
   ]
 }
