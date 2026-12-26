@@ -1,6 +1,6 @@
 # BUDGET-GROUPS-1 — A line for each group of accounts in the statements, the budget and the report by shop
 
-Status: BUILDING (code final; waits for its one full review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 **Read this first: depreciation in the company of TASKS-BOOKS.** There account 6200 has the kind “other expense”, chosen only because two accounts of the kind “expense” stop every bill (its F2). So that company reads Operating expenses 984.50 and Other costs 600.00, not the 1,584.50 of the brief; with 6200 of the kind “expense”, as in the test here, it reads 1,584.50, 584.50 over. The group follows the kind the company gave the account and nothing else. When BILL-ACCOUNT-1 cures F2 the kind can be the right one. Result and cost of sales are the same either way.
 
@@ -56,7 +56,14 @@ Older ones, repaired because they are about money (BUDGET-CHARTS-1): `budget-unk
 - Types, eslint and prettier on the touched files, `regen-shared --check`, `pack --check`: green.
 - **Not verified:** hosted CI; the fresh-tenant picture; the unit files that load no changed module; a screen reader.
 
+## Review: ACCEPT at `20a9b2c53`, no blocking point (`origin/claude/review-BUDGET-GROUPS-1`)
+Only this record changed after it. For the join:
+- **278:** conflicts only in derived files. **279 (RENT-STOPS-1):** `BUDGET-CHARTS-1.expected-red.json`, other entries: keep both sides.
+- **280 (ONE-SHOP-ROLE-1):** both have 0353. If this one is renumbered, `groups-kinds-books-right` and `groups-kinds-of-this-company` name the file; make the schema picture again. Test owed there: who holds only “own result” gets null from `platform.ledger_account_kinds`.
+- **Whoever first withholds a line of the balance sheet** must withhold both totals, Assets and Liabilities and equity: they are the same amount. Nobody can reach this today.
+
 ## Filed
+- A budget for discounts given is entered below zero (-100.00), as before; 100.00 raises the budget of Income.
 - The sentences above the report by shop still say “revenue” and “expenses” for all income and all costs.
 - Of two companies with one budget currency nothing changes; the limit of one currency (BUDGET-CHARTS-1) stands.
 
