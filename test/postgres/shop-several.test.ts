@@ -518,7 +518,7 @@ test('booked and hidden work holds people too: nobody is planned twice, and noth
 test('a plan of the same people alone counts the work on the machines, and names no machine', async () => {
   const w = await world();
   await clear(w);
-  const { ann } = await people(w);
+  const { ann, bob } = await people(w);
   const booth = await thing(w, 'station', 'HIDDEN-BOOTH');
   await work(
     w,
@@ -552,7 +552,14 @@ test('a plan of the same people alone counts the work on the machines, and names
     '1: other 1',
   ]);
   // Nobody chosen: the plan gives it to one who can. Ann is at the booth and
-  // Bob is booked until 11 since the case before, so it is Cem.
+  // Bob at the hall, so it is Cem.
+  await work(
+    w,
+    'job',
+    'HIDDEN-HALL',
+    { hours_needed: '6', priority: '1' },
+    { station: await thing(w, 'station', 'Hall'), helper: bob },
+  );
   await press(w, 'visit', 'give_up', call);
   open.delete(call);
   const given = await work(w, 'visit', 'Any welder', { hours_needed: '2' }, {});
