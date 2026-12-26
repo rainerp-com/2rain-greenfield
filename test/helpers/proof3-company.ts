@@ -91,6 +91,14 @@ const derived = (type: string, name: string, expression: Json) => ({
   value: { kind: 'derived', fieldId: field(`${type}_${name}`), expression },
 });
 
+/** An amount is worked out only in a currency that cannot change. */
+const keepsCurrency = (type: string) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: V,
+  entity: entity(type),
+  value: { kind: 'createOnly', fieldId: field(`${type}_currency`) },
+});
+
 /** Only what the form asks at a move is a release of its own; the days of
  * PROOF-3 do not need the rules PROOF-2 has run. */
 const plain = (steps: readonly Step[]) =>
@@ -255,10 +263,7 @@ const ready: readonly Step[] = [
     name: 'Ready-made sections',
     draft: () =>
       set([
-        recordType('Ready sections', [
-          named,
-          ...HEADER,
-        ]),
+        recordType('Ready sections', [named, ...HEADER]),
         {
           kind: 'addLineTable',
           entity: entity(READY),
@@ -413,22 +418,36 @@ const taskClock: Step = {
 };
 /** (c) An extra is asked only with a price. */
 export const NO_PRICE = 'Give the extra a price before the customer is asked.';
-const askPrice = rule('ask_price', SECTION, ['action_ask'], 'price', NO_PRICE, {
-  schemaVersion: V,
-  kind: 'comparison',
-  operator: 'greaterThan',
-  left: {
+const askPrice = rule(
+  'ask_price',
+  SECTION,
+  ['action_ask', 'action_ask_again', 'action_back_to_waiting'],
+  'price',
+  NO_PRICE,
+  {
     schemaVersion: V,
-    kind: 'field',
-    fieldId: field(`${SECTION}_price`),
-    select: 'value',
+    kind: 'comparison',
+    operator: 'greaterThan',
+    left: {
+      schemaVersion: V,
+      kind: 'field',
+      fieldId: field(`${SECTION}_price`),
+      select: 'value',
+    },
+    right: {
+      schemaVersion: V,
+      kind: 'literal',
+      scalar: {
+        kind: 'decimal',
+        value: '0',
+        precision: 38,
+        scale: 2,
+        currency: null,
+        unit: null,
+      },
+    },
   },
-  right: {
-    schemaVersion: V,
-    kind: 'literal',
-    scalar: { kind: 'decimal', value: '0' },
-  },
-});
+);
 
 /** (f) What an agreed hire leads to, and where it is signed. */
 export const PAPER = `${N}template.custom_hire_paper`;
@@ -468,6 +487,11 @@ export const paper = (
   ],
   pageNumbers: true,
 });
+/** Who reads or signs is a contact named by a link made for it. */
+const contact = (type: string, label: string) => ({
+  ...link(entity(type), label, entity('party'), false),
+  recipientScope: 'tenantShared',
+});
 const agreed: readonly Step[] = [
   opening({
     from: HIRE,
@@ -479,6 +503,7 @@ const agreed: readonly Step[] = [
     name: 'The customer signs the hire',
     draft: () =>
       set([
+        contact(HIRE, 'Signer'),
         paper(HIRE, 'Hire contract', [['Hire', field(`${HIRE}_name`)]]),
         {
           kind: 'addDocumentField',
@@ -487,7 +512,10 @@ const agreed: readonly Step[] = [
           entityId: entity(HIRE),
           fieldId: field(`${HIRE}_customer_signature`),
           label: 'Customer signature',
-          source: { kind: 'template', templateId: `${N}template.${HIRE}_paper` },
+          source: {
+            kind: 'template',
+            templateId: `${N}template.${HIRE}_paper`,
+          },
           consent: {
             consentId: `${N}consent.${HIRE}`,
             revision: 1,
@@ -503,7 +531,7 @@ const agreed: readonly Step[] = [
               label: 'Customer',
               party: {
                 kind: 'contact',
-                relationId: relation(`${HIRE}_customer`),
+                relationId: relation(`${HIRE}_signer`),
               },
               capacityLabel: 'Customer',
             },
@@ -548,7 +576,7 @@ const breakdown: readonly Step[] = [
   },
 ];
 /** (h) A check asks for photos. */
-export const PHOTOS = field(`${CHECK}_photos`);
+export const PHOTOS = field(`custom_${CHECK}_photos`);
 const photos: Step = {
   name: 'A check has photos',
   draft: () =>
@@ -559,17 +587,44 @@ const photos: Step = {
       }),
     ),
 };
+/** A published photo is what the rule asks for. Its patch is taken by the
+ * service; the form of a rule lists no photo field. */
+export const NO_PHOTO = 'Take the photos before the check is in order.';
+const asksPhotos: Step = {
+  name: 'Rule: a check needs its photos',
+  draft: (authored) => {
+    const made = rule(
+      'check_photos',
+      CHECK,
+      ['action_in_order'],
+      'note',
+      NO_PHOTO,
+      required(PHOTOS),
+    ).draft(authored) as { rule: Json };
+    return { ...made, rule: { ...made.rule, fieldAnchors: [PHOTOS] } };
+  },
+};
 /** (i) Other costs by quantity and price. */
 const costs: Step = {
   name: 'Another cost is so many times a price',
   draft: () =>
     set([
-      addField(COST, number('Quantity', 2)),
-      addField(COST, {
-        label: 'Price each',
-        type: 'money',
-        currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
-      }),
+      {
+        kind: 'addLineTable',
+        entity: entity(JOB),
+        label: 'Other costs',
+        fields: [
+          { label: 'Cost', type: 'text', required: true },
+          number('Paid', 2, { required: true }),
+          number('Quantity', 2),
+          ...['Price each', 'Sold at'].map((label) => ({
+            label,
+            type: 'money',
+            currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
+          })),
+        ],
+      },
+      keepsCurrency(JOB),
       derived(
         COST,
         'sold_at',
@@ -589,6 +644,7 @@ const lessTen: Step = {
         currency: { kind: 'stored', fieldLabel: 'Currency' },
       }),
       addField(line, number('Percent off', 2)),
+      keepsCurrency(TAXED),
       derived(
         line,
         'amount',
@@ -657,25 +713,28 @@ export const mixed: readonly Step[] = [
 const readBill: Step = {
   name: 'A bill on paper',
   draft: () =>
-    paper(
-      BILL,
-      'Bill',
-      [
-        ['Bill', field(`${BILL}_name`)],
-        ['Total', field(`${BILL}_total`)],
-      ],
-      {
-        kind: 'table',
-        label: 'Lines',
-        queryId: `${N}query.${BILL}_lines_list`,
-        parentRelationId: relation(`${BILL}_lines_parent`),
-        currencyFieldId: null,
-        columns: [
-          { fieldId: field(`${BILL}_lines_item`), label: 'Item' },
-          { fieldId: field(`${BILL}_lines_amount`), label: 'Amount' },
+    set([
+      contact(BILL, 'Reader'),
+      paper(
+        BILL,
+        'Bill',
+        [
+          ['Bill', field(`${BILL}_name`)],
+          ['Total', field(`${BILL}_total`)],
         ],
-      },
-    ),
+        {
+          kind: 'table',
+          label: 'Lines',
+          queryId: `${N}query.${BILL}_lines_list`,
+          parentRelationId: relation(`${BILL}_lines_parent`),
+          currencyFieldId: null,
+          columns: [
+            { fieldId: field(`${BILL}_lines_item`), label: 'Item' },
+            { fieldId: field(`${BILL}_lines_amount`), label: 'Amount' },
+          ],
+        },
+      ),
+    ]),
 };
 
 /** (a) The two roles, by the words and IDs the role screen offers. */
@@ -711,8 +770,8 @@ export const TECHNICIAN = {
 const NOT_NEEDED =
   /paper|What was agreed stays|[Ww]ork order|^Payments$|^Deposits held/u;
 const afterCosts = (steps: readonly Step[]) =>
-  steps.flatMap((step) =>
-    step.name === 'A job has a list of other costs' ? [step, costs] : [step],
+  steps.map((step) =>
+    step.name === 'A job has a list of other costs' ? costs : step,
   );
 export const COMPANY_STEPS: readonly Step[] = [
   ...afterCosts(plain(STOCK_JOB_STEPS)),
@@ -743,6 +802,7 @@ export const COMPANY_STEPS: readonly Step[] = [
   readBill,
   ...mixed,
   askPrice,
+  asksPhotos,
   ...saleRules,
   role(OFFICE),
   role(TECHNICIAN),

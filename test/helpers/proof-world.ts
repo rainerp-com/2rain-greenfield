@@ -65,7 +65,10 @@ function composedAsDrafted(steps: readonly Step[]) {
       name: step.name,
       draft: (authored: Json) => {
         const draft = step.draft(authored);
-        drafts.push(draft as CustomizationPatch);
+        // A second button for the same document names its IDs where a design is
+        // compiled; saved, the service gives them, and refuses them from a form.
+        const { ids: _given, ...asSent } = draft as Json;
+        drafts.push(asSent as unknown as CustomizationPatch);
         return draft;
       },
     })),
@@ -127,10 +130,12 @@ export async function openProofWorld(
         if (['addValidation', 'guardMove'].includes(patch.kind)) {
           await flush();
           await saveOne([patch]);
-        } else
-          together.push(
-            ...(patch.kind === 'changeSet' ? patch.patches : [patch]),
-          );
+        } else {
+          const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+          // One change takes at most 100 members; the next one takes the rest.
+          if (together.length + members.length > 100) await flush();
+          together.push(...members);
+        }
       }
       await flush();
     };
