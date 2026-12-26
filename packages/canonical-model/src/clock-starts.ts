@@ -215,23 +215,23 @@ const NUMBERS = new Set([
 ]);
 
 /** Whether a term of a calculation can have a value where only the fields in
- * `given` and the records behind `parent` have one. Nothing is passed over: a
+ * `given` and the records behind `links` have one. Nothing is passed over: a
  * condition is taken as answered, so either of its two sides is enough. */
 function canHaveValue(
   term: unknown,
   given: ReadonlySet<string>,
   empty: ReadonlySet<string>,
-  parent: string,
+  links: ReadonlySet<string>,
 ): boolean {
   if (typeof term !== 'object' || term === null) return true;
   const node = term as Json;
-  const read = (inner: unknown) => canHaveValue(inner, given, empty, parent);
+  const read = (inner: unknown) => canHaveValue(inner, given, empty, links);
   switch (node.kind) {
     case 'field':
       return given.has(String(node.fieldId)) || empty.has(String(node.fieldId));
     case 'path':
       return (
-        (node.relationIds as readonly unknown[])[0] === parent ||
+        links.has(String((node.relationIds as readonly unknown[])[0])) ||
         empty.has(String(node.fieldId))
       );
     case 'conditional':
@@ -274,13 +274,19 @@ export function selfPricedBy(
       .filter((f) => f.defaultValue !== undefined)
       .map((f) => String(f.fieldId)),
   ]);
+  // The links that are set: to the record it belongs to. LINK-START-1 (batch
+  // 277): a link that fills itself in from one of these is added here, in the
+  // loop below, and the further places a value starts from (`next`) are asked
+  // in `starts` as `otherwise` is.
+  const links = new Set([relationId]);
+  const behind = (link: unknown) => links.has(String(link));
   const starts = (rule: Json): boolean => {
     const otherwise = rule.otherwise as Json | undefined;
     return rule.kind === 'start'
-      ? rule.relationId === relationId ||
+      ? behind(rule.relationId) ||
           (rule.relationId === undefined &&
             given.has(String(rule.sourceFieldId))) ||
-          otherwise?.relationId === relationId ||
+          behind(otherwise?.relationId) ||
           otherwise?.kind === 'fixed'
       : // A price list is asked for the item or the kind on the line.
         given.has(String(rule.referenceFieldId));
@@ -290,7 +296,7 @@ export function selfPricedBy(
       rule.expression,
       given,
       new Set(rows(rule, 'absentAs').map((one) => String(one.fieldId))),
-      relationId,
+      links,
     );
   const filled: string[] = [];
   // One value may be made of the next, in any order.
