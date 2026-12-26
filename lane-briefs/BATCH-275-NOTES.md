@@ -25,3 +25,6 @@ List all new, changed and re-pointed ones by name; the orchestrator runs them on
 
 ## Plan (docs/execution/current-plan.md)
 The owner decided the trial on 25 December 2026: the version built from blocks wins. Say so where the hold and the trial stand (the lines "On hold until the trial reports" and "Trial, LOST-UNIT-1 built twice"): the hold has ended; LOST-UNIT-2 brings the winner onto today's code; PRICES-HOME-1 and COST-HOME-1 have started. Two or three lines, no private notes, no hidden example.
+
+## Answer to the question about test machines (orchestrator, 26 December 04:40 UTC)
+Yes: split the evidence downloads in ci.yml by one more digit, in this batch. Conditions: (1) only the download steps of the job "Executed-file reachability" change; no permission, trigger, condition, needs, secret, pinned action or attempt/SHA part of a pattern; (2) every evidence name of the run is matched by exactly one pattern, those with one and two digits and the nonnumeric ones too, and the test in test/architecture/test-reachability.test.ts proves "exactly once" and "at most 32" unchanged, not loosened; if it does not yet prove "exactly once", add that, red first with a missing and with a doubled pattern; (3) an own commit, named in the record, so the join review reads it alone; (4) no test files joined only to save machines. Each matrix stays under 250.
