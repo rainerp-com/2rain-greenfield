@@ -123,6 +123,9 @@ test('the amount is quantity times price, rounded once to cents, half to even', 
   assert.equal(orderLineAmount('3', '0.335'), '1.00');
   assert.equal(orderLineAmount('1', '0.125'), '0.12');
   assert.equal(orderLineAmount('1', '0.135'), '0.14');
+  // PRICE-LIST-ANY-1: as a line that works its amount out itself rounds it.
+  assert.equal(orderLineAmount('1', '0.125', true), '0.13');
+  assert.equal(orderLineAmount('120', '2.2', true), '264.00');
   assert.equal(orderLineAmount('0.333333333', '1.000000000000000001'), '0.33');
 });
 

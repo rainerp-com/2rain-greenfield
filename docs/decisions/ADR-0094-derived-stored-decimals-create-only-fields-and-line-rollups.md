@@ -203,6 +203,14 @@ every earlier compiler refused, so no existing node changes meaning.
   composite key when header and lines are company-owned; addLineTable copies the header's ownership; bullet 6 refuses
   mixed ownership.
 
+### Amendment PRICE-LIST-ANY-1 (2026-12-26, chartered by the orchestrator's brief, point 3): gap b, by the owner's word
+
+A line's amount that had to be typed may become quantity times price on a record type that has records, when the change
+says beforehand what happens to them: they keep their amount. `keepsSaved` on a derived decimal or a create-only field
+is that word; the approver reads the sentence. Only a declaration that BEGINS, or ENDS, on a field people type on the
+other side of the change is admitted by it. Gaps b and c stand for everything else: a declaration without the word, a
+changed formula, a total, a priced line and a catalog price are refused while records exist. No backfill is run.
+
 ### Stored totals (s3): no revision bump
 
 A stored total is written WITHOUT bumping the header's revision. The revision is the header's edit token. A bump on every

@@ -21,8 +21,21 @@ import {
   linkUses,
 } from '../../canonical-model/src/link-start.js';
 import { startsByPlaces } from '../../canonical-model/src/starting-value-schema.js';
-import { roleSees } from '../../canonical-model/src/role-reads.js';
+import {
+  restrictableRoles,
+  roleReadsOf,
+  roleSees,
+} from '../../canonical-model/src/role-reads.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  everyPlaceField,
+  parentOf,
+  PRICE_LISTS,
+  priceQuestions,
+  SUPPLIER_PRICE_TYPE,
+  SUPPLIER_PRICES,
+  type PriceQuestions,
+} from './price-list-source.js';
 
 type Row = Readonly<Record<string, unknown>>;
 export interface StartingValueChoice {
@@ -47,6 +60,15 @@ export interface StartingValueOffer {
   readonly amount: boolean;
   /** Its record names the currency, so no set amount fits. */
   readonly currencyNamed?: true;
+  /** PRICE-LIST-ANY-1: which of the sources are prices, and what each asks. */
+  readonly prices?: Pick<
+    PriceQuestions,
+    'quantities' | 'parties' | 'days' | 'lastPaid'
+  > & {
+    readonly sources: readonly StartingValueChoice[];
+    /** How many decimal places the field keeps, where a price may have more. */
+    readonly keepsPlaces?: number;
+  };
   /** What it starts as now. */
   readonly now?: string;
 }
@@ -175,6 +197,17 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
       return { text: 'date', added: { type: 'date' } };
     case 'booleanFieldType':
       return { text: 'yes/no', added: { type: 'yesNo' } };
+    // PRICE-LIST-ANY-1: a price written as a plain number names no currency, so
+    // it is never the same kind as another record's; it starts from a price.
+    case 'exactDecimalFieldType':
+      return {
+        text: `price ${fieldId}`,
+        added: {
+          type: 'exactDecimal',
+          precision: type.precision,
+          scale: type.scale,
+        },
+      };
     default:
       return null;
   }
@@ -405,7 +438,16 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       ];
     }),
   );
-  return types
+  const questions = new Map<string, PriceQuestions | undefined>();
+  const questionsOf = (entityId: string) => {
+    if (!questions.has(entityId))
+      questions.set(
+        entityId,
+        priceQuestions(def, entityId, nameOfLink) ?? undefined,
+      );
+    return questions.get(entityId);
+  };
+  const offers = types
     .flatMap((entityId) =>
       (byType.get(entityId) ?? []).flatMap((field): StartingValueOffer[] => {
         const fieldId = String(field.fieldId);
@@ -460,7 +502,25 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
                 value: `${THIS_RECORD} ${String(f.fieldId)}`,
                 label: `${String(f.label)} of the same record, with a mark-up`,
               }));
-        const sources = [...linked, ...beside];
+        const asked =
+          amount || /^(?:decimal$|price )/u.test(kind.text)
+            ? questionsOf(entityId)
+            : undefined;
+        const prices = (asked?.items ?? []).flatMap(({ value, label }) => [
+          ...(asked!.lists
+            ? [
+                {
+                  value: `${PRICE_LISTS} ${value}`,
+                  label: `the price in the price lists, for its ${label}`,
+                },
+              ]
+            : []),
+          {
+            value: `${SUPPLIER_PRICES} ${value}`,
+            label: `what a supplier asks (“${SUPPLIER_PRICE_TYPE.label}”), for its ${label}`,
+          },
+        ]);
+        const sources = [...linked, ...beside, ...prices];
         if (!sources.length) return [];
         const rule = now.get(fieldId);
         const closed = kind.added ? null : whyClosed(def, field);
@@ -474,6 +534,22 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
             markUps: amount ? markUpTables(def, kind.text) : [],
             amount: /^(?:money|quantity|decimal)/u.test(kind.text),
             ...(named(kind.text) ? { currencyNamed: true as const } : {}),
+            ...(asked
+              ? {
+                  prices: {
+                    sources: prices,
+                    quantities: asked.quantities.filter(
+                      (one) => one.value !== fieldId,
+                    ),
+                    parties: asked.parties,
+                    days: asked.days,
+                    lastPaid: asked.lastPaid,
+                    ...(placesOf(field) < PRICE_PLACES
+                      ? { keepsPlaces: placesOf(field) }
+                      : {}),
+                  },
+                }
+              : {}),
             ...(rule ? { now: startsAs(rule) } : {}),
           },
         ];
@@ -481,6 +557,23 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
     )
     .concat(linkOffers)
     .sort((a, b) => a.label.localeCompare(b.label));
+  // PRICE-LIST-ANY-1: "Price of Lines" of two record types is told apart by
+  // the record the lines belong to; a label that stands alone stays as it was.
+  const times = Map.groupBy(offers, ({ label }) => label);
+  return offers.map((offer) =>
+    times.get(offer.label)!.length > 1
+      ? { ...offer, label: `${offer.label}${linesOf(def, offer.entityId)}` }
+      : offer,
+  );
+}
+
+/** " of Orders" for lines that belong to orders. */
+function linesOf(def: Row, entityId: string): string {
+  const parent = parentOf(def, entityId);
+  const label = rows(def, 'entities').find(
+    (e) => e.entityId === parent?.entityId,
+  )?.label;
+  return label === undefined ? '' : ` of ${String(label)}`;
 }
 
 /** Why a field that is no amount does not start by itself. */
@@ -495,7 +588,11 @@ const percentWords = (percent: string) =>
 
 /** "“Hourly price of Customer”, otherwise 95". */
 export function startsAs(rule: StartingValueDeclaration): string {
-  const { names } = rule;
+  const { names, prices } = rule;
+  if (prices)
+    return prices.source.kind === 'lists'
+      ? 'the closest price in the price lists: of the lists for that customer the one with the highest priority, in it the one for the largest quantity reached; where no list has one, the item’s own price'
+      : `what the supplier asks in “${names.source}”, for the largest quantity reached${prices.source.lastPaid ? '; where there is none, the last price paid to that supplier' : ''}`;
   return [
     `“${names.source}”`,
     ...(rule.bands
@@ -569,6 +666,90 @@ const currencyNamed = (def: Row, rule: StartingValueDeclaration): boolean =>
     return !!field && named(startingKindOf(def, field)?.text ?? '');
   });
 
+/** A supplier price keeps six decimal places, a price list more. */
+const PRICE_PLACES = 6;
+const placesOf = (field: Row | undefined) =>
+  Number((field?.fieldType as Row | undefined)?.scale ?? 0);
+
+/** Whether an action of the design sets this link on a saved record. */
+const canBeSet = (def: Row, relationId: string) =>
+  rows(def, 'operations').some(
+    ({ lifecycle, effect }) =>
+      lifecycle === 'active' &&
+      (effect as Row | undefined)?.kind === 'setRelationEffect' &&
+      (effect as Row).relationId === relationId,
+  );
+
+/** PRICE-LIST-ANY-1: a line that starts from a price, in plain words. */
+function priceSentences(
+  from: Row,
+  to: Row,
+  rule: StartingValueDeclaration,
+  old: StartingValueDeclaration | undefined,
+  {
+    field,
+    type,
+    readers,
+  }: {
+    readonly field: string;
+    readonly type: string;
+    readonly readers: readonly string[];
+  },
+): string[] {
+  const prices = rule.prices!;
+  const nameOf = (id: string) =>
+    String(rows(to, 'fields').find((row) => row.fieldId === id)?.label ?? id);
+  const link = relationLabels(to);
+  const relaxed =
+    rows(from, 'fields').find((row) => row.fieldId === rule.fieldId)
+      ?.presence === 'required';
+  const lists = prices.source.kind === 'lists';
+  const places = placesOf(
+    rows(to, 'fields').find((row) => row.fieldId === rule.fieldId),
+  );
+  // A field made by this very change to keep every place of another price.
+  const keeps = !rows(from, 'fields').some(
+    (row) => row.fieldId === rule.fieldId,
+  )
+    ? rows(from, 'fields').find(
+        (row) =>
+          (row.entity as Row).targetId === rule.entityId &&
+          everyPlaceField(rule.entityId, String(row.label)).fieldId ===
+            rule.fieldId,
+      )
+    : undefined;
+  const hiddenFrom = keeps
+    ? restrictableRoles(to).flatMap(({ roleKey, label }) =>
+        roleReadsOf(to).some(
+          (one) =>
+            one.roleKey === roleKey &&
+            one.hiddenFieldIds?.includes(rule.fieldId),
+        )
+          ? [`“${label}”`]
+          : [],
+      )
+    : [];
+  // Only what somebody can really change on a saved record is promised.
+  const again = [
+    'the quantity',
+    ...(canBeSet(to, rule.relationId!) ? ['the item'] : []),
+    ...(canBeSet(to, prices.party.relationId)
+      ? [lists ? 'the customer' : 'the supplier']
+      : []),
+  ];
+  return [
+    `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is asked for “${nameOf(prices.quantityFieldId)}” of its “${link(rule.relationId!)}”, for “${link(prices.party.relationId)}”, ${prices.day ? `as of “${nameOf(prices.day.fieldId)}”` : 'as of the day the line is saved'}.`,
+    `  Saved records keep the price they have, and one without a price stays without it. It is filled in on a new record that is saved with the field empty, and asked again when ${again.length > 1 ? `${again.slice(0, -1).join(', ')} or ${again.at(-1)!}` : again[0]!} is changed, unless a person typed over it: that price stays until they empty the field. A later change of the prices${prices.day ? ' or of that date' : ''} changes no saved record.`,
+    `  A price is never rounded: “${field}” keeps ${String(places)} decimal places${places < PRICE_PLACES ? ', and where a price has more (0.125) it stays empty and says so' : ''}. Goods that come back, a quantity below zero, are priced as the same number sold. Nothing is converted: where there is no price in the currency of the record it stays empty and says so${prices.unitFieldId ? `, and so does a record counted in another unit than the item’s own` : ''}.${relaxed ? ` “${field}” had to be filled in until now; it may be empty from now on.` : ''}`,
+    `  “${nameOf(rule.basisFieldId)}” shows which price it is. A person who may not see ${lists ? 'the price lists' : `“${rule.names.source}”`} sees neither “${field}” nor what is made of it.${readers.length ? ` They are read by ${readers.join(', ')}.` : ''}${old ? ` ${staysHidden(from, old)}` : ''}`,
+    ...(keeps
+      ? [
+          `  “${field}” keeps every decimal place of “${String(keeps.label)}”. It is shown only where “${String(keeps.label)}” is shown${hiddenFrom.length ? `. “${field}” is hidden from every role from which “${String(keeps.label)}” is hidden (${hiddenFrom.join(', ')})` : ''}.${keeps.presence === 'required' ? ` “${String(keeps.label)}” had to be filled in until now; it may be empty from now on.` : ''}`,
+        ]
+      : []),
+  ];
+}
+
 /** Every starting value added, changed or taken off, in plain words. */
 export function startingValueChangeSentences(from: Row, to: Row): string[] {
   const rulesOf = (def: Row) =>
@@ -621,6 +802,16 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
       continue;
     }
     const readers = seenBy(to, rule.sourceFieldId);
+    if (rule.prices) {
+      lines.push(
+        ...priceSentences(from, to, rule, old, {
+          field,
+          type: `${type}${linesOf(to, rule.entityId)}`,
+          readers,
+        }),
+      );
+      continue;
+    }
     lines.push(
       `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is filled in when a record is saved with the field empty, also a record saved before this change. A person may type over it, and what they typed stays.`,
       rule.relationId === undefined

@@ -975,19 +975,15 @@ async function editorResponse(
       fieldFilters.push({ fieldId: match.fieldId, value: matched });
     }
     const typed = rowValues[tiers.rows.quantityFieldId];
-    if (
-      policy &&
-      (typeof typed !== 'string' || !exactDecimal(typed) || day === null)
-    )
-      return Promise.resolve(null);
+    // Goods that come back, a quantity below zero, have the price of as many
+    // sold: the server finds it by the size alone.
+    const size =
+      typeof typed === 'string' && exactDecimal(typed) !== null
+        ? typed.replace('-', '')
+        : null;
+    if (policy && (size === null || day === null)) return Promise.resolve(null);
     const quantity =
-      policy && typeof typed === 'string'
-        ? typed
-        : typeof typed === 'string' &&
-            exactDecimal(typed) !== null &&
-            compareExact(typed, '0') > 0
-          ? typed
-          : '1';
+      size !== null && (policy || compareExact(size, '0') > 0) ? size : '1';
     const key = JSON.stringify([
       tiers.tables.queryId,
       tiers.rows.queryId,

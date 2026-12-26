@@ -24,8 +24,18 @@ export function formulaFields(target: LiteralValidationTarget): {
     scale: number;
   }[];
 } {
+  // PRICE-LIST-ANY-1: an amount in the currency its own record names is a number
+  // a formula reads and fills too ("Amount" is quantity times price). The
+  // compiler answers for two currencies in one formula.
+  const known = new Set(target.fields.map(({ fieldId }) => fieldId));
+  const own = [
+    ...target.fields,
+    ...(target.ratioOperands ?? []).filter(
+      ({ fieldId, total }) => !total && !known.has(fieldId),
+    ),
+  ];
   const picker = [
-    ...target.fields.flatMap(({ fieldId, label, valueType }) =>
+    ...own.flatMap(({ fieldId, label, valueType }) =>
       valueType.kind === 'decimal' ||
       valueType.kind === 'integer' ||
       valueType.kind === 'date'
@@ -66,7 +76,7 @@ export function formulaFields(target: LiteralValidationTarget): {
       }),
     ),
   ];
-  const fillable = target.fields.flatMap(({ fieldId, label, valueType }) =>
+  const fillable = own.flatMap(({ fieldId, label, valueType }) =>
     valueType.kind === 'decimal'
       ? [
           {

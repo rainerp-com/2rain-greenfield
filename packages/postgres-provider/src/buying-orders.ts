@@ -23,6 +23,8 @@ import {
   exactUnits,
   inOwnUnit,
   orderLineAmount,
+  type AnsweredPrice,
+  type AskedPrice,
   type BuyingFacts,
   type BuyingOrders,
   type BuyingPress,
@@ -32,11 +34,11 @@ import {
   type OrderToMake,
   type PastSupplier,
 } from '../../canonical-model/src/buying-orders.js';
-import { hasStageMeaning } from '../../canonical-model/src/bill-stages.js';
+import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
-  stockSettlementRead,
-  type ItemFlowRead,
-} from '../../canonical-model/src/item-flow.js';
+  startingValues,
+  type StartingPrices,
+} from '../../canonical-model/src/starting-value-schema.js';
 import type {
   MadePlanRead,
   WorkToMake,
@@ -59,6 +61,9 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
+import { stagesOf, type FlowStages } from './flow-stages.js';
+import { lastPaidPrice } from './last-paid-price.js';
+import { findStartingPrice, startingPriceOf } from './starting-prices.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { cameOnOrderLineSql, LineStockStorage } from './line-stock-guard.js';
 import {
@@ -84,8 +89,6 @@ import { withTrustedRequestRead } from './request-context.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { unitCode, unitFactors, type UnitFactor } from './unit-factors-read.js';
 
-type Row = Record<string, unknown>;
-
 class ItemsChanged extends Error {
   constructor(readonly itemIds: readonly string[]) {
     super('the open orders of an item changed');
@@ -95,106 +98,11 @@ class OrderNotMade extends Error {
   readonly code = 'SEMANTIC_OPERATION_INPUT_INVALID' as const;
 }
 
-interface Shape extends BuyingOrders {
+interface Shape extends BuyingOrders, FlowStages {
   readonly entityId: string;
   readonly lineEntityId: string;
-  /** On the way to on order: from the first stage, not past it. */
-  readonly before: ReadonlySet<string>;
-  readonly open: ReadonlySet<string>;
-  /** Was on order, and nobody took it back: its price was agreed. */
-  readonly placed: ReadonlySet<string>;
   /** The posting that brings what is on order, where one does. */
   readonly came: Parameters<typeof cameOnOrderLineSql>[1] | null;
-}
-
-/** The stages of a record whose lines count in a flow: those that count, those
- * on the way there, and those after which it was really placed. */
-function stagesOf(
-  view: RequestRuntimeView,
-  flow: ItemFlowRead,
-): Pick<Shape, 'open' | 'before' | 'placed'> {
-  const { operations } = view.projections.operation.payload as {
-    readonly operations?: readonly Row[];
-  };
-  const { surfaces } = view.projections.surface.payload as {
-    readonly surfaces?: readonly Row[];
-  };
-  const moves = (operations ?? []).flatMap((o) => {
-    const e = o.effect as Row | undefined;
-    return o.lifecycle !== 'retired' &&
-      e?.kind === 'transitionStateEffect' &&
-      e.stateFieldId === flow.stateFieldId
-      ? [
-          {
-            from: String(e.fromStateId),
-            to: String(e.toStateId),
-            // Marked as cancelling, or the Cancel its form was made with.
-            cancels:
-              e.cancels === true ||
-              (String(o.operationId).endsWith('_action_cancel') &&
-                hasStageMeaning(surfaces, String(e.toStateId), 'blocked')),
-          },
-        ]
-      : [];
-  });
-  const open = new Set(flow.states);
-  // A stage before on order is one from which it is reached and that no order
-  // enters after it was on order, unless it is taken back to be changed.
-  const reach = (from: Iterable<string>, step: 'from' | 'to') => {
-    const other = step === 'from' ? 'to' : 'from';
-    const found = new Set(from);
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const move of moves)
-        if (
-          found.has(move[step]) &&
-          !found.has(move[other]) &&
-          !open.has(move[other])
-        ) {
-          found.add(move[other]);
-          grew = true;
-        }
-    }
-    return found;
-  };
-  const entered = new Set(moves.map((m) => m.to));
-  const first = [...new Set(moves.map((m) => m.from))].filter(
-    (state) => !open.has(state) && !entered.has(state),
-  );
-  // The stages its form edits, the one a new order starts in before the others:
-  // it is a first one also where a move leads back to it.
-  const edited = (surfaces ?? []).flatMap((surface) => {
-    const editor = surface.documentEditor as Row | undefined;
-    return editor?.stateFieldId === flow.stateFieldId
-      ? [(editor.editableStateIds as string[] | undefined) ?? []]
-      : [];
-  });
-  const starts = [...first, ...edited.flat()].filter(
-    (state) => !open.has(state),
-  );
-  const towards = reach(open, 'to');
-  // A stage a cancelling move enters has ended, as `ordered-for-facts.ts` has
-  // it, also when an order can be taken up again from there. Only where a new
-  // order starts is a draft whatever leads back to it.
-  const starting = new Set([...first, ...edited.flatMap(([state]) => state!)]);
-  const cancelled = new Set(moves.filter((m) => m.cancels).map((m) => m.to));
-  const unplaced = reach(starts, 'from');
-  const before = [...unplaced].filter(
-    (state) =>
-      !open.has(state) &&
-      towards.has(state) &&
-      (!cancelled.has(state) || starting.has(state)),
-  );
-  return {
-    open,
-    before: new Set(before),
-    placed: new Set(
-      [...reach(open, 'from')].filter(
-        (state) =>
-          open.has(state) || (!unplaced.has(state) && !cancelled.has(state)),
-      ),
-    ),
-  };
 }
 
 function shapeOf(
@@ -432,6 +340,44 @@ const madeBefore = async (
     )
   ).rowCount === 1;
 
+/** The one currency a supplier asks in, by its live prices; '' for none or
+ * more than one. */
+async function supplierCurrency(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  source: Extract<StartingPrices['source'], { kind: 'offers' }>,
+  company: string,
+  supplierId: string,
+): Promise<string> {
+  const prices = target.entities.find(
+    ({ entityId }) =>
+      entityId ===
+      target.relations.find((r) => r.relationId === source.partyRelationId)!
+        .sourceEntityId,
+  )!;
+  const quoted = (name: string) => `"${name}"`;
+  const currency = quoted(
+    prices.columns.find((c) => c.canonicalFieldId === source.currencyFieldId)!
+      .physicalName,
+  );
+  const supplier = quoted(
+    target.relations.find((r) => r.relationId === source.partyRelationId)!
+      .relationColumn.physicalName,
+  );
+  const { rows } = await client.query<{ currency: string }>(
+    `SELECT DISTINCT ${currency}::text AS currency
+       FROM north_star_module.${quoted(prices.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${supplier} = $1::uuid
+        ${prices.legalEntity ? `AND ${quoted(prices.legalEntity.column)} = $2::uuid` : 'AND $2::uuid IS NOT NULL'}
+        AND ${quoted(prices.archive.archivedAtColumn)} IS NULL
+      LIMIT 2`,
+    [supplierId, company],
+  );
+  return rows.length === 1 ? rows[0]!.currency : '';
+}
+
 export function buyingOrders(
   pool: Pool,
   queries: Pick<
@@ -517,6 +463,7 @@ export function buyingOrders(
           supplierEntityId: storedTarget(target, shape.supplier),
           placeEntityId: shape.place ? storedTarget(target, shape.place) : null,
           priced: shape.price !== undefined,
+          amountByLine: shape.price !== undefined && shape.amount === undefined,
           currency: shape.currency !== undefined,
           expected: shape.expected !== undefined,
           createOperationIds: [
@@ -667,6 +614,95 @@ export function buyingOrders(
         },
       );
       return { today, facts: new Map(facts), leftOut };
+    },
+
+    /**
+     * PRICE-LIST-ANY-1: what each of these lines would start from, by the very
+     * rule and the very finder that price it when it is saved; null where the
+     * order's price starts from no price, or this person may not see it. The
+     * day is today: an order made from this list is made today.
+     */
+    async asked(
+      view: RequestRuntimeView,
+      company: string,
+      asks: readonly AskedPrice[],
+    ): Promise<readonly AnsweredPrice[] | null> {
+      const target = await storageOf(pool, view);
+      const shape = shapeOf(view, target);
+      const create = shape && createOf(view, shape.lineEntityId);
+      const rule =
+        create && 'inputContract' in create
+          ? startingValues(create.inputContract?.resolvedValues).find(
+              (one) => one.fieldId === shape.price && one.prices,
+            )
+          : undefined;
+      const source = rule?.prices?.source;
+      if (!shape || !rule || source?.kind !== 'offers') return null;
+      const prices = target.relations.find(
+        (one) => one.relationId === source.itemRelationId,
+      )!.sourceEntityId;
+      for (const queryId of [
+        getOf(prices),
+        queryOf(prices),
+        getOf(shape.lineEntityId),
+      ])
+        if (
+          (await queries.previewEligibility(view, queryId, company)) !==
+          'eligible'
+        )
+          return null;
+      return moduleRead(pool, view, async (client) => {
+        const day = (
+          await readCompanyCivilDays(client, company, clock(), [0])
+        ).get(0)!.day;
+        const found: AnsweredPrice[] = [];
+        for (const { itemId, supplierId, quantity, ...one } of asks) {
+          const currency =
+            one.currency ||
+            (await supplierCurrency(
+              client,
+              target,
+              source,
+              company,
+              supplierId,
+            ));
+          if (!currency) {
+            found.push({
+              price: null,
+              note: 'Type the currency first: no price is known in one currency',
+              currency: '',
+            });
+            continue;
+          }
+          const ask = {
+            itemId,
+            partyId: supplierId,
+            currency,
+            day,
+            quantity,
+            company,
+          };
+          const offered = await findStartingPrice(
+            client,
+            target,
+            rule,
+            rule.prices!,
+            ask,
+          );
+          const last =
+            'none' in offered && source.lastPaid
+              ? await lastPaidPrice(client, target, view, rule, ask, null)
+              : null;
+          const { value, basis } = startingPriceOf(rule, last ?? offered);
+          found.push({
+            price:
+              value === null ? null : exactDecimal(exactUnits(String(value))),
+            note: basis ?? '',
+            currency,
+          });
+        }
+        return found;
+      });
     },
 
     /** MADE-PLAN-1: what the plan makes, and what must be known to make it;

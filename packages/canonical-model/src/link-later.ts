@@ -166,7 +166,7 @@ export function laterLinks(definition: unknown): readonly {
  * A runtime below it would change such a link and ask nothing of the record,
  * or refuse a required one it was told may change.
  */
-export const LINK_LATER_OPERATION_READER = 254;
+export const LINK_LATER_OPERATION_READER = 256;
 export const declaresLaterLink = (definition: unknown): boolean =>
   rows(definition, 'operations').some(later);
 

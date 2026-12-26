@@ -570,6 +570,13 @@ export function applyOne(
       identityOnly,
       changeSetBefore,
       addField,
+      make: (into, patches) => {
+        for (const one of patches) {
+          const refused = applyOne(into, one, previous);
+          if (refused) return refused;
+        }
+        return null;
+      },
       correctedTimeCredit: declareCorrectedTimeCredit,
     });
   switch (patch.kind) {

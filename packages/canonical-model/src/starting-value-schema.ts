@@ -17,6 +17,9 @@ import { z } from 'zod';
  *   cost on the line), and then a mark-up is owed. `percent` is a mark-up
  *   without a table: so many percent on top, or off.
  *
+ * - PRICE-LIST-ANY-1: `prices` makes the source a price: `relationId` is then
+ *   the link to the item, `sourceFieldId` the price on a row of the lists.
+ *
  * `referenceValueFieldId` keeps what was looked up and `basisFieldId` where
  * it came from, in words. Only the server writes either.
  *
@@ -40,6 +43,69 @@ const PERCENT = z
 
 /** With the first and the last: four places at most. */
 export const MAXIMUM_NEXT_PLACES = 2;
+/** Where a price stands: the price lists of the catalog, with the customers
+ * they are for and the item's own price where none gives one; or one record
+ * type of the company with a price for an item from a party. */
+function priceSource(id: z.ZodType<string>) {
+  const range = z.strictObject({ fromFieldId: id, toFieldId: id });
+  return z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('lists'),
+      /** From a price to its list. */
+      relationId: id,
+      itemFieldId: id,
+      minimumFieldId: id,
+      range,
+      rankFieldId: id,
+      nameFieldId: id,
+      currencyFieldId: id,
+      match: z
+        .array(z.strictObject({ fieldId: id, value: z.string().min(1) }))
+        .max(2),
+      assignment: z.strictObject({
+        /** From "this list is for" to its list. */
+        relationId: id,
+        partyFieldId: id,
+        range,
+      }),
+      /** The item's own price, by currency. */
+      own: z
+        .array(z.strictObject({ code: z.string().length(3), fieldId: id }))
+        .min(1)
+        .max(8),
+      /** The company's choice to sell at list prices only. */
+      onlyLists: z.strictObject({ entityId: id, fieldId: id }),
+    }),
+    z.strictObject({
+      kind: z.literal('offers'),
+      itemRelationId: id,
+      partyRelationId: id,
+      minimumFieldId: id,
+      range,
+      currencyFieldId: id,
+      /** The party's own number for the item, and its days to deliver. */
+      numberFieldId: id,
+      daysFieldId: id,
+      /** Where there is none: the last price on a line like this one. */
+      lastPaid: z.literal(true).optional(),
+    }),
+  ]);
+}
+/** A field of the record itself, or of the record its lines belong to. */
+const place = (id: z.ZodType<string>) => ({ via: z.array(id).max(1) });
+
+function startingPrices(id: z.ZodType<string>) {
+  return {
+    source: priceSource(id),
+    quantityFieldId: id,
+    /** The line's own unit: a price is for one of the item's. */
+    unitFieldId: id.optional(),
+    /** Whose price it is: a link to a customer or supplier. */
+    party: z.strictObject({ ...place(id), relationId: id }),
+    /** The day that counts; null: today, by the company's calendar. */
+    day: z.strictObject({ ...place(id), fieldId: id }).nullable(),
+  };
+}
 
 function shared(id: z.ZodType<string>) {
   return {
@@ -99,6 +165,13 @@ export function startingValueSchemas(id: z.ZodType<string>) {
     ...shared(id),
     schemaVersion: z.literal('v6'),
     entityId: id,
+    prices: z
+      .strictObject({
+        ...startingPrices(id),
+        /** Of a plain number, which names no currency itself. */
+        currency: z.strictObject({ ...place(id), fieldId: id }).optional(),
+      })
+      .optional(),
   });
   const currency = z.union([
     z.strictObject({ code: z.string().length(3) }),
@@ -142,6 +215,7 @@ export function startingValueSchemas(id: z.ZodType<string>) {
         bands: currency.optional(),
       })
       .optional(),
+    prices: z.strictObject({ ...startingPrices(id), currency }).optional(),
     /** Absent when the value is copied as it is (text, a date, a yes/no). */
     decimal: z
       .strictObject({
@@ -162,6 +236,8 @@ export type StartingCurrency = NonNullable<
 export type StartingValueDeclaration = z.infer<
   ReturnType<typeof startingValueSchemas>['declared']
 >;
+export type StartingPrices = NonNullable<CompiledStartingValue['prices']>;
+export type DeclaredPrices = NonNullable<StartingValueDeclaration['prices']>;
 
 /** Whether a resolved value starts from a linked record (or is a price). */
 export function isStartingValue<T extends object>(
@@ -187,6 +263,25 @@ export function startingValues<T extends object>(
   return (rules ?? []).filter(isStartingValue);
 }
 
+/** What a price tells besides itself: whose list it stands in, from how many
+ * and since when, the item's own price, the supplier's number and days. */
+const priceReads = (
+  prices: Pick<DeclaredPrices, 'source'> | undefined,
+): readonly string[] =>
+  prices === undefined
+    ? []
+    : [
+        prices.source.minimumFieldId,
+        prices.source.range.fromFieldId,
+        ...(prices.source.kind === 'lists'
+          ? [
+              prices.source.nameFieldId,
+              prices.source.assignment.partyFieldId,
+              ...prices.source.own.map(({ fieldId }) => fieldId),
+            ]
+          : [prices.source.numberFieldId, prices.source.daysFieldId]),
+      ];
+
 /** Every field of another record a starting value reads. */
 export function startingValueReads(rule: {
   readonly sourceFieldId: string;
@@ -195,10 +290,12 @@ export function startingValueReads(rule: {
   readonly bands?: CompiledStartingValue['bands'];
   readonly percent?: string | undefined;
   readonly atLeastFieldId?: string | undefined;
+  readonly prices?: Pick<DeclaredPrices, 'source'> | undefined;
 }): readonly string[] {
   return [
     rule.sourceFieldId,
     ...(rule.next ?? []).map(({ fieldId }) => fieldId),
+    ...priceReads(rule.prices),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.bands ? [rule.bands.upToFieldId, rule.bands.percentFieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
@@ -215,6 +312,9 @@ export function startingValueCopies(
   return [
     ...(rule.bands || rule.percent !== undefined ? [] : [rule.sourceFieldId]),
     ...(rule.next ?? []).map(({ fieldId }) => fieldId),
+    ...(rule.prices?.source.kind === 'lists'
+      ? rule.prices.source.own.map(({ fieldId }) => fieldId)
+      : []),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
   ];
@@ -338,5 +438,22 @@ export function declaresMarkedUpValues(definition: unknown): boolean {
       rule.percent !== undefined ||
       named.has(rule.fieldId) ||
       named.has(rule.sourceFieldId),
+  );
+}
+
+/**
+ * PRICE-LIST-ANY-1: a price of a price list or of a supplier. An older runtime
+ * would look for one field of the item and find none.
+ */
+export const PRICED_START_OPERATION_READER = 254;
+export function declaresPricedStarts(definition: unknown): boolean {
+  const { resolvedValues } = (definition ?? {}) as {
+    readonly resolvedValues?: unknown;
+  };
+  return (
+    Array.isArray(resolvedValues) &&
+    startingValues(resolvedValues as StartingValueDeclaration[]).some(
+      ({ prices }) => prices !== undefined,
+    )
   );
 }

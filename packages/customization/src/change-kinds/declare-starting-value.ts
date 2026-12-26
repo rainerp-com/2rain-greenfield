@@ -5,6 +5,7 @@ import {
   THIS_RECORD,
   type StartingValueOffer,
 } from '../starting-value-offers.js';
+import { TODAY } from '../apply/starting-price.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
@@ -50,13 +51,28 @@ export const StartingValuePatch = z.strictObject({
     .optional(),
   /** Only a link: the form suggests it and a person saves it. */
   suggest: z.literal('yes').optional(),
+  /** PRICE-LIST-ANY-1, with a source of prices: the quantity it is for, the
+   * link to whose price it is, and a date or "today". */
+  quantityField: draftId.optional(),
+  whose: draftId.optional(),
+  day: z.union([draftId, z.literal(TODAY)]).optional(),
+  /** A field of its own that keeps every place of the price: `fieldId` keeps
+   * two, and a price of 0.125 would leave it empty. */
+  places: z.literal('all').optional(),
+  /** With supplier prices: where there is none, the last price paid. */
+  lastPrice: z.literal('yes').optional(),
   remove: z.literal('yes').optional(),
 });
 
 const offered = (offer: unknown) => offer as StartingValueOffer;
 const sources = (offer: unknown) => offered(offer).sources;
-const amounts = (offer: unknown) =>
-  offered(offer).amount ? offered(offer).sources : [];
+const prices = (offer: unknown) => offered(offer).prices;
+/** What stands on a record: a price of a list is no such source. */
+const plain = (offer: unknown) =>
+  sources(offer).filter(
+    ({ value }) => !prices(offer)?.sources.some((one) => one.value === value),
+  );
+const amounts = (offer: unknown) => (offered(offer).amount ? plain(offer) : []);
 
 /** LOOKUP-KEEP-1 descriptor: one schema for the form and the drafter. */
 export const startingValueKind = defineChangeKind({
@@ -67,22 +83,27 @@ export const startingValueKind = defineChangeKind({
     repairable: true,
     rules: [
       'declareStartingValue names a listed field or link and, in from, one of its listed sources exactly as listed (a link and a field of the linked record, or two links and a field). A listed one with "closed" cannot start by itself, for the reason given there. otherwiseNext is a listed source too and needs otherwise; the places are asked in the order from, otherwise, otherwiseNext. Both hold the same kind of value; money is in the same one currency on both sides and nothing is converted. atLeast is a source of the same link. Give otherwise (a listed source) or otherwiseAmount (a plain number), never both. markUp is one of the listed mark-ups of the field; percent is a plain number above -100 and not 0; never both. A source that begins with "this" stands on the same record and needs one of the two. Where the record names its own currency there is no otherwise. It is refused when it changes nothing.',
+      'A source that begins with priceLists or supplierPrices is a price: it needs quantityField, whose and day (a listed date, or "today"), each exactly as listed under prices, and no markUp, percent, atLeast, otherwise or otherwiseAmount. places "all" adds a field beside it that keeps every decimal place, where keepsPlaces is listed. lastPrice "yes" goes only with supplierPrices and only where lastPaid is listed. The currency its record names must be a required field; from then on it is fixed when a record is made.',
     ],
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'startingValueOffers', offers: startingValueOffers },
   apply: (authored, patch, context) =>
-    applyStartingValue(authored, patch, (into, entity, field) =>
-      context.addField(
-        into,
-        { kind: 'addField', entity, field },
-        context.previous,
-      ),
+    applyStartingValue(
+      authored,
+      patch,
+      (into, entity, field) =>
+        context.addField(
+          into,
+          { kind: 'addField', entity, field },
+          context.previous,
+        ),
+      context.make,
     ),
   drafter: {
     input: StartingValuePatch,
     guidance:
-      'Use declareStartingValue when a field should be filled in from the linked record but a person may change it ("a new job starts at the customer’s hourly price", "the delivery charge starts as the one of the site", "the selling price is the cost plus our mark-up"). The value is looked up when the record is saved with the field empty and then stays: a later change of the linked record changes no saved record. Use addDerivedValue instead when nobody may type over it. It is not for amounts alone: a link ("a contract gets the salesperson of its customer"), a choice, a line of text, an address, a date with a time and a currency start the same way. `from` is a listed source of the field; one with two links is one link further on ("the salesperson of the customer of the job"). `otherwise` or `otherwiseAmount` says what it is when the linked record has none (the company’s own price); `otherwiseNext` is asked where `otherwise` has none either ("from the customer, otherwise from the site, otherwise from the shop"). A field listed with "closed" is given by a person: say why instead of drafting it. A link listed with "onlySuggested" decides something, for the reason given there: draft it with `suggest: "yes"`, and say that the form then suggests it and a person saves it. For a mark-up by bands, first add a record type with an optional money field for the upper limit and a decimal field for the percentage; it is then listed under markUps, and `atLeast` may name the list price on the same linked record. The company fills the bands in as records; leave the limit of the last one empty. For one mark-up without a table give `percent` ("plus 25 percent": "25"; "10 percent less": "-10"). When the cost stands on the record or line itself (what outside work, travel or freight costs there), use the listed source that begins with "this": it needs `percent` or `markUp`; one percentage counts for every line of the list, so work with another mark-up gets a line table of its own with its own rule and its own bill button, or a table by cost; and when the cost is changed later the price stays and the page says what it would be. Two fields that show what was looked up and where it came from are added by itself. Naming the same field again changes the rule; `remove: "yes"` takes it off and keeps all values. Publishing adds no permissions and changes no record.',
+      'Use declareStartingValue when a field should be filled in from the linked record but a person may change it ("a new job starts at the customer’s hourly price", "the delivery charge starts as the one of the site", "the selling price is the cost plus our mark-up"). The value is looked up when the record is saved with the field empty and then stays: a later change of the linked record changes no saved record. Use addDerivedValue instead when nobody may type over it. It is not for amounts alone: a link ("a contract gets the salesperson of its customer"), a choice, a line of text, an address, a date with a time and a currency start the same way. `from` is a listed source of the field; one with two links is one link further on ("the salesperson of the customer of the job"). `otherwise` or `otherwiseAmount` says what it is when the linked record has none (the company’s own price); `otherwiseNext` is asked where `otherwise` has none either ("from the customer, otherwise from the site, otherwise from the shop"). A field listed with "closed" is given by a person: say why instead of drafting it. A link listed with "onlySuggested" decides something, for the reason given there: draft it with `suggest: "yes"`, and say that the form then suggests it and a person saves it. For a mark-up by bands, first add a record type with an optional money field for the upper limit and a decimal field for the percentage; it is then listed under markUps, and `atLeast` may name the list price on the same linked record. The company fills the bands in as records; leave the limit of the last one empty. For one mark-up without a table give `percent` ("plus 25 percent": "25"; "10 percent less": "-10"). When the cost stands on the record or line itself (what outside work, travel or freight costs there), use the listed source that begins with "this": it needs `percent` or `markUp`; one percentage counts for every line of the list, so work with another mark-up gets a line table of its own with its own rule and its own bill button, or a table by cost; and when the cost is changed later the price stays and the page says what it would be. For the price of an item on a line, use the listed source that begins with priceLists (what a customer pays: by list, date and quantity) or supplierPrices (what a supplier asks; the record type “Supplier prices” is made with it where it is missing) with quantityField, whose and day; it is asked again when the quantity changes and nobody typed over it. A price is never rounded: where the field keeps fewer decimal places than the price has, it stays empty and says so; places "all" starts a new field that keeps them all instead. Two fields that show what was looked up and where it came from are added by itself. Naming the same field again changes the rule; `remove: "yes"` takes it off and keeps all values. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareStartingValue',
@@ -103,6 +124,16 @@ export const startingValueKind = defineChangeKind({
         entity: 'northstar.app:entity.custom_example_contracts',
         fieldId: 'northstar.app:relation.custom_example_contracts_salesperson',
         from: 'northstar.app:relation.custom_example_contracts_customer northstar.app:relation.custom_party_salesperson',
+      },
+      {
+        kind: 'declareStartingValue',
+        entity: 'northstar.app:entity.custom_example_orders_lines',
+        fieldId: 'northstar.app:field.custom_example_orders_lines_price',
+        from: 'priceLists northstar.app:relation.custom_example_orders_lines_item',
+        quantityField:
+          'northstar.app:field.custom_example_orders_lines_quantity',
+        whose: 'northstar.app:relation.custom_example_orders_customer',
+        day: 'today',
       },
     ],
   },
@@ -143,7 +174,7 @@ export const startingValueKind = defineChangeKind({
         options: (offer) =>
           offered(offer).currencyNamed
             ? []
-            : sources(offer).filter(
+            : plain(offer).filter(
                 ({ value }) => !value.startsWith(`${THIS_RECORD} `),
               ),
       },
@@ -171,6 +202,55 @@ export const startingValueKind = defineChangeKind({
         options: (offer) =>
           /:relation\./u.test(offered(offer).fieldId)
             ? [{ value: 'yes', label: 'Yes, nothing is filled in by itself' }]
+            : [],
+      },
+      {
+        name: 'quantityField',
+        label: 'With a price: for which quantity',
+        control: 'select',
+        options: (offer) => prices(offer)?.quantities ?? [],
+      },
+      {
+        name: 'whose',
+        label: 'With a price: whose customer or supplier decides',
+        control: 'select',
+        options: (offer) => prices(offer)?.parties ?? [],
+      },
+      {
+        name: 'day',
+        label: 'With a price: which day counts',
+        control: 'select',
+        options: (offer) =>
+          prices(offer)
+            ? [
+                ...prices(offer)!.days,
+                { value: TODAY, label: 'Today, when the line is saved' },
+              ]
+            : [],
+      },
+      {
+        name: 'places',
+        label:
+          'With a price: this field keeps fewer decimal places than a price may have (0.125)',
+        control: 'select',
+        options: (offer) =>
+          prices(offer)?.keepsPlaces === undefined
+            ? []
+            : [
+                {
+                  value: 'all',
+                  label:
+                    'Start a new field beside it that keeps all of them, instead of this one',
+                },
+              ],
+      },
+      {
+        name: 'lastPrice',
+        label: 'With supplier prices: where there is none',
+        control: 'select',
+        options: (offer) =>
+          prices(offer)?.lastPaid
+            ? [{ value: 'yes', label: 'The last price paid to that supplier' }]
             : [],
       },
       {

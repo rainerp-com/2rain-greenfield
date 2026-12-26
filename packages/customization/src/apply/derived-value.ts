@@ -147,6 +147,7 @@ export function addDerivedValue(
           schemaVersion: 'v6',
           fieldId: value.fieldId,
           entityId: patch.entity,
+          ...(value.savedRecords ? { keepsSaved: true } : {}),
         });
         return null;
       }
@@ -173,6 +174,11 @@ export function addDerivedValue(
       const before = readsHeader(value.expression)
         ? bindStatus(authored)
         : null;
+      // PRICE-LIST-ANY-1: an amount that had to be typed is empty while what it
+      // is made of is; the buying list, which wrote it, leaves it to the line.
+      if (target?.presence === 'required' && !target.numbering)
+        target.presence = 'optional';
+      leaveToTheLine(authored, value.fieldId);
       append(name, {
         schemaVersion: 'v6',
         fieldId: value.fieldId,
@@ -180,6 +186,7 @@ export function addDerivedValue(
         expression,
         // BILLING-RULES-REDO-1: a priced line rounds once, half to even.
         rounding: value.pricing ? 'halfEven' : 'halfAwayFromZero',
+        ...(value.savedRecords ? { keepsSaved: true } : {}),
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
         ...(value.pricing ? { pricing: value.pricing } : {}),
       });
@@ -352,6 +359,21 @@ export function addDerivedValue(
       return place(fieldId, value.label);
     }
   }
+}
+
+/** The buying list no longer names an amount the line now works out itself. */
+function leaveToTheLine(authored: Json, fieldId: string): void {
+  authored.surfaces = list(authored, 'surfaces').map((surface) => {
+    const into = (surface.list as Json | undefined)?.ordersInto as
+      Json | undefined;
+    if (into?.amount !== fieldId) return surface;
+    const rest = { ...into };
+    delete rest.amount;
+    return {
+      ...surface,
+      list: { ...(surface.list as Json), ordersInto: rest },
+    };
+  });
 }
 
 function readsHeader(term: DerivedValueTerm): boolean {
