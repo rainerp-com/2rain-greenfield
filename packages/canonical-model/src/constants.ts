@@ -266,6 +266,12 @@ export const IMMUTABLE_DEFAULTS_V0 = Object.freeze({
  * ADR-0070 (owner ruling 2026-10-05, "raise it"); `canonical-language-v0.md` T10
  * records the values and `compiler-slos.md` the compile budget re-measured at
  * this size.
+ *
+ * APP-SIZE-1 raised three counts with its measurements: modules 64 to 192,
+ * surfaces 512 to 768, operations 1,024 to 1,536. 150 record types of a
+ * company's own need about 159, 576 and 1,157. Nothing but compile time stood
+ * behind them. A stored release is read under the same counts, so once one is
+ * larger they cannot go back, and every process has to know them first.
  */
 export const STRUCTURAL_LIMITS_V0 = Object.freeze({
   maximumAuthoredBytes: 4_194_304,
@@ -274,14 +280,14 @@ export const STRUCTURAL_LIMITS_V0 = Object.freeze({
   maximumExpressionDepth: 24,
   maximumStringScalars: 4_000,
   families: Object.freeze({
-    modules: 64,
+    modules: 192,
     entities: 256,
     fields: 4_096,
     relations: 2_048,
     stateMachines: 256,
-    surfaces: 512,
+    surfaces: 768,
     queries: 1_024,
-    operations: 1_024,
+    operations: 1_536,
     permissions: 2_048,
     assertions: 4_096,
     storageMappings: 256,

@@ -1380,8 +1380,11 @@ test('date, time, decimal, money, and quantity shapes reject ambiguous values', 
 
 test('family, collection, and authored-byte bounds fail with stable codes', () => {
   const tooManySurfaces = structuredClone(fixture());
-  tooManySurfaces.surfaces = Array.from({ length: 513 }, () =>
-    structuredClone(tooManySurfaces.surfaces[0]!),
+  // One more than the limit allows, at any limit (it was a literal 513); the
+  // values themselves are pinned by app-size-counts.test.ts.
+  tooManySurfaces.surfaces = Array.from(
+    { length: STRUCTURAL_LIMITS_V0.families.surfaces + 1 },
+    () => structuredClone(tooManySurfaces.surfaces[0]!),
   );
   expectDiagnostic(
     () => normalizeApplicationPackage(tooManySurfaces),

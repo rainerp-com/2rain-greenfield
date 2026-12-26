@@ -151,6 +151,19 @@ maximums at once normalizes and compiles. The bounds stay finite because they
 are what keeps a record page a page; the UX grammar's density guidance still
 applies inside them.
 
+## Three family counts (added 2026-12-26 by APP-SIZE-1)
+
+A company with everything ended at 55 record types of its own ("modules count
+must not exceed 64"). The counts were never ruled on or measured; the byte
+maximums above are the owner's and stay. Raised: `modules` 64 -> **192**,
+`surfaces` 512 -> **768**, `operations` 1,024 -> **1,536**. At 150 own record
+types in the mix of the largest test company they need 159 (no line tables),
+576 and 1,157; `queries` need 819 of 1,024 and stay. Measured compile at 150
+types: 0.7 s warm, 1.7 s cold. A stored release is read under the same counts,
+so they are as one-way as the bytes once a larger release is live, and the web
+server, the staff worker and the isolated compile must all carry them first: an
+older version of the program cannot open such a design.
+
 ## Enforcement
 
 - `packages/canonical-model/src/constants.ts` (`STRUCTURAL_LIMITS_V0`), read

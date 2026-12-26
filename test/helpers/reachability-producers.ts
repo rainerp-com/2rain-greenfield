@@ -345,6 +345,7 @@ export const reachabilityProducers = [
     'test/unit/declare-held-money-customize.test.ts',
     'test/unit/several-units-forms.test.ts',
     'test/unit/record-follows-press.test.ts',
+    'test/unit/app-size-counts.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
