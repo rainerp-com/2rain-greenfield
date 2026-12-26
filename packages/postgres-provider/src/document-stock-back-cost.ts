@@ -20,6 +20,8 @@ export interface BackPosition {
   /** Cents of one unit, as a fraction; absent for goods that come in again. */
   readonly unitMinorN?: string;
   readonly unitMinorD?: string;
+  /** BILL-PRICE-1: these are the units of an arrival billed in part that are not billed. */
+  readonly partBilled?: true;
 }
 
 const scale = 10n ** 18n;

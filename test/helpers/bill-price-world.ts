@@ -7,6 +7,8 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { PEOPLE, valueOf } from './cost-home-world.js';
 import { billPriceApplication } from './bill-price-design.js';
 import {
+  dayOf,
+  instantOf,
   T,
   withSupplierCredit,
   type CreditWorld,
@@ -56,6 +58,8 @@ async function onTop(w: CreditWorld) {
     assert.ok(typeof value === 'object', String(value));
     return [value.on_hand, value.inventory_value, value.average_cost];
   };
+  const amountOf = (quantity: string, price: string) =>
+    String(Math.round(Number(quantity) * Number(price) * 100) / 100);
   const lot = (item: string, quantity: string, cost: string, at?: Date) =>
     w.buy(supplier, item, [{ quantity, cost }], at);
   /** A draft bill of one line: `quantity` at `price`, its amount worked out here. */
@@ -71,9 +75,7 @@ async function onTop(w: CreditWorld) {
         {
           quantity,
           price,
-          amount: String(
-            Math.round(Number(quantity) * Number(price) * 100) / 100,
-          ),
+          amount: amountOf(quantity, price),
         },
       ],
       header,
@@ -95,6 +97,132 @@ async function onTop(w: CreditWorld) {
         )
       ).rows[0]!.minor,
     );
+  /** A second arrival of the same order line. */
+  const arrive = async (bought: Bought, quantity: string, cost: string) => {
+    const receipt = await w.create(
+      T.receipt,
+      {
+        name: 'Rest',
+        currency: 'CAD',
+        received_at: instantOf(new Date()),
+      },
+      { location: w.location, purchase_order: bought.order },
+    );
+    await w.create(
+      T.receipt + '_lines',
+      {
+        line_number: '1',
+        description: 'Goods',
+        received: quantity,
+        unit: 'EA',
+        unit_cost: cost,
+      },
+      {
+        parent: receipt,
+        product: bought.itemId,
+        stock_location: w.location,
+        origin: bought.orderLines[0]!,
+      },
+    );
+    await w.move(T.receipt, receipt, 'mark_ready');
+    return receipt;
+  };
+  /** An order of which only a part has come. */
+  const buyPart = async (
+    item: string,
+    ordered: string,
+    came: string,
+    cost: string,
+  ): Promise<Bought> => {
+    const order = await w.create(
+      T.order,
+      { name: 'Order', currency: 'CAD' },
+      { location: w.location, supplier },
+    );
+    const orderLine = await w.create(
+      T.order + '_lines',
+      {
+        line_number: '1',
+        description: 'Goods',
+        ordered,
+        unit: 'EA',
+        unit_price: cost,
+        amount: '0',
+      },
+      { parent: order, product: item },
+    );
+    await w.move(T.order, order, 'open');
+    const bought: Bought = {
+      order,
+      orderLines: [orderLine],
+      receipt: order,
+      lines: [],
+      supplierId: supplier,
+      itemId: item,
+    };
+    const receipt = await arrive(bought, came, cost);
+    await w.confirm(receipt, op.receive);
+    const { rows } = await w.pool.query<{ line: string }>(
+      'SELECT source_line_id::text AS line FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+      [receipt],
+    );
+    return { ...bought, receipt, lines: [rows[0]!.line] };
+  };
+  /** One bill of lines of several arrivals. */
+  const billOf = async (
+    lines: readonly { of: Bought; quantity: string; price: string }[],
+  ) => {
+    const bill = await w.create(
+      T.bill,
+      { name: 'Bill', currency: 'CAD', document_date: dayOf() },
+      { supplier },
+    );
+    for (const [i, { of, quantity, price }] of lines.entries())
+      await w.create(
+        T.bill + '_lines',
+        {
+          line_number: String(i + 1),
+          billed: quantity,
+          unit: 'EA',
+          price,
+          amount: amountOf(quantity, price),
+        },
+        {
+          parent: bill,
+          request: of.orderLines[0]!,
+          delivery: of.lines[0]!,
+          product: of.itemId,
+        },
+      );
+    return bill;
+  };
+  /** A job that takes these goods, all at once. */
+  const jobWith = async (
+    parts: readonly (readonly [item: string, quantity: string])[],
+    values: Record<string, string> = {},
+    links: Record<string, string> = {},
+  ) => {
+    const job = await w.create(
+      T.sale,
+      { name: 'Job', currency: 'CAD', ...values },
+      { location: w.location, customer: supplier, ...links },
+    );
+    for (const [i, [product, quantity]] of parts.entries())
+      await w.create(
+        T.sale + '_lines',
+        {
+          line_number: String(i + 1),
+          description: 'Goods',
+          ordered: quantity,
+          unit_price: '1',
+          amount: quantity,
+        },
+        { parent: job, product },
+      );
+    await w.move(T.sale, job, 'open');
+    await w.takeOf(job);
+    return job;
+  };
   /** The slip of a new job for these goods, dated `at`, not confirmed yet. */
   const slipAt = async (item: string, quantity: string, at: Date) => {
     const job = await w.create(
@@ -165,6 +293,10 @@ async function onTop(w: CreditWorld) {
     billed,
     onRecord,
     entriesOf,
+    arrive,
+    buyPart,
+    billOf,
+    jobWith,
     slipAt,
     takeAt,
     backAt,

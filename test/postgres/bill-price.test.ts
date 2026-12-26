@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 150 s)
+// postgres-suite: postgres-597 (estimate 150 s)
 /**
  * BILL-PRICE-1: a supplier's bill at another price than the goods came in at.
  * 10 came in at 12.00 and the bill says 13.00: the 10.00 follow the goods, into
@@ -207,6 +207,45 @@ test('BILL-PRICE-1: the difference of a bill follows the goods', async (t) => {
         await w.voidIt('custom_supplier_bills', bill);
         assert.deepEqual(await told(item), ['10', 'CAD 120.00', 'CAD 12']);
         assert.equal(await w.agree('void after the goods came back'), '0');
+      },
+    );
+
+    await t.test(
+      'of an arrival billed in part the rest goes back first',
+      async () => {
+        const item = await w.item('PARTBACK');
+        const lot = await w.lot(item, '10', '12');
+        await w.billed(lot, '6', '13');
+        // 7 at once would be 4 not billed and 3 billed: said, with what to do.
+        const seven = await w.draftReturn(lot, [{ quantity: '7' }]);
+        await assert.rejects(
+          w.review(seven.id, op.sendBack),
+          /Only 4 of this line are not billed yet, and what is not billed goes back first\. Send back 4 on this return, and the rest of the 7, which is billed, on another return after it\./u,
+        );
+        const four = await w.draftReturn(lot, [{ quantity: '4' }]);
+        assert.deepEqual(await changed(() => w.confirm(four.id, op.sendBack)), {
+          accrued_liability: 4800,
+          inventory_asset: -4800,
+        });
+        assert.deepEqual(await told(item), ['6', 'CAD 78.00', 'CAD 13']);
+        // Nothing is left to bill, and no credit is waited for.
+        assert.equal(await w.agree('4 not billed went back'), '0');
+        const three = await w.draftReturn(lot, [{ quantity: '3' }]);
+        assert.deepEqual(
+          await changed(() => w.confirm(three.id, op.sendBack)),
+          {
+            accrued_liability: 3900,
+            inventory_asset: -3900,
+          },
+        );
+        assert.equal(await w.agree('then 3 billed'), '3900');
+        await w.confirm(
+          await w.draftCredit(w.supplierId, three, [
+            { line: three.lines[0]!, quantity: '3', amount: '39' },
+          ]),
+          op.issueCredit,
+        );
+        assert.equal(await w.agree('credited in part'), '0');
       },
     );
 

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-602 (estimate 180 s)
+// postgres-suite: postgres-599 (estimate 180 s)
 /**
  * BILL-PRICE-1, two people at once. A person holds the item, as every stock
  * posting does, until the other act is seen waiting; then both run on through
@@ -149,6 +149,39 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
       // What waits is the return above.
       assert.equal(await w.agree('void beside a take'), '5200');
     });
+
+    await t.test(
+      'the rest of the order arrives beside its first bill',
+      async () => {
+        const item = await w.item('RESTARRIVES');
+        const lot = await w.buyPart(item, '10', '6', '12');
+        const bill = await w.drafted(lot, '6', '13');
+        const seen = await w.review(bill, op.issueBill);
+        for (const billFirst of [true, false]) {
+          const rest = await w.arrive(lot, '2', '12');
+          const receipt = await w.review(rest, op.receive);
+          const issue = billFirst
+            ? seen
+            : await w.review(
+                await w.drafted(await w.lot(item, '1', '12'), '1', '13'),
+                op.issueBill,
+              );
+          const acts = [
+            () => w.post(issue, op.issueBill),
+            () => w.post(receipt, op.receive),
+          ] as const;
+          const done = await lined(
+            item,
+            acts[billFirst ? 0 : 1],
+            acts[billFirst ? 1 : 0],
+          );
+          for (const one of done)
+            if (one.status === 'rejected')
+              assert.match(String(one.reason), /previewChanged|review/iu);
+        }
+        await w.agree('the rest beside the bill');
+      },
+    );
 
     await t.test('two bills for the same goods: one of them', async () => {
       const { item, lot, seen } = await start('TWOBILLS');

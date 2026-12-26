@@ -224,6 +224,8 @@ const PRICE_SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'Some goods of an arrival on this bill went back to the supplier before it was billed, so a difference in price cannot follow the rest of them. Bill that arrival at the price it came in at, and enter the difference as an ordinary bill or credit note. Nothing was posted.',
   noCostOfSales:
     'Some of these goods are already gone, so a part of the difference in price belongs to cost of sales, and this company has no cost of sales account for stock. Name it in Set up stock accounting first.',
+  recordUnavailable:
+    'Some of these goods were taken for a record that is archived, that you may not read, or that no longer collects costs, and a part of the difference in price belongs on it. Restore the record, or ask for access to it, then issue the bill. Nothing was posted.',
   stockLeftSince:
     'Goods of an item on this bill left stock after it was issued and took their part of the difference in price with them, so the bill cannot be voided. Take those goods back first. Or leave the bill as it is, and enter what the supplier gives back as a credit note.',
   mergedSince:

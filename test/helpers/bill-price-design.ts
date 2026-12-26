@@ -41,3 +41,37 @@ export const billPriceApplication = (authored = billPriceDesign()) => ({
     customPermissionBindings(authored),
   ),
 });
+
+/** BILL-PRICE-1 beside MAKE-STOCK-1: such a job says what it makes and how many. */
+export function makingDesign(): Json {
+  const local = JOBS.split('.').at(-1)!;
+  const says = [
+    {
+      kind: 'addLink',
+      entity: JOBS,
+      label: 'Makes',
+      target: 'northstar.app:entity.item',
+    },
+    {
+      kind: 'addField',
+      entity: JOBS,
+      field: { label: 'How many', type: 'decimal', scale: 2 },
+    },
+  ].reduce<Json>(
+    (release, patch) => changed(release, patch),
+    billPriceDesign(),
+  );
+  return changed(
+    says,
+    draftRecordAdditions(says, JOBS, {
+      finishedGoods: {
+        label: 'Finished goods',
+        undoLabel: 'Finish undone',
+        makes: {
+          item: `northstar.app:relation.${local}_makes`,
+          quantity: `northstar.app:field.${local}_how_many`,
+        },
+      },
+    }),
+  );
+}

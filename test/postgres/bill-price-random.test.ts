@@ -1,4 +1,4 @@
-// postgres-suite: postgres-603 (estimate 330 s)
+// postgres-suite: postgres-600 (estimate 330 s)
 /**
  * BILL-PRICE-1: arrivals, takes, goods put back, bills at the same, a dearer or
  * a cheaper price for all or a part of an arrival, bills made void, and goods
@@ -19,7 +19,7 @@ import {
 } from '../helpers/stock-cost-model.js';
 import { dayOf, T } from '../helpers/supplier-credit-world.js';
 
-const STEPS = 64;
+const STEPS = 72;
 const SEED = 5;
 /** A small repeatable generator (mulberry32); a failure names its step. */
 function generator(seed: number) {
@@ -307,26 +307,46 @@ test(
           return true;
         },
         sendBack: async () => {
-          const open = lines.filter((l) => {
-            const { units } = billedOf(l);
-            return (
+          const open = lines.filter(
+            (l) =>
               items[l.item]!.model.onHand > 0n &&
-              (units ? units > l.due : l.model.sent < l.model.quantity)
-            );
-          });
+              l.model.sent < l.model.quantity,
+          );
           const line = open[pick(open.length || 1)];
           if (!line) return false;
           const { model } = items[line.item]!;
-          const { units, cents: whole } = billedOf(line);
-          const can = units
-            ? units - line.due
-            : line.model.quantity - line.model.sent;
+          const { units, cents: whole, cleared } = billedOf(line);
+          const gone = line.model.sent - line.due;
+          // What is not billed goes first, at its own cost; then what is billed,
+          // at what the bills say, by the cents due so far.
+          const unbilled = line.model.quantity - units - gone;
+          const can = line.model.quantity - line.model.sent;
           const most = can < model.onHand ? can : model.onHand;
           const part = BigInt(1 + pick(Number(most)));
-          // Billed goods leave at what their bills say, by the cents due so far.
-          const cents = units
+          const billed = unbilled === 0n;
+          if (!billed && part > unbilled) {
+            const refusal = await tried(
+              w
+                .draftReturn(line.lot, [{ quantity: String(part) }], now())
+                .then(({ id }) => w.confirm(id, op.sendBack)),
+            );
+            assert.match(
+              refusal ?? 'went through',
+              units
+                ? /not billed yet, and what is not billed goes back first/u
+                : /can still be sent back/u,
+            );
+            count('sendBackMixed');
+            return true;
+          }
+          const openCents =
+            line.model.cents - cleared - (line.model.sentCents - line.dueCents);
+          const stays = halfUp((unbilled - part) * line.model.unitCost, 100n);
+          const cents = billed
             ? halfUp(whole * (line.due + part), units) - line.dueCents
-            : model.leaving(line.model, part);
+            : unbilled === part || stays < openCents
+              ? openCents - (unbilled === part ? 0n : stays)
+              : 0n;
           const sent = await w.draftReturn(
             line.lot,
             [{ quantity: String(part) }],
@@ -347,7 +367,7 @@ test(
           assert.equal(refusal, null);
           line.model.sent += part;
           line.model.sentCents += cents;
-          if (units) {
+          if (billed) {
             line.due += part;
             line.dueCents += cents;
             count('billedSentBack');
@@ -380,6 +400,8 @@ test(
         'bill',
         'voidBill',
         'voidBill',
+        'sendBack',
+        'sendBack',
         'sendBack',
       ];
       /** What each day changed in the stock account, in cents. */
@@ -445,6 +467,7 @@ test(
         'billRefused',
         'voidRefused',
         'billedSentBack',
+        'sendBackMixed',
       ])
         assert.ok(counts[name], `${name} never ran: ${JSON.stringify(counts)}`);
       // The value page says the same cents, item by item.
