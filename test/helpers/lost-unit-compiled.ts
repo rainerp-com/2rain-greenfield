@@ -4,7 +4,7 @@ import {
   stepTargetOf,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { composeLost } from './lost-unit-design.js';
-import { edgesRelease } from './booking-edges-world.js';
+import { edgesRelease } from './booking-edges-release.js';
 
 type Row = Record<string, unknown>;
 export function compileLost() {
