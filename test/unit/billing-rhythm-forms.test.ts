@@ -19,7 +19,12 @@ import {
 } from '../../packages/customization/src/index.js';
 import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { composeSteps, entity } from '../helpers/three-in-one-setup.js';
-import { ORDER, OPEN_STEPS, UNIT, priceOf } from '../helpers/several-units.js';
+import {
+  ORDER,
+  OPEN_STEPS,
+  UNIT,
+  priceOf,
+} from '../helpers/several-units-steps.js';
 import {
   HIRE,
   RHYTHM_AHEAD_STEPS,

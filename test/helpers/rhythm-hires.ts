@@ -18,7 +18,6 @@ import {
 import type { PriceRuleChoice } from '../../packages/customization/src/booked-record-draft.js';
 import { hireSteps, hireType, INVOICE, PUMP } from './proof-hire-designs.js';
 import { ZONE, N, entity, field, relation, type Json } from './proof-names.js';
-import type { ProofWorld } from './proof-world.js';
 import type { Step } from './three-in-one-setup.js';
 
 export const HIRE = hireType('Hires', { schedule: 'days28Reached' });
@@ -162,9 +161,19 @@ export type Says = Partial<
   Record<keyof typeof BILLED, number | boolean | null>
 >;
 
+/** What these steps need of the world of a proof (`proof-world.ts`): named here,
+ * so that a unit test takes the design without a database. */
+interface Pages {
+  readonly press: (operation: string, input: Json) => Promise<unknown>;
+  readonly onRecord: (type: string, id: string) => Promise<Json>;
+}
+interface Database {
+  readonly pool: { readonly query: (sql: string) => Promise<unknown> };
+}
+
 /** What a record says about how often it is billed, typed on it now. */
 export async function says(
-  w: ProofWorld,
+  w: Pages,
   type: string,
   id: string,
   what: Says,
@@ -185,7 +194,7 @@ export async function says(
 
 /** The history of a record on the test's clock too: bookings are confirmed by
  * it, so what a customer said then must be kept by the same one. */
-export async function historyOnTheClock(w: ProofWorld): Promise<void> {
+export async function historyOnTheClock(w: Database): Promise<void> {
   await w.pool.query(`
     CREATE FUNCTION public.history_on_the_clock() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
       NEW.recorded_at := (SELECT instant FROM public.booking_test_clock) + (clock_timestamp() - statement_timestamp());
