@@ -850,20 +850,17 @@ async function page(w: TimeWorld, actor: DemoActor, recordId: string) {
   );
 }
 
-test('review 5: the record page shows a clocked total with the open-clock note, and Hidden (never 0) to a reader without the time permission', async () => {
+test('review 5: the record page shows a clocked total, and Hidden (never 0) to a reader without the time permission', async () => {
   const { w, at } = await world();
   const ro = await order(w, 'RO-PAGE-CELLS');
   await clocked(w, at, ro, 30);
   const shown = await page(w, 'manager', ro);
   assert.match(
     shown,
-    /<dt>Actual hours<\/dt><dd>0\.5 · Open clocks are not counted\.<\/dd>/u,
+    /<dt>Actual hours<\/dt><dd>0\.5<\/dd>/u,
     'the record page showed a clocked total without the open-clock note',
   );
-  assert.match(
-    shown,
-    /<dt>Sub-order hours<\/dt><dd>0\.0 · Open clocks are not counted\.<\/dd>/u,
-  );
+  assert.match(shown, /<dt>Sub-order hours<\/dt><dd>0\.0<\/dd>/u);
   const restore = await withoutTimeRead(w, w.ben);
   try {
     const hidden = await page(w, 'buyer', ro);

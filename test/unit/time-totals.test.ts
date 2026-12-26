@@ -16,7 +16,9 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import {
   normalizeApplicationPackage,
+  runningBeside,
   TIME_TOTAL_OPEN_NOTE,
+  withRunningClocks,
   TIME_TOTAL_QUERY_READER,
 } from '../../packages/canonical-model/src/index.js';
 import { QUERY_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
@@ -273,7 +275,7 @@ test('TIME-TOTALS-1: the approval text says what is counted, that open clocks ar
   const text = JSON.stringify(diff);
   assert.match(
     text,
-    /Shows “Actual hours” on Repair order as the hours clocked on it, from the time entries that have ended \(open clocks are not counted\), their seconds added and rounded once, half away from zero, to 1 decimal places; “Hidden” to anyone who cannot see its time/u,
+    /Shows “Actual hours” on Repair order as the hours clocked on it, their seconds added and rounded once, half away from zero, to 1 decimal places; a clock that still runs counts up to now, and what is billed, paid or booked counts it once it has stopped; “Hidden” to anyone who cannot see its time/u,
   );
   assert.match(
     text,
@@ -359,11 +361,11 @@ test('TIME-TOTALS-1 form: "Add a total" offers "Time clocked on this {Type}" for
   ]);
   assert.match(
     response.html,
-    /“Actual hours” on Repair order adds the hours clocked on it, from the entries that have ended, rounded once to 2 decimal places\. Open clocks are not counted\./u,
+    /“Actual hours” on Repair order adds the hours clocked on it, rounded once to 2 decimal places\. A clock that is still running counts up to now, and the page says so\./u,
   );
   assert.equal(
     timeTotalSentence('Phase', 'Entries', true, 0),
-    '“Entries” on Phase counts the time entries clocked on it that have ended. Open clocks are not counted.',
+    '“Entries” on Phase counts the time entries clocked on it that have ended.',
   );
   const unknownType = await renderCustomizeScreen(service, '/?customize', {
     action: 'draft',
@@ -417,7 +419,7 @@ test('TIME-TOTALS-1: a compiled release with a clocked total takes query reader 
   );
 });
 
-test('TIME-TOTALS-1 record page: a clocked total reads its value and the open-clock note, or Hidden when withheld; other totals are untouched', () => {
+test('TIME-TOTALS-1 record page: a clocked total reads its value, says when a clock still runs, or reads Hidden when withheld; other totals are untouched', () => {
   const rollups = [
     { fieldId: 'own', source: 'timeEntries' },
     {
@@ -434,8 +436,8 @@ test('TIME-TOTALS-1 record page: a clocked total reads its value and the open-cl
   ];
   const cells = { c1: '1.0', c2: '2.5', c3: '7' };
   assert.deepEqual(clockedTotalCells(rollups, columns, cells, []), {
-    c1: '1.0 · Open clocks are not counted.',
-    c2: '2.5 · Open clocks are not counted.',
+    c1: '1.0',
+    c2: '2.5',
     c3: '7',
   });
   assert.deepEqual(
@@ -447,18 +449,57 @@ test('TIME-TOTALS-1 record page: a clocked total reads its value and the open-cl
     ),
     { c1: 'Hidden', c2: 'Hidden', c3: 'Unavailable' },
   );
-  // SMALL-GAPS-271: while clocks run the total says how much, also what is
-  // worked out from it; what is hidden says nothing of a clock.
+  // CLOCKS-1: while clocks run the figure counts them and says what is billed,
+  // paid or booked, also what is worked out from it; what is hidden says
+  // nothing of a clock.
   const running = {
-    own: { clocks: 1, hours: '0.5' },
-    rolled: { clocks: 2, hours: '1.3' },
-    plain: null,
+    own: { clocks: 1, hours: '0.5', with: '1.0' },
+    rolled: { clocks: 2, hours: '1.3', with: '2.5' },
+    plain: { clocks: 1, hours: null, with: '7' },
   };
-  assert.deepEqual(clockedTotalCells(rollups, columns, cells, [], running), {
-    c1: '1.0 · 0.5 still running on 1 open clock, not counted yet.',
-    c2: '2.5 · 1.3 still running on 2 open clocks, not counted yet.',
-    c3: '7 · A clock is still running; its time is not in this yet.',
+  const ended = { own: '0.5', rolled: '1.2', plain: '9' };
+  assert.deepEqual(
+    clockedTotalCells(rollups, columns, cells, [], running, ended),
+    {
+      c1: '1.0 · With a clock still running (0.5 so far). What is billed, paid or booked counts 0.5.',
+      c2: '2.5 · With 2 clocks still running (1.3 so far). What is billed, paid or booked counts 1.2.',
+      c3: '7 · With a clock still running. What is billed, paid or booked does not count it yet.',
+    },
+  );
+  const left = { clocks: 0, hours: '0.0', with: '1.0', forgotten: 1 };
+  assert.deepEqual(
+    clockedTotalCells(rollups, columns, cells, [], {
+      own: { ...left, afterHours: 12 },
+      plain: { clocks: 1, hours: null, with: null },
+    }),
+    {
+      c1: '1.0 · A clock has run for more than 12 hours and is not counted. Forgotten? Its person stops it, and somebody who may correct time puts it right.',
+      c2: '2.5',
+      c3: '7 · A clock is still running; its time is not in this yet.',
+    },
+  );
+  assert.deepEqual(
+    [
+      runningBeside(undefined),
+      runningBeside(running.own),
+      runningBeside(running.rolled),
+      runningBeside(left),
+    ],
+    [
+      '',
+      ' (a clock is running)',
+      ' (2 clocks are running)',
+      ' (a clock was left running?)',
+    ],
+  );
+  // The record itself keeps what has ended: only a page asks for the other.
+  const record = { values: ended, runningTime: running };
+  assert.deepEqual(withRunningClocks(record).values, {
+    own: '1.0',
+    rolled: '2.5',
+    plain: '7',
   });
+  assert.equal(record.values.own, '0.5');
   assert.equal(
     clockedTotalCells(rollups, columns, cells, ['own'], running).c1,
     'Hidden',

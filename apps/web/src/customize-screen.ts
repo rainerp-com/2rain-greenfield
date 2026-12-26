@@ -7045,8 +7045,8 @@ export function timeTotalSentence(
   places: number,
 ): string {
   return count
-    ? `“${label}” on ${type} counts the time entries clocked on it that have ended. ${TIME_TOTAL_OPEN_NOTE}`
-    : `“${label}” on ${type} adds the hours clocked on it, from the entries that have ended, rounded once to ${String(places)} decimal places. ${TIME_TOTAL_OPEN_NOTE}`;
+    ? `“${label}” on ${type} counts the time entries clocked on it that have ended.`
+    : `“${label}” on ${type} adds the hours clocked on it, rounded once to ${String(places)} decimal places. ${TIME_TOTAL_OPEN_NOTE}`;
 }
 
 /** TIME-CLOCK §5.4: Settings → Time rules (slice 1 offers one job at a time). */

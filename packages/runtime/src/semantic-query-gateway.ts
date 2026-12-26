@@ -350,20 +350,29 @@ export interface SemanticRecordDto {
    */
   readonly withheldFieldIds?: readonly string[];
   /**
-   * SMALL-GAPS-271: beside a total of clocked time, what still runs and is not
-   * in it, by the total's field. Emitted only where a clock is running and the
-   * total itself is shown. `null`: a figure worked out from such a total; the
-   * running time is not in it either, and how much of it that is, is not known.
+   * SMALL-GAPS-271, CLOCKS-1: a figure of clocked time while a clock runs, by
+   * its field. `values` holds what has ended, and that is all that anything
+   * bills, pays, books, prints or decides; a page shows `with`
+   * (`withRunningClocks`). Emitted only where a clock is running and the total
+   * itself is shown.
    */
-  readonly runningTime?: Readonly<Record<string, RunningTime | null>>;
+  readonly runningTime?: Readonly<Record<string, RunningTime>>;
   /** MADE-PLAN-1: totals the reader may read that have no value, and why. */
   readonly unreadTotals?: Readonly<Record<string, UnreadTotal>>;
 }
 
-/** Clocks that are still running, and their hours until now. */
+/** Clocks that are still running beside one figure. */
 export interface RunningTime {
+  /** Clocks that count: not those run longer than the business allows. */
   readonly clocks: number;
-  readonly hours: string;
+  /** Their hours until now; null in a figure worked out from such a total. */
+  readonly hours: string | null;
+  /** The figure with them; null when it cannot be worked out. */
+  readonly with: string | null;
+  /** Clocks run longer than the owner's length: asked about, never added. */
+  readonly forgotten?: number;
+  /** That length, in hours. */
+  readonly afterHours?: number;
 }
 
 export interface SemanticQueryResultEnvelope {

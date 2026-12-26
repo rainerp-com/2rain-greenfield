@@ -137,8 +137,8 @@ import {
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
-  RUNNING_NOT_IN_FIGURE,
   timeTotalNote,
+  withRunningClocks,
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
@@ -1778,7 +1778,7 @@ export async function loadSurfaceComposition(
       view,
       gateways,
       scope,
-      record,
+      withRunningClocks(record),
       composition.fields,
       new Set(compositionRelationTargets(view, surface)),
       new Set(
@@ -1792,8 +1792,8 @@ export async function loadSurfaceComposition(
         data.fieldNamesWithheld = true;
       },
     );
-    // TIME-TOTALS-1: a total of clocked time says that open clocks are not
-    // counted, and reads "Hidden" (never 0) when the time is withheld.
+    // TIME-TOTALS-1: a total of clocked time reads "Hidden" (never 0) when the
+    // time is withheld; CLOCKS-1: and says when a clock still runs.
     const read = registeredSemanticQueryFromPinnedView(
       view,
       surface.dataSourceQueryId,
@@ -1805,7 +1805,8 @@ export async function loadSurfaceComposition(
           )?.fieldId
         : undefined;
     const label = composition.fields.find((c) => c.field === hours)?.label;
-    const worked = hours === undefined ? undefined : record.values[hours];
+    const worked =
+      hours === undefined ? undefined : withRunningClocks(record).values[hours];
     if (label && typeof worked === 'string')
       data.clocked = { label, hours: worked };
     data.fields = {
@@ -1816,6 +1817,7 @@ export async function loadSurfaceComposition(
         data.fields.cells,
         record.withheldFieldIds ?? [],
         record.runningTime,
+        record.values,
       ),
     };
   } catch {
@@ -10087,8 +10089,8 @@ export async function withTimeClockIndicator<
 /**
  * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
  * record's own, or a roll-up of them): "Hidden" when withheld (never a
- * number), otherwise the value and the note that open clocks are not counted,
- * or, while some run, how much runs on them.
+ * number), otherwise the value and, while a clock runs, that it is in it and
+ * what is billed, paid or booked.
  */
 export function clockedTotalCells(
   rollups: readonly {
@@ -10100,6 +10102,8 @@ export function clockedTotalCells(
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
   running: SemanticRecordDto['runningTime'] = {},
+  /** The record's own figures: what has ended. */
+  ended: SemanticRecordDto['values'] = {},
 ): Readonly<Record<string, string>> {
   const clocked = new Map(
     rollups
@@ -10111,21 +10115,23 @@ export function clockedTotalCells(
       // LINE-HOST-1: over the record's own lines, a removed line is out too.
       .map((rollup) => [
         rollup.fieldId,
-        timeTotalNote(
-          running[rollup.fieldId] ?? undefined,
-          !!rollup.aggregandTotal && rollup.source === undefined,
-        ),
+        !!rollup.aggregandTotal && rollup.source === undefined,
       ]),
   );
   const out: Record<string, string> = { ...cells };
-  for (const column of columns) {
-    if (running[column.field] === null && column.columnId in out)
-      out[column.columnId] =
-        `${out[column.columnId]!} · ${RUNNING_NOT_IN_FIGURE}`;
-    if (!clocked.has(column.field) || !(column.columnId in out)) continue;
-    out[column.columnId] = withheld.includes(column.field)
-      ? 'Hidden'
-      : `${out[column.columnId]} · ${clocked.get(column.field)!}`;
+  for (const { columnId, field } of columns) {
+    if (!(columnId in out)) continue;
+    if (clocked.has(field) && withheld.includes(field)) {
+      out[columnId] = 'Hidden';
+      continue;
+    }
+    const own = clocked.has(field) ? ended[field] : null;
+    const note = timeTotalNote(
+      running[field],
+      typeof own === 'string' ? own : null,
+      clocked.get(field),
+    );
+    if (note) out[columnId] = `${out[columnId]!} · ${note}`;
   }
   return out;
 }

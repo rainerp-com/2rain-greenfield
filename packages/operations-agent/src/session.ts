@@ -11,6 +11,7 @@ import {
 import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
   openingOf,
@@ -3622,9 +3623,9 @@ export function compactRecord(
   record: SemanticRecordDto,
   selection: readonly string[] | null = null,
 ): ImmutableJsonValue {
-  const values = compactValues(record.values);
-  // SMALL-GAPS-271: a total of clocked hours is what has ended; what still
-  // runs is said beside it, never left out in silence.
+  // CLOCKS-1: a figure of clocked hours counts what still runs, as the page
+  // does; what is billed, paid or booked is said beside it.
+  const values = compactValues(withRunningClocks(record).values);
   const running = Object.entries(record.runningTime ?? {}).filter(
     ([key]) => !selection || selection.includes(key),
   );
@@ -3638,10 +3639,20 @@ export function compactRecord(
       : values,
     ...(running.length
       ? {
-          stillRunningNotIncluded: Object.fromEntries(
+          clockStillRunning: Object.fromEntries(
             running.map(([key, time]) => [
               key,
-              time && { clocks: time.clocks, hours: time.hours },
+              {
+                clocks: time.clocks,
+                ...(time.hours !== null && { hoursSoFar: time.hours }),
+                countedInValue: time.with !== null && time.clocks > 0,
+                billedPaidOrBookedCounts: canonicalDecimal(
+                  record.values[key] ?? null,
+                ),
+                ...(time.forgotten && {
+                  leftRunningNotCounted: time.forgotten,
+                }),
+              },
             ]),
           ),
         }

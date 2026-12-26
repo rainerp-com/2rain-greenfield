@@ -5,6 +5,7 @@
  * expected figure is the scenario's own; where the program gives another one,
  * the function returns it and its test says so.
  */
+import { withRunningClocks } from '../../packages/canonical-model/src/time-totals.js';
 import assert from 'node:assert/strict';
 
 import {
@@ -480,8 +481,9 @@ export async function hoursOfTasks(w: Workshop) {
   const weld = await task('Weld', p, '2');
   const grind = await task('Grind', p);
   const paint = await task('Paint', q, '2');
-  const hours = async (type: string, id: string) => {
-    const { values } = await w.world.read(type, id);
+  const hours = async (type: string, id: string, onPage = false) => {
+    const record = await w.world.read(type, id);
+    const { values } = onPage ? withRunningClocks(record) : record;
     const key = Object.keys(values).find((one) =>
       /_hours(?:_so_far)?$/u.test(one),
     );
@@ -497,7 +499,10 @@ export async function hoursOfTasks(w: Workshop) {
     /timeClock\.alreadyClockedIn/u,
   );
   await w.runsOn(30);
-  const withRunning = await hours(SECTION, p);
+  const withRunning = {
+    shown: await hours(SECTION, p, true),
+    ended: await hours(SECTION, p),
+  };
   await w.clockOut(TASK, weld, running, 30);
   assert.equal(await hours(SECTION, p), '2.75');
   // 12: another section on the same work order.

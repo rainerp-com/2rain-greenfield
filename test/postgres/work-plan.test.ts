@@ -568,7 +568,8 @@ test('hours clocked are taken off; without the right to see them the full hours 
   await w.clock('2031-05-06T08:00:00Z');
   const opened = await w.clockIn(w.ana, JOB, a);
   await w.clock('2031-05-06T10:30:00Z');
-  assert.equal(line(await plan(w), a).remaining, 8 * H, 'still running');
+  // CLOCKS-1: what still runs is time worked.
+  assert.equal(line(await plan(w), a).remaining, 5.5 * H, 'still running');
   const closed = await w.clockOut(w.ana, JOB, a, String(opened.entryId), 1);
   assert.equal(closed.seconds, 2.5 * H);
   await w.clock(null);

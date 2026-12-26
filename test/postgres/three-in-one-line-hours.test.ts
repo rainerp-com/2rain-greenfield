@@ -74,7 +74,7 @@ test('a technician clocks on one work line of a job that takes stock, and the jo
       );
       const hours = (Math.round((seconds / 3600) * 100) / 100).toFixed(2);
       assert.notEqual(hours, '0.00');
-      const hoursOnLines = `Hours on work lines ${hours} · Open clocks and removed lines are not counted.`;
+      const hoursOnLines = `Hours on work lines ${hours} · Removed lines are not counted.`;
       for (const person of [o, technician]) {
         await person.visit(job.address);
         assert.ok(

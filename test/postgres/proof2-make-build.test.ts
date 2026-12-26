@@ -129,14 +129,14 @@ test(
       await t.test('38 what stops a work order from being cancelled', () =>
         days.cancelling(w),
       );
-      let running: string | undefined;
+      let running: { shown: string; ended: string } | undefined;
       await t.test('22, 12 hours by task and by section', async () => {
         running = await days.hoursOfTasks(w);
       });
       await t.test(
-        'TODAY WRONG 22: a clock that has run for 0.50 h is not counted, 2.25, expected 2.75',
+        '22 a clock that has run for 0.50 h is counted: 2.75, and what has ended stays 2.25',
         () => {
-          assert.equal(running, '2.25');
+          assert.deepEqual(running, { shown: '2.75', ended: '2.25' });
         },
       );
     }),

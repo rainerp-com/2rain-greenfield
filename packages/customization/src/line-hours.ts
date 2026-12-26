@@ -227,7 +227,7 @@ export function clockedLineSentences(lines: ClockedLines): readonly string[] {
 
 /** The words of the total itself. */
 export const lineHoursSentence = (lines: ClockedLines, label: string) =>
-  `“${label}” on ${lines.parent.label} adds the hours clocked on its ${lines.label}, from the entries that have ended, rounded once. Open clocks and removed lines are not counted, nor is time clocked on the ${lines.parent.label} itself. People who may not see the time of the ${lines.label} read “Hidden”.`;
+  `“${label}” on ${lines.parent.label} adds the hours clocked on its ${lines.label}, rounded once. A clock that still runs counts up to now, and what is billed, paid or booked counts it once it has stopped. Removed lines are not counted, nor is time clocked on the ${lines.parent.label} itself. People who may not see the time of the ${lines.label} read “Hidden”.`;
 
 /**
  * The change behind "Hours of its lines": the lines' own hours when they have

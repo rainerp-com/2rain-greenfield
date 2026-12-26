@@ -605,7 +605,7 @@ export function workPlanSentences(
   return [
     `Each ${Owner} takes the hours in ${name(s.neededFieldId)}, day by day, on the ${Resource} in ${link(s.relationId, Resource)}.`,
     clocked
-      ? `Hours clocked on the ${Owner} are taken off; running clocks and hours clocked on its lines are not. A person who may not see its time sees the plan with the full hours, and the page says so.`
+      ? `Hours clocked on the ${Owner} are taken off, those of a running clock up to now; hours clocked on its lines are not. A person who may not see its time sees the plan with the full hours, and the page says so.`
       : `${Owner} records no time, so no hours are taken off until it is done.`,
     `The hours of a day, days off and how many at once come from the working hours of ${Resource}` +
       (s.resourceHoursFieldId

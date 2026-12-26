@@ -17992,18 +17992,23 @@ async function readWorkPlan(
          FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])`,
       these,
     );
-    // OPENED-FILLS-1: a clock that still runs has no hours yet, but has begun.
-    const open = await unmemoised(client).query<{ record: string }>(
-      `SELECT record::text
+    // OPENED-FILLS-1: a clock that still runs says the work has begun; CLOCKS-1:
+    // its time until now is time worked, unless it seems forgotten.
+    const open = await unmemoised(client).query<{
+      record: string;
+      seconds: string;
+    }>(
+      `SELECT record::text, seconds::text
          FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])
         WHERE clocks > 0`,
       these,
     );
-    for (const row of open.rows) running.add(body.entityId + ' ' + row.record);
+    const runs = new Map(open.rows.map((row) => [row.record, row.seconds]));
+    for (const id of runs.keys()) running.add(body.entityId + ' ' + id);
     for (const row of rows)
       clocked.set(
         body.entityId + ' ' + row.record,
-        Math.floor(Number(row.seconds)),
+        Math.floor(Number(row.seconds) + Number(runs.get(row.record) ?? 0)),
       );
   }
   // OPENED-FILLS-1: time on what belongs to it (its lines, or the open work its
@@ -23864,8 +23869,14 @@ function withRollupValues(
           withheld.push(plan.fieldId);
           return [plan.fieldId, null];
         }
-        if (time.running)
-          running[plan.fieldId] = Object.freeze({ ...time.running });
+        if (time.running) {
+          const { with: shown } = time.running;
+          running[plan.fieldId] = Object.freeze({
+            ...time.running,
+            // A figure of its own that does not fit is said, never cut.
+            with: shown !== null && fitsRollup(plan, shown) ? shown : null,
+          });
+        }
         return [plan.fieldId, checkedRollupText(plan, time.value)];
       }
       const text = String(value);
@@ -24012,10 +24023,12 @@ async function resolveTimeTotals(
       ];
       const result = await client.query<{
         returned: number;
+        seconds: string;
         hours: string;
         entries: string;
       }>(
         `SELECT count(*)::integer AS returned,
+                coalesce(sum(time_row.seconds), 0)::text AS seconds,
                 round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours,
                 coalesce(sum(time_row.entries), 0)::text AS entries
            FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS time_row`,
@@ -24040,19 +24053,42 @@ async function resolveTimeTotals(
       }
       const counts = (plan.aggregandTotal ?? plan).operator === 'count';
       // SMALL-GAPS-271: asked only once the whole total may be shown.
-      const { rows: open } = await client.query<RunningTime>(
-        `SELECT sum(running.clocks)::integer AS clocks,
-                round(sum(running.seconds) / 3600, $7::integer)::text AS hours
+      const { rows: open } = await client.query<{
+        clocks: number;
+        hours: string;
+        with: string;
+        forgotten: number;
+        after_hours: number;
+      }>(
+        `SELECT sum(running.clocks - running.forgotten)::integer AS clocks,
+                round(sum(running.seconds) / 3600, $7::integer)::text AS hours,
+                round(($8::numeric + sum(running.seconds)) / 3600, $7::integer)::text AS with,
+                sum(running.forgotten)::integer AS forgotten,
+                max(running.after_hours) AS after_hours
            FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS running
          HAVING count(*) > 0`,
         [
           ...parameters.slice(0, 6),
           counts ? DEFAULT_TIME_TOTAL_SCALE : plan.scale,
+          read.seconds,
         ],
       );
+      const [runs] = open;
+      const value = counts ? read.entries : read.hours;
       values.set(plan.fieldId, {
-        value: counts ? read.entries : read.hours,
-        ...(open[0] && { running: open[0] }),
+        value,
+        ...(runs && {
+          running: {
+            clocks: runs.clocks,
+            hours: runs.hours,
+            // A number of entries that have ended stays what it is.
+            with: counts ? value : runs.with,
+            ...(runs.forgotten > 0 && {
+              forgotten: runs.forgotten,
+              afterHours: runs.after_hours,
+            }),
+          },
+        }),
       });
     }
   } catch (error) {
@@ -24127,27 +24163,49 @@ function withoutTotals<
 }
 
 /**
- * SMALL-GAPS-271: the running time of the totals this reader may read, and
- * which shown figures are worked out from one of them.
+ * SMALL-GAPS-271, CLOCKS-1: the running time of the totals this reader may
+ * read, and each shown figure worked out from one of them, worked out again
+ * with it. `values` are the figures without it.
  */
 function runningOf(
   record: RawRecord,
   authorized: readonly string[],
   derivedTotals: readonly CompiledDerivedTotal[],
   withheld: readonly string[],
+  values: Readonly<Record<string, ImmutableJsonValue>>,
 ): Pick<SemanticRecordDto, 'runningTime'> {
-  const running: Record<string, RunningTime | null> = {};
+  const running: Record<string, RunningTime> = {};
   for (const [fieldId, time] of Object.entries(record.rollupRunning ?? {}))
     if (authorized.includes(fieldId)) running[fieldId] = time;
   if (!Object.keys(running).length) return {};
-  for (const { fieldId, expression } of derivedTotals)
-    if (
-      !withheld.includes(fieldId) &&
-      [...derivedOperandIds(expression)].some((id) =>
-        Object.hasOwn(running, id),
-      )
-    )
-      running[fieldId] = null;
+  const now: Record<string, ImmutableJsonValue> = { ...values };
+  for (const [fieldId, time] of Object.entries(running))
+    now[fieldId] = time.with;
+  for (const total of derivedTotals) {
+    const of = [...derivedOperandIds(total.expression)].flatMap((id) =>
+      Object.hasOwn(running, id) ? [running[id]!] : [],
+    );
+    if (withheld.includes(total.fieldId) || !of.length) continue;
+    // Never a figure made of one that is not known.
+    let worked: string | null = null;
+    if (of.every((time) => time.with !== null)) {
+      const outcome = evaluateDerivedField(total, now);
+      if (outcome.kind === 'value' && typeof outcome.value === 'string')
+        worked = outcome.value;
+    }
+    now[total.fieldId] = worked;
+    const most = (key: 'forgotten' | 'afterHours') =>
+      Math.max(0, ...of.map((time) => time[key] ?? 0));
+    running[total.fieldId] = Object.freeze({
+      clocks: Math.max(...of.map((time) => time.clocks)),
+      hours: null,
+      with: worked,
+      ...(most('forgotten') && {
+        forgotten: most('forgotten'),
+        afterHours: most('afterHours'),
+      }),
+    });
+  }
   return { runningTime: Object.freeze(running) };
 }
 
@@ -24207,7 +24265,7 @@ function withRollups(
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
-    ...runningOf(record, rollups.authorized, derivedTotals, withheld),
+    ...runningOf(record, rollups.authorized, derivedTotals, withheld, values),
     ...(Object.keys(unread).length
       ? { unreadTotals: Object.freeze(unread) }
       : {}),

@@ -70,7 +70,6 @@ import {
   MADE_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
-  TIME_TOTAL_OPEN_NOTE,
 } from '../../packages/canonical-model/src/index.js';
 import {
   bindLineTotals,
@@ -505,7 +504,7 @@ test('pay rates and billing of time on a line are refused in words, whichever bl
     );
 });
 
-test('the page says that open clocks and removed lines are out of the hours of lines', () => {
+test('the page says that removed lines are out of the hours of lines', () => {
   const cells = clockedTotalCells(
     [
       { fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } },
@@ -523,7 +522,7 @@ test('the page says that open clocks and removed lines are out of the hours of l
     [],
   );
   assert.equal(cells.a, `6.50 · ${LINE_TIME_TOTAL_NOTE}`);
-  assert.equal(cells.b, `1.00 · ${TIME_TOTAL_OPEN_NOTE}`);
+  assert.equal(cells.b, '1.00');
   assert.equal(
     clockedTotalCells(
       [{ fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } }],

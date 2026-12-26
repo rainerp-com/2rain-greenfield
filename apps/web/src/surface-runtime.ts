@@ -621,6 +621,7 @@ import {
   RUNNING_CHARGE_PAGE_LIMIT,
   type SurfaceList,
   runningBeside,
+  withRunningClocks,
 } from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
@@ -7113,8 +7114,12 @@ async function listTotals(
         return result.outcome === 'exact' ? result.records[0] : undefined;
       },
       text: (record, field) =>
-        displayFieldValue(view, record, field, record.values[field]!) +
-        runningBeside(record.runningTime?.[field]),
+        displayFieldValue(
+          view,
+          record,
+          field,
+          withRunningClocks(record).values[field]!,
+        ) + runningBeside(record.runningTime?.[field]),
     }),
   };
 }
