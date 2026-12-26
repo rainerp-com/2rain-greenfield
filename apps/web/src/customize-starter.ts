@@ -12,10 +12,13 @@ import type {
 import { escapeHtml } from './html.js';
 
 export interface CustomizeStarter {
+  readonly id: string;
   readonly label: string;
   readonly description: string;
   readonly steps: readonly StarterStepProgress[];
 }
+/** Every starter of this system, or that its changes cannot be read now. */
+export type CustomizeStarters = readonly CustomizeStarter[] | 'unreadable';
 /** What several steps came to: their change, each step in words. */
 export interface StarterDraftWords {
   readonly name: string;
@@ -28,7 +31,7 @@ export type StarterRequests = readonly ({
 const STATES: Readonly<Record<StarterStepProgress['state'], string>> = {
   closed: 'Not started',
   open: 'Ready',
-  saved: 'Drafted: it stands under Changes on this page',
+  saved: 'Not live: its change stands under Changes on this page',
   waiting: 'Approved, not live yet',
   decision: 'Waits for a decision',
   refused: 'Did not go live',
@@ -47,18 +50,23 @@ const input = (
     ? ''
     : ` <label>${label} <input name="${escapeHtml(name)}" ${rule} required value="${escapeHtml(value)}"></label>`;
 
-export function starterSection(starter: CustomizeStarter): string {
+export const starterSections = (starters: CustomizeStarters): string =>
+  starters === 'unreadable'
+    ? '<section class="panel" data-starter-unreadable><h2>Starter app</h2><p>The changes recorded here cannot be read now, so the steps of the starter app cannot be shown. What is live stays live.</p></section>'
+    : starters.map(starterSection).join('');
+
+function starterSection(starter: CustomizeStarter): string {
   const open = starter.steps.filter((step) => TAKEN.has(step.state));
   // What is reviewed by itself is ticked only when nothing else is left.
   const together = open.some((step) => !step.alone);
-  return `<section class="panel" data-starter="page" id="starter"><h2>Starter app: ${escapeHtml(starter.label)}</h2><p>${escapeHtml(starter.description)} Leave out what you do not need; a step can be taken later. Steps that do not lean on each other go into one change: you read each of them, and approve them together.</p><ol>${starter.steps
+  return `<section class="panel" data-starter="page" data-starter-id="${escapeHtml(starter.id)}"><h2>Starter app: ${escapeHtml(starter.label)}</h2><p>${escapeHtml(starter.description)} Leave out what you do not need; a step can be taken later. Steps that do not lean on each other go into one change: you read each of them, and approve them together.</p><ol>${starter.steps
     .map(
       (step) =>
         `<li data-starter-step="${escapeHtml(step.id)}" data-starter-state="${step.state}"><strong>${escapeHtml(step.names.name)}</strong>: ${STATES[step.state]}.${step.reason ? ` ${escapeHtml(step.reason)}` : ''}<br>${escapeHtml(step.about)}</li>`,
     )
     .join('')}</ol>${
     open.length
-      ? `<form method="post" data-customize-form="starter"><input type="hidden" name="action" value="starter"><fieldset><legend>Take these steps now</legend>${open
+      ? `<form method="post" data-customize-form="starter"><input type="hidden" name="action" value="starter"><input type="hidden" name="starter" value="${escapeHtml(starter.id)}"><fieldset><legend>Take these steps now</legend>${open
           .map(
             (step) =>
               `<p><label><input type="checkbox" name="step:${escapeHtml(step.id)}" value="yes"${step.alone && together ? '' : ' checked'}> ${escapeHtml(step.names.name)}</label>${step.alone && together ? ' (reviewed by itself, after the others)' : ''}${

@@ -16,7 +16,12 @@ export interface TradeNames {
     readonly price: string;
     readonly amount: string;
   };
-  readonly receive: { readonly step: string };
+  readonly receive: {
+    readonly step: string;
+    /** The records of goods sent back, and of those taken in again. */
+    readonly back: string;
+    readonly again: string;
+  };
   readonly bill: { readonly step: string; readonly name: string };
   readonly sell: {
     readonly step: string;
@@ -29,12 +34,16 @@ export interface TradeNames {
     readonly price: string;
     readonly amount: string;
     readonly invoices: string;
+    /** The paper that goes with the goods. */
+    readonly slip: string;
   };
 }
 
 /** Every document of the Builder that is opened has these. */
 const OPEN = 'Open';
 const CHANGE = 'Change';
+/** The other stages those documents are made with. */
+const NOT_TAKEN = ['Draft', 'Closed', 'Cancelled'];
 const OWED = ['Name', 'Number', 'Document date', 'Total', 'Balance', 'Status'];
 const CREDIT_OF_ITS_LINES = 'northstar.openitem:credit.invoice_lines';
 const PRICE_DIFFERENCE = 'northstar.ledger:role.purchase_price_variance';
@@ -117,7 +126,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'hold-stock',
       kind: 'parts',
       name: 'Hold stock for open lines',
-      about: `Opening ${sell.one} holds what is there for its lines, the oldest first, and says what is short. What comes in later goes to the line that waits longest. It is let go when the goods are taken, or when ${sell.one} is closed or cancelled. What is short can be ordered for the line on ${buy.name}.`,
+      about: `Opening ${sell.one} holds what is there for its lines, the oldest first, and says what is short. What comes in later goes to the line that waits longest. It is let go when the goods are taken, or when ${sell.one} is closed or cancelled. What is short can be ordered for the line on ${buy.name}. The stages where goods are taken stay as you chose them; if you chose none, it is from then on every stage but ${NOT_TAKEN.join(', ')}.`,
       needs: [buy.step, sell.step],
       parts: [
         {
@@ -130,7 +139,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
           on: orders,
           holds: [OPEN],
           releases: ['Close', 'Cancel', CHANGE],
-          takeIn: [OPEN],
+          notTaken: NOT_TAKEN,
           waitsFrom: OPEN,
         },
       ],
@@ -184,7 +193,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'approve-changes',
       kind: 'parts',
       name: 'A change after opening needs an approval',
-      about: `Adds the action “${CHANGE}”: ${sell.one} that is open goes back to a draft, and only after somebody who may approve it says yes. One whose invoice is issued stays as it is until that is void or credited. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. From then on its lines are taken from stock only while it is open; holding and taking wait for no approval.`,
+      about: `Adds the action “${CHANGE}”: ${sell.one} that is open goes back to a draft, and only after somebody who may approve it says yes. One whose invoice is issued stays as it is until that is void or credited. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. Holding and taking wait for this approval never, and for one you have already as before. If you never chose the stages where goods are taken, it is from then on every stage but ${NOT_TAKEN.join(', ')}.`,
       needs: [sell.step],
       parts: [
         {
@@ -194,7 +203,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
           from: OPEN,
           to: 'Draft',
           does: 'releases',
-          takeIn: [OPEN],
+          notTaken: NOT_TAKEN,
           approval: true,
         },
       ],
@@ -203,7 +212,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'over-limit',
       kind: 'parts',
       name: 'Let one through over the credit limit',
-      about: `Adds the action “${OVER}” beside “${OPEN}”, with a right of its own, and a text for the reason. With the credit limit it shows how much the customer is over and lets this one through; without it, it opens like “${OPEN}”. It has to come before the credit limit.`,
+      about: `Adds the action “${OVER}” beside “${OPEN}”, with a right of its own, and a text for the reason. With the credit limit it shows how much the customer is over and lets this one through; without it, it opens like “${OPEN}”. Where “${OPEN}” needs an approval you add this action yourself, with its own. It has to come before the credit limit.`,
       needs: [sell.step],
       before: 'credit-limit',
       parts: [
@@ -334,8 +343,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'goods-back',
       kind: 'parts',
       name: 'Goods go back to the supplier',
-      about:
-        'Goods of an arrival can be sent back at the cost they came in with, and taken in again. This adds the records Returned to supplier and Return taken back. What was billed already waits for the supplier’s credit.',
+      about: `Goods of an arrival can be sent back at the cost they came in with, and taken in again. This adds the records ${receive.back} and ${receive.again}. What was billed already waits for the supplier’s credit.`,
       needs: [buy.step, receive.step],
       parts: [
         {
@@ -343,8 +351,8 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
           on: { step: receive.step },
           boxes: {
             goodsBack: {
-              label: 'Returned to supplier',
-              againLabel: 'Return taken back',
+              label: receive.back,
+              againLabel: receive.again,
             },
           },
         },
@@ -367,7 +375,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'papers',
       kind: 'parts',
       name: 'Papers to print',
-      about: `Four papers: ${sell.name} with prices, a packing slip with the lines as they were typed and no prices, ${sell.invoices} and ${buy.name}. A paper prints the texts and numbers of the record itself, not the names of the customer or the item it links to.`,
+      about: `Four papers: ${sell.name} with prices, ${sell.slip} with the lines as they were typed and no prices, ${sell.invoices} and ${buy.name}. A paper prints the texts and numbers of the record itself, not the names of the customer or the item it links to.`,
       needs: [buy.step, sell.step],
       parts: [
         paper(
@@ -381,9 +389,9 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
         ),
         paper(
           orders,
-          'Packing slip',
+          sell.slip,
           'workOrder',
-          'Packing slip',
+          sell.slip,
           'Name',
           ['Name'],
           ['Description', sell.quantity],

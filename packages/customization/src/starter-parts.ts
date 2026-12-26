@@ -87,20 +87,24 @@ type StarterForm =
       readonly on: StarterTypeRef;
       readonly boxes: Data;
     }
-  /** "How a record holds stock": what each action does to held stock. */
+  /**
+   * "How a record holds stock": what each action does to held stock. The stages
+   * the company chose for taking goods stay as they are; where it chose none,
+   * they are from then on every stage but the ones in `notTaken`.
+   */
   | {
       readonly form: 'holds';
       readonly on: StarterTypeRef;
       readonly holds: readonly string[];
       readonly releases: readonly string[];
-      readonly takeIn: readonly string[];
+      readonly notTaken: readonly string[];
+      /** Unless the company says already from where its lines wait. */
       readonly waitsFrom: string;
     }
   /**
    * One more action of the record between two of its stages. Where the record
-   * holds stock, the action does this to it; and where its lines take stock at
-   * every stage, they do so from then on only in `takeIn`, which an approval
-   * asks for.
+   * holds stock, the action does this to it. An approval asks for the stages
+   * where goods are taken: they are kept or chosen as above.
    */
   | {
       readonly form: 'action';
@@ -109,7 +113,7 @@ type StarterForm =
       readonly from: string;
       readonly to: string;
       readonly does: 'holds' | 'releases';
-      readonly takeIn?: readonly string[];
+      readonly notTaken?: readonly string[];
       /**
        * It needs an approval. Stock is held and taken without this one: it is
        * asked for this action alone.
@@ -338,11 +342,40 @@ function cardChanges(
   ];
 }
 
-/** An approval on the record that no hold and no take waits for. */
+type StockTarget = ReturnType<typeof lineStockEditTargets>[number];
+
+/** Where goods are taken: as the company chose, else all but the named ones. */
+function takenAt(
+  { states }: StockTarget,
+  notTaken: readonly string[] | undefined,
+): { readonly now: readonly string[]; readonly chosen: boolean } {
+  const chosen = states.filter((one) => one.take).map((one) => one.label);
+  return chosen.length
+    ? { now: chosen, chosen: true }
+    : {
+        now: states
+          .map((one) => one.label)
+          .filter((label) => !notTaken?.some((name) => same(name, label))),
+        chosen: false,
+      };
+}
+
+/**
+ * What waits for no approval of the record: every take and every hold that an
+ * approval the company has does not stand before. That one keeps its place.
+ */
 const beforeApproval = (
-  stages: readonly string[],
-  moves: readonly string[],
-) => ({ take: [...stages], hold: [...moves] });
+  { states, moves }: StockTarget,
+  taken: readonly string[],
+  holding: readonly string[],
+) => ({
+  take: taken.filter(
+    (label) => !states.some((one) => one.approved && one.label === label),
+  ),
+  hold: holding.filter(
+    (label) => !moves.some((one) => one.approved && one.label === label),
+  ),
+});
 
 function wantedHolds(
   design: Design,
@@ -355,18 +388,18 @@ function wantedHolds(
   );
   if (!found) return undefined;
   const does = (one: (typeof found.moves)[number]) =>
-    part.holds.some((name) => same(name, one.label)) ||
-    // A second action between the same stages holds as the first one does.
-    (!part.releases.some((name) => same(name, one.label)) &&
-      found.moves.some(
-        (first) =>
-          part.holds.some((name) => same(name, first.label)) &&
-          first.from === one.from &&
-          first.to === one.to,
-      ))
-      ? ('holds' as const)
-      : part.releases.some((name) => same(name, one.label))
-        ? ('releases' as const)
+    // What ends the record lets its stock go: the platform asks for it.
+    one.ends || part.releases.some((name) => same(name, one.label))
+      ? ('releases' as const)
+      : part.holds.some((name) => same(name, one.label)) ||
+          // A second action between the same stages holds as the first does.
+          found.moves.some(
+            (first) =>
+              part.holds.some((name) => same(name, first.label)) &&
+              first.from === one.from &&
+              first.to === one.to,
+          )
+        ? ('holds' as const)
         : one.does;
   return {
     found,
@@ -478,44 +511,56 @@ function drafted(
       );
     case 'holds': {
       const wanted = wantedHolds(design, place, part);
-      return (
-        wanted &&
-        draftLineStockEdit([wanted.found], {
-          lines: wanted.found.lines,
-          moves: wanted.moves,
-          takeIn: part.takeIn,
-          waitsFrom: part.waitsFrom,
-          ...(wanted.found.approval && {
-            beforeApproval: beforeApproval(
-              part.takeIn,
-              Object.keys(wanted.moves).filter(
-                (name) => wanted.moves[name] === 'holds',
-              ),
-            ),
-          }),
-        })
-      );
+      if (!wanted) return undefined;
+      const { found, moves } = wanted;
+      const taken = takenAt(found, part.notTaken).now;
+      return draftLineStockEdit([found], {
+        lines: found.lines,
+        moves,
+        takeIn: taken,
+        ...(!found.waits?.from && { waitsFrom: part.waitsFrom }),
+        ...(found.approval && {
+          beforeApproval: beforeApproval(
+            found,
+            taken,
+            Object.keys(moves).filter((name) => moves[name] === 'holds'),
+          ),
+        }),
+      });
     }
     case 'action': {
+      const { does } = part;
       const entity = typeOf(place, part.on);
+      const beside = rows(machineOf(design, entity), 'transitions').find(
+        (one) =>
+          one.approval &&
+          target(one.fromState) ===
+            nameOf(place, { ...part.on, ref: 'stage', name: part.from }) &&
+          target(one.toState) ===
+            nameOf(place, { ...part.on, ref: 'stage', name: part.to }),
+      );
+      // A second way without the approval would go round it, and who approves
+      // is not a starter's to say.
+      if (beside && !part.approval)
+        throw new Error(
+          `“${String(beside.label)}” needs an approval here, and “${part.action}” would go round it. Leave this step out, or first add the action “${part.action}” from ${part.from} to ${part.to} yourself and choose who approves it.`,
+        );
       const stock = lineStockEditTargets(design).find(
         (one) => one.recordType === entity,
       );
       const holding = (stock?.moves ?? [])
         .filter((one) => one.does === 'holds')
         .map((one) => one.label);
-      const taking = (stock?.states ?? [])
-        .filter((one) => one.take)
-        .map((one) => one.label);
-      const takeIn = taking.length ? undefined : part.takeIn;
+      const taken = stock && takenAt(stock, part.notTaken);
       // The approval stands before it is said what does not wait for it.
-      const early = {
-        ...(takeIn && { takeIn }),
-        beforeApproval: beforeApproval(takeIn ?? taking, [
-          ...holding,
-          ...(holding.length && part.does === 'holds' ? [part.action] : []),
-        ]),
-      };
+      const early = stock &&
+        taken && {
+          ...(!taken.chosen && { takeIn: taken.now }),
+          beforeApproval: beforeApproval(stock, taken.now, [
+            ...holding,
+            ...(holding.length && does === 'holds' ? [part.action] : []),
+          ]),
+        };
       const extend = (
         transitions: readonly unknown[],
         change: Readonly<Record<string, unknown>>,
@@ -531,7 +576,7 @@ function drafted(
       });
       const added = [{ label: part.action, from: part.from, to: part.to }];
       const moves = holding.length
-        ? { moves: [{ action: part.action, does: part.does }] }
+        ? { moves: [{ action: part.action, does }] }
         : {};
       if (!part.approval)
         return extend(added, {
@@ -543,7 +588,7 @@ function drafted(
         patches: [
           extend(added, stock?.approval ? { ...moves, ...early } : moves),
           { kind: 'requireApproval', entity, action: part.action },
-          ...(stock && !stock.approval ? [extend([], early)] : []),
+          ...(early && !stock.approval ? [extend([], early)] : []),
         ],
       };
     }
@@ -737,21 +782,27 @@ export function starterPartMadeBy(
   );
 }
 
-/** Whether a saved change holds everything the parts still have to add. */
-export function holdsStarterParts(
+/**
+ * What the parts still have to add, to be looked for in saved changes; null
+ * when nothing is left or it cannot be drafted. It hangs on the design alone,
+ * so it is worked out once for all the changes that wait.
+ */
+export function starterPartsLeft(
   design: Design,
   place: StarterPlace,
   parts: readonly StarterPart[],
-  change: unknown,
-): boolean {
+): readonly string[] | null {
   const mine = draftStarterParts(design, place, parts);
-  if ('refusal' in mine || !mine.members.length) return false;
-  const saved = new Set(membersOfChange(change).map(bytes));
-  return mine.members.every((member) => {
+  if ('refusal' in mine || !mine.members.length) return null;
+  const left: string[] = [];
+  for (const member of mine.members) {
     const parsed = parseCustomizationPatch(member);
-    return (
-      parsed.status === 'parsed' &&
-      saved.has(bytes(preparePatchForRecording(parsed.patch) as unknown as Row))
-    );
-  });
+    if (parsed.status !== 'parsed') return null;
+    left.push(bytes(preparePatchForRecording(parsed.patch) as unknown as Row));
+  }
+  return left;
 }
+
+/** The members of a saved change, as `starterPartsLeft` writes them. */
+export const savedMembers = (change: unknown): ReadonlySet<string> =>
+  new Set(membersOfChange(change).map(bytes));

@@ -1,0 +1,338 @@
+/**
+ * STARTER-2, what the first review found: a step is known whichever others
+ * its change carries; what a company chose itself stays; two starters stand
+ * beside each other; and a page that cannot read its changes says so.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { STRUCTURAL_LIMITS_V0 } from '../../packages/canonical-model/src/index.js';
+import {
+  customPermissionBindings,
+  lineStockEditTargets,
+  starterNames,
+  type StarterDefinition,
+} from '../../packages/customization/src/index.js';
+import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import { starterSections } from '../../apps/web/src/customize-starter.js';
+import { normalizedBytes } from '../compiler/helpers.js';
+import { compileRental } from '../helpers/line-totals-fixture.js';
+import { COUNTER } from '../helpers/starter-counter.js';
+import { company, takeAll } from '../helpers/starter-rounds.js';
+
+const SHOP: StarterDefinition = DISTRIBUTION_STARTER;
+const ORDERS = 'northstar.app:entity.custom_sales_orders';
+type Company = ReturnType<typeof company>;
+const ask = (starter: StarterDefinition, ...ids: readonly string[]) =>
+  ids.map((id) => ({
+    step: id,
+    ...starterNames(starter.steps.find((step) => step.id === id)!),
+  }));
+function take(shop: Company, starter: StarterDefinition, ...ids: string[]) {
+  const set = shop.draft(ask(starter, ...ids));
+  assert.ok('change' in set, `${ids.join()}: ${JSON.stringify(set)}`);
+  shop.put(set.change);
+}
+const compiles = (shop: Company, what: string) => {
+  const compiled = compileRental(
+    shop.design() as never,
+    customPermissionBindings(shop.design()),
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    what + JSON.stringify('diagnostics' in compiled && compiled.diagnostics),
+  );
+};
+const stock = (shop: Company) => {
+  const found = lineStockEditTargets(shop.design()).find(
+    (one) => one.recordType === ORDERS,
+  )!;
+  return {
+    lines: found.lines,
+    take: found.states.filter((one) => one.take).map((one) => one.label),
+    moves: Object.fromEntries(
+      found.moves.map(({ label, does }) => [label, does]),
+    ),
+    early: found.beforeApproval,
+    waits: found.waits?.from,
+  };
+};
+
+test('a step is known as live whichever other steps its change carried', () => {
+  // What is live already, and what then goes into one change.
+  const goes: readonly (readonly [readonly string[], readonly string[]])[] = [
+    [[], ['purchase-orders', 'sales-orders']],
+    [['sales-orders'], ['purchase-orders', 'customer-returns']],
+    [
+      ['sales-orders'],
+      [
+        'purchase-orders',
+        'customer-payments',
+        'list-price',
+        'approve-changes',
+        'over-limit',
+        'billed-and-open',
+        'customer-returns',
+        'credit-notes',
+      ],
+    ],
+    [
+      ['sales-orders', 'customer-returns', 'credit-notes'],
+      ['purchase-orders', 'return-credit', 'customer-refunds'],
+    ],
+    [['purchase-orders'], ['sales-orders', 'goods-receipts', 'buying-list']],
+    [
+      ['purchase-orders', 'goods-receipts'],
+      ['sales-orders', 'supplier-bills', 'goods-back'],
+    ],
+    [
+      ['purchase-orders', 'sales-orders', 'goods-receipts'],
+      ['supplier-bills', 'goods-back', 'hold-stock', 'papers'],
+    ],
+    [
+      ['purchase-orders', 'goods-receipts', 'supplier-bills', 'goods-back'],
+      ['sales-orders', 'supplier-payments', 'supplier-credits'],
+    ],
+  ];
+  for (const [before, together] of goes) {
+    const shop = company(SHOP);
+    for (const id of before) take(shop, SHOP, id);
+    take(shop, SHOP, ...together);
+    for (const id of [...before, ...together])
+      assert.equal(shop.state(id), 'live', `${id} after ${together.join()}`);
+    const named = shop.progress().steps;
+    for (const id of [...before, ...together])
+      assert.equal(
+        named.find((step) => step.id === id)!.names.name,
+        SHOP.steps.find((step) => step.id === id)!.name,
+      );
+  }
+  // What leans on the returns alone opens.
+  const shop = company(SHOP);
+  take(shop, SHOP, 'sales-orders');
+  take(shop, SHOP, 'purchase-orders', 'customer-returns');
+  take(shop, SHOP, 'credit-notes');
+  assert.equal(shop.state('return-credit'), 'open');
+  assert.equal(shop.state('goods-receipts'), 'open');
+});
+
+const OWN_STAGE = {
+  kind: 'extendLifecycle',
+  entity: ORDERS,
+  states: [{ label: 'Picking' }],
+  transitions: [
+    { label: 'Pick', from: 'Open', to: 'Picking' },
+    { label: 'Finish', from: 'Picking', to: 'Closed' },
+  ],
+};
+const THREE = ['hold-stock', 'approve-changes', 'over-limit', 'credit-limit'];
+
+test('the stages a company takes goods at stay when stock is held', () => {
+  const started = () => {
+    const shop = company(SHOP);
+    take(shop, SHOP, 'purchase-orders', 'sales-orders');
+    return shop;
+  };
+  const { lines } = stock(started());
+  for (const [what, takeIn, expected] of [
+    ['chosen both', ['Open', 'Picking'], ['Open', 'Picking']],
+    ['chosen its own alone', ['Picking'], ['Picking']],
+    // It never chose: every stage but the three the starter named.
+    ['never chosen', undefined, ['Open', 'Picking']],
+  ] as const)
+    for (const order of [THREE, [THREE[1]!, THREE[2]!, THREE[0]!, THREE[3]!]]) {
+      const shop = started();
+      shop.put({ ...OWN_STAGE, ...(takeIn && { stock: { lines, takeIn } }) });
+      for (const id of order) take(shop, SHOP, id);
+      const now = stock(shop);
+      assert.deepEqual(now.take, expected, `${what}: ${order.join()}`);
+      assert.equal(now.waits, 'Open', what);
+      assert.deepEqual(
+        now.moves,
+        {
+          Open: 'holds',
+          'Open over the limit': 'holds',
+          Close: 'releases',
+          Cancel: 'releases',
+          Change: 'releases',
+          Pick: 'leaves',
+          Finish: 'releases',
+        },
+        what,
+      );
+      assert.deepEqual(now.early.take, expected, what);
+      compiles(shop, what);
+    }
+  // From where its lines wait stays as chosen, too.
+  const shop = started();
+  shop.put(OWN_STAGE);
+  take(shop, SHOP, 'hold-stock');
+  shop.put({
+    kind: 'extendLifecycle',
+    entity: ORDERS,
+    states: [],
+    transitions: [],
+    stock: { lines, waitsFrom: 'Draft' },
+  });
+  take(shop, SHOP, 'approve-changes');
+  assert.equal(stock(shop).waits, 'Draft');
+});
+
+test('an approval the company has on Open stays, and the steps go beside it', () => {
+  const shop = company(SHOP);
+  take(shop, SHOP, 'purchase-orders', 'sales-orders');
+  const { lines } = stock(shop);
+  shop.put({
+    kind: 'extendLifecycle',
+    entity: ORDERS,
+    states: [],
+    transitions: [],
+    stock: { lines, takeIn: ['Open'] },
+  });
+  shop.put({ kind: 'requireApproval', entity: ORDERS, action: 'Open' });
+  take(shop, SHOP, 'hold-stock');
+  take(shop, SHOP, 'approve-changes');
+  const approved = (
+    shop.design().stateMachines as {
+      entity: { targetId: string };
+      transitions: { label: string; approval?: unknown }[];
+    }[]
+  )
+    .find((one) => one.entity.targetId === ORDERS)!
+    .transitions.filter((one) => one.approval)
+    .map((one) => one.label);
+  assert.deepEqual(approved, ['Open', 'Change']);
+  // Nothing is held and nothing leaves before that approval.
+  assert.deepEqual(stock(shop).early, { take: [], hold: [] });
+  assert.deepEqual(stock(shop).take, ['Open']);
+  // A second way to open would go round it: the person is told what to do.
+  const over = shop.draft(ask(SHOP, 'over-limit'));
+  assert.match(
+    (over as { refusal: string }).refusal,
+    /“Open” needs an approval here, and “Open over the limit” would go round it\. Leave this step out, or first add the action/u,
+  );
+  take(shop, SHOP, 'credit-limit');
+  compiles(shop, 'an approval on Open');
+});
+
+test('two starters stand beside each other, each with its own steps', () => {
+  const shop = company(SHOP);
+  takeAll(shop);
+  const shopSteps = () => shop.progress().steps;
+  const counter = company(COUNTER, shop.design());
+  counter.changes.push(...shop.changes);
+  assert.deepEqual(
+    counter.progress().steps.map(({ id, state }) => [id, state]),
+    COUNTER.steps.map(({ id }) => [
+      id,
+      id === 'sales-orders' ? 'open' : 'closed',
+    ]),
+    'nothing of the first reads as the second',
+  );
+  // Both bring credit notes; the second one's get names of their own.
+  const names: Record<string, object> = {
+    'credit-notes': { name: 'Money off', second: 'Money off uses' },
+    'customer-refunds': { name: 'Paid back', second: 'Paid back uses' },
+  };
+  for (let round = 0; counter.ticked().length; round += 1) {
+    assert.ok(round < 6, JSON.stringify(counter.states()));
+    const set = counter.draft(
+      counter
+        .ticked()
+        .map((step) => ({ step: step.id, ...step.names, ...names[step.id] })),
+    );
+    assert.ok('change' in set, JSON.stringify(set));
+    counter.put(set.change);
+  }
+  assert.ok(Object.values(counter.states()).every((state) => state === 'live'));
+  const papers = (
+    counter.design().documentTemplateRevisions as { label: string }[]
+  ).map((one) => one.label);
+  assert.ok(papers.includes('Packing slip'));
+  assert.ok(papers.includes('Repair ticket'));
+  compiles(counter, 'two starters');
+  // The first is as it was, and the page shows both.
+  shop.changes.push(...counter.changes.slice(shop.changes.length));
+  const after = company(SHOP, counter.design());
+  after.changes.push(...shop.changes);
+  assert.deepEqual(after.progress().steps, shopSteps());
+  const page = starterSections(
+    [
+      [SHOP, after],
+      [COUNTER, counter],
+    ].map(([starter, at]) => ({
+      id: (starter as StarterDefinition).id,
+      label: (starter as StarterDefinition).label,
+      description: (starter as StarterDefinition).description,
+      steps: (at as Company).progress().steps,
+    })),
+  );
+  assert.deepEqual(
+    [...page.matchAll(/data-starter-id="([^"]+)"/gu)].map((one) => one[1]),
+    ['distribution', 'counter'],
+  );
+  assert.equal(
+    [...page.matchAll(/data-starter-state="live"/gu)].length,
+    SHOP.steps.length + COUNTER.steps.length,
+  );
+});
+
+test('drafts that wait do not make the page work the steps out again', () => {
+  const shop = company(SHOP);
+  take(shop, SHOP, 'purchase-orders', 'sales-orders');
+  const live = [...shop.changes];
+  const set = shop.draft(ask(SHOP, 'papers'));
+  assert.ok('change' in set);
+  const design = shop.design();
+  shop.put(set.change);
+  const { change } = shop.changes.at(-1)!;
+  const opened = (drafts: number) => {
+    const now = company(SHOP, design);
+    now.changes.push(
+      ...live,
+      ...Array.from({ length: drafts }, (_, index) => ({
+        patchId: `draft-${String(index)}`,
+        // Each is read from the database: another object of the same content.
+        change: structuredClone(change),
+        live: false,
+      })),
+    );
+    now.progress();
+    const from = performance.now();
+    const at = now.progress();
+    return { ms: performance.now() - from, at };
+  };
+  const one = opened(1);
+  const twenty = opened(20);
+  assert.deepEqual(
+    twenty.at.steps.map(({ state }) => state),
+    one.at.steps.map(({ state }) => state),
+  );
+  assert.equal(
+    one.at.steps.find((step) => step.id === 'papers')!.state,
+    'saved',
+  );
+  console.log(
+    `# the steps worked out: ${one.ms.toFixed(0)} ms with 1 draft, ${twenty.ms.toFixed(0)} ms with 20`,
+  );
+  // Drafting every step again for each draft took twenty times as long.
+  assert.ok(twenty.ms < one.ms * 4 + 500, `${one.ms} and ${twenty.ms}`);
+});
+
+test('the design after every step is far inside the limit', () => {
+  const shop = company(SHOP);
+  takeAll(shop);
+  const bytes = normalizedBytes(shop.design()).byteLength;
+  const limit = STRUCTURAL_LIMITS_V0.maximumNormalizedBytes;
+  console.log(
+    `# the design after ${String(SHOP.steps.length)} steps: ${String(bytes)} of ${String(limit)} bytes`,
+  );
+  assert.ok(bytes < limit / 2, String(bytes));
+});
+
+test('a page that cannot read its changes says so and offers no step', () => {
+  const page = starterSections('unreadable');
+  assert.match(page, /cannot be read now/u);
+  assert.doesNotMatch(page, /<form/u);
+});

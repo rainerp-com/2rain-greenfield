@@ -99,7 +99,11 @@ export const DISTRIBUTION_STARTER = {
         price: 'Unit price',
         amount: 'Amount',
       },
-      receive: { step: 'goods-receipts' },
+      receive: {
+        step: 'goods-receipts',
+        back: 'Returned to supplier',
+        again: 'Return taken back',
+      },
       bill: { step: 'supplier-bills', name: 'Supplier bills' },
       sell: {
         step: 'sales-orders',
@@ -111,6 +115,7 @@ export const DISTRIBUTION_STARTER = {
         price: 'Unit price',
         amount: 'Amount',
         invoices: 'Customer invoices',
+        slip: 'Packing slip',
       },
     }),
   ],

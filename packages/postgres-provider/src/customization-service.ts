@@ -3115,15 +3115,33 @@ export class PostgresCustomizationService {
   }
 
   /**
-   * STARTER-2: the ready-made company and how far it is: from the live design
-   * and the changes recorded on it. Nobody without the right to customize
-   * reads it, and it writes nothing.
+   * STARTER-2: the ready-made companies and how far each is: from the live
+   * design and the changes recorded on it. Nobody without the right to
+   * customize reads them, and it writes nothing. Where those changes cannot be
+   * read it says that: the page must still open, with its way back.
    */
-  async #starterNow(actor?: TrustedRequestContext) {
-    const [starter] = this.options.starters ?? [];
-    if (!starter) return null;
+  async #startersNow(actor?: TrustedRequestContext) {
+    const starters = this.options.starters ?? [];
+    if (!starters.length) return null;
     const context = await this.#context(actor);
     if (!(await this.#permissionRoles(context)).length) return null;
+    try {
+      return await this.#startersRead(context, starters);
+    } catch (error) {
+      if (
+        error instanceof CustomizationLineageError ||
+        (error instanceof CustomizationServiceRefusal &&
+          error.code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE')
+      )
+        return 'unreadable' as const;
+      throw error;
+    }
+  }
+
+  async #startersRead(
+    context: TrustedRequestContext,
+    starters: readonly StarterDefinition[],
+  ) {
     const active = await this.#active(context);
     const definition = parseNormalizedApplicationPackageJson(
       await this.#desiredState(context, active.revisionId),
@@ -3156,43 +3174,52 @@ export class PostgresCustomizationService {
         active: lifecycle === 'active',
       }),
     );
+    const shown = new Map(
+      entities.flatMap((one) =>
+        one.active ? [[one.id, one.label] as const] : [],
+      ),
+    );
+    const changes = [
+      ...(await read(drafts, false)),
+      ...(await read(active.chain, true)),
+    ];
     return {
-      starter,
       namespace,
       design,
       // A retired record type still holds its identity and its records.
       taken: new Set(entities.map(({ id }) => id)),
-      progress: starterProgress(
-        namespace,
+      each: starters.map((starter) => ({
         starter,
-        new Map(
-          entities.flatMap((one) =>
-            one.active ? [[one.id, one.label] as const] : [],
-          ),
-        ),
-        [...(await read(drafts, false)), ...(await read(active.chain, true))],
-        design,
-      ),
+        progress: starterProgress(namespace, starter, shown, changes, design),
+      })),
     };
   }
 
-  async starter(actor?: TrustedRequestContext): Promise<{
-    readonly label: string;
-    readonly description: string;
-    readonly steps: readonly StarterStepProgress[];
-  } | null> {
-    const now = await this.#starterNow(actor);
-    return (
-      now && {
-        label: now.starter.label,
-        description: now.starter.description,
-        steps: now.progress.steps,
-      }
-    );
+  /** Every ready-made company, each with its own steps and how far they are. */
+  async starters(actor?: TrustedRequestContext): Promise<
+    | readonly {
+        readonly id: string;
+        readonly label: string;
+        readonly description: string;
+        readonly steps: readonly StarterStepProgress[];
+      }[]
+    | 'unreadable'
+    | null
+  > {
+    const now = await this.#startersNow(actor);
+    return now === null || now === 'unreadable'
+      ? now
+      : now.each.map(({ starter, progress }) => ({
+          id: starter.id,
+          label: starter.label,
+          description: starter.description,
+          steps: progress.steps,
+        }));
   }
 
   /** The ticked steps as one change, drafted as every other change is. */
   async draftStarter(
+    id: string,
     requests: readonly ({ readonly step: string } & Partial<StarterNames>)[],
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
@@ -3211,16 +3238,22 @@ export class PostgresCustomizationService {
       }),
       steps: [],
     });
-    const now = await this.#starterNow(actor);
-    if (!now) return refused('There is no starter app here for you.');
+    const now = await this.#startersNow(actor);
+    if (now === 'unreadable')
+      return refused(
+        'The changes recorded here cannot be read now, so no step of a starter app can be taken.',
+      );
+    const asked = now?.each.find(({ starter }) => starter.id === id);
+    if (!now || !asked) return refused('There is no starter app here for you.');
+    const { starter, progress } = asked;
     const set = draftStarterSteps(
       now.namespace,
-      now.starter,
+      starter,
       now.design,
-      now.progress,
+      progress,
       now.taken,
       requests.map((one) => {
-        const step = now.starter.steps.find(({ id }) => id === one.step);
+        const step = starter.steps.find(({ id }) => id === one.step);
         return { ...(step ? { name: step.name } : { name: '' }), ...one };
       }),
     );

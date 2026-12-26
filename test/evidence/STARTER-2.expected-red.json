@@ -24,8 +24,8 @@
       "name": "starter2-change-asks",
       "file": "packages/customization/src/starter-parts.ts",
       "claim": "An open order goes back to a draft only with an approval. Were the approval left out of the step's change, anybody who may press it changes what was agreed.",
-      "original": "          { kind: 'requireApproval', entity, action: part.action },\n",
-      "replacement": "",
+      "original": "      if (!part.approval)\n        return extend(added, {",
+      "replacement": "      if (part.action)\n        return extend(added, {",
       "test": {
         "files": ["test/unit/starter-complete-orders.test.ts"],
         "namePattern": "hold, change and over the limit fit together in every order they are taken"
@@ -34,7 +34,7 @@
         {
           "file": "test/unit/starter-complete-orders.test.ts",
           "name": "hold, change and over the limit fit together in every order they are taken",
-          "expected": "hold-stock,approve-changes,over-limit"
+          "expected": "an open order goes back to a draft without an approval"
         }
       ]
     },
@@ -42,8 +42,8 @@
       "name": "starter2-second-way-holds",
       "file": "packages/customization/src/starter-parts.ts",
       "claim": "The action that lets one through over the credit limit holds stock as the ordinary one does. Were it to leave stock alone, the goods of that order could be promised twice.",
-      "original": "{ moves: [{ action: part.action, does: part.does }] }",
-      "replacement": "{ moves: [{ action: part.action, does: 'leaves' as const }] }",
+      "original": "      const { does } = part;\n",
+      "replacement": "      const does = 'leaves' as string;\n",
       "test": {
         "files": ["test/unit/starter-complete-orders.test.ts"],
         "namePattern": "hold, change and over the limit fit together in every order they are taken"
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/starter-complete-orders.test.ts",
           "name": "hold, change and over the limit fit together in every order they are taken",
-          "expected": "hold-stock,approve-changes,over-limit"
+          "expected": "the way over the limit does not hold as Open does"
         }
       ]
     },

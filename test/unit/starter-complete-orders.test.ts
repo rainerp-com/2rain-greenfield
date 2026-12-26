@@ -34,7 +34,6 @@ test('hold, change and over the limit fit together in every order they are taken
       const set = shop.draft(ask(SHOP, id));
       assert.ok('change' in set, `${order.join()} ${id}: ${refusal(set)}`);
       shop.put(set.change);
-      assert.equal(shop.state(id), 'live', `${order.join()} ${id}`);
     }
     const compiled = compileRental(
       shop.design() as never,
@@ -52,6 +51,7 @@ test('hold, change and over the limit fit together in every order they are taken
       .transitions.filter((one) => one.approval)
       .map((one) => one.label);
     return {
+      live: order.filter((id) => shop.state(id) === 'live'),
       approvals,
       moves: Object.fromEntries(
         found!.moves.map(({ label, does }) => [label, does]),
@@ -66,10 +66,22 @@ test('hold, change and over the limit fit together in every order they are taken
       .filter((b) => b !== a)
       .map((b) => [a, b, three.find((c) => c !== a && c !== b)!]),
   );
-  for (const order of orders)
+  for (const order of orders) {
+    const found = facts(order);
     assert.deepEqual(
-      facts(order),
+      found.approvals,
+      ['Change'],
+      'an open order goes back to a draft without an approval',
+    );
+    assert.equal(
+      found.moves['Open over the limit'],
+      found.moves.Open,
+      'the way over the limit does not hold as Open does',
+    );
+    assert.deepEqual(
+      found,
       {
+        live: order,
         approvals: ['Change'],
         moves: {
           Open: 'holds',
@@ -87,4 +99,5 @@ test('hold, change and over the limit fit together in every order they are taken
       },
       order.join(),
     );
+  }
 });

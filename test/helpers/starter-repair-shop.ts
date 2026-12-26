@@ -55,7 +55,11 @@ export const REPAIR_SHOP: StarterDefinition = {
         price: 'Unit price',
         amount: 'Amount',
       },
-      receive: { step: 'goods-receipts' },
+      receive: {
+        step: 'goods-receipts',
+        back: 'Parts sent back',
+        again: 'Parts taken again',
+      },
       bill: { step: 'supplier-bills', name: 'Parts bills' },
       sell: {
         step: 'sales-orders',
@@ -67,6 +71,7 @@ export const REPAIR_SHOP: StarterDefinition = {
         price: 'Charge each',
         amount: 'Charge',
         invoices: 'Counter invoices',
+        slip: 'Repair ticket',
       },
     }) as StarterDefinition['steps']),
   ],

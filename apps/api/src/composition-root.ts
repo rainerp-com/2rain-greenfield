@@ -87,6 +87,11 @@ export interface ComposedApplicationServerOptions {
    * use it to serve a metadata-only variation through the unchanged runtime.
    */
   readonly compiledApplication?: unknown;
+  /**
+   * STARTER-2: the ready-made companies, instead of the ones shipped with the
+   * release. A test stands a second one beside the first.
+   */
+  readonly starters?: readonly StarterDefinition[];
   readonly databaseUrl: string;
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
@@ -658,7 +663,11 @@ function servedAcknowledgement(
 export async function openCustomizeService(
   options: Pick<
     ComposedApplicationServerOptions,
-    'compiledApplication' | 'databaseUrl' | 'tenantSlug' | 'draftingProvider'
+    | 'compiledApplication'
+    | 'databaseUrl'
+    | 'tenantSlug'
+    | 'draftingProvider'
+    | 'starters'
   > & {
     /**
      * The isolated compile's wall-clock bound. The live eval raises it on a
@@ -724,12 +733,14 @@ export async function openCustomizeService(
     firstPartyAuthored,
     localDemoIdentity: true,
     // STARTER-2: the ready-made companies, as data shipped with the release.
-    starters: JSON.parse(
-      await readFile(
-        new URL('../../web/release/starters.json', import.meta.url),
-        'utf8',
-      ),
-    ) as readonly StarterDefinition[],
+    starters:
+      options.starters ??
+      (JSON.parse(
+        await readFile(
+          new URL('../../web/release/starters.json', import.meta.url),
+          'utf8',
+        ),
+      ) as readonly StarterDefinition[]),
     migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
       .pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,

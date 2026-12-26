@@ -14,12 +14,13 @@ import {
 } from './linked-document-draft.js';
 import {
   draftStarterParts,
-  holdsStarterParts,
   membersOfChange,
   partsNow,
   putOnDesign,
+  savedMembers,
   starterPartMadeBy,
   starterPartMakes,
+  starterPartsLeft,
   starterPartThere,
   type StarterDraft,
   type StarterPart,
@@ -309,7 +310,13 @@ export function savedStarterStep(
   const created = createdRecordTypes(namespace, change);
   const expected = starterNames(step);
   if (created.length !== (expected.second === undefined ? 1 : 2)) return null;
-  const items = members.filter((m) => m.kind === 'declareOpenItem');
+  // STARTER-2: another step in the same change may add to records of its own;
+  // only what is said of the record types made here says which step it is.
+  const mine = new Set(
+    created.flatMap(({ entityId }) => [entityId, lineTableEntityId(entityId)]),
+  );
+  const own = members.filter((m) => mine.has(String(m.entity)));
+  const items = own.filter((m) => m.kind === 'declareOpenItem');
   const prefix = (items[0]?.numbering as { prefix?: unknown } | undefined)
     ?.prefix;
   if (
@@ -339,11 +346,11 @@ export function savedStarterStep(
   if (receipt)
     return link(created[1]!.entityId, entity) &&
       link(created[1]!.entityId, receipt.target) &&
-      !members.some((m) => m.kind === 'addLineTable')
+      !own.some((m) => m.kind === 'addLineTable')
       ? names
       : null;
   if (charge) {
-    const posting = members.find((m) => m.kind === 'declareOpenItemPosting');
+    const posting = own.find((m) => m.kind === 'declareOpenItemPosting');
     const compared = posting?.receiptComparison as
       StaffChargeChoice['comparison'] | undefined;
     return link(entity, charge.account) &&
@@ -363,20 +370,31 @@ export function savedStarterStep(
   const fields = Array.isArray(table?.fields)
     ? (table.fields as Member[]).map((f) => f.label)
     : [];
-  const flow = members.find((m) => m.kind === 'declareItemFlow');
-  const received = members.find(
+  // An arrival says it of the orders it is received against.
+  const counted =
+    document.stock === 'receiveAgainstSupplyWithCost'
+      ? document.headerReference!.target
+      : entity;
+  const flow = members.find(
+    (m) => m.kind === 'declareItemFlow' && m.recordType === counted,
+  );
+  const received = own.find(
     (m) => m.kind === 'declareLifecycle' && m.receiveStock,
   )?.receiveStock as Member | undefined;
-  const taken = members.find((m) => m.kind === 'declareLineStock');
-  const billed = members.some((m) => m.kind === 'declareDocumentGeneration');
+  const taken = members.find(
+    (m) => m.kind === 'declareLineStock' && m.recordType === entity,
+  );
+  const billed = members.some(
+    (m) =>
+      m.kind === 'declareDocumentGeneration' &&
+      mine.has(String((m.target as Member | undefined)?.document)),
+  );
   const stock =
     document.stock === 'supply'
       ? flow?.direction === 'supply' && !received && !taken
       : document.stock === 'demandAndTakeWithCost'
         ? flow?.direction === 'demand' && taken?.costing === 'withCost'
-        : flow?.direction === 'supply' &&
-          flow.recordType === document.headerReference!.target &&
-          received?.unitCost !== undefined;
+        : flow?.direction === 'supply' && received?.unitCost !== undefined;
   return stock &&
     billed === !!document.invoice &&
     table?.label === document.linesLabel &&
@@ -488,6 +506,12 @@ export function starterProgress(
 ): { readonly steps: readonly StarterStepProgress[]; live: StarterLive } {
   const live = new Map<string, readonly string[]>();
   const label = new Map<string, string>();
+  const read = new Map<unknown, ReadonlySet<string>>();
+  const membersIn = (change: unknown) => {
+    const members = read.get(change) ?? savedMembers(change);
+    read.set(change, members);
+    return members;
+  };
   const steps = starter.steps.map((step): StarterStepProgress => {
     const shared = {
       id: step.id,
@@ -512,7 +536,15 @@ export function starterProgress(
       };
     if (step.kind === 'parts') {
       const at = design
-        ? partsProgress(namespace, starter, step, design, live, changes)
+        ? partsProgress(
+            namespace,
+            starter,
+            step,
+            design,
+            live,
+            changes,
+            membersIn,
+          )
         : {
             shown: { state: 'closed' as const, reason: 'Not worked out here.' },
           };
@@ -578,6 +610,7 @@ function partsProgress(
   design: Readonly<Record<string, unknown>>,
   live: StarterLive,
   changes: readonly StarterChange[],
+  membersIn: (change: unknown) => ReadonlySet<string>,
 ): {
   readonly shown: Pick<StarterStepProgress, 'state'> &
     Partial<StarterStepProgress>;
@@ -610,11 +643,16 @@ function partsProgress(
               ]
             : [];
         });
+  let left: readonly string[] | null | undefined;
   /** A step that makes record types is read back from what it made. */
-  const holds = (change: unknown, names: StarterNames) =>
-    step.second === undefined
-      ? holdsStarterParts(design, place(names), parts, change)
-      : parts.every((part) => starterPartMadeBy(place(names), part, change));
+  const holds = ({ change }: StarterChange, names: StarterNames) => {
+    if (step.second === undefined) {
+      left ??= starterPartsLeft(design, place(names), parts);
+      const saved = left && membersIn(change);
+      return !!saved && left!.every((member) => saved.has(member));
+    }
+    return parts.every((part) => starterPartMadeBy(place(names), part, change));
+  };
   if (step.second === undefined) {
     if (parts.every((part) => starterPartThere(design, place(usual), part)))
       return { shown: { state: 'live' } };
@@ -647,7 +685,7 @@ function partsProgress(
       },
     };
   for (const saved of changes.filter((one) => !one.live)) {
-    const names = given(saved.change).find((one) => holds(saved.change, one));
+    const names = given(saved.change).find((one) => holds(saved, one));
     if (names)
       return { shown: { state: 'saved', names, patchId: saved.patchId } };
   }
