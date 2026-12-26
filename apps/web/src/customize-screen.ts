@@ -8358,7 +8358,7 @@ function documentGenerationSubmission(
     }),
     ...(repeat && { repeat }),
     ...(markField && {
-      mark: {
+      writesChoice: {
         field: markField,
         option: markOption,
         ...(markFirst && { first: markFirst }),

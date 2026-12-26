@@ -232,7 +232,7 @@ export const DocumentGenerationDraft = z.strictObject({
   // MANY-MAKERS-1: one for each record that links here, in these stages.
   forEachLinked: ForEachLinked.optional(),
   // RECORD-FOLLOWS-2: a choice it writes, and what the first button writes.
-  mark: GenerationMark.optional(),
+  writesChoice: GenerationMark.optional(),
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
 
@@ -667,7 +667,7 @@ export function documentGenerationTargets(
         fits({
           ...first,
           label: `${first.label.slice(0, 50)} (${option.label.slice(0, 7)})`,
-          mark: {
+          writesChoice: {
             field: mark.field,
             option: option.id,
             ...(own ? {} : { first: other!.id }),
@@ -755,7 +755,10 @@ export function documentGenerationTargets(
           .map((c) => ({ from: c.from[0]!.id, to: c.to })),
         ...(settled && { whenStates: settled.map((s) => s.id) }),
         ...(needed && {
-          mark: { field: needed.field, option: needed.options[0]!.id },
+          writesChoice: {
+            field: needed.field,
+            option: needed.options[0]!.id,
+          },
         }),
       });
       if (offered)
@@ -877,7 +880,7 @@ function documentGenerationMember(
       }),
       ...(choice.forEachLinked && { perLinked: choice.forEachLinked }),
       repeat: choice.repeat ?? 'once',
-      ...(choice.mark && { mark: choice.mark }),
+      ...(choice.writesChoice && { mark: choice.writesChoice }),
     },
   });
 }
@@ -885,7 +888,7 @@ function documentGenerationMember(
 /** RECORD-FOLLOWS-2: why the choice it writes does not fit, or null. */
 function markChoiceProblem(
   { marks = [], whole, beside, entityLabel }: DocumentGenerationTarget,
-  { mark, copyLines }: DocumentGenerationChoice,
+  { writesChoice: mark, copyLines }: DocumentGenerationChoice,
 ): string | null {
   const needed = marks.find((one) => one.required);
   if (!mark)
@@ -974,7 +977,7 @@ export function draftDocumentGeneration(
   } else if (
     target.beside !== undefined &&
     !choice.copyLines &&
-    !(target.whole && choice.mark)
+    !(target.whole && choice.writesChoice)
   )
     throw new Error(
       `“${target.beside}” makes a ${target.entityLabel} from a ${target.sourceLabel} already. ${[
@@ -1709,7 +1712,7 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   // PAIRS-FIX-1: which listed account its lines are posted to.
   billRole: id.optional(),
   // RECORD-FOLLOWS-2: the listed choice the new record is told apart by.
-  mark: GenerationMark.optional(),
+  writesChoice: GenerationMark.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.

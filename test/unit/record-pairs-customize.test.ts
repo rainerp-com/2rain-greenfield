@@ -190,13 +190,13 @@ test('the form offers the second button with the choices that are free, and says
     () =>
       draftDocumentGeneration(targets, {
         ...input,
-        mark: { field: DIRECTION, option: BACK },
+        writesChoice: { field: DIRECTION, option: BACK },
       }),
     /Say what “Plan delivery” writes into Direction from now on/u,
   );
   const member = draftDocumentGeneration(targets, {
     ...input,
-    mark: { field: DIRECTION, option: BACK, first: OUT },
+    writesChoice: { field: DIRECTION, option: BACK, first: OUT },
   });
   assert.deepEqual(member.target, collection!.target);
   assert.match(
