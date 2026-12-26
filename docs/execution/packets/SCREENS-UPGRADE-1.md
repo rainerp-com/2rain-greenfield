@@ -42,7 +42,7 @@ Decision — places are the page's own parts, never pixels; one page has one mai
 button; a line is coloured, never hidden, so its amounts add up in sight.
 Decision — ADR-0036 gains behaviours 8 (dragging) and 9 (how a page is shown);
 ADR-0086 is amended: a drop prefills, never saves.
-Decision — new readers 240 to 245, so an older runtime refuses these designs.
+Decision — new readers 248 to 253, so an older runtime refuses these designs.
 Other open branches hold 235 to 238; 236 also changes `resource-timeline.ts`.
 Decision — staff may not open `declareCompanyLook` until it is ruled on.
 Decision — any button that opens a task may stand on a row, a form or behind a

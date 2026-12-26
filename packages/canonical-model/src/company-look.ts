@@ -9,7 +9,7 @@ import { BRAND_COLOUR } from './brand-colour.js';
  * every background is measured in light and in dark; a status keeps its own
  * colours.
  */
-export const COMPANY_LOOK_SURFACE_READER = 243;
+export const COMPANY_LOOK_SURFACE_READER = 251;
 
 export const LOOK_ACCENTS = [
   'teal',

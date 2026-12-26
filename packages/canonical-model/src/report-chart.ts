@@ -13,7 +13,7 @@ export const REPORT_CHART_SURFACE_READER = 228;
  * SCREENS-UPGRADE-1: the shapes that read two groups, first by second: parts
  * stacked in one bar, and a shaded grid. An older reader refuses both.
  */
-export const REPORT_CHART_GRID_SURFACE_READER = 242;
+export const REPORT_CHART_GRID_SURFACE_READER = 250;
 const CHART_SHAPES = ['bars', 'line', 'stacked', 'heat'] as const;
 export type ReportChartShape = (typeof CHART_SHAPES)[number];
 const isGrid = (shape: unknown) => shape === 'stacked' || shape === 'heat';

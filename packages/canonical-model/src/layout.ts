@@ -14,7 +14,7 @@ export const REPLAYED_LAYOUT_READER = REPLAYED_LAYOUT_SURFACE_READER;
 /** FILL-FROM-FILE-2: a form layout that hides "Fill from file". */
 export const LAYOUT_FILL_SURFACE_READER = 147;
 /** SCREENS-UPGRADE-1: a form that shows a field only for some answers. */
-export const LAYOUT_SHOW_WHEN_SURFACE_READER = 244;
+export const LAYOUT_SHOW_WHEN_SURFACE_READER = 252;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',

@@ -17,12 +17,12 @@ import type { ValidationPredicate } from './formula-validation.js';
  */
 export const PRESENTATION_READER = 47;
 /** SCREENS-UPGRADE-1: a column drawn as a bar, which an older reader refuses. */
-export const PRESENTATION_BAR_SURFACE_READER = 241;
+export const PRESENTATION_BAR_SURFACE_READER = 249;
 /**
  * SCREENS-UPGRADE-1: a record page's own look: field widths, line columns,
  * buttons, and what is hidden, greyed out or coloured when something is true.
  */
-export const PRESENTATION_PAGE_SURFACE_READER = 245;
+export const PRESENTATION_PAGE_SURFACE_READER = 253;
 export const PRESENTATION_MEMBER_VERSION = 1;
 
 export const PLACEMENT_KINDS = [
