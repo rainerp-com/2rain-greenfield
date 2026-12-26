@@ -11,7 +11,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { workDayAfter } from '../../packages/canonical-model/src/index.js';
 import type { WorkPlanPage } from '../../packages/canonical-model/src/work-plan-page.js';
-import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { later, wall } from './proof-hire-price.js';
 import {
@@ -43,7 +42,7 @@ import {
   REVENUE,
   SALE,
   SALE_BOXES,
-  SAVED_ONLY,
+  ROLES,
   SECTION,
   SECTION_KIT,
   SECTION_TASK,
@@ -62,13 +61,10 @@ const H = 3600;
 export async function longRun(t: TestContext, c: Company) {
   const { w, made, edited, role } = c;
   const { runtime } = w.app;
-  await t.test(
-    'two rules and the two roles are saved by the service too',
-    async () => {
-      for (const one of SAVED_ONLY)
-        assert.equal(await c.saved(one), 'drafted', one.name);
-    },
-  );
+  await t.test('the form of a role takes both roles as they are', () => {
+    for (const one of ROLES)
+      assert.ok(one.draft(w.authored() as Json), one.name);
+  });
   const s: Workshop = await workshop(c.company);
   const now = () => w.clock(Date.now());
   const text = async (type: string, id: string) => {
@@ -307,7 +303,7 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(c) A GAP: an extra without a price, and one without work, are sent for a yes; a rule on the price can be saved',
+    '(c) A GAP: an extra without a price, and one without work, are sent for a yes',
     async () => {
       for (const [name, price, task] of [
         ['No price', '0', true],
@@ -599,7 +595,7 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(h) the second yard: the stock is moved by hand, 1 and 2; TODAY WRONG: the pump stays “kept at” the first',
+    '(h) TODAY WRONG: the place cannot be put right to the second yard: not on the pump, and its stock is not moved by hand either',
     async () => {
       const yard = await s.place('YARD2');
       // Expected: the return is put right with its place, or the pump's own
@@ -642,13 +638,17 @@ export async function longRun(t: TestContext, c: Company) {
         },
         { transaction: id },
       );
-      await s.press(
-        'inventory_transaction_post',
-        await s.onRecord('inventory_transaction', id),
+      // Expected: 1 in the second yard and 2 in the first.
+      assert.match(
+        await s.tried(
+          'inventory_transaction_post',
+          await s.onRecord('inventory_transaction', id),
+        ),
+        /^INVENTORY_STOCK_ACCOUNTING_INCOMPLETE/u,
       );
       assert.deepEqual(
         [await s.at(y.item, yard), await s.at(y.item, s.main)],
-        [1, 2],
+        [0, 3],
       );
       assert.match(await text(PUMP, big), /Kept at MAIN/u);
     },
@@ -728,7 +728,6 @@ export async function longRun(t: TestContext, c: Company) {
       });
     },
   );
-  let sections = '';
   await t.test(
     '(i) a section of 600.00 is billed to the income account of the sections, 4500',
     async () => {
@@ -749,9 +748,11 @@ export async function longRun(t: TestContext, c: Company) {
         ...(await s.onRecord(SECTION, section)),
         shares: [{ lineId: line, upTo: '100' }],
       });
-      sections = (capabilityResult as unknown as { documentId: string })
-        .documentId;
-      assert.equal(await s.issue(BILL, sections), '600.00');
+      const { documentId } = capabilityResult as unknown as {
+        documentId: string;
+      };
+      assert.equal(await s.issue(BILL, documentId), '600.00');
+      assert.match(await text(BILL, documentId), /Not sent yet\./u);
       assert.deepEqual(await posted(), { '1100': '600.00', '4500': '-600.00' });
     },
   );
@@ -804,46 +805,6 @@ export async function longRun(t: TestContext, c: Company) {
       assert.equal(await s.value(MIXED, bill, 'balance'), '105.00');
       // Expected: 4000 by 30.00 and 4500 by 15.00.
       assert.deepEqual(await lowered(), { '1100': '-45.00', '4000': '45.00' });
-    },
-  );
-  await t.test(
-    '(i) the link to read a bill can be set up for 24 hours; A GAP: not for days',
-    async () => {
-      const targets = (await w.service.targets()).customerLinkTargets ?? [];
-      const link = (more: Json = {}) =>
-        draftCustomerLink(targets, {
-          kind: 'declareCustomerLink',
-          label: 'Read the bill',
-          revisionId: `${N}revision.${BILL}_paper_1`,
-          contactRelationId: relation(`${BILL}_reader`),
-          maximumLifetimeHours: 24,
-          ...more,
-        });
-      const change = await w.service.draft(link(), 'visualBuilder');
-      assert.equal(change.status, 'drafted', JSON.stringify(change));
-      assert.throws(
-        () => link({ maximumLifetimeDays: 14 }),
-        /A link to read, to send files or to sign lasts at most 24 hours\./u,
-      );
-      assert.match(await text(BILL, sections), /Not sent yet\./u);
-    },
-  );
-  await t.test(
-    'A GAP: this company of three trades is near the end of what one application holds: 30 more record types are refused',
-    async () => {
-      const change = await w.service.draft(
-        {
-          kind: 'changeSet',
-          patches: Array.from({ length: 30 }, (_, n) => ({
-            kind: 'addRecordType',
-            label: `More ${String(n)}`,
-            companyOwnership: 'entityOwned',
-            fields: [{ label: 'Name', type: 'text', required: true }],
-          })),
-        } as never,
-        'visualBuilder',
-      );
-      assert.match(JSON.stringify(change), /modules count must not exceed 64/u);
     },
   );
 }

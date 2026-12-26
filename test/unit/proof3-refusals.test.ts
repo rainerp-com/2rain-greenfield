@@ -7,8 +7,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  asksPhoto,
+  asksPrice,
   copiesPrice,
   oneAccount,
+  ownTypes,
+  readsBill,
   startsAs,
   twoAccounts,
 } from '../helpers/proof3-refused.js';
@@ -33,4 +37,24 @@ test('(i) a section is billed whole and in shares onto a bill with one income ac
 test('(i) TODAY WRONG: onto a bill whose lines choose between two accounts, shares are not offered', () => {
   // Expected: [1, 1], the account asked beside the choice as for a whole one.
   assert.deepEqual(twoAccounts(), [1, 0]);
+});
+test('(c) an owner may ask for a price before an extra is sent for a yes', () => {
+  assert.equal(asksPrice(), 'applied');
+});
+test('(h) a rule that asks for a photo is taken; A GAP: the form of a rule lists no photo field', () => {
+  const { taken, listed } = asksPhoto();
+  assert.equal(taken, 'applied');
+  assert.ok(listed.includes('Name') && !listed.includes('Photos'));
+});
+test('(i) a link to read a bill can be set up for 24 hours; A GAP: not for days', () => {
+  const { purpose, maximumLifetimeHours } = readsBill();
+  assert.deepEqual([purpose.kind, maximumLifetimeHours], ['view', 24]);
+  assert.throws(
+    () => readsBill(14),
+    /A link to read, to send files or to sign lasts at most 24 hours\./u,
+  );
+});
+test('A GAP: an application holds 56 record types of the owner beside the shipped ones', () => {
+  assert.equal(ownTypes(56), 'applied');
+  assert.match(ownTypes(57), /modules count must not exceed 64/u);
 });

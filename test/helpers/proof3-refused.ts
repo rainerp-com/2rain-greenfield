@@ -3,11 +3,16 @@
  * words of the form, on small designs of their own. No database.
  */
 import {
+  customizationTargets,
   lineBillingTargets,
   shareBillingTargets,
 } from '../../packages/customization/src/index.js';
+import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
+import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { required, rule } from './proof-hire-stock-steps.js';
 import { N, entity, field, relation, type Json } from './proof-names.js';
+import { paper } from './proof3-company.js';
 import {
   composeSteps,
   link,
@@ -31,6 +36,13 @@ const refusal = (steps: readonly Step[], one: Step) => {
   }
   return 'applied';
 };
+const stages = (type: string, action: string, to: string) => ({
+  kind: 'declareLifecycle',
+  entity: entity(type),
+  initial: 'New',
+  states: [{ label: 'New' }, { label: to }],
+  transitions: [{ label: action, from: 'New', to }],
+});
 const step = (name: string, draft: Step['draft']): Step => ({ name, draft });
 
 /** (g) A decision that starts as a report says, by a field of this kind. */
@@ -146,3 +158,124 @@ export function billed(accounts: readonly string[]) {
 }
 export const oneAccount = () => billed([OTHER_INCOME]);
 export const twoAccounts = () => billed([OTHER_INCOME, REVENUE]);
+
+/** (c) An extra is sent for a yes only with a price. */
+export const asksPrice = () =>
+  refusal(
+    [
+      step('Extras', () =>
+        set([
+          recordType('Extras', [
+            named,
+            { label: 'Price', type: 'decimal', scale: 2 },
+          ]),
+          stages('custom_extras', 'Ask', 'Waiting'),
+        ]),
+      ),
+    ],
+    rule(
+      'extra_price',
+      'custom_extras',
+      ['action_ask'],
+      'price',
+      'Give it a price first.',
+      {
+        schemaVersion: 'v6',
+        kind: 'comparison',
+        operator: 'greaterThan',
+        left: {
+          schemaVersion: 'v6',
+          kind: 'field',
+          fieldId: field('custom_extras_price'),
+          select: 'value',
+        },
+        right: {
+          schemaVersion: 'v6',
+          kind: 'literal',
+          scalar: {
+            kind: 'decimal',
+            value: '0',
+            precision: 18,
+            scale: 2,
+            currency: null,
+            unit: null,
+          },
+        },
+      },
+    ),
+  );
+
+/** (h) A check is in order only with a photo on it. */
+export const asksPhoto = () => {
+  const photos = `${N}field.custom_custom_checks_photos`;
+  const checks = step('Checks with photos', () =>
+    set([
+      recordType('Checks', [named]),
+      ...documentFieldMembers(entity('custom_checks'), 'Photos', {
+        maxCount: 2,
+        accepted: 'images',
+      }),
+      stages('custom_checks', 'In order', 'Done'),
+    ]),
+  );
+  const asked = step('Photos first', () => {
+    const made = rule(
+      'check_photos',
+      'custom_checks',
+      ['action_in_order'],
+      'name',
+      'Take the photos first.',
+      required(photos),
+    ).draft({}) as { rule: Json };
+    return { ...made, rule: { ...made.rule, fieldAnchors: [photos] } };
+  });
+  // The fields the form of a rule lists for a check.
+  const listed = (
+    customizationTargets(normalized(composeSteps([checks]).authored) as never)
+      .validationTargets ?? []
+  )
+    .find(({ entityId }) => entityId === entity('custom_checks'))!
+    .fields.map(({ label }) => label);
+  return { taken: refusal([checks], asked), listed };
+};
+
+/** (i) The link by which somebody reads a bill. */
+export function readsBill(days?: number) {
+  const type = 'custom_bill';
+  const { authored } = composeSteps([
+    step('A bill on paper, and who reads it', () =>
+      set([
+        ...openDocument(entity(type), 'Bill', entity('party'), 'B'),
+        {
+          ...link(entity(type), 'Reader', entity('party'), false),
+          recipientScope: 'tenantShared',
+        },
+        paper(type, 'Bill', [['Total', field(`${type}_total`)]]),
+      ]),
+    ),
+  ]);
+  const targets =
+    customizationTargets(normalized(authored) as never).customerLinkTargets ??
+    [];
+  return draftCustomerLink(targets, {
+    kind: 'declareCustomerLink',
+    label: 'Read the bill',
+    revisionId: `${N}revision.${type}_paper_1`,
+    contactRelationId: relation(`${type}_reader`),
+    maximumLifetimeHours: 24,
+    ...(days !== undefined && { maximumLifetimeDays: days }),
+  });
+}
+
+/** So many record types of the owner's own beside the shipped application. */
+export const ownTypes = (count: number) =>
+  refusal(
+    [],
+    step(`${String(count)} record types`, () =>
+      set(
+        Array.from({ length: count }, (_, n) =>
+          recordType(`Type ${String(n)}`, [named]),
+        ),
+      ),
+    ),
+  );

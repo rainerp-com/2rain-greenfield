@@ -16,7 +16,6 @@ import {
   type OFFICE,
   type TECHNICIAN,
 } from './proof3-company.js';
-import type { Step } from './three-in-one-setup.js';
 import {
   N,
   entity,
@@ -237,15 +236,7 @@ export function companyOver(w: ProofWorld) {
       [t, e, key, p, COMPANY],
     );
   };
-  /** What the service answers when this change is saved; it is not made live. */
-  const saved = async (step: Step) => {
-    const change = await w.service.draft(
-      step.draft(w.authored()) as never,
-      'visualBuilder',
-    );
-    return change.status === 'drafted' ? 'drafted' : JSON.stringify(change);
-  };
-  return { w, company, made, edited, role, saved };
+  return { w, company, made, edited, role };
 }
 export type Company = ReturnType<typeof companyOver>;
 

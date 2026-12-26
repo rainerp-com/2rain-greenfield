@@ -394,39 +394,6 @@ const taskClock: Step = {
   draft: (authored) =>
     timeEntriesChange(authored as never, { entityId: entity(JOB_TASK) }),
 };
-/** (c) An extra is asked only with a price. */
-export const NO_PRICE = 'Give the extra a price before the customer is asked.';
-const askPrice = rule(
-  'ask_price',
-  SECTION,
-  ['action_ask', 'action_ask_again', 'action_back_to_waiting'],
-  'price',
-  NO_PRICE,
-  {
-    schemaVersion: V,
-    kind: 'comparison',
-    operator: 'greaterThan',
-    left: {
-      schemaVersion: V,
-      kind: 'field',
-      fieldId: field(`${SECTION}_price`),
-      select: 'value',
-    },
-    right: {
-      schemaVersion: V,
-      kind: 'literal',
-      scalar: {
-        kind: 'decimal',
-        value: '0',
-        precision: 38,
-        scale: 2,
-        currency: null,
-        unit: null,
-      },
-    },
-  },
-);
-
 /** (f) What an agreed hire leads to, and where it is signed. */
 export const PAPER = `${N}template.custom_hire_paper`;
 export const paper = (
@@ -554,7 +521,6 @@ const breakdown: readonly Step[] = [
   },
 ];
 /** (h) A check asks for photos. */
-export const PHOTOS = field(`custom_${CHECK}_photos`);
 const photos: Step = {
   name: 'A check has photos',
   draft: () =>
@@ -564,23 +530,6 @@ const photos: Step = {
         accepted: 'images',
       }),
     ),
-};
-/** A published photo is what the rule asks for. Its patch is taken by the
- * service; the form of a rule lists no photo field. */
-export const NO_PHOTO = 'Take the photos before the check is in order.';
-const asksPhotos: Step = {
-  name: 'Rule: a check needs its photos',
-  draft: (authored) => {
-    const made = rule(
-      'check_photos',
-      CHECK,
-      ['action_in_order'],
-      'note',
-      NO_PHOTO,
-      required(PHOTOS),
-    ).draft(authored) as { rule: Json };
-    return { ...made, rule: { ...made.rule, fieldAnchors: [PHOTOS] } };
-  },
 };
 /** (i) Other costs by quantity and price. */
 const costs: Step = {
@@ -831,10 +780,6 @@ export const COMPANY_STEPS: readonly Step[] = [
   ...mixed,
   saleRule,
 ];
-/** Saved by the service and not made live: each would take as long again. */
-export const SAVED_ONLY: readonly Step[] = [
-  askPrice,
-  asksPhotos,
-  role(OFFICE),
-  role(TECHNICIAN),
-];
+/** Taken by the form of a role; not made live, because each would be a change
+ * of its own, approved as long as the whole company. The test gives them. */
+export const ROLES: readonly Step[] = [role(OFFICE), role(TECHNICIAN)];
