@@ -1,4 +1,4 @@
-// postgres-suite: postgres-598 (estimate 300 s)
+// postgres-suite: postgres-598 (estimate 400 s)
 /**
  * SMALL-GAPS-275 by clicking, in a real browser: an owner names the stages that
  * are ready to bill, gives a rental its contract number when it is agreed, lets
@@ -119,12 +119,12 @@ test('an owner sets the four up by clicking', { timeout: 900_000 }, () =>
           await form
             .locator('select[name="operationId"]')
             .selectOption({ label: 'Agree (to Agreed)' });
-          for (const [label, answer] of [
-            ['Party role', 'Customer'],
-            ['Role status', 'Active'],
+          for (const [field, answer] of [
+            ['kind', 'Customer'],
+            ['status', 'Active'],
           ] as const)
             await form
-              .getByLabel(label, { exact: true })
+              .locator(`select[name="line:${N}field.party_role_${field}"]`)
               .selectOption({ label: answer });
         },
         /^Add rule on an action$/u,
