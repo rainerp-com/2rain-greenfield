@@ -1,5 +1,10 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
+  accountsAsked,
+  lineAccountAsked,
+} from '../../../packages/canonical-model/src/said-account.js';
+import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
+import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
@@ -370,6 +375,36 @@ function orderExtraYes(
     : submission;
 }
 
+/** The field of the account as a choice: its number is kept, its name shown. */
+function withLineAccounts(
+  editor: SurfaceDocumentEditor,
+  { fieldId, offers }: LineAccounts,
+): SurfaceDocumentEditor {
+  const kinds = new Set(offers.map(({ roleId }) => roleId));
+  return {
+    ...editor,
+    lineFields: editor.lineFields.map((field) =>
+      field.fieldId === fieldId
+        ? {
+            ...field,
+            presentation: {
+              kind: 'choice' as const,
+              options: offers.map(({ code, label, roleId }) => ({
+                value: code,
+                label: `${code} ${label}${kinds.size > 1 ? ` (${postingRoleLabel(roleId)})` : ''}`,
+              })),
+            },
+          }
+        : field,
+    ),
+  };
+}
+type LineAccounts = NonNullable<
+  Awaited<
+    ReturnType<SurfaceRuntimeGateways['operationGateway']['lineAccountOffers']>
+  >
+>;
+
 async function editorResponse(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -380,7 +415,22 @@ async function editorResponse(
   submission: SurfaceRuntimeSubmission | null,
   mode: 'page' | 'fragment',
 ): Promise<EditorResponse | null> {
-  const definition = surface.documentEditor!;
+  // BILL-ACCOUNT-1: lines that say their account choose it from a list.
+  const lineEntityId = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.documentEditor!.lineQueryId,
+  )?.sourceEntityId;
+  const accounts =
+    scope !== null && lineEntityId !== undefined
+      ? await gateways.operationGateway.lineAccountOffers(
+          view,
+          lineEntityId,
+          scope,
+        )
+      : null;
+  const definition = accounts?.offers.length
+    ? withLineAccounts(surface.documentEditor!, accounts)
+    : surface.documentEditor!;
   // The request clock, read once: every declared default this request fills
   // -- today's date, or now -- is of the same instant.
   const now = gateways.clock?.() ?? new Date();
@@ -3797,10 +3847,24 @@ async function editorResponse(
         );
       }
       if (field.reference) return legacyReference(draft, field, locked);
-      return renderValueControl({
+      const control = renderValueControl({
         ...base,
         display: await tableDisplay(field, draft),
       });
+      // BILL-ACCOUNT-1: asked here, before anybody presses Issue.
+      const role = accounts?.roleFieldId && draft.values[accounts.roleFieldId];
+      const asked =
+        accounts?.fieldId === field.fieldId &&
+        !locked &&
+        !String(draft.values[field.fieldId] ?? '').trim()
+          ? accountsAsked(
+              accounts.offers,
+              typeof role === 'string' && role ? role : accounts.roleId,
+            )
+          : [];
+      return asked.length
+        ? `${control}<small class="field-error" data-line-account-asked>${h(lineAccountAsked(asked))}</small>`
+        : control;
     };
     /**
      * An older release in the lineage may declare a reference without an exact

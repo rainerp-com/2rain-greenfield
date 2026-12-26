@@ -252,6 +252,7 @@ export function collectTargets(source: unknown): CollectTarget[] {
           taken: [
             item.lines!.amountFieldId,
             item.posting?.counterRole.lineRoleFieldId,
+            item.posting?.counterRole.lineAccountFieldId,
             ...taxLineFieldIds(operation.tax),
           ],
         },

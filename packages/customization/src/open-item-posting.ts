@@ -59,6 +59,8 @@ export function postingRoleLabel(id: string): string {
   const words = id.split('.').at(-1)!.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+/** BILL-ACCOUNT-1: the field added to the lines, found again by this label. */
+export const LINE_ACCOUNT_LABEL = 'Account number';
 export function postingChoiceSchema(entity: z.ZodString) {
   return z.strictObject({
     kind: z.literal('declareOpenItemPosting'),
@@ -94,6 +96,12 @@ export function postingChoiceSchema(entity: z.ZodString) {
      * account in equal monthly shares, each confirmed by a person.
      */
     spreadCosts: z.enum(COST_HOLDING_ROLES).optional(),
+    /**
+     * BILL-ACCOUNT-1: each line may say which account it goes to. Adds an
+     * "Account number" to the lines. For a type that posts already, sent with
+     * the roles that stand, it adds this alone.
+     */
+    lineAccounts: z.literal(true).optional(),
   });
 }
 
@@ -159,6 +167,7 @@ export function postingRuleId(choice: {
   recognizeOverTime?: 'endDate' | 'periods' | undefined;
   creditsInvoiceRelationId?: string | undefined;
   spreadCosts?: string | undefined;
+  lineAccounts?: true | undefined;
   receiptComparison?:
     | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
     | undefined;
@@ -196,6 +205,7 @@ export function postingRuleId(choice: {
           ? ['credits', choice.creditsInvoiceRelationId]
           : []),
         ...(choice.spreadCosts ? ['spreadCosts', choice.spreadCosts] : []),
+        ...(choice.lineAccounts ? ['lineAccounts'] : []),
       ]),
     )
     .digest('hex');

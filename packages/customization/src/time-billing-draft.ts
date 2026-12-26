@@ -227,6 +227,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
           f.fieldType.kind === 'textFieldType' &&
           f.fieldType.maximumLength >= TIME_LINE_TEXT_MINIMUM &&
           f.fieldId !== roleFieldId &&
+          f.fieldId !== item.posting?.counterRole.lineAccountFieldId &&
           !taxLineFieldIds(operation.tax).includes(f.fieldId),
       )
       .map((f) => ({ id: f.fieldId, label: f.label }));

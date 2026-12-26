@@ -362,6 +362,7 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          lineAccountFieldId?: string | undefined;
           recognition?:
             | {
                 startFieldId?: string | undefined;
@@ -1195,6 +1196,15 @@ export function renderReleaseDiff(input: {
         `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
       );
   lines.push(...resultMarkSentences(from, to));
+  for (const { id, openItemEntityId, counterRole } of to.openItemPostings ?? [])
+    if (
+      counterRole.lineAccountFieldId &&
+      !from.openItemPostings?.find((old) => old.id === id)?.counterRole
+        .lineAccountFieldId
+    )
+      lines.push(
+        `Each line of ${entityLabel(to, openItemEntityId)} can say in "${fieldLabel(to, counterRole.lineAccountFieldId)}" which account it goes to, by the account's number: one that is in use, of the kind the line posts to (${counterRole.allowedRoleIds.map(postingRoleLabel).join(', ')}), in the document's own company. A line that says none goes where it went until now; where the company has several such accounts and none chosen for the kind, the document is not issued before the line says one. Who may issue it reads the numbers and names of these accounts. Documents issued already keep their entries.`,
+      );
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;

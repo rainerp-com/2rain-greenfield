@@ -1,4 +1,5 @@
 import { VOID_REFUSALS } from '../../../packages/canonical-model/src/open-item-void.js';
+import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
@@ -162,6 +163,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
     return PROGRESS_EXCEEDED;
   // PREPAID-SPREAD-1: a cost over several months, by the database's own names.
+  // BILL-ACCOUNT-1: an account a line said, refused after its review.
+  const account = error instanceof Error && lineAccountSentence(error.message);
+  if (account) return account;
   const spread = error instanceof Error && costSpreadSentence(error.message);
   if (spread) return spread;
   // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.

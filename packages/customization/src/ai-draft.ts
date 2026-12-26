@@ -584,6 +584,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.lineAccountTargets?.length
+      ? [
+          'Types that post, whose lines may say which account they go to (declareOpenItemPosting with lineAccounts, and exactly these roles):',
+          ...targets.lineAccountTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}, defaultRoleId ${t.defaultRoleId}, allowedRoleIds ${t.roleIds.join(', ')}, lineChoosesAccount ${String(t.chosen)}`,
+          ),
+        ]
+      : []),
     ...(targets.postingRuleTargets?.length
       ? [
           'Record types a posting rule may post (addPostingRule, endPostingRule), with the IDs it may name:',

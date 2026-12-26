@@ -363,6 +363,7 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   documentDateFieldId: 'frozen',
   // Its posting rule's line reads (0083, 0102, 0155, 0198).
   lineRoleFieldId: 'frozen',
+  lineAccountFieldId: 'frozen',
   stockLineFieldId: 'frozen',
   itemFieldId: 'frozen',
   quantityFieldId: 'frozen',

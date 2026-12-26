@@ -15,6 +15,7 @@ import {
 } from './starting-value-schema.js';
 import {
   fieldIsWorkedWith,
+  saysLineAccount,
   holdsAnId,
   linkIsMoreThanAName,
   moreThanAName,
@@ -4035,7 +4036,8 @@ export function bindLineTotals(
     const own = target ? undefined : link(fieldId, entityId);
     if (!owner || (!target && !own) || (target && numbered(target)))
       return 'A field that starts from a linked record is an active field or link a person may fill.';
-    if (invoiceTypes.has(entityId))
+    // BILL-ACCOUNT-1: only the account a line says, which no button writes.
+    if (invoiceTypes.has(entityId) && !saysLineAccount(v6, fieldId))
       return `${String(owner.label)} are made from what is billed; let the field start on the record that is billed.`;
     const label = target
       ? String(target.label)

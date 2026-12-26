@@ -156,6 +156,23 @@ export function declaresHeldPrice(definition: unknown): boolean {
  * without it, or read only the line's own choice.
  */
 export const RESULT_MARK_OPERATION_READER = 239;
+/**
+ * BILL-ACCOUNT-1: lines that say which account they go to. A runtime below
+ * this rung would book them on the kind's one account, or not at all.
+ */
+export const LINE_ACCOUNT_OPERATION_READER = 261;
+export function declaresLineAccounts(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemPostings) &&
+    definition.openItemPostings.some(
+      (rule) =>
+        isRecord(rule) &&
+        isRecord(rule.counterRole) &&
+        rule.counterRole.lineAccountFieldId !== undefined,
+    )
+  );
+}
 export function declaresResultMarks(definition: unknown): boolean {
   if (!isRecord(definition)) return false;
   const rows = (key: string) =>
@@ -1111,6 +1128,25 @@ export function bindOpenItems(
       )
         return reject(
           'The line role must be a stored text field of the item’s own lines.',
+        );
+    }
+    if (role.lineAccountFieldId) {
+      // A credit that follows its invoice, or goods sent back, has no choice.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      if (
+        !source ||
+        item.credits ||
+        item.returned ||
+        postingFloor < MAPPED_POSTING_OPERATION_READER ||
+        role.lineAccountFieldId === role.lineRoleFieldId ||
+        computed.has(role.lineAccountFieldId) ||
+        fieldOf(source, role.lineAccountFieldId)?.fieldType.kind !==
+          'textFieldType'
+      )
+        return reject(
+          'The account of a line must be a stored text field of the item’s own lines, and a credit that follows its invoice or its goods has none.',
         );
     }
     if (role.stockLineFieldId) {

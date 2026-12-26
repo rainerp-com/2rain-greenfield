@@ -3,6 +3,13 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
+import {
+  accountsAsked,
+  lineAccountSentence,
+  lineAccountsMissing,
+  lineOfAccountRefusal,
+  type LineAccountOffer,
+} from '../../canonical-model/src/said-account.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
@@ -2597,6 +2604,98 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
   }
 
+  /** BILL-ACCOUNT-1: the accounts lines may say, under the person's own right
+   * to issue. The same database read a cash account is picked from. */
+  async lineAccounts(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'context' | 'definition' | 'company'
+    >,
+  ): Promise<readonly LineAccountOffer[] | null> {
+    return withTrustedRequestTransaction(
+      this.context.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ choices: LineAccountOffer[] | null }>(
+            'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+            [
+              request.view.release.releaseId,
+              request.definition.operationId,
+              request.company,
+            ],
+          )
+        ).rows[0]?.choices ?? null,
+    );
+  }
+
+  /** BILL-ACCOUNT-1: which line the database refused, in words. */
+  async #lineAccountWords(
+    error: unknown,
+    request: IssueReviewRequest,
+    binding: OpenItemIssueBinding,
+  ): Promise<string | undefined> {
+    const role = binding.item.posting?.counterRole;
+    const field = role?.lineAccountFieldId;
+    if (!(error instanceof Error) || !role || !field) return undefined;
+    const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];
+    const about = lineOfAccountRefusal(error.message);
+    if (!about && !(open && role.allowedRoleIds.includes(open)))
+      return lineAccountSentence(error.message);
+    const { context, recordId, view } = request;
+    const item = this.#storage.item(binding.item);
+    const entity = this.#storage.entity(binding.item.lines!.entityId);
+    const column = (fieldId: string | undefined) =>
+      entity.columns.some((c) => c.canonicalFieldId === fieldId)
+        ? `${this.#storage.column(entity, fieldId!)}::text`
+        : 'NULL';
+    const rows = await withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      (client) =>
+        withModuleRuntimeRole(
+          client,
+          async () =>
+            (
+              await client.query<
+                NamedLine & { role: string | null; said: string | null }
+              >(
+                `SELECT record_id::text, ${lineNameExpression(view, entity)} AS name,
+                        ${column(docgenLineNumberFieldId(entity.entityId))} AS number,
+                        ${column(role.lineRoleFieldId)} AS role, ${column(field)} AS said
+                   FROM ${item.lines!.table}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines!.parent}=$3
+                    AND archived_at IS NULL`,
+                [context.tenantId, context.environmentId, recordId],
+              )
+            ).rows,
+        ),
+    );
+    const called = ({ name, number }: NamedLine) =>
+      number ? `line ${number}` : name ? `“${name}”` : 'a line';
+    if (about)
+      return lineAccountSentence(
+        error.message,
+        called(rows.find((row) => row.record_id === about) ?? rows[0]!),
+      );
+    const asked = accountsAsked(
+      (await this.lineAccounts(request)) ?? [],
+      open!,
+    );
+    return asked.length
+      ? lineAccountsMissing(
+          rows
+            .filter(
+              (row) =>
+                !row.said?.trim() && (row.role ?? role.defaultRoleId) === open,
+            )
+            .sort(byLineNumber)
+            .map(called),
+          asked,
+        )
+      : undefined;
+  }
+
   async #reviewVisibleDraft(
     request: IssueReviewRequest,
   ): Promise<OperationReview | undefined> {
@@ -3234,6 +3333,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const goods = supplierCreditRefusal(error);
         return goods ? refused(goods) : Promise.reject(error as Error);
       }
+      const account = await this.#lineAccountWords(error, request, binding);
+      if (account) return refused(account);
       if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
         const choices = await withTrustedRequestTransaction(
           this.context.pool,

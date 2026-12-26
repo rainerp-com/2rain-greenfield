@@ -136,11 +136,13 @@ import {
   declaresCreditLines,
   declaresDocumentSending,
   declaresHeldPrice,
+  declaresLineAccounts,
   declaresResultMarks,
   declaresCreditQuantity,
   declaresTargetIssue,
   DOCUMENT_SENDING_OPERATION_READER,
   HELD_PRICE_OPERATION_READER,
+  LINE_ACCOUNT_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
@@ -694,6 +696,9 @@ export function postingOperationReaderFloors(
   // SHOP-RESULT-1A: nor which shop an income or a cost belongs to.
   if (declaresResultMarks(revision))
     declared.push(RESULT_MARK_OPERATION_READER);
+  // BILL-ACCOUNT-1: nor which account a line says it goes to.
+  if (declaresLineAccounts(revision))
+    declared.push(LINE_ACCOUNT_OPERATION_READER);
   // SHOP-RESULT-2: nor that goods name one.
   if (declaresGoodsMarks(revision)) declared.push(GOODS_MARK_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter

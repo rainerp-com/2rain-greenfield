@@ -7,6 +7,7 @@ import {
 import { catalogDefinition } from '../document-generation-draft.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
+  LINE_ACCOUNT_LABEL,
   postingCostObjectLinks,
   creditInvoiceLinks,
   postingRoleLabel,
@@ -179,6 +180,70 @@ function sayCostsToo(authored: Json) {
 }
 const RUN = ':operation.bookkeeping_recognition_run';
 
+/** BILL-ACCOUNT-1: the text the lines say their account in. */
+function accountField(
+  authored: Json,
+  entity: string,
+  previous: readonly SingleCustomizationPatch[],
+): string | Outcome {
+  const refused = addField(
+    authored,
+    {
+      kind: 'addField',
+      entity,
+      field: { type: 'text', label: LINE_ACCOUNT_LABEL },
+    },
+    previous,
+  );
+  return (
+    refused ??
+    String(
+      list(authored, 'fields').find(
+        (f) => targetOf(f.entity) === entity && f.label === LINE_ACCOUNT_LABEL,
+      )!.fieldId,
+    )
+  );
+}
+
+/** For a type that posts already: the same rule, and its lines say more. */
+function addLineAccounts(
+  authored: Json,
+  patch: PostingPatch,
+  standing: Json,
+  shape: NonNullable<ReturnType<typeof targetPostingShape>>,
+  previous: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  const reject = (reason: string) =>
+    refusal('CUSTOMIZE_POSTING_CONFLICT', patch.entity + ' — ' + reason);
+  const role = standing.counterRole as Json;
+  const roles = (ids: unknown) => JSON.stringify([...(ids as string[])].sort());
+  if (role.lineAccountFieldId)
+    return reject('Its lines say their account already.');
+  if (
+    role.defaultRoleId !== patch.defaultRoleId ||
+    roles(role.allowedRoleIds) !== roles(patch.allowedRoleIds) ||
+    (role.lineRoleFieldId !== undefined) !== (patch.lineChoosesAccount === true)
+  )
+    return reject(
+      'It posts already, with other roles than this change names. Send the roles as they stand; only the account of each line is added.',
+    );
+  if (
+    patch.costObjectLink ||
+    patch.recognizeOverTime ||
+    patch.creditsInvoiceRelationId ||
+    patch.spreadCosts ||
+    patch.stockLines ||
+    patch.receiptComparison
+  )
+    return reject(
+      'It posts already. Only the account of each line can be added to it.',
+    );
+  const added = accountField(authored, shape.lineEntityId!, previous);
+  if (typeof added !== 'string') return added;
+  role.lineAccountFieldId = added;
+  return null;
+}
+
 export function declareOpenItemPosting(
   authored: Json,
   patch: PostingPatch,
@@ -307,6 +372,18 @@ export function declareOpenItemPosting(
     return reject(
       'A credit note names its deferred invoice through a link from this lined credit to an invoice type that recognizes lines over time.',
     );
+  // A credit line by line follows its invoice, one for goods sent back them.
+  if (
+    patch.lineAccounts &&
+    (!shape.lineEntityId ||
+      goods ||
+      ((authored.openItems ?? []) as Json[]).some(
+        (i) => i.entityId === entity && i.credits !== undefined,
+      ))
+  )
+    return reject(
+      'Only lines a person enters can say their account. A credit that follows its invoice or its goods goes where they were booked.',
+    );
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
   if (patch.shape && patch.shape.ruleId !== id)
@@ -314,6 +391,9 @@ export function declareOpenItemPosting(
   const fieldId = postingPin(authored, patch)?.lineRoleFieldId;
   if (patch.shape && patch.shape.lineRoleFieldId !== fieldId)
     return reject('The recorded posting field changed.');
+  const standing = rules.find((r) => r.openItemEntityId === entity);
+  if (patch.lineAccounts && standing)
+    return addLineAccounts(authored, patch, standing, shape, previous);
   if (fieldId && list(authored, 'fields').some((f) => f.fieldId === fieldId))
     return reject('Posting field already exists: ' + fieldId);
   if (
@@ -404,6 +484,12 @@ export function declareOpenItemPosting(
       sayCostsToo(authored);
     }
   }
+  let lineAccountFieldId: string | undefined;
+  if (patch.lineAccounts && shape.lineEntityId) {
+    const added = accountField(authored, shape.lineEntityId, previous);
+    if (typeof added !== 'string') return added;
+    lineAccountFieldId = added;
+  }
   authored.openItemPostings = [
     ...rules,
     {
@@ -417,6 +503,7 @@ export function declareOpenItemPosting(
         defaultRoleId,
         allowedRoleIds: [...allowedRoleIds].sort(),
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
+        ...(lineAccountFieldId ? { lineAccountFieldId } : {}),
         ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
         ...(patch.costObjectLink
           ? { costObjectLink: patch.costObjectLink }

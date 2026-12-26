@@ -889,7 +889,10 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
     }
   }
   for (const { counterRole } of source?.openItemPostings ?? [])
-    if (record(counterRole)) add(counterRole.lineRoleFieldId);
+    if (record(counterRole)) {
+      add(counterRole.lineRoleFieldId);
+      add(counterRole.lineAccountFieldId);
+    }
   for (const { target } of source?.documentGenerations ?? []) {
     if (!record(target)) continue;
     const lines = record(target.lines) ? target.lines : {};

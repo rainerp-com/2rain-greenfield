@@ -440,6 +440,9 @@ interface CustomizationTargets {
     ServiceTargets['journalCostObjectTargets']
   >;
   readonly postingTargets?: NonNullable<ServiceTargets['postingTargets']>;
+  readonly lineAccountTargets?: NonNullable<
+    ServiceTargets['lineAccountTargets']
+  >;
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
@@ -3720,8 +3723,17 @@ function postingForms(targets: CustomizationTargets): string {
           : t.creditLinks?.length
             ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
             : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}${t.lined ? '<label><input type="checkbox" name="lineAccounts"> Each line may say which account it goes to</label>' : ''}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
+    .join('');
+}
+/** BILL-ACCOUNT-1: the same for a type that posts already. */
+function lineAccountForms(targets: CustomizationTargets): string {
+  return (targets.lineAccountTargets ?? [])
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="lineAccounts"><fieldset class="panel"><legend>The account of each line of ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><input type="hidden" name="defaultRoleId" value="${escapeHtml(t.defaultRoleId)}">${t.chosen ? '<input type="hidden" name="lineChoosesAccount" value="on">' : ''}${t.roleIds.map((id) => `<input type="hidden" name="role:${escapeHtml(id)}" value="on">`).join('')}<input type="hidden" name="lineAccounts" value="on"><p>Its lines get an “Account number”. Where the company keeps several accounts of one kind, such as Rent beside Operating expenses, a person picks there which one the line goes to. To fill it in from the supplier or the item, use “What a field starts as” afterwards.</p><button class="primary-action">Review the account of each line</button></fieldset></form>`,
+    )
     .join('');
 }
 function fieldForm(targets: CustomizationTargets): string {
@@ -3735,6 +3747,7 @@ function fieldForm(targets: CustomizationTargets): string {
     journalCostObjectForms(targets) +
     costObjectForm(targets) +
     postingForms(targets) +
+    lineAccountForms(targets) +
     addFieldForm(options)
   );
 }
@@ -4479,6 +4492,7 @@ export function patchFromForm(
           ? { creditsInvoiceRelationId: form.creditsInvoiceRelationId }
           : {}),
         ...(form.spreadCosts ? { spreadCosts: String(form.spreadCosts) } : {}),
+        ...(form.lineAccounts === 'on' ? { lineAccounts: true } : {}),
       };
     }
     case 'addDateTimeField': {

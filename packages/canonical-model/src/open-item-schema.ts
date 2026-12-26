@@ -161,6 +161,12 @@ export function postingCounterRole(id: z.ZodType<string>) {
     allowedRoleIds: z.array(id).min(1).max(32),
     lineRoleFieldId: id.optional(),
     /**
+     * BILL-ACCOUNT-1 (opt-in): a text of the item's own lines that holds the
+     * number of the account the line goes to, one of its kind in the document's
+     * company. A line that says none posts as without this.
+     */
+    lineAccountFieldId: id.optional(),
+    /**
      * ACCT-DOC-CORE (opt-in): a yes/no line field that declares the line
      * stock-moving. In a company enrolled in stock accounting such a line
      * refuses every expense counter by name.
