@@ -174,6 +174,9 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // whose counter account is bank fees, other expense or other income
     // (0199 bank_apply_line_post), never a fixed-asset-role account.
     'bank.postReversal',
+    // BILL-PRICE-1: the words that refuse a take dated before a void, never the
+    // reason of an entry: the void's own is `openItem.void` below (0328).
+    'billPrice.beforeVoid',
     // SUPPLIER-CREDIT-1: the reason of a credit's claim, never of an entry: the
     // void's own entry is `openItem.void` below (0251 supplier_credit_void).
     'credit.void',
