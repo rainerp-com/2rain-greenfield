@@ -262,7 +262,7 @@ export async function handOverWrong(s: Stock) {
   );
   assert.match(
     await corrected(one.id, 'handOver', y.d(2)),
-    /It costs CAD 270\.00, and CAD 330\.00 stands billed\. That is CAD 60\.00 too much: HI-.{1,300} too much\. For it, give a credit for CAD 60\.00 on HI-/u,
+    /It costs CAD 270\.00, and CAD 330\.00 stands billed\. That is CAD 60\.00 too much: give a credit for CAD 60\.00 on HI-/u,
   );
   // S38 too: credited once, 270.00 is owed, and nothing more is billed.
   const today = y.d(5).slice(0, 10);

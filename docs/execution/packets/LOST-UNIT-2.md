@@ -13,7 +13,7 @@ Migration 0294 is **0327**: its seven booking functions stood unchanged since 02
 3. **Refusals.** A list of steps says the refusal's own sentence: stock closed for the day, missing costs, a missing right by its button, and the roles that hold every right of the press (`platform.roles_holding`, told only to who holds the press's own right). No figure, no right's name, no person.
 4. **Two at once, every action.** The second reads who did it and when, or that it changed meanwhile (`press-told.ts`, under the reader's own right to the record); both halves of a double click read the answer of the first; "Access denied" stands for a missing right alone.
 5. **0.00.** A line the action adds at 0.00 stands on the invoice beside charges or another line, and posts nothing. Alone it makes no invoice. Generated charges of nothing stay out.
-6. **Billed too much:** "INV-3, 8 to 14 June 2027, 100.00 too much", in the review and in the refusal of the undo. Five older tests (`hire-corrections-*`, `proof2-hire-stock`) ask for this longer sentence, the sum and the credit as before.
+6. **Billed too much:** "INV-3, 8 to 14 June 2027, 100.00 too much", in the review and in the refusal of the undo. Two older tests (`hire-corrections-bills`, `-dates`) ask for this longer sentence of Generate, the sum and the credit as before.
 7. **History.** "Changes" has one row for the press: day, reason, who, and the records it made by number, each only to who may read it. So for every action with a step of the new kinds.
 8. **R3-1.** A booking nobody hands over keeps its hours once it is 'completed': 800.00, not 500.00.
 

@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/lost-unit-dates.test.ts",
           "name": "a booking nobody hands over counts until its end, also once it is called completed",
-          "expected": "Expected values"
+          "expected": "did not match the regular expression"
         }
       ]
     },

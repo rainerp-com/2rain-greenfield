@@ -120,15 +120,14 @@ test(
               earlier.shown,
               'Price: CAD 150.00 before tax. For what is recorded now: CAD 210.00.',
               'An invoice that was issued does not change.',
-              'That is CAD 60.00 too much: HI-',
-              '60.00 too much. For it, give a credit for CAD 60.00 on HI-',
+              'That is CAD 60.00 too much: give a credit for CAD 60.00 on ',
             );
             await done(earlier.press());
             says(
               (await on.prepare()).shown,
               'There is something to do by hand, and nothing to draft.',
               'That is CAD 60.00 too much: HI-',
-              '60.00 too much. For it, give a credit for CAD 60.00 on HI-',
+              ', 4 to 11 May 2026, 60.00 too much. For it, give a credit for CAD 60.00 on HI-',
             );
             await (
               await books.credit(party, line!, '60', '2026-05-12')
@@ -153,8 +152,7 @@ test(
             const never = await put(on, 'never');
             says(
               never.shown,
-              'That is CAD 210.00 too much: HI-',
-              '210.00 too much. For it, give a credit for CAD 210.00 on HI-',
+              'That is CAD 210.00 too much: give a credit for CAD 210.00 on ',
             );
             await done(never.press());
             says(
