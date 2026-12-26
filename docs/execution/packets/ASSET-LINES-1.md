@@ -54,7 +54,11 @@ The plan only reads. No lock is added, none changes its order.
 - Types, production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`, schema check (353 migrations): green.
 - Unit files that name the executor, a migration or the guarantees: 306/306. Ten architecture files and `semantic-gateways`: 165 of 168; `repository-hygiene` 12 of 13.
 - **For the orchestrator, they need a real Docker:** `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "matrix pre-lock guard does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"; `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline".
-- Not run: the other architecture, unit, compiler, integration and browser files; full CI; the real sign-in.
+- The whole unit suite (seven parts), compiler and integration at 494129ab2: 7,696 passed, 3 skipped, 0 failed.
+- Not run: the other architecture files and the browser files; full CI; the real sign-in.
+
+## For the joiner: BILL-ACCOUNT-1 states `open_item_post_counter_plan` again
+Joined without a conflict in the text, one of the two would be lost in silence. If its migration runs after this one, its text belongs under the name `open_item_post_marked_plan`; if it runs before, the rename here carries it. In both cases the loop here then takes only the lines of the leg's own account: `AND coalesce(l->>'account',leg->>'accountId')=leg->>'accountId'` beside `l->>'role'=asset`. Without that line a bill with machines on two asset accounts is refused (`openItemPost.unbalanced`), never posted wrong. Run `asset-lines`, `asset-lines-taxed` and both controls on the joined tree.
 
 ## Filed
 - ASSET-SPLIT-1, above.
