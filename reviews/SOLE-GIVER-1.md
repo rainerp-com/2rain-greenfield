@@ -11,7 +11,7 @@ None.
 - **A second giver.** Each other account is asked with 0118's own authority function for this company. Active, or getting a new passkey: counts. Closed, invited without a sign-in, or a robot: does not.
 - **At the same moment.** Review, signature and apply each take the policy epoch and then lock every other account, and read again afterwards; apply demands READ COMMITTED. Giving a role needs the same epoch, so nobody becomes a giver in between. A person let in after the signature ends the decision with a receipt of refusal.
 - **Another company.** Being alone is judged for the named company; the role is given there only, and the history of one company is not read in another.
-- **Taking back.** Nobody takes a role from themself, as before. A second owner-level person can, or a change to the role.
+- **Taking back.** Nobody takes a role from themself, as before. Another person who may give roles and holds this right can, or a change to the role.
 - **The general refusal.** `staff_membership_authority` is 0118's text and `staff_read_decision_receipt` 0208's text, both compared; they differ only in the self case. The other kinds of decision about oneself are untouched. Where the design has no such right, the old refusal stands word for word.
 - **A role edited later** is a new version and is not gained.
 - **History.** Read from signed decisions and their receipts: who, when, role, company, still held or not. Only the identity service may ask, and it shows it to an owner and to whoever gives roles in that company.
