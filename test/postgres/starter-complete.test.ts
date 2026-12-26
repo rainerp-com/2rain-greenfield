@@ -1,4 +1,4 @@
-// postgres-suite: postgres-653 (estimate 700 s)
+// postgres-suite: postgres-653 (estimate 800 s)
 /**
  * STARTER-2, the whole way by clicking: a company nothing is entered in takes
  * every step of the starter on the Customize page, then buys, sells, bills,
