@@ -146,19 +146,19 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- the pieces the movements put there, and the units that name the place and are not out. The
 -- piece of a unit that is out stands at its out place; one that left before its role moved
 -- stock left its piece behind, and counts (booking_stock_booked). goes_out: a place that units
--- of this item name as the one they are at when they are out.
+-- of this item name as the one they are at when they are out. moves: how often it moved there.
 CREATE FUNCTION north_star_internal.unit_place_counts(t uuid,e uuid,r uuid,c uuid,of_item uuid,own text)
-RETURNS TABLE(place uuid,pieces numeric,units bigint,goes_out boolean)
+RETURNS TABLE(place uuid,pieces numeric,units bigint,goes_out boolean,moves bigint)
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE fact record; link jsonb; away uuid[]; parts text[]; BEGIN
   SELECT key AS tab,value AS cols INTO fact FROM jsonb_each(north_star_internal.booked_stock_plan(t,e,r)->'facts') LIMIT 1;
   SELECT coalesce(array_agg(b.record_id),'{}') INTO away FROM north_star_internal.booking_stock_booked(t,e,r,c,NULL,NULL) b WHERE b.is_out;
-  parts:=ARRAY[format('SELECT m.%I::uuid AS place,m.%I::numeric AS piece,0 AS unit,false AS outs FROM north_star_module.%I m
+  parts:=ARRAY[format('SELECT m.%I::uuid AS place,m.%I::numeric AS piece,0 AS unit,false AS outs,1 AS moved FROM north_star_module.%I m
     WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%I)=($1,$2,$3,$4) AND m.archived_at IS NULL %s',
     fact.cols->>'locationId',fact.cols->>'quantityDelta',fact.tab,fact.cols->>'itemId',
     CASE WHEN own IS NOT NULL THEN format('AND m.%I=$5',fact.cols->>'trackingNumber') END)];
   FOR link IN SELECT DISTINCT ON (x->>'tab',x->>'item',x->>'place') x FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') x LOOP
-    parts:=parts||format('SELECT u.%I,0,1,false FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I)=($1,$2,$3,$4)
+    parts:=parts||format('SELECT u.%I,0,1,false,0 FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I)=($1,$2,$3,$4)
       AND u.archived_at IS NULL AND u.record_id<>ALL($6) %s',link->>'place',link->>'tab',link->>'item',
       CASE WHEN own IS NULL THEN '' WHEN link->'numbers'='[]' THEN 'AND false'
         ELSE format('AND north_star_internal.stock_number_key(u.%I::text)=$5',link#>>'{numbers,0}') END); END LOOP;
@@ -167,14 +167,14 @@ DECLARE fact record; link jsonb; away uuid[]; parts text[]; BEGIN
         jsonb_array_elements(plan.doc->'entities') ent,jsonb_array_elements(plan.doc->'relations') i,jsonb_array_elements(plan.doc->'relations') o
       WHERE op#>>'{block,effect}'='transfer' AND ent->>'entityId'=op#>>'{block,header,entity}'
         AND i->>'relationId'=op#>>'{block,roles,item}' AND o->>'relationId'=op#>>'{block,roles,outLocation}' LOOP
-    parts:=parts||format('SELECT DISTINCT u.%I,0::numeric,0,true FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I)=($1,$2,$3,$4)
+    parts:=parts||format('SELECT DISTINCT u.%I,0::numeric,0,true,0 FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I)=($1,$2,$3,$4)
       AND u.archived_at IS NULL',link->>'out',link->>'tab',link->>'item'); END LOOP;
-  RETURN QUERY EXECUTE 'SELECT x.place,sum(x.piece),sum(x.unit),bool_or(x.outs) FROM ('||array_to_string(parts,' UNION ALL ')||') x(place,piece,unit,outs)
+  RETURN QUERY EXECUTE 'SELECT x.place,sum(x.piece),sum(x.unit),bool_or(x.outs),sum(x.moved) FROM ('||array_to_string(parts,' UNION ALL ')||') x(place,piece,unit,outs,moved)
     WHERE x.place IS NOT NULL GROUP BY 1' USING t,e,c,of_item,own,away; END $$;
 
 -- One unit as its links say it now, by the link that names its place: its item, that place, its
 -- out place, whether the item is followed by lot or serial number, and the unit's own number.
-CREATE FUNCTION north_star_internal.unit_place_now(t uuid,e uuid,r uuid,c uuid,place_link text,unit uuid,
+CREATE FUNCTION north_star_internal.unit_place_now(t uuid,e uuid,r uuid,c uuid,place_link text,of_unit uuid,
   OUT entity text,OUT item uuid,OUT place uuid,OUT out_place uuid,OUT followed boolean,OUT own text)
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(t,e,r); op jsonb; tab text; number_column text; tracked text; BEGIN
@@ -189,7 +189,7 @@ DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(t,e,r); op jsonb; t
       (SELECT v#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(plan->'relations') v WHERE v->>'relationId'=place_link),
       (SELECT v#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(plan->'relations') v WHERE v->>'relationId'=op#>>'{block,roles,outLocation}'),
       CASE WHEN number_column IS NULL THEN 'NULL::text' ELSE format('north_star_internal.stock_number_key(u.%I::text)',number_column) END,tab)
-    INTO item,place,out_place,own USING t,e,c,unit;
+    INTO item,place,out_place,own USING t,e,c,of_unit;
   SELECT format('SELECT i.%I::text FROM north_star_module.%I i WHERE (i.tenant_id,i.environment_id,i.record_id)=($1,$2,$3)',k->>'physicalName',v->>'physicalTableName')
     INTO tracked FROM jsonb_array_elements(plan->'entities') v,jsonb_array_elements(v->'columns') k
     WHERE v->>'entityId'=(SELECT x->>'targetEntityId' FROM jsonb_array_elements(plan->'relations') x WHERE x->>'relationId'=op#>>'{block,roles,item}')
@@ -202,23 +202,23 @@ DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(t,e,r); op jsonb; t
 -- What rests on the place a unit names now, or null. The one writer of a link asks it
 -- (setRelationEffect), in the transaction of the write, with the stock keys of the item at both
 -- places and then the unit's own row locked. It writes nothing.
-CREATE FUNCTION north_star_internal.unit_place_rests(place_link text,c uuid,unit uuid,goes uuid) RETURNS text
+CREATE FUNCTION north_star_internal.unit_place_rests(place_link text,c uuid,of_unit uuid,goes uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  r uuid; u record; here record; there record; found record; BEGIN
+  r uuid; u record; here record; there record; live record; BEGIN
   SELECT p.release_id INTO STRICT r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
-  u:=north_star_internal.unit_place_now(t,e,r,c,place_link,unit);
+  u:=north_star_internal.unit_place_now(t,e,r,c,place_link,of_unit);
   IF u.entity IS NULL THEN RETURN NULL; END IF;
   IF goes=u.out_place THEN RETURN 'ownOut'; END IF;
   -- An empty place has nothing resting on it; the new one is asked all the same.
   IF u.place IS NOT NULL THEN
     SELECT bool_or(f.state='inUse') AS away,bool_or(f.state='confirmed' AND upper(f.occupied_interval)>north_star_internal.booking_now()
-        OR f.state='hold' AND f.deadline>north_star_internal.booking_now()) AS booked INTO found
+        OR f.state='hold' AND f.deadline>north_star_internal.booking_now()) AS booked INTO live
       FROM platform.booking_resources d JOIN platform.booking_commitments f ON f.resource_key=d.resource_key
-      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,u.entity,unit);
-    IF found.away THEN RETURN 'out'; END IF;
-    IF found.booked THEN RETURN 'booked'; END IF; END IF;
-  IF u.item IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,NULL) s WHERE s.pieces<>0) THEN RETURN NULL; END IF;
+      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,u.entity,of_unit);
+    IF live.away THEN RETURN 'out'; END IF;
+    IF live.booked THEN RETURN 'booked'; END IF; END IF;
+  IF u.item IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,NULL) s WHERE s.moves>0) THEN RETURN NULL; END IF;
   IF u.own='' THEN RETURN 'number'; END IF;
   SELECT s.pieces,s.units INTO here FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,u.own) s WHERE s.place=u.place;
   SELECT s.pieces,s.units INTO there FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,u.own) s WHERE s.place=goes;
@@ -231,13 +231,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- right. Only where the owner lets the place change, and only for pieces that no serial number
 -- tells apart: fewer of them stand at the place than units, and at another place, where nothing
 -- is out, more than units. A piece that is only lost stops nothing.
-CREATE FUNCTION north_star_internal.unit_place_moved(place_link text,c uuid,unit uuid) RETURNS boolean
+CREATE FUNCTION north_star_internal.unit_place_moved(place_link text,c uuid,of_unit uuid) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); r uuid; u record; BEGIN
   SELECT p.release_id INTO STRICT r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
   IF NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,'northstar.compiler:projection-family.operation-catalog')->'operations') op
     WHERE op#>>'{effect,kind}'='setRelationEffect' AND op->>'lifecycle'='active' AND op#>>'{effect,relationId}'=place_link) THEN RETURN false; END IF;
-  u:=north_star_internal.unit_place_now(t,e,r,c,place_link,unit);
+  u:=north_star_internal.unit_place_now(t,e,r,c,place_link,of_unit);
   IF u.entity IS NULL OR u.item IS NULL OR u.place IS NULL OR u.own='' THEN RETURN false; END IF;
   RETURN (SELECT coalesce(bool_or(s.place=u.place AND s.pieces<s.units),false) AND coalesce(bool_or(s.place<>u.place AND NOT s.goes_out AND s.pieces>s.units),false)
     FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,u.own) s); END $$;
