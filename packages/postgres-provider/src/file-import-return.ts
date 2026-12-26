@@ -9,6 +9,7 @@ import {
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../runtime/src/record-file-import.js';
+import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import {
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
@@ -28,7 +29,10 @@ import {
 } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { currentPolicyVersionOf } from './current-policy.js';
-import { boundedImportAttempt } from './record-import-jobs.js';
+import {
+  boundedImportAttempt,
+  publicImportFailure,
+} from './record-import-jobs.js';
 import { importRecordReader } from './record-import-rehearsal.js';
 import { readRecordLabels, UNTITLED_RECORD } from './record-labels.js';
 import { lockForMerge } from './record-merge-lock.js';
@@ -305,7 +309,7 @@ export function fileImportReturns(options: {
                   releaseId: view.release.releaseId,
                 }))
               )
-                throw new Error('import.reviewChanged');
+                throw new RecordImportRefusal('import.reviewChanged');
               const epoch = await client.query<{ version: string }>(
                 'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
                 [view.tenantId, view.environmentId],
@@ -314,7 +318,7 @@ export function fileImportReturns(options: {
                 currentPolicyVersionOf(epoch.rows[0]?.version) !==
                 view.entryPolicyVersion
               )
-                throw new Error('import.reviewChanged');
+                throw new RecordImportRefusal('import.reviewChanged');
               await client.query(
                 'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
                 [
@@ -328,10 +332,10 @@ export function fileImportReturns(options: {
               );
               // Whoever stores one of these IDs as text waits, or was first.
               const ids = some.map((one) => one.recordId).sort();
-              for (const id of ids) await lockForMerge(client, id);
-              const uses = await withModuleRuntimeRole(client, () =>
-                usesOf(client, storage, input.entityId, ids),
-              );
+              const uses = await withModuleRuntimeRole(client, async () => {
+                for (const id of ids) await lockForMerge(client, id);
+                return usesOf(client, storage, input.entityId, ids);
+              });
               const done: Made[] = [];
               for (const [index, one] of some.entries()) {
                 const use = uses.get(one.recordId);
@@ -492,7 +496,16 @@ export function fileImportReturns(options: {
           }
           open = again;
         }
-      } catch {
+      } catch (error) {
+        // Time ran out, or the application changed meanwhile: whole parts are
+        // done, and the page says so. Anything else is a fault and reads as one.
+        if (
+          !archived &&
+          !['import.timeout', 'import.reviewChanged'].includes(
+            publicImportFailure(error).code,
+          )
+        )
+          throw error;
         unfinished = true;
         for (const one of open)
           if (!why.has(one.recordId)) {

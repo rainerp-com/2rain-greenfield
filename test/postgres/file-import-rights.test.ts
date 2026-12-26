@@ -27,7 +27,10 @@ const addPump = (w: ShopWorld, company: string, supplier: string) =>
     {
       recordId: randomUUID(),
       legalEntityId: company,
-      values: { [`${NS}:field.custom_pump_name`]: 'Secret pump' },
+      values: {
+        [`${NS}:field.custom_pump_code`]: 'SECRET-1',
+        [`${NS}:field.custom_pump_name`]: 'Secret pump',
+      },
       relations: { [`${NS}:relation.custom_pump_supplier`]: supplier },
     },
     randomUUID(),
