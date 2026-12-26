@@ -28,6 +28,37 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
 });
 
+const BUILT_IN_COSTS = [
+  'goods_receipt',
+  'goods_receipt_line',
+  'vendor_bill',
+  'vendor_bill_line',
+  'purchase_order',
+  'purchase_order_line',
+];
+const costSourceQuery = (namespace: string, local: string) =>
+  `${namespace}:query.${local === 'purchase_order_line' ? 'commercial_purchase_lines' : `${local}_list`}`;
+
+/**
+ * What an item's cost is worked out from: stock movements, and the built-in
+ * receipts, bills and purchase orders where the application has them. One of
+ * those there names them all, so that a missing one is refused (COST-HOME-1).
+ */
+export function itemCostSources(
+  namespace: string,
+  queries: readonly Record<string, unknown>[],
+): readonly string[] {
+  const there = new Set(queries.map((query) => query.queryId));
+  return [
+    'inventory_movement',
+    ...(BUILT_IN_COSTS.some((local) =>
+      there.has(costSourceQuery(namespace, local)),
+    )
+      ? BUILT_IN_COSTS
+      : []),
+  ];
+}
+
 export function valuationQueries(
   namespace: string,
   queries: readonly Record<string, unknown>[],
@@ -72,20 +103,9 @@ export function valuationQueries(
         capability: ref('capabilityReference', VALUATION_CAPABILITY_ID),
         binding: VALUATION_ITEM_BINDING,
         queries: Object.fromEntries(
-          [
-            'inventory_movement',
-            'goods_receipt',
-            'goods_receipt_line',
-            'vendor_bill',
-            'vendor_bill_line',
-            'purchase_order',
-            'purchase_order_line',
-          ].map((local) => [
+          itemCostSources(namespace, queries).map((local) => [
             local,
-            ref(
-              'queryReference',
-              `${namespace}:query.${local === 'purchase_order_line' ? 'commercial_purchase_lines' : `${local}_list`}`,
-            ),
+            ref('queryReference', costSourceQuery(namespace, local)),
           ]),
         ),
         resultFields: Object.fromEntries(

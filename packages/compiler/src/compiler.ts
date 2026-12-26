@@ -162,6 +162,10 @@ import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
 } from './workflows.js';
+import {
+  costQueryReads,
+  statesItemCost,
+} from './document-stock-dependencies.js';
 import { compileDocuments, lockedStageRefusal } from './documents.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
@@ -2452,6 +2456,8 @@ function decorateV3ProjectionPlans(
       const postingRules = postingRuleCatalog(packageRevision);
       // READ-SCOPE-1: which role is kept from what (read by the gateway).
       const roleReads = compiledRoleReads(packageRevision);
+      // COST-HOME-1: the owner's arrivals that say what goods cost.
+      const ownCosts = costQueryReads(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2582,7 +2588,18 @@ function decorateV3ProjectionPlans(
                   }
                 : {
                     ...('readModel' in query && query.readModel
-                      ? { readModel: query.readModel }
+                      ? {
+                          readModel:
+                            ownCosts.size > 0 && statesItemCost(query)
+                              ? {
+                                  ...query.readModel,
+                                  queries: {
+                                    ...query.readModel.queries,
+                                    ...Object.fromEntries(ownCosts),
+                                  },
+                                }
+                              : query.readModel,
+                        }
                       : {}),
                     filter: query.filter,
                     ...(query.tier === 'q1' &&

@@ -116,7 +116,130 @@ const sendBackAccess = {
 export const DOCUMENT_SEND_BACK_DEPENDENCY_ROOT =
   canonicalizeAndHash(sendBackAccess).contentHash;
 
-export function costReads(revision: VersionedNormalizedApplicationPackage) {
+const COST_FAMILIES = Object.values(inputs.sources).map((s) => s.family);
+const MOVEMENTS = inputs.sources.movements.family;
+
+/** COST-HOME-1: whether this release has any of the built-in receipts, bills
+ * and purchase orders. One of them there asks for all: half a set is refused
+ * where the reads are checked, never read as none. */
+function hasBuiltInCosts(revision: VersionedNormalizedApplicationPackage) {
+  const ns = revision.package.namespace;
+  return COST_FAMILIES.some(
+    (family) =>
+      family !== MOVEMENTS &&
+      revision.entities.some(
+        (e) =>
+          e.lifecycle !== 'retired' && e.entityId === `${ns}:entity.${family}`,
+      ),
+  );
+}
+
+/** One read a stock action asks for. `costSource`: it is asked only because
+ * those records say what goods cost (a tick may stand in for it). */
+interface StockRead {
+  entityId: string | null;
+  queryId: string | null;
+  permissionId: string | null;
+  resourceId: string | null;
+  costSource?: true;
+}
+
+/**
+ * COST-HOME-1: where the built-in records are not in the release, what goods
+ * cost is said by the owner's own documents that bring goods in at a cost:
+ * every one of them, header and lines, with the read each uses itself. Who may
+ * not read them all is not told a cost and presses no costed step without the
+ * tick. Null where the built-in ones are there: they are asked, as ever.
+ */
+export function ownCostSources(
+  revision: VersionedNormalizedApplicationPackage,
+): StockRead[] | null {
+  if (hasBuiltInCosts(revision)) return null;
+  const found = new Map<string, StockRead>();
+  for (const operation of revision.operations) {
+    if (operation.lifecycle !== 'active' || !('documentPosting' in operation))
+      continue;
+    const parsed = DocumentPostingBinding.safeParse(operation.documentPosting);
+    if (
+      !parsed.success ||
+      !('effect' in parsed.data) ||
+      parsed.data.effect !== 'receive' ||
+      parsed.data.costing !== 'actual'
+    )
+      continue;
+    const block = parsed.data;
+    const lines = revision.relations.find(
+      (r) => r.relationId === block.lines.relation,
+    )?.sourceEntity.targetId;
+    for (const entityId of [block.header.entity, lines]) {
+      if (!entityId || found.has(entityId)) continue;
+      const query = revision.queries.find(
+        (q) =>
+          q.sourceEntity.targetId === entityId &&
+          q.queryType === 'get' &&
+          q.lifecycle === 'active' &&
+          q.tier === 'q0' &&
+          !('readModel' in q && q.readModel) &&
+          (entityId !== block.header.entity ||
+            q.queryId === operation.readBack.targetId),
+      );
+      const permission =
+        query &&
+        revision.permissions.find(
+          (p) =>
+            p.permissionId === query.permission.targetId &&
+            p.lifecycle === 'active' &&
+            p.action === 'read' &&
+            p.resource.targetId === entityId,
+        );
+      found.set(entityId, {
+        entityId,
+        queryId: query?.queryId ?? null,
+        permissionId: permission?.permissionId ?? null,
+        resourceId: permission?.resource.targetId ?? null,
+        costSource: true,
+      });
+    }
+  }
+  return [...found.values()].sort((a, b) =>
+    a.entityId! < b.entityId! ? -1 : 1,
+  );
+}
+
+/**
+ * COST-HOME-1: the released query that states what an item costs names every
+ * read the answer is worked out from. The page, an item's standard cost and a
+ * report over it all ask for that one list, so an owner's own arrivals stand
+ * in it too, each under its record type's ID.
+ */
+export function costQueryReads(
+  revision: VersionedNormalizedApplicationPackage,
+): ReadonlyMap<
+  string,
+  { kind: 'queryReference'; schemaVersion: 'v6'; targetId: string }
+> {
+  return new Map(
+    (ownCostSources(revision) ?? []).map(({ entityId, queryId }) => [
+      entityId!,
+      {
+        kind: 'queryReference',
+        schemaVersion: 'v6',
+        // One that cannot be read leaves the query without a reader.
+        targetId: queryId ?? `${entityId!}`,
+      },
+    ]),
+  );
+}
+
+export const statesItemCost = (query: object): boolean =>
+  'readModel' in query &&
+  (query.readModel as { binding?: unknown } | undefined)?.binding ===
+    inputs.binding;
+
+export function costReads(
+  revision: VersionedNormalizedApplicationPackage,
+): StockRead[] {
+  const own = ownCostSources(revision);
   const lines = orderStockLines(revision);
   const model = revision.queries.find(
     (q) =>
@@ -124,7 +247,10 @@ export function costReads(revision: VersionedNormalizedApplicationPackage) {
       'readModel' in q &&
       q.readModel?.binding === inputs.binding,
   );
-  return Object.values(inputs.sources).map(({ family, fields }) => {
+  const asked = Object.values(inputs.sources).filter(
+    ({ family }) => own === null || family === MOVEMENTS,
+  );
+  const reads = asked.map(({ family, fields }): StockRead => {
     const entityId = revision.package.namespace + ':entity.' + family;
     const operands = Object.values(fields).map((field) =>
       orderStockFieldId(lines, revision.package.namespace, family, field),
@@ -162,6 +288,7 @@ export function costReads(revision: VersionedNormalizedApplicationPackage) {
       resourceId: p?.resource.targetId ?? null,
     };
   });
+  return own ? [...reads, ...own] : reads;
 }
 
 /** UNIT-STOCK-1: the unconditional get, and its read permission, for the unit,
@@ -201,12 +328,7 @@ function unitRead(
 interface DocumentStockOperation {
   operationId: string;
   block: Extract<DocumentPostingBinding, { effect: string }>;
-  reads: {
-    entityId: string | null;
-    queryId: string | null;
-    permissionId: string | null;
-    resourceId: string | null;
-  }[];
+  reads: StockRead[];
   factReadQueryId?: string;
 }
 
@@ -309,7 +431,7 @@ export function documentStockDependencies(
           (id) => relation(id)?.targetEntity.targetId,
         ),
       ]);
-      const reads = [...targets].sort().map((entityId) => {
+      const reads = [...targets].sort().map((entityId): StockRead => {
         const query = revision.queries.find(
           (q) =>
             q.sourceEntity.targetId === entityId &&
@@ -352,7 +474,12 @@ export function documentStockDependencies(
               q.filter.value,
           ),
         );
-        reads.push(...costReads(revision));
+        // What the document reads itself is not asked twice.
+        reads.push(
+          ...costReads(revision).filter(
+            (r) => !r.costSource || !targets.has(r.entityId!),
+          ),
+        );
       }
       return [
         {

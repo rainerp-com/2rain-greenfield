@@ -63,3 +63,16 @@ export function namesField(
   const text = JSON.stringify(value) ?? '';
   return [...fieldIds].some((fieldId) => text.includes(`"${fieldId}"`));
 }
+
+/**
+ * COST-HOME-1: of the reads an item's cost query names, those of an owner's own
+ * documents that bring goods in at a cost. The compiler names them by their
+ * record type, the built-in ones have a plain name.
+ */
+export function ownCostReads<Reference>(
+  queries: Readonly<Record<string, Reference>>,
+): Readonly<Record<string, Reference>> {
+  return Object.fromEntries(
+    Object.entries(queries).filter(([name]) => name.includes(':entity.')),
+  );
+}

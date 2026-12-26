@@ -63,6 +63,17 @@ import {
 type ModelContext = Parameters<SemanticQueryReadModelExecutor>[0];
 const receiptLine = 'goods_receipt_line';
 const receiptOrigin = 'goods_receipt_line_order_line';
+/** COST-HOME-1: the built-in records a cost can come from: all, or none. */
+const BUILT_IN_COSTS = [
+  'goods_receipt',
+  receiptLine,
+  'vendor_bill',
+  'vendor_bill_line',
+  'purchase_order',
+  'purchase_order_line',
+];
+/** Said of stock with a stored cost this answer may not tell. */
+const NOT_TOLD = 'Unstated: a stored cost of this stock is not shown here';
 
 /** Every input is an authorized plain dependency, never a table or a cached answer. */
 function valuationReader({
@@ -81,6 +92,7 @@ function valuationReader({
   ];
   if (typeof company !== 'string')
     throw new Error('Valuation company is not exact');
+  const builtIn = BUILT_IN_COSTS.some((key) => model.queries[key]);
   const lines = orderStockLines(view.projections.operation.payload);
   const origin = orderReceiptOrigins(view.projections.operation.payload)?.[
     ns + ':entity.' + receiptLine
@@ -101,6 +113,7 @@ function valuationReader({
     key: string,
     relations: readonly (readonly [string, string, string])[] = [],
   ) => {
+    if (!builtIn && BUILT_IN_COSTS.includes(key)) return [];
     const queryId = model.queries[key]?.targetId;
     const query = queryId
       ? registeredSemanticQueryFromPinnedView(view, queryId)
@@ -162,7 +175,7 @@ function valuationReader({
     if (!answer) throw new Error(`Valuation relation is absent: ${local}`);
     return answer;
   };
-  return { ns, company, value, text, listAll, relation };
+  return { ns, company, value, text, listAll, relation, builtIn };
 }
 
 async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
@@ -626,9 +639,28 @@ export const inventoryValuationReadModel =
             )
           : undefined;
       const replay = await landedReplay(reader, input, book);
+      // COST-HOME-1: where only stored costs say what goods cost, an item with
+      // one that is withheld is not said to have none.
+      const untold =
+        pool && !reader.builtIn
+          ? (book?.withheldItems ??
+            new Set(
+              history
+                .filter((m) => m.sourceType === 'documentStock')
+                .map((m) => m.item),
+            ))
+          : new Set<string>();
       if (model.binding === VALUATION_ITEM_BINDING)
         return emit((row) => {
           const figures = itemCostFigures(replay.items.get(row.recordId));
+          if (untold.has(row.recordId))
+            return {
+              on_hand: figures.on_hand!,
+              average_cost: null,
+              inventory_value: null,
+              unvalued_quantity: NOT_TOLD,
+              landed_cost_coverage: NOT_TOLD,
+            };
           return {
             ...figures,
             landed_cost_coverage:
