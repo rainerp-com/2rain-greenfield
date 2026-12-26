@@ -13,7 +13,6 @@ import {
   BUY_LINES,
   BUYS,
   buyPrice,
-  changeSet,
   field,
   LINES,
   orderPrice,
@@ -54,6 +53,10 @@ test(
             const { kind, role } = technicianRole(authored, [
               permission('party_read'),
               permission('item_read'),
+              // They read orders, so they read what customers pay.
+              permission('price_list_read'),
+              permission('price_list_entry_read'),
+              permission('price_list_assignment_read'),
             ]);
             return {
               kind,
@@ -107,8 +110,7 @@ test(
         { name: 'Orders from the lists', draft: () => orderPrice },
         {
           name: 'What an order line comes to',
-          draft: () =>
-            changeSet([worksOut(LINES, 'quantity', { savedRecords: 'keep' })]),
+          draft: () => worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
         },
       ];
       for (const rule of orderRules) await w.ship([rule]);
