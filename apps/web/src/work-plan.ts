@@ -42,6 +42,12 @@ const REASONS: Record<WorkNotPlanned, string> = {
   togetherSamePlace:
     'It is to start together with other work on the same machine or person, which cannot do that many at once.',
   noRoom: 'There is no free time for it in the next 366 days.',
+  placesNever:
+    'In the next 366 days no moment was found at which all the machines and people it needs are free.',
+  noWholeShift:
+    'It is not to be stretched over the end of a shift, and in the next 366 days no shift has room for all of it.',
+  nobodyCan: 'There are not enough machines or people that can do it now.',
+  sameTwice: 'The same machine or person is chosen twice for it.',
 };
 const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
   tooMuchWork:
@@ -62,6 +68,7 @@ const MARKS: Record<WorkMark, string> = {
   bookedTwice:
     'It is booked at the same time as something else, and there is no room for both',
   bookedOutside: 'It is also booked for a time without working hours',
+  bookedAlone: 'Not all it needs are free at its booked time',
 };
 
 /** Hours and minutes: `7 h 30 min`; a part of a minute counts as one. */
