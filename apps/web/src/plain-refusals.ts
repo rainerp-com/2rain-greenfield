@@ -231,7 +231,10 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'MODULE_POSTED_VALUE_FROZEN'
+    (code === 'MODULE_POSTED_VALUE_FROZEN' ||
+      // APPROVED-AMOUNT-1: the approver, the way back, and the figure only
+      // where this person's own read of the record shows it.
+      code === 'MODULE_APPROVED_AMOUNT_KEPT')
   )
     return message;
   if (

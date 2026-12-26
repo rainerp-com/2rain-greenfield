@@ -332,6 +332,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_METER_READING_REFUSED',
   'MODULE_POSTING_RULE_REFUSED',
   'MODULE_POSTED_VALUE_FROZEN',
+  // APPROVED-AMOUNT-1: names the approver, and the figure only to who may read it.
+  'MODULE_APPROVED_AMOUNT_KEPT',
   // BILLED-CHARGE-1: the record is on an invoice; says which, and the way out.
   'DOCGEN_LINE_INVOICED',
   'MODULE_NAMED_RECORD_MERGED',

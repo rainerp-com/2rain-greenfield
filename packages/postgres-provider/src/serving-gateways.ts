@@ -50,6 +50,7 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
+import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
@@ -1395,13 +1396,15 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
       return await pressed;
     } catch (error) {
       const releaseId = viewReleaseId(view);
-      throw releaseId
-        ? await namingBookedNumber(
-            (await routed(this.#route(releaseId))).queryGateway,
-            view as RequestRuntimeView,
-            error,
-          )
-        : error;
+      if (!releaseId) throw error;
+      const { queryGateway } = await routed(this.#route(releaseId));
+      const reader = view as RequestRuntimeView;
+      // APPROVED-AMOUNT-1: and what was approved, to who may read the amount.
+      throw await tellingApprovedAmount(
+        queryGateway,
+        reader,
+        await namingBookedNumber(queryGateway, reader, error),
+      );
     }
   }
 

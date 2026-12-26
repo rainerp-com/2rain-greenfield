@@ -12,6 +12,7 @@ import {
   quoteReceiptIdentifier as q,
   type ReceiptBinding,
 } from './goods-receipt.js';
+import { keepApprovedAmount } from './approved-amount.js';
 import {
   assertGatedWrite,
   assertRecordStateMove,
@@ -327,6 +328,18 @@ export async function amendOrderedQuantity(
     next: ordered,
     fact: receiptQuantity(ledger.quantity),
   });
+  // APPROVED-AMOUNT-1: an order's total stays as it was approved (a staged
+  // change asks in the interpreter's own write). Closing a line at what was
+  // received buys nothing that was not approved, so it stays free.
+  const amountKept =
+    staged || ordered === receiptQuantity(ledger.quantity)
+      ? null
+      : await keepApprovedAmount(
+          client,
+          { view: writer.view, storage: binding.target },
+          binding.orderLine,
+          { recordId: orderLineId, company: legalEntityId },
+        );
   if (staged) await staged.write();
   else
     await client.query(
@@ -339,6 +352,7 @@ export async function amendOrderedQuantity(
         receiptDecimal(ordered),
       ],
     );
+  await amountKept?.();
   const after = await receiptRow(
     client,
     binding.orderLine,
