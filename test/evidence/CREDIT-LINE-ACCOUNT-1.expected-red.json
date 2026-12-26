@@ -37,6 +37,24 @@
           "expected": "a credit believed a line its entry does not bear out"
         }
       ]
+    },
+    {
+      "name": "cla-marks-as-issued",
+      "claim": "A credit lowers the shop, department or place its invoice was booked for, also after the owner took that kind back.",
+      "file": "db/migrations/0327_credit_line_accounts.sql",
+      "original": "links := issued#>'{counterRole,dimensionLinks}';",
+      "replacement": "links := invoice->'dimensionLinks';",
+      "test": {
+        "files": ["test/postgres/result-marks-taken-back.test.ts"],
+        "namePattern": "the owner takes “Result by: Shop” back: a credit still lowers the shop of its invoice"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-taken-back.test.ts",
+          "name": "the owner takes “Result by: Shop” back: a credit still lowers the shop of its invoice",
+          "expected": "a credit left the income on the shop it was booked for"
+        }
+      ]
     }
   ]
 }

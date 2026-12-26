@@ -11,14 +11,49 @@
 --    release says whether its lines chose their account, and in which field;
 --  * the entry has the last word: the invoice's lines added up by that choice
 --    are the entry's amounts to the minor unit, or the credit is refused.
+-- The same holds for its marks (0326): a shop, department or place taken back since
+-- still marks the credit of what was booked for it.
 -- An invoice whose lines all went to one account gives the plan it gave before.
 -- No table, role, grant or permission.
+
+-- What an issued paper was issued under: the release, and the rule of its lines
+-- (which account, which marks) as that release says it.
+CREATE FUNCTION north_star_internal.open_item_issued_under(company uuid, entity text, record uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('releaseId', g.release_id, 'counterRole',
+      north_star_internal.open_item_post_binding(g.release_id, g.operation_id, g.capability_id)#>'{item,posting,counterRole}')
+    FROM platform.open_item_post_dispositions d JOIN platform.open_item_approval_grants g USING (tenant_id, environment_id, grant_id)
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, entity, record, 'openItem.issue')
+      AND d.entry_id IS NOT NULL $$;
+
+-- Today's storage, with the links a paper was issued with that today's design no
+-- longer names. Their columns stay.
+CREATE FUNCTION north_star_internal.open_item_issued_storage(storage jsonb, issued jsonb, links jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH gone AS (SELECT k.value AS id FROM jsonb_array_elements(links) l CROSS JOIN LATERAL jsonb_each_text(l) k
+      WHERE k.key IN ('headerRelationId', 'lineRelationId')
+        AND NOT EXISTS (SELECT FROM jsonb_array_elements(storage->'relations') r WHERE r->>'relationId' = k.value))
+  SELECT CASE WHEN NOT EXISTS (SELECT FROM gone) THEN storage ELSE jsonb_set(storage, '{relations}', (storage->'relations') || (
+      SELECT coalesce(jsonb_agg(r), '[]') FROM jsonb_array_elements(north_star_internal.ledger_release_projection((issued->>'releaseId')::uuid,
+        'northstar.compiler:projection-family.storage-target')->'relations') r WHERE r->>'relationId' IN (SELECT id FROM gone))) END $$;
+
+-- The paper another paper names by one of its links.
+CREATE FUNCTION north_star_internal.open_item_linked_paper(storage jsonb, source text, link text, company uuid, record uuid,
+  OUT entity text, OUT record_named uuid) RETURNS record
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE names jsonb := north_star_internal.open_item_credit_names(storage, source); BEGIN
+  SELECT r->>'targetEntityId' INTO entity FROM jsonb_array_elements(storage->'relations') r WHERE r->>'relationId' = link AND r->>'sourceEntityId' = source;
+  IF entity IS NULL THEN RETURN; END IF;
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
+    names#>>ARRAY['at', link], names->>'table') INTO record_named
+    USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), record, company; END $$;
 
 CREATE FUNCTION north_star_internal.open_item_credited_roles(binding jsonb, storage jsonb, item_id uuid, company uuid, facts jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   item jsonb := binding->'item'; credits jsonb := item->'credits'; invoice jsonb := credits->'invoice'; names jsonb; billed uuid; entry uuid;
-  payable boolean := item->>'direction' = 'payable'; issued record; rule jsonb; chosen text; col text; lines jsonb; taken jsonb; ours jsonb; books jsonb; minor smallint;
+  payable boolean := item->>'direction' = 'payable'; issued jsonb; rule jsonb; chosen text; col text; lines jsonb; taken jsonb; ours jsonb; books jsonb; minor smallint;
   assessed uuid; BEGIN
   IF credits IS NULL THEN RETURN facts; END IF;
   names := north_star_internal.open_item_credit_names(storage, item->>'entityId');
@@ -27,18 +62,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   entry := north_star_internal.open_item_issue_entry(company, invoice->>'entityId', billed);
   -- Without an invoice in the books the credit is refused in words by its plan.
   IF entry IS NULL THEN RETURN facts; END IF;
-  SELECT g.release_id, g.operation_id, g.capability_id INTO issued FROM platform.open_item_post_dispositions d
-    JOIN platform.open_item_approval_grants g USING (tenant_id, environment_id, grant_id)
-    WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code, d.entry_id)
-      = (t, e, company, invoice->>'entityId', billed, 'openItem.issue', entry);
-  IF NOT FOUND THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
-  rule := north_star_internal.open_item_post_binding(issued.release_id, issued.operation_id, issued.capability_id)#>'{item,posting,counterRole}';
+  issued := north_star_internal.open_item_issued_under(company, invoice->>'entityId', billed);
+  rule := issued->'counterRole';
+  IF rule IS NULL THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
   chosen := rule->>'lineRoleFieldId';
   names := north_star_internal.open_item_credit_names(storage, invoice#>>'{lines,entityId}');
   IF chosen IS NOT NULL THEN
     -- A design put back since may no longer name the field; its column stays.
     col := coalesce(names#>>ARRAY['at', chosen], north_star_internal.open_item_credit_names(
-      north_star_internal.ledger_release_projection(issued.release_id, 'northstar.compiler:projection-family.storage-target'),
+      north_star_internal.ledger_release_projection((issued->>'releaseId')::uuid, 'northstar.compiler:projection-family.storage-target'),
       invoice#>>'{lines,entityId}')#>>ARRAY['at', chosen]);
     IF col IS NULL THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF; END IF;
   EXECUTE format('SELECT coalesce(jsonb_object_agg(l.record_id::text, jsonb_build_object(''amount'', l.%I::text,
@@ -70,6 +102,95 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN facts || jsonb_build_object('lines', (SELECT coalesce(jsonb_agg(l || jsonb_build_object('role',
         coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')) ORDER BY n), '[]')
     FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n))); END $$;
+
+-- 0326's marks. A credit takes the marks of what it credits, as that was issued.
+CREATE OR REPLACE FUNCTION north_star_internal.open_item_marked_facts(binding jsonb, storage jsonb, item_id uuid, company uuid, facts jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  item jsonb := binding->'item'; links jsonb := item#>'{posting,counterRole,dimensionLinks}'; credits jsonb := item->'credits';
+  invoice jsonb := credits->'invoice'; saved jsonb; names jsonb; own jsonb; billed uuid; taken jsonb; entry uuid; line jsonb; mark jsonb;
+  booked jsonb; lines jsonb := '[]'; issued jsonb; since text := item#>>'{posting,counterRole,recognition,creditsRelationId}'; BEGIN
+  IF links IS NOT NULL THEN
+    saved := north_star_internal.open_item_saved_marks(links, storage, item->>'entityId', item->'lines', company, item_id);
+    IF saved = '{"paper": [], "lines": {}}' THEN RETURN facts; END IF;
+    RETURN facts || jsonb_build_object('lines', (SELECT coalesce(jsonb_agg(l
+        || CASE WHEN saved->'lines' ? (l->>'lineId') THEN jsonb_build_object('dimensions', saved#>ARRAY['lines', l->>'lineId']) ELSE '{}'::jsonb END
+        || CASE WHEN saved->'paper' <> '[]' THEN jsonb_build_object('paperDimensions', saved->'paper') ELSE '{}'::jsonb END ORDER BY n), '[]')
+      FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n))); END IF;
+  -- A credit note on an invoice with months has a mark of its own only while its
+  -- type gives one. Without, it takes the one mark of those months; several are
+  -- refused in words, as before (`recognition.creditRecord`).
+  IF credits IS NULL AND since IS NOT NULL THEN
+    SELECT jsonb_agg(DISTINCT coalesce(s.marks, 'null')) INTO booked FROM platform.ledger_recognition_schedule s
+      WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company)
+        AND (s.entity_id, s.record_id) = (SELECT c.entity, c.record_named FROM north_star_internal.open_item_linked_paper(storage, item->>'entityId', since, company, item_id) c);
+    mark := CASE WHEN jsonb_array_length(booked) = 1 AND booked->0 <> 'null' THEN north_star_internal.ledger_dimension_split(booked->0)->'dimensions' END;
+    IF mark IS NULL THEN RETURN facts; END IF;
+    RETURN facts || jsonb_build_object('lines', (SELECT coalesce(jsonb_agg(l || jsonb_build_object('dimensions', mark) ORDER BY n), '[]')
+      FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n))); END IF;
+  IF credits IS NULL THEN RETURN facts; END IF;
+  own := north_star_internal.open_item_credit_names(storage, item->>'entityId');
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
+    own#>>ARRAY['at', credits->>'invoiceRelationId'], own->>'table') INTO billed USING t, e, item_id, company;
+  -- The links the invoice was ISSUED with: a kind taken back since still marks its
+  -- credit, and one turned on since does not.
+  issued := north_star_internal.open_item_issued_under(company, invoice->>'entityId', billed);
+  links := issued#>'{counterRole,dimensionLinks}';
+  IF links IS NULL THEN RETURN facts; END IF;
+  entry := north_star_internal.open_item_issue_entry(company, invoice->>'entityId', billed);
+  -- Without an invoice in the books the credit is refused in words by its plan.
+  IF entry IS NULL THEN RETURN facts; END IF;
+  saved := north_star_internal.open_item_saved_marks(links, north_star_internal.open_item_issued_storage(storage, issued, links), invoice->>'entityId', invoice->'lines', company, billed);
+  names := north_star_internal.open_item_credit_names(storage, item#>>'{lines,entityId}');
+  EXECUTE format('SELECT coalesce(jsonb_object_agg(record_id::text, %I::text), ''{}'') FROM north_star_module.%I
+      WHERE (tenant_id,environment_id,%I,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',
+    names#>>ARRAY['at', credits->>'lineRelationId'], names->>'table', names#>>ARRAY['at', item#>>'{lines,relationId}'])
+    INTO taken USING t, e, item_id, company;
+  FOR line IN SELECT l FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n) ORDER BY n LOOP
+    mark := coalesce(north_star_internal.open_item_line_mark(line || jsonb_build_object('paperDimensions', saved->'paper',
+      'dimensions', coalesce(saved#>ARRAY['lines', taken->>(line->>'lineId')], '[]')))->'dimensions', '[]');
+    SELECT jsonb_agg(DISTINCT coalesce(s.members, '[]')) INTO booked FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s
+        ON (s.tenant_id, s.environment_id, s.company_id, s.set_id) = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id, l.role_id) = (t, e, company, entry, line->>'role');
+    IF booked IS NOT NULL AND NOT EXISTS (SELECT FROM jsonb_array_elements(booked) b WHERE b = mark) THEN
+      IF jsonb_array_length(booked) > 1 THEN RAISE EXCEPTION 'openItemPost.creditMarkUnknown'; END IF;
+      mark := booked->0; END IF;
+    lines := lines || jsonb_build_array(line || north_star_internal.ledger_dimension_split(mark)); END LOOP;
+  RETURN facts || jsonb_build_object('lines', lines); END $$;
+
+-- Is this mark copied from the paper this credit names? Then nobody chose it and the
+-- live design is not asked whether it still knows the kind. A job is asked as before.
+CREATE FUNCTION north_star_internal.open_item_mark_credited(company uuid, source text, paper uuid, member jsonb) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  released uuid; link text; named record; BEGIN
+  IF member->>'dimensionId' = 'costObject' THEN RETURN false; END IF;
+  SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
+  -- A credit whose type gives a mark of its own has it derived, as before.
+  SELECT coalesce(i#>>'{credits,invoiceRelationId}', i#>>'{posting,counterRole,recognition,creditsRelationId}') INTO link
+    FROM (SELECT coalesce(o#>'{openItem,issue,item}', o#>'{openItem,item}') AS i FROM jsonb_array_elements(
+      north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations') o
+      WHERE o->>'lifecycle' = 'active') x
+    WHERE i->>'entityId' = source AND i->>'side' = 'credit' AND i#>'{posting,counterRole,dimensionLinks}' IS NULL LIMIT 1;
+  IF link IS NULL THEN RETURN false; END IF;
+  SELECT * INTO named FROM north_star_internal.open_item_linked_paper(north_star_internal.ledger_release_projection(released,
+    'northstar.compiler:projection-family.storage-target'), source, link, company, paper);
+  RETURN EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets s
+        ON (s.tenant_id, s.environment_id, s.company_id, s.set_id) = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company,
+          north_star_internal.open_item_issue_entry(company, named.entity, named.record_named)) AND s.members @> jsonb_build_array(member))
+    OR EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.entity_id, s.record_id) = (t, e, company, named.entity, named.record_named)
+        AND s.marks @> jsonb_build_array(member)); END $$;
+
+-- The proof of a copy as it stood, or this one. Wrapped and not stated again, so
+-- another change of that proof stays whole when it comes first.
+ALTER FUNCTION north_star_internal.ledger_mark_copied(uuid,text,jsonb,jsonb) RENAME TO ledger_mark_copied_before_credits;
+CREATE FUNCTION north_star_internal.ledger_mark_copied(company uuid, kind text, provenance jsonb, member jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.ledger_mark_copied_before_credits(company, kind, provenance, member)
+    OR (kind = 'posting' AND provenance->>'reasonCode' = 'openItem.issue'
+      AND north_star_internal.open_item_mark_credited(company, provenance->>'sourceTypeId', (provenance->>'recordId')::uuid, member)) $$;
 
 -- 0326's facts; the kind of account comes first, since a mark is looked up by it.
 CREATE OR REPLACE FUNCTION north_star_internal.open_item_post_saved_facts(binding jsonb, storage jsonb, item_id uuid, company uuid)
@@ -160,5 +281,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'otherCredits', invoice->'otherCredits');
   RETURN plan || jsonb_build_object('postingDigest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.open_item_credited_roles(jsonb,jsonb,uuid,uuid,jsonb)
+REVOKE ALL ON FUNCTION north_star_internal.open_item_credited_roles(jsonb,jsonb,uuid,uuid,jsonb),
+  north_star_internal.open_item_issued_under(uuid,text,uuid),
+  north_star_internal.open_item_issued_storage(jsonb,jsonb,jsonb),
+  north_star_internal.open_item_linked_paper(jsonb,text,text,uuid,uuid),
+  north_star_internal.open_item_mark_credited(uuid,text,uuid,jsonb),
+  north_star_internal.ledger_mark_copied(uuid,text,jsonb,jsonb)
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;
