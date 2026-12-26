@@ -650,7 +650,10 @@ export async function aheadOfOpening(
   if (already || !booked || !bookingOf(definition) || !takes(booked.relationId))
     return { ahead, already };
   const live = (await bookingState(client, catalog, request))?.live;
-  if (live?.state !== 'inUse' || !live.resourceId) return { ahead, already };
+  // OPENED-FILLS-1: what a Confirm books is still only held before the yes.
+  const stands =
+    bookingOf(definition)!.operation === 'confirm' ? 'hold' : 'inUse';
+  if (live?.state !== stands || !live.resourceId) return { ahead, already };
   const heldEntityId = bookingOf(definition)!.resourceEntity;
   const now = await heldNow(
     client,
