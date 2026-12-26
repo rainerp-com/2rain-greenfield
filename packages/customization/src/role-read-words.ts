@@ -1,6 +1,7 @@
 import {
   fieldLabels,
   hiddenWith,
+  printedOwn,
   restrictableRoles,
   roleReadsOf,
   roleSees,
@@ -73,13 +74,18 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
     const follows = newly(now.follows, was.follows).filter(
       (id) => !hidden.includes(id),
     );
+    const printed = printedOwn(to, [...hidden, ...follows]);
     if (hidden.length)
       lines.push(
         `Access change: ${role} no longer sees ${quoted(hidden.map(field))} of ${type}${
           follows.length
             ? `, nor what is worked out from it: ${quoted(follows.map(field))}`
             : ''
-        }. It is gone from pages, lists, search, reports, exports and the assistant, and people with this role cannot fill it in or change it. ${everyone} Papers and files made earlier stay as they are.`,
+        }. It is gone from pages, lists, search, reports, exports and the assistant, and people with this role cannot fill it in or change it. ${everyone} Papers and files made earlier stay as they are.${
+          printed.length
+            ? ` A paper that prints ${quoted(printed.map(field))} is neither made nor opened by this role, the earlier ones included.`
+            : ''
+        }`,
       );
     else if (follows.length)
       lines.push(

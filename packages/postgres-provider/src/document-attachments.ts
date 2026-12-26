@@ -104,6 +104,10 @@ import {
 } from './document-linked-names.js';
 import { isOwnPlace } from '../../canonical-model/src/linked-names.js';
 import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
+import {
+  fieldsHiddenFromRoles,
+  roleReadsOfView,
+} from '../../runtime/src/role-reads.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
   customerDecisionCandidates,
@@ -548,24 +552,22 @@ export class PostgresDocumentGateway implements DocumentGateway {
   ): Promise<{ bytes: Buffer; fileName: string }> {
     if (!uuid.test(outcomeId)) throw notFound();
     // The bundle holds the paper itself, so it opens to whom the paper does.
-    await this.mayOpen(
+    const { shown, whole } = await this.withRecord(
       view,
       target,
-      await this.withRecord(
-        view,
-        target,
-        [DOCUMENT_PERMISSIONS.view],
-        documentDeadline(),
-        async (c, record) => {
-          const { lines } = await checkedSignatures(c, record, rootKids);
-          const signed = lines
-            .flatMap((line) => line.checked)
-            .find(({ o }) => o.outcomeId === outcomeId);
-          return signed ? this.paperShows(c, record, signed.o.versionId) : null;
-        },
-      ),
+      [DOCUMENT_PERMISSIONS.view],
       documentDeadline(),
+      async (c, record) => {
+        const { lines } = await checkedSignatures(c, record, rootKids);
+        const signed = lines
+          .flatMap((line) => line.checked)
+          .find(({ o }) => o.outcomeId === outcomeId);
+        return signed
+          ? this.paperAsked(c, view, record, signed.o.versionId)
+          : { shown: null, whole: null };
+      },
     );
+    await this.mayOpen(view, target, shown, documentDeadline(), false, whole);
     const { failed, bundle } = await this.withRecord(
       view,
       target,
@@ -781,29 +783,27 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
-    const { shown, byTick } = await this.withRecord(
+    const { shown, whole, byTick } = await this.withRecord(
       view,
       target,
       [],
       deadline,
       async (client, record) => {
         if (await this.holdsPapers(client, view, record)) {
-          const { rows } = await client.query<{ shown: PaperShows[] | null }>(
-            'SELECT platform.document_paper_shown($1,$2,$3,$4) AS shown',
-            [record.scope, record.entity.entityId, record.recordId, versionId],
-          );
-          if (rows[0]?.shown) return { shown: rows[0].shown, byTick: true };
+          const paper = await this.wholePaper(client, record, versionId);
+          if (paper?.by_tick)
+            return { shown: paper.shown, whole: null, byTick: true };
         }
         await this.authorizeFor(client, view, record.scope, [
           DOCUMENT_PERMISSIONS.view,
         ]);
         return {
-          shown: await this.paperShows(client, record, versionId),
+          ...(await this.paperAsked(client, view, record, versionId)),
           byTick: false,
         };
       },
     );
-    await this.mayOpen(view, target, shown, deadline, byTick);
+    await this.mayOpen(view, target, shown, deadline, byTick, whole);
     await this.withRecord(
       view,
       target,
@@ -1047,11 +1047,20 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
     );
     if (!preview) requireSigningStage(view, template, initial.record);
-    if (
-      byTick &&
-      !(await this.maySee(view, target, ownPartsOf(template), deadline))
-    )
-      throw new DocumentRequestError(403, PAPER_NOT_WHOLE);
+    if (byTick) {
+      const own = ownPartsOf(template);
+      for (const { queryId } of own)
+        if (
+          (await this.queryGateway.previewEligibility(
+            view,
+            queryId,
+            target.companyId,
+          )) !== 'eligible'
+        )
+          throw new DocumentRequestError(403, PAPER_NOT_WHOLE);
+      if (!(await this.maySee(view, target, own, deadline)))
+        throw new DocumentRequestError(403, PAPER_NOT_WHOLE);
+    }
     const context = { storage, fields: documentFields };
     const { inputs, brand } = await withReadSnapshot(
       this.pool,
@@ -1404,14 +1413,17 @@ export class PostgresDocumentGateway implements DocumentGateway {
     /** ROLE-PDF-1: every paper is asked so, not only one of linked records,
      * and of the record itself and its lines as much as of the others. */
     byTick = false,
+    whole: readonly PaperShows[] | null = null,
   ): Promise<void> {
-    if (!shown) return;
     const refuse = () =>
       new DocumentRequestError(
         404,
         'This paper shows something you may not see, so it does not open for you.',
       );
     const companies = target.companyId ? [target.companyId] : [];
+    if (whole && (await this.keptFromRoles(view, whole, companies)))
+      throw refuse();
+    if (!shown) return;
     // PAPER-NAMES-1: the names on it, by the right to those very records.
     const names = shown.flatMap(({ from, path, recordIds, ...one }) =>
       from && path && recordIds ? [{ ...one, from, path, recordIds }] : [],
@@ -1485,21 +1497,83 @@ export class PostgresDocumentGateway implements DocumentGateway {
     }
   }
 
+  /**
+   * ROLE-PDF-1: a design may print what one role does not see, or a record of
+   * which it sees only its own. Whoever else opens such a paper is asked no
+   * more than that, so nobody loses a paper they could open before.
+   */
+  private async keptFromRoles(
+    view: RequestRuntimeView,
+    whole: readonly PaperShows[],
+    companies: readonly string[],
+  ): Promise<boolean> {
+    const { policy } = await this.release(view.release.releaseId);
+    const printed = new Set(
+      whole.flatMap(({ fieldIds, worked = [] }) => [...fieldIds, ...worked]),
+    );
+    const hidden = await fieldsHiddenFromRoles(
+      policy,
+      view,
+      [...printed],
+      companies,
+    );
+    if (hidden.some((fieldId) => printed.has(fieldId))) return true;
+    for (const { queryId, path, recordIds } of whole.slice(1))
+      if (
+        !path &&
+        !recordIds &&
+        (await this.queryGateway.previewOwnStart(view, queryId, companies))
+      )
+        return true;
+    return false;
+  }
+
+  /** What is asked before a paper opens; `whole` only where some role of the
+   * design does not see everything. */
+  private async paperAsked(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    record: GoverningRecord,
+    versionId: string,
+  ) {
+    return {
+      shown: await this.paperShows(client, record, versionId),
+      whole: roleReadsOfView(view).length
+        ? ((await this.wholePaper(client, record, versionId))?.shown ?? null)
+        : null,
+    };
+  }
+
+  private async wholePaper(
+    client: PoolClient,
+    record: GoverningRecord,
+    versionId: string,
+  ): Promise<{ shown: readonly PaperShows[]; by_tick: boolean } | undefined> {
+    const { rows } = await client.query<{
+      shown: PaperShows[];
+      by_tick: boolean;
+    }>(
+      'SELECT shown, by_tick FROM platform.document_paper_shown($1,$2,$3,$4)',
+      [record.scope, record.entity.entityId, record.recordId, versionId],
+    );
+    return rows[0];
+  }
+
   private async opens(
     view: RequestRuntimeView,
     target: DocumentTarget,
     versionId: string,
   ): Promise<boolean> {
     const deadline = documentDeadline();
-    const shown = await this.withRecord(
+    const { shown, whole } = await this.withRecord(
       view,
       target,
       [DOCUMENT_PERMISSIONS.view],
       deadline,
-      (client, record) => this.paperShows(client, record, versionId),
+      (client, record) => this.paperAsked(client, view, record, versionId),
     );
     try {
-      await this.mayOpen(view, target, shown, deadline);
+      await this.mayOpen(view, target, shown, deadline, false, whole);
       return true;
     } catch (error) {
       if (error instanceof DocumentRequestError && error.status === 404)

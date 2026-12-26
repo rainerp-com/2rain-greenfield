@@ -1192,8 +1192,51 @@ test(
             await give(...read(lines));
             assert.deepEqual((await theirs()).lines, []);
             await assert.rejects(bundle(), { status: 404 });
+            // ROLE-PDF-1: the tick for papers opens a paper nobody signed, and
+            // neither a signed one, nor its bundle, nor its signer.
+            await give(
+              'northstar.runtime:permission.semantic-operation-boundary',
+              'northstar.runtime:gateway.semantic-operation',
+            );
+            await give(
+              id(`permission.document_paper_${local}`),
+              id(`entity.${local}`),
+            );
+            const unsigned = await agreement('Not signed yet');
+            const paper = await publish(unsigned.record);
+            const papers = (record: string) =>
+              f.app.runtime.entry.run({ headers }, (v) =>
+                documents.list(v, target(record)),
+              );
+            assert.deepEqual(
+              (await papers(unsigned.record)).map((one) => one.versionId),
+              [paper],
+            );
+            assert.deepEqual(await papers(a.record), []);
+            const { rows: kept } = await f.pool.query<{
+              link: string;
+              version: string;
+            }>(
+              'SELECT link_id AS link, version_id AS version FROM platform.document_versions WHERE record_id=$1',
+              [a.record],
+            );
+            assert.equal(kept.length, 1);
+            await assert.rejects(
+              f.app.runtime.entry.run({ headers }, (v) =>
+                documents.read(
+                  v,
+                  target(a.record),
+                  kept[0]!.link,
+                  kept[0]!.version,
+                  () => assert.fail('a signed paper was opened by the tick'),
+                ),
+              ),
+              { status: 404 },
+            );
+            assert.deepEqual((await theirs()).lines, []);
+            await assert.rejects(bundle(), { status: 404 });
             // The owner has both, also after the design of the lines changed.
-            const kept = async () => {
+            const stands = async () => {
               const line = (await office(a.record)).lines[0]!;
               assert.equal(line.outcomes[0]!.canDownload, true);
               assert.ok(
@@ -1201,13 +1244,13 @@ test(
                   1000,
               );
             };
-            await kept();
+            await stands();
             await f.live({
               kind: 'addField',
               entity: id('entity.' + lines),
               field: { label: 'Serial', type: 'text', required: false },
             });
-            await kept();
+            await stands();
           },
         );
 

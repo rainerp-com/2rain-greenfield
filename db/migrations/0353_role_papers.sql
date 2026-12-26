@@ -589,13 +589,16 @@ RETURNS TABLE (metadata jsonb, shown jsonb) LANGUAGE sql SECURITY DEFINER SET se
       AND (after_link IS NULL OR v.link_id > after_link) AND platform.document_paper_only(v)
     ORDER BY v.link_id LIMIT greatest(1, least(page_size, 100))
 $$;
+-- What a kept paper shows, by its lists and fields, and whether the tick alone
+-- opens it. Asked before it is opened; it tells no value.
 CREATE FUNCTION platform.document_paper_shown(scope text, entity text, record_key uuid, version uuid)
-RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT platform.document_paper_parts(v.generated_source) FROM platform.document_identity() i
+RETURNS TABLE (shown jsonb, by_tick boolean) LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT platform.document_paper_parts(v.generated_source), asked.by_tick FROM platform.document_identity() i
     JOIN platform.document_versions v USING (tenant_id, environment_id)
-    WHERE platform.document_fields(scope, entity, 'paper') IS NOT NULL
-      AND (v.owner_scope,v.entity_id,v.record_id,v.version_id) = (scope,entity,record_key,version)
-      AND platform.document_paper_only(v)
+    CROSS JOIN LATERAL (SELECT platform.document_paper_only(v) AS by_tick OFFSET 0) asked
+    WHERE (v.owner_scope,v.entity_id,v.record_id,v.version_id) = (scope,entity,record_key,version)
+      AND v.generated_source IS NOT NULL
+      AND (asked.by_tick OR platform.document_fields(scope, entity, 'view') IS NOT NULL)
 $$;
 CREATE FUNCTION platform.read_document_paper(scope text, entity text, record_key uuid, link uuid, version uuid)
 RETURNS TABLE (metadata jsonb, bytes bytea) LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

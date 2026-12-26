@@ -124,6 +124,13 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.ok(!sentAnyway.html.includes('name="previewSave"'));
         assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
+        // ROLE-PDF-1: the one for papers waits for a yes of its own.
+        const others = (await visit(builder)).html;
+        assert.ok(others.includes(ROLE_CHOICE_LABELS.items));
+        assert.ok(!others.includes(ROLE_CHOICE_LABELS.makePapers));
+        const early = await visit(builder, await form(['makePapers']));
+        assert.ok(!early.html.includes('name="previewSave"'));
+        await setStaffPart(f, 'open-kinds', 'rolePapers');
         const opened = (await visit(builder)).html;
         for (const label of Object.values(ROLE_CHOICE_LABELS))
           assert.ok(opened.includes(label), label);
