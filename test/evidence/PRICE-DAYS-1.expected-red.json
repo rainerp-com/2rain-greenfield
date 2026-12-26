@@ -41,6 +41,11 @@
         },
         {
           "file": "test/unit/price-days.test.ts",
+          "name": "a month voided and billed again names its own days",
+          "expected": "31 of 30 days"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
           "name": "nothing twice and nothing left out: any hire, any rhythm, a late hand-over",
           "expected": "167025 !== 149247"
         },
@@ -107,6 +112,11 @@
           "file": "test/unit/price-days.test.ts",
           "name": "an earlier rule replays by bytes and to the cent",
           "expected": "Billing replay digest mismatch"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "what is not said is refused in words, and only a new plan is asked",
+          "expected": "12000 !== 10000"
         }
       ]
     },
