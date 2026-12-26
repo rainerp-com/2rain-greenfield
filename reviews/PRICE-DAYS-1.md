@@ -1,4 +1,28 @@
 Verdict: ACCEPT
+560e15878e21fbd6f759eef148187f3d68a77fa1
+
+## Delta 57ba35287..560e15878
+
+Read only, no test run by the reviewer. Read: the whole difference in packages, tests, controls and the record, against the second session of the brief. No file or commit on the branch holds a note called "FOR THE LANE"; the brief's second session was taken as that note.
+
+**Blocking: none.**
+
+- **Amounts, day counts, due moments: none moves.** `cover.ts` only adds `shared` to each block; `part`, `covered` and `price` are computed as before. `quote.ts` adds `begins` and `whole` to `timeShares`, and asks the calendar only for days it had already asked for. `billing-generate.ts` changes only what `chargeReasons` is given; the set of charges, its days and the planned sum are untouched.
+- **Old rules replay to the cent and by bytes.** The trace names `period`, `price` and `covered` one by one, so `shared` does not enter it. `timeShares` stands outside `resultDigest`. A rule without `partialBy` has no `timeShares`. The fixture of quotes from before is unchanged.
+- **A share of an hour alone is possible again:** 2.5 h at 40.00 = 100.00 by `partial`, `partialTime` and the prorate combination, each in the unit test. A share of a day alone stays refused, and so does a share of a week or longer without `partialBy`.
+- **No refusal is new.** The one changed condition refuses less than at 57ba35287: a rule with a share of an hour and nothing else shared now passes. Rules approved before are still never asked.
+- **Figures, worked out again from the code:** 9 days 350.00 + 2/7 = 450.00; 8 days 12 hours are 9 days, 450.00; 30 days 980.00 + 2/7 of 350.00 = 1,080.00; 11 June to 1 August 20/30 + 31/31 of 930.00 = 620.00 + 930.00.
+- **Filed 1 cured.** Months are left out of the words only when standing lines cover the beginnings of their first and last day and everything between, what is left is one stretch, and the months left out cost exactly what is billed before. The lines read are the ones that sum is made of. In every other case all of it is told with what is billed already. February voided says February, in the unit and the PostgreSQL test.
+- **Filed 2 cured.** 27 days charged at the 28-day price say "4-week rate 980.00". A calendar month is always charged by its share, so it keeps "31 of 31 days".
+- **Filed 3, 9, 10, 11 cured; 4 and 6 stand in the record.**
+- **Controls.** All 177 control texts in the test evidence that point at the changed source files are found exactly once in the new code. `rc1-planned-called-billed` was changed for the moved line only and still takes the planned lines away.
+- **Runs.** Both PostgreSQL runs named in the record (51883635213, 51883637530) are green at 728be27cc; after it only the staff review's list of fields and the record changed. The other gates are as the lane wrote them. Unit part 3 was not run whole again after that list was cured, so the batch's full run must show it.
+
+The review of 57ba35287 follows as it was written.
+
+---
+
+Verdict at 57ba35287: ACCEPT
 57ba352875ceb8d6f102e6df4f2e4df0a9e2fb2c
 
 Code review (money) against base 2d55460ef. Read only: no repository test was run. The figures were worked out by hand from the code and with a small count of my own. The packet's Gates are still empty, so this verdict says nothing about the test runs.
