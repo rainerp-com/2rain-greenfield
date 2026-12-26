@@ -219,7 +219,9 @@ test(
           },
         );
         await t.test('by clicking, on the page of the hire', async () => {
-          await hold(HIRE, ['makePapers']);
+          // A role names the read of its own company to work in it at all.
+          const own = [...HIRE, 'legal_entity'];
+          await hold(own, ['makePapers']);
           const installed = [
             chromium.executablePath(),
             '/opt/pw-browsers/chromium',
@@ -263,7 +265,7 @@ test(
             assert.match(await rows.first().innerText(), /Quote Hire 7\.pdf/u);
             // The client taken away while the page is open: said in words.
             await hold(
-              HIRE.filter((one) => one !== 'custom_client'),
+              own.filter((one) => one !== 'custom_client'),
               ['makePapers'],
             );
             await panel.getByRole('button', { name: 'Generate PDF' }).click();

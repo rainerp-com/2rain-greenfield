@@ -299,19 +299,24 @@ DECLARE i record; target jsonb; BEGIN
 REVOKE ALL ON FUNCTION platform.document_paper_company(text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.document_paper_company(text,text) TO north_star_runtime;
 
--- Whether the tick lets this person make or open a paper: whole, of a type the
--- tick names, every source readable by the design of today and by the one the
--- paper was made with, and of the company nothing but its name.
+-- Whether a paper is whole and all of it stands open to this person but for the
+-- company, of which the tick gives the name. The check asks each source by the
+-- list and the right the paper was made with, and refuses it where today's
+-- design reads that list otherwise. It does not ask for the tick itself.
+CREATE FUNCTION platform.document_paper_whole(source jsonb, issued_release uuid, scope text,
+  entity text, record_key uuid, verify_revision boolean)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF source IS NULL OR source ? 'leftOut' THEN RETURN false; END IF;
+  RETURN coalesce(platform.document_module_paper_allowed(source, issued_release, scope, entity, record_key,
+    verify_revision, true), false); END $$;
+-- Whether the tick lets this person make or open it.
 CREATE FUNCTION platform.document_paper_by_tick(source jsonb, issued_release uuid, scope text,
   entity text, record_key uuid, verify_revision boolean)
-RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE i record; BEGIN
-  IF source IS NULL OR source ? 'leftOut' OR platform.document_fields(scope, entity, 'paper') IS NULL THEN RETURN false; END IF;
-  SELECT * INTO i FROM platform.document_identity();
-  RETURN coalesce(north_star_internal.document_sources_held(i.tenant_id, i.environment_id, source - 'companyBrandSource',
-      issued_release, scope::uuid)
-    AND platform.document_module_paper_allowed(source, issued_release, scope, entity, record_key, verify_revision, true), false); END $$;
-REVOKE ALL ON FUNCTION platform.document_paper_by_tick(jsonb,uuid,text,text,uuid,boolean) FROM PUBLIC;
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF platform.document_fields(scope, entity, 'paper') IS NULL THEN RETURN false; END IF;
+  RETURN platform.document_paper_whole(source, issued_release, scope, entity, record_key, verify_revision); END $$;
+REVOKE ALL ON FUNCTION platform.document_paper_whole(jsonb,uuid,text,text,uuid,boolean),
+  platform.document_paper_by_tick(jsonb,uuid,text,text,uuid,boolean) FROM PUBLIC;
 
 -- The two questions of the three functions below: who adds a file as before, or,
 -- for a paper alone, who holds the tick.
@@ -551,17 +556,20 @@ DECLARE i record; v platform.document_versions; fields jsonb; BEGIN
     -- above is its authority), so no category policy applies here.
     WHERE (b.tenant_id,b.environment_id,b.owner_scope,b.digest) = (v.tenant_id,v.environment_id,v.owner_scope,v.digest)); END $$;
 
--- A paper this person opens by the tick and by nothing else: one that opens for
--- them already is asked as before. A signed paper stays with who could open it.
+-- A paper that the tick opens and nothing else does: one that opens for this
+-- person already is asked as before. Each caller asks for the tick, once. A signed paper stays with who could open it.
 CREATE FUNCTION platform.document_paper_only(v platform.document_versions)
 RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF v.generated_source IS NULL OR v.field_id IS NOT NULL OR v.category_id IS NOT NULL
     OR EXISTS (SELECT FROM platform.signature_outcomes o
       WHERE (o.tenant_id, o.environment_id, o.version_id, o.kind) = (v.tenant_id, v.environment_id, v.version_id, 'signed'))
-    OR (platform.document_fields(v.owner_scope, v.entity_id, 'view') IS NOT NULL
+    -- Without the read of every company nothing else opens a paper of one, so
+    -- the whole check is not made twice for each paper of a list.
+    OR (platform.document_granted('shared', 'northstar.app:permission.legal_entity_read', 'northstar.app:entity.legal_entity')
+      AND platform.document_fields(v.owner_scope, v.entity_id, 'view') IS NOT NULL
       AND platform.document_generated_allowed(v.generated_source, v.release_id, v.owner_scope, v.entity_id, v.record_id, false))
   THEN RETURN false; END IF;
-  RETURN platform.document_paper_by_tick(v.generated_source, v.release_id, v.owner_scope, v.entity_id, v.record_id, false); END $$;
+  RETURN platform.document_paper_whole(v.generated_source, v.release_id, v.owner_scope, v.entity_id, v.record_id, false); END $$;
 
 -- All a paper shows, in the order of its source: the record itself comes first.
 -- What of it this person sees, field by field, the gateway says.
@@ -595,7 +603,8 @@ CREATE FUNCTION platform.document_paper_shown(scope text, entity text, record_ke
 RETURNS TABLE (shown jsonb, by_tick boolean) LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT platform.document_paper_parts(v.generated_source), asked.by_tick FROM platform.document_identity() i
     JOIN platform.document_versions v USING (tenant_id, environment_id)
-    CROSS JOIN LATERAL (SELECT platform.document_paper_only(v) AS by_tick OFFSET 0) asked
+    CROSS JOIN LATERAL (SELECT platform.document_fields(scope, entity, 'paper') IS NOT NULL
+      AND platform.document_paper_only(v) AS by_tick OFFSET 0) asked
     WHERE (v.owner_scope,v.entity_id,v.record_id,v.version_id) = (scope,entity,record_key,version)
       AND v.generated_source IS NOT NULL
       AND (asked.by_tick OR platform.document_fields(scope, entity, 'view') IS NOT NULL)

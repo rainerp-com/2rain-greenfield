@@ -1110,6 +1110,8 @@ test(
           'ROLE-CHOICES-1 a signed paper and its signer are shown only to who may read all it was made from',
           async () => {
             const a = await agreement('Signed with its rates');
+            const unsigned = await agreement('Not signed yet');
+            const paper = await publish(unsigned.record);
             const i = await requested(a.record, await publish(a.record));
             const [signed] = await signNow(i);
             await startSealer(sealer, { once: true });
@@ -1202,8 +1204,6 @@ test(
               id(`permission.document_paper_${local}`),
               id(`entity.${local}`),
             );
-            const unsigned = await agreement('Not signed yet');
-            const paper = await publish(unsigned.record);
             const papers = (record: string) =>
               f.app.runtime.entry.run({ headers }, (v) =>
                 documents.list(v, target(record)),

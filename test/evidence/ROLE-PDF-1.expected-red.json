@@ -60,8 +60,8 @@
       "name": "role-papers-whole-in-the-database",
       "file": "db/migrations/0353_role_papers.sql",
       "claim": "A paper with parts left out neither is stored nor opens by the tick, whatever the server says.",
-      "original": "source ? 'leftOut' OR platform.document_fields(scope, entity, 'paper')",
-      "replacement": "platform.document_fields(scope, entity, 'paper')",
+      "original": "  IF source IS NULL OR source ? 'leftOut' THEN RETURN false; END IF;\n",
+      "replacement": "  IF source IS NULL THEN RETURN false; END IF;\n",
       "test": {
         "files": ["test/postgres/role-papers.test.ts"],
         "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
