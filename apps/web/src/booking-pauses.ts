@@ -59,8 +59,7 @@ export function momentsOf(of: Pauses): {
     of?.times.findLast(
       (time) =>
         is(time) &&
-        (time.end === null ||
-          (of.back !== undefined && time.end === of.back)),
+        (time.end === null || (of.back !== undefined && time.end === of.back)),
     );
   const [stop, collected] = [stands(isStop), stands(isCollected)];
   return { stop, collected, last: collected ?? stop };

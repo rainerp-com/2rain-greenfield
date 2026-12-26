@@ -175,7 +175,10 @@ test(
             await on.elapsed(9 * DAY);
             await stop(on);
             assert.deepEqual(await said(on, 'fetch'), [`planned ${day(9)}`]);
-            assert.equal((await jobs(on, 'fetch'))[0]!.recordId, made!.recordId);
+            assert.equal(
+              (await jobs(on, 'fetch'))[0]!.recordId,
+              made!.recordId,
+            );
           },
         );
         await t.test(
@@ -203,8 +206,9 @@ test(
             const [made] = await jobs(on, 'fetch');
             await pressFollowed(app.runtime, act('fetch', 'start'), {
               recordId: made!.recordId,
-              expectedRevision: (await world.read('custom_fetch', made!.recordId))
-                .revision,
+              expectedRevision: (
+                await world.read('custom_fetch', made!.recordId)
+              ).revision,
             });
             const told = await press(on, 'charge_go_on');
             assert.match(
@@ -233,7 +237,10 @@ test(
             const home = await out();
             await home.elapsed(5 * DAY);
             await press(home, 'return');
-            await press(home, 'correct_moment', { moment: 'stop', start: at(4) });
+            await press(home, 'correct_moment', {
+              moment: 'stop',
+              start: at(4),
+            });
             assert.deepEqual(await said(home, 'fetch'), []);
             // A collection that never happened: the stop it took off is planned
             // again, with its job's day.
@@ -276,8 +283,9 @@ test(
             const [made] = await jobs(on, 'fetch');
             await pressFollowed(app.runtime, act('fetch', 'call_off'), {
               recordId: made!.recordId,
-              expectedRevision: (await world.read('custom_fetch', made!.recordId))
-                .revision,
+              expectedRevision: (
+                await world.read('custom_fetch', made!.recordId)
+              ).revision,
             });
             await pressFollowed(
               app.runtime,
@@ -294,6 +302,16 @@ test(
             );
           },
         );
+        await t.test('a stop just after midnight is that day', async () => {
+          const on = await out();
+          await on.elapsed(5 * DAY);
+          // 00:30 of day 5 where the company is.
+          await stop(on, at(5 - 8.5 / 24));
+          assert.deepEqual(await said(on, 'fetch'), [`planned ${day(5)}`]);
+          // 23:30 of day 4, when it is day 5 by UTC.
+          await correct(on, STOP, at(5 - 9.5 / 24));
+          assert.deepEqual(await said(on, 'fetch'), [`planned ${day(4)}`]);
+        });
         await t.test('the page reads it before one yes', async () => {
           const on = await out();
           await on.elapsed(2 * DAY + HOUR);

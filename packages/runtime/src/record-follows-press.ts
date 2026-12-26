@@ -333,7 +333,9 @@ async function dayOfOwnStop<V, R extends FollowResult>(
       input: {
         recordId: made.recordId,
         expectedRevision: made.revision,
-        patch: { [entry.date!.to]: dateWrite(source.day) } as ImmutableJsonValue,
+        patch: {
+          [entry.date!.to]: dateWrite(source.day),
+        } as ImmutableJsonValue,
       },
     };
     const done = await host.asPart(view, date.idempotencyKey, (child) =>
@@ -494,9 +496,8 @@ async function pressed<V, R extends FollowResult>(
           follower!.revision,
         );
       if (redated) {
-        const now = (await host.followers(view, entry, source)).find(
-          (one) =>
-            follower ? one.recordId === follower.recordId : !one.calledOff,
+        const now = (await host.followers(view, entry, source)).find((one) =>
+          follower ? one.recordId === follower.recordId : !one.calledOff,
         );
         const it = now ?? follower;
         if (!it) throw new Error(`follows: ${entry.operationId} made nothing`);

@@ -493,11 +493,7 @@ export function createStepLateGateway(options: {
     read: (view, request) =>
       withoutReadSnapshot(async (): Promise<LateAnswer> => {
         try {
-          return await placed(
-            view,
-            request.company,
-            await read(view, request),
-          );
+          return await placed(view, request.company, await read(view, request));
         } catch (error) {
           if (tooLate(error) || error instanceof TooMany)
             return { kind: 'narrow' };

@@ -21,10 +21,7 @@ import {
   type HireRule,
 } from '../helpers/rate-hires.js';
 
-const rule = <
-  S extends HireRule['schedule'],
-  U extends HireRule['units'],
->(
+const rule = <S extends HireRule['schedule'], U extends HireRule['units']>(
   name: string,
   tools: string,
   schedule: S,
@@ -86,10 +83,10 @@ test(
             readonly collected?: number;
             readonly back: number;
           },
-          agreed = 60,
+          starts = START,
         ) => {
           const { step, stop, collect } = steps.get(type)!;
-          const on = await hire(type, START, agreed);
+          const on = await hire(type, starts, 60);
           await on.out(null);
           if (days.stopped !== undefined) {
             await on.elapsed(days.stopped * DAY);
@@ -147,6 +144,67 @@ test(
               ['84000', '9300'],
             );
             assert.equal(amount, 933);
+          },
+        );
+
+        await t.test(
+          'by the month, out on 11 June: 740.00, without the stop 830.00, without both 860.00',
+          async () => {
+            const june = '2026-06-11T09:00';
+            const [collected, back] = [26 + 1 / 24, 27 + 2 / 24];
+            // 11 to 30 June: 20 x 31.00; then 4, 7 and 8 days of July, 30.00.
+            const amounts = [];
+            for (const days of [
+              { stopped: 24 - 1 / 24, collected, back },
+              { collected, back },
+              { back },
+            ])
+              amounts.push((await billed(MONTHLY, days, june)).amount);
+            assert.deepEqual(amounts, [740, 830, 860]);
+          },
+        );
+
+        await t.test(
+          'a stop before, on and after the edge of a week and of 28 days',
+          async () => {
+            const amounts = async (
+              type: (typeof TYPES)[number],
+              edge: number,
+            ) => {
+              const found = [];
+              for (const stopped of [edge - 1, edge, edge + 1])
+                found.push(
+                  (
+                    await billed(type, {
+                      stopped,
+                      collected: edge + 2,
+                      back: edge + 3,
+                    })
+                  ).amount,
+                );
+              return found;
+            };
+            // A week costs what 6 days do; 28 days never cost more than 600.00.
+            assert.deepEqual(await amounts(WEEKLY, 7), [180, 180, 210]);
+            assert.deepEqual(await amounts(FOURTH, 28), [600, 600, 630]);
+          },
+        );
+
+        await t.test(
+          'the night the clock goes back: a day is the same hour of the next day',
+          async () => {
+            const night = '2025-11-01T09:00';
+            const day = async (hours: number) =>
+              (
+                await billed(
+                  WEEKLY,
+                  { stopped: hours / 24, collected: 2, back: 3 },
+                  night,
+                )
+              ).amount;
+            // 25 hours to 09:00 of 2 November are one day; 09:30 begins another.
+            assert.equal(await day(25), 30);
+            assert.equal(await day(25.5), 60);
           },
         );
       },

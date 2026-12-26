@@ -1469,10 +1469,11 @@ async function plannedPrice(
   ) => BillingQuoteEvidence,
   row: SemanticRecordDto,
   source: BillingEvidenceQuery | null,
-  { booked, use: planned, moment }: Pick<
-    PlannedDates,
-    'booked' | 'use' | 'moment'
-  >,
+  {
+    booked,
+    use: planned,
+    moment,
+  }: Pick<PlannedDates, 'booked' | 'use' | 'moment'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
   waived: WaivedAsk | undefined,

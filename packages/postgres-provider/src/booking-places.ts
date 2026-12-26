@@ -154,8 +154,7 @@ export function bookingPlacesRead(
     }
     const [first] = booked;
     if (first)
-      for (const id of ids)
-        if (!words.has(id)) words.set(id, first.names.home);
+      for (const id of ids) if (!words.has(id)) words.set(id, first.names.home);
     return words;
   };
 }

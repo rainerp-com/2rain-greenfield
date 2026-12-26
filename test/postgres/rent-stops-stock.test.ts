@@ -58,7 +58,11 @@ test(
         slotId: SLOT,
         placeOut: 'On site',
       }),
-      ...fetchJob(RENTAL, SLOT, op(`${RENTAL}_unit_collected`)),
+      ...fetchJob(
+        RENTAL.replace(/^custom_/u, ''),
+        SLOT,
+        op(`${RENTAL}_unit_collected`),
+      ),
     ]);
     const { world, admin } = w;
     try {
@@ -185,6 +189,7 @@ test(
             COMPANY,
           ),
         );
+        assert.ok(review.input, JSON.stringify(review).slice(0, 1500));
         const done = await world.runtime.entry.run(manager, (view) =>
           world.runtime.operationGateway.invoke(
             view,
@@ -220,9 +225,7 @@ test(
             (await place(TYPES.unit, on.unit, true)) ?? '',
             /^On its way back since \d{4}-\d{2}-\d{2} \d{2}:\d{2}/u,
           );
-          const shown = words(
-            await pageOf(world, RENTAL, on.rental).actions(),
-          );
+          const shown = words(await pageOf(world, RENTAL, on.rental).actions());
           assert.match(shown, /is on its way back/u);
           await w.moveUnit(on.rental, 'return', ago(2));
           assert.deepEqual(await told(on), [

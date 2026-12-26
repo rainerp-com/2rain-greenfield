@@ -4364,8 +4364,7 @@ export class SemanticOperationGateway {
     definition: RegisteredOperationDefinition,
   ): readonly BoundFollower[] {
     const entries = boundFollowersOf(view.projections.surface.payload);
-    const own =
-      postedType(definition) ?? followedStop(view, definition, true);
+    const own = postedType(definition) ?? followedStop(view, definition, true);
     if (
       !entries.length ||
       !own ||

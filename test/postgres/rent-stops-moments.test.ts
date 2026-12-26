@@ -60,6 +60,7 @@ test(
           correctMoment,
           lateMoment,
           moment,
+          notBack,
         } = pauseSteps({ pool, world }, TYPE);
         const priced = await hire(TYPE, START, 5);
         const done = await priced.post(
@@ -79,7 +80,8 @@ test(
         const ready = readyPages({ app, pool }, TYPE.local);
         /** What stands, without what a draft made anew has taken off. */
         const total = async (on: Hire) =>
-          (await ready.standing(on)).reduce((sum, l) => sum + +l.cents, 0) / 100;
+          (await ready.standing(on)).reduce((sum, l) => sum + +l.cents, 0) /
+          100;
         const generated = async (on: Hire) => {
           for (let k = 0; k < 6; k++)
             if (/Nothing new to charge\./u.test(await on.generate())) break;
@@ -174,48 +176,51 @@ test(
             assert.equal(await generated(off), 180);
           },
         );
-        await t.test('another order is refused, and nothing moves', async () => {
-          const on = await out();
-          await on.elapsed(5 * DAY);
-          await stop(on);
-          await on.elapsed(9 * DAY);
-          // Before the stop; before the hand-over; still to come.
-          await refused(collect(on, at(4)), 'momentOrder');
-          await refused(collect(on, at(12)), 'effectiveTimeOutsideBound');
-          await collect(on, at(7));
-          await refused(collect(on), 'collectedAlready');
-          // After it: no stop, no charge again and no exchange.
-          await refused(step(on, 'charge_go_on'), 'collectedAlready');
-          await refused(correctMoment(on, STOP, at(8)), 'momentOrder');
-          await refused(correctMoment(on, 'collected', at(4)), 'momentOrder');
-          await refused(correctMoment(on, STOP, at(-1)), 'momentOrder');
-          await refused(
-            step(on, 'exchange', { replacementResourceId: await on.unit() }),
-            'collectedAlready',
-          );
-          // Back before it was collected, on the same day.
-          await correctMoment(on, 'collected', at(9));
-          await on.elapsed(9 * DAY + HOUR);
-          await refused(
-            step(on, 'return', { effectiveAt: at(9 - 1 / 24) }),
-            'inconsistentTimeline',
-          );
-          const late = await out();
-          await late.elapsed(6 * DAY);
-          await collect(late, at(5));
-          await refused(stop(late, at(6)), 'momentOrder');
-          await stop(late, at(4));
-          await back(late, 7);
-          assert.equal(await generated(late), 120, 'called on day 4');
-          // One that is still to come is taken off by the collection.
-          const early = await out();
-          await early.elapsed(5 * DAY);
-          await stop(early, at(9));
-          await collect(early);
-          assert.equal(await moment(early, STOP), undefined);
-          await back(early, 6);
-          assert.equal(await generated(early), 150);
-        });
+        await t.test(
+          'another order is refused, and nothing moves',
+          async () => {
+            const on = await out();
+            await on.elapsed(5 * DAY);
+            await stop(on);
+            await on.elapsed(9 * DAY);
+            // Before the stop; before the hand-over; still to come.
+            await refused(collect(on, at(4)), 'momentOrder');
+            await refused(collect(on, at(12)), 'effectiveTimeOutsideBound');
+            await collect(on, at(7));
+            await refused(collect(on), 'collectedAlready');
+            // After it: no stop, no charge again and no exchange.
+            await refused(step(on, 'charge_go_on'), 'collectedAlready');
+            await refused(correctMoment(on, STOP, at(8)), 'momentOrder');
+            await refused(correctMoment(on, 'collected', at(4)), 'momentOrder');
+            await refused(correctMoment(on, STOP, at(-1)), 'momentOrder');
+            await refused(
+              step(on, 'exchange', { replacementResourceId: await on.unit() }),
+              'collectedAlready',
+            );
+            // Back before it was collected, on the same day.
+            await correctMoment(on, 'collected', at(9));
+            await on.elapsed(9 * DAY + HOUR);
+            await refused(
+              step(on, 'return', { effectiveAt: at(9 - 1 / 24) }),
+              'inconsistentTimeline',
+            );
+            const late = await out();
+            await late.elapsed(6 * DAY);
+            await collect(late, at(5));
+            await refused(stop(late, at(6)), 'momentOrder');
+            await stop(late, at(4));
+            await back(late, 7);
+            assert.equal(await generated(late), 120, 'called on day 4');
+            // One that is still to come is taken off by the collection.
+            const early = await out();
+            await early.elapsed(5 * DAY);
+            await stop(early, at(9));
+            await collect(early);
+            assert.equal(await moment(early, STOP), undefined);
+            await back(early, 6);
+            assert.equal(await generated(early), 150);
+          },
+        );
         await t.test(
           'each is put right or taken back, with a reason, also after the return',
           async () => {
@@ -277,6 +282,17 @@ test(
             await correctMoment(moved, STOP, at(9));
             await back(moved, 10);
             assert.equal(await generated(moved), 150);
+            // The same once a return that never was is taken back with it.
+            const again = await out();
+            await again.elapsed(6 * DAY);
+            await down(again, at(5));
+            await again.elapsed(8 * DAY);
+            await stop(again);
+            await back(again, 10);
+            await notBack(again);
+            await correctMoment(again, STOP);
+            await back(again, 12);
+            assert.equal(await generated(again), 150);
           },
         );
         await t.test(
@@ -300,6 +316,17 @@ test(
             await back(late, 14);
             await correctMoment(late, 'collected', at(12));
             assert.equal(await generated(late), 330);
+            // Its return never was, and it was never collected: day 11 again.
+            const again = await out();
+            await again.elapsed(7 * DAY);
+            await stop(again, at(11));
+            await again.elapsed(8 * DAY);
+            await collect(again);
+            await back(again, 10);
+            await notBack(again);
+            await correctMoment(again, 'collected');
+            await back(again, 14);
+            assert.equal(await generated(again), 330);
           },
         );
         await t.test(
@@ -308,7 +335,10 @@ test(
             const on = await out();
             await back(on, 10);
             assert.equal(await generated(on), 300);
-            await refused(lateMoment(on, 'stop', at(11)), 'effective|momentOrder');
+            await refused(
+              lateMoment(on, 'stop', at(11)),
+              'effective|momentOrder',
+            );
             await refused(lateMoment(on, 'stop', at(-1)), 'momentOrder');
             await lateMoment(on, 'stop', at(8));
             assert.equal(await generated(on), 240);

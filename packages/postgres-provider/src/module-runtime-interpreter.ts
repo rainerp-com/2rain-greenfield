@@ -1642,8 +1642,13 @@ export class PostgresModuleRuntimeInterpreter
     read: PressStepRead,
     request: Parameters<NonNullable<SemanticOperationExecutor['pressStep']>>[0],
   ): Promise<PressStepAnswer> {
-    const owner = this.#pressedType(request.view, request.press.operationId);
-    const answer = await pressStep(read, request.step, {
+    const { step } = request;
+    // RENT-STOPS-1: a step on a record linked to it is that record's company.
+    const owner =
+      step.acts && actsOnTarget(step.acts)
+        ? step.targetEntityId
+        : this.#pressedType(request.view, request.press.operationId);
+    const answer = await pressStep(read, step, {
       recordId: request.recordId,
       company: await this.#pressCompany(
         read,

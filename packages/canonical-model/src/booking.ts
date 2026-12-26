@@ -939,11 +939,11 @@ export function bookingDeclarationProblem(
               ? ['return', 'correctActuals']
               : b.records === 'moments'
                 ? ['pause', 'correctActuals']
-              : [
-                  'pause',
-                  'resume',
-                  ...(b.records === 'pauses' ? ['correctActuals'] : []),
-                ]
+                : [
+                    'pause',
+                    'resume',
+                    ...(b.records === 'pauses' ? ['correctActuals'] : []),
+                  ]
           ).includes(b.operation)) ||
         // LOST-UNIT-1B: one named unit, whose stock leaves by another step.
         // RENT-STOPS-1: and one that is collected moves no stock either.

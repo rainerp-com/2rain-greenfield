@@ -114,7 +114,11 @@ const sourceDay = (
   if (date?.stopOf === undefined) return own;
   return `COALESCE((${stopOf(alias, entry, own)}).day, ${own})`;
 };
-const stopOf = (alias: string, { date, moment, sourceEntityId }: BoundFollower, own: string) =>
+const stopOf = (
+  alias: string,
+  { date, moment, sourceEntityId }: BoundFollower,
+  own: string,
+) =>
   `north_star_internal.booking_stop_day(${literal(sourceEntityId)}, ${alias}.record_id, ${literal(date!.stopOf!)}, ${date!.from === undefined ? 'false' : `${own} IS NOT NULL`}, ${String(moment === 'time')})`;
 /** An ID of the release inside a statement: canonical IDs have no quote. */
 const literal = (id: string): string => {

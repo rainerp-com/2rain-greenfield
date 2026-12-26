@@ -7293,24 +7293,24 @@ async function submitTaskStage(
             ),
         )
         .catch((failure: unknown) => ({
-        refusal:
-          bookingRefusal(
-            bookingCode(failure) ?? '',
-            '',
-            {
-              unit: 'The unit',
-              owner: ownerLabel(surface),
-              role: 'booking',
-              zone: bookingZone(current.data),
-              pinnedDeadline: null,
-              verb: bookingVerbWords('correctActuals'),
-              handedOverAt: null,
-              states: null,
-            },
-            Date.now(),
-          )?.sentence ??
-          'What this changes could not be read just now. Nothing was changed. Try again.',
-      }));
+          refusal:
+            bookingRefusal(
+              bookingCode(failure) ?? '',
+              '',
+              {
+                unit: 'The unit',
+                owner: ownerLabel(surface),
+                role: 'booking',
+                zone: bookingZone(current.data),
+                pinnedDeadline: null,
+                verb: bookingVerbWords('correctActuals'),
+                handedOverAt: null,
+                states: null,
+              },
+              Date.now(),
+            )?.sentence ??
+            'What this changes could not be read just now. Nothing was changed. Try again.',
+        }));
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),

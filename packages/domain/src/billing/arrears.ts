@@ -688,11 +688,11 @@ function overBilledOf(
     const goesOn =
       !collected &&
       until.bands.some((band) =>
-      band.intervals.some(
-        (span) =>
-          span.end === null || instant(span.end) > instant(evidence.asOf),
-      ),
-    );
+        band.intervals.some(
+          (span) =>
+            span.end === null || instant(span.end) > instant(evidence.asOf),
+        ),
+      );
     return {
       cents: String(over),
       goesOn,

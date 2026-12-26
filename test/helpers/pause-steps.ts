@@ -25,6 +25,7 @@ export function pauseSteps(
       | 'collected'
       | 'correct_moment'
       | 'exchange'
+      | 'correct'
       | 'return',
     args: Record<string, unknown> = {},
   ) => {
@@ -81,8 +82,26 @@ export function pauseSteps(
   /** Heard of only after the return. */
   const lateMoment = (on: On, which: 'stop' | 'collected', start: string) =>
     step(on, 'correct_moment', { moment: which, start });
+  /** RENT-STOPS-1: the return never happened: it is still out. */
+  const notBack = async (on: On) => {
+    const {
+      rows: [use],
+    } = await pool.query<{ id: string; revision: number }>(
+      `SELECT u.evidence_id AS id, u.revision FROM platform.booking_use_revisions u
+         JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)
+         JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+        WHERE o.record_id=$1 AND u.evidence_kind='use' ORDER BY u.recorded_at DESC, u.revision DESC LIMIT 1`,
+      [on.recordId],
+    );
+    await step(on, 'correct', {
+      evidenceId: use!.id,
+      evidenceRevision: use!.revision,
+      takeBack: true,
+    });
+  };
   return {
     step,
+    notBack,
     lateMoment,
     moment,
     correctMoment,
