@@ -3,8 +3,10 @@ import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
 import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
+import { everyPlaceField, NAME_ROOM } from '../price-list-source.js';
 import { relationLabels } from '../relation-labels.js';
 import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
+import { startingPrice, startsFromPrice } from './starting-price.js';
 import {
   type Json,
   type Outcome,
@@ -16,8 +18,6 @@ import {
 } from './shared.js';
 
 const targetOf = (value: unknown) => String((value as Json).targetId);
-/** Room for “ looked up” and “ comes from” within a label. */
-const NAME_ROOM = 66;
 
 /**
  * LOOKUP-KEEP-1: one field that starts from a linked record: the declaration,
@@ -35,6 +35,8 @@ export function applyStartingValue(
     entity: string,
     field: CustomField,
   ) => Outcome | null,
+  /** Other changes of Customize, for the same reason. */
+  make: Parameters<typeof startingPrice>[4],
 ): Outcome | null {
   const fail = (sentence: string) =>
     refusal('CUSTOMIZE_STARTING_VALUE_INVALID', sentence);
@@ -91,7 +93,35 @@ export function applyStartingValue(
           : `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
     };
   };
-  const from = pair(patch.from);
+  if (patch.places !== undefined) {
+    if (!startsFromPrice(patch.from))
+      return fail('Only a price asks for a field that keeps more places.');
+    const more = placesField(authored, patch, field, addField);
+    if (typeof more !== 'string') return more;
+    return applyStartingValue(
+      authored,
+      { ...patch, fieldId: more, places: undefined },
+      addField,
+      make,
+    );
+  }
+  const price = startsFromPrice(patch.from)
+    ? startingPrice(authored, patch, field, nameOfLink, make)
+    : null;
+  if (typeof price === 'string') return fail(price);
+  if (price && !('prices' in price)) return price;
+  if (
+    !price &&
+    [patch.quantityField, patch.whose, patch.day, patch.lastPrice].some(
+      (one) => one !== undefined,
+    )
+  )
+    return fail(
+      'The quantity, whose price it is, the day and the last price paid belong to a price. Choose the price lists or the supplier prices to start from, or leave them empty.',
+    );
+  const from = price
+    ? { relationId: '', fieldId: '', name: '' }
+    : pair(patch.from);
   const atLeast = patch.atLeast === undefined ? null : pair(patch.atLeast);
   if (atLeast && atLeast.relationId !== from.relationId)
     return fail(
@@ -114,17 +144,21 @@ export function applyStartingValue(
   const [table = '', upTo = '', percent = ''] = patch.markUp?.split(' ') ?? [];
 
   // The evidence, once: a rule taken off and set again finds it where it was.
+  // Beside an exact price they tell that price too.
+  const told = field.tellsFieldId as string | undefined;
   const evidence = (words: string, added: Json): string | Outcome => {
     const name = `${label.slice(0, NAME_ROOM).trim()} ${words}`;
     const wanted = `${patch.entity.replace(':entity.', ':field.')}_${slug(name)}`;
-    if (list(authored, 'fields').some((row) => row.fieldId === wanted))
-      return wanted;
-    const refused = addField(authored, patch.entity, {
-      ...added,
-      label: name,
-    } as CustomField);
-    if (refused) return refused;
-    offForms(authored, patch.entity, wanted);
+    if (!list(authored, 'fields').some((row) => row.fieldId === wanted)) {
+      const refused = addField(authored, patch.entity, {
+        ...added,
+        label: name,
+      } as CustomField);
+      if (refused) return refused;
+      offForms(authored, patch.entity, wanted);
+      if (told) onlyBeside(authored, wanted, told);
+    }
+    if (told) tells(authored, wanted, told);
     return wanted;
   };
   const kept = evidence('looked up', kind.added);
@@ -175,6 +209,7 @@ export function applyStartingValue(
         : {}),
       ...(atLeast ? { atLeast: atLeast.name } : {}),
     },
+    ...(price ?? {}),
   };
   if (known >= 0 && JSON.stringify(all[known]) === JSON.stringify(rule))
     return fail(`“${label}” already starts as this.`);
@@ -190,13 +225,55 @@ export function applyStartingValue(
   return after.status === 'refused' &&
     (after.subjectId === patch.fieldId || before.status === 'bound')
     ? fail(
-        `${after.message}${fixFirst(authored, patch.fieldId, after.message)}`,
+        `${after.message}${fixFirst(authored, patch.fieldId, after.message, rule.prices?.currency?.fieldId)}`,
       )
     : null;
 }
 
+/** "Price exact": a number beside the field that keeps every place a price may
+ * have. The amount of the line is then quantity times this one. The price it
+ * stands for may be empty from now on, or no line could be saved with the exact
+ * one alone; and it is hidden wherever that price is, from roles and on pages,
+ * since it is the same price. */
+function placesField(
+  authored: Json,
+  patch: { readonly entity: string },
+  field: Json,
+  addField: Parameters<typeof applyStartingValue>[2],
+): string | Outcome {
+  const price = String(field.fieldId);
+  const { name, fieldId } = everyPlaceField(patch.entity, String(field.label));
+  if (!list(authored, 'fields').some((row) => row.fieldId === fieldId)) {
+    const refused = addField(authored, patch.entity, {
+      label: name,
+      type: 'exactDecimal',
+      precision: 38,
+      scale: 18,
+    } as unknown as CustomField);
+    if (refused) return refused;
+    onlyBeside(authored, fieldId, price);
+  }
+  tells(authored, fieldId, price);
+  if (field.presence === 'required') field.presence = 'optional';
+  return fieldId;
+}
+
+/** The field says which one it tells, so that it is hidden from whom that one
+ * is, whenever that is decided and whether a rule fills it or not. */
+function tells(authored: Json, fieldId: string, tellsFieldId: string): void {
+  list(authored, 'fields').find(
+    (row) => row.fieldId === fieldId,
+  )!.tellsFieldId = tellsFieldId;
+}
+
 /** Names the currency that must be fixed first, and how. */
-function fixFirst(authored: Json, fieldId: string, message: string): string {
+function fixFirst(
+  authored: Json,
+  fieldId: string,
+  message: string,
+  /** Of a plain number that starts from a price. */
+  stored?: string,
+): string {
   if (!message.includes('declared create-only and required')) return '';
   const named = list(authored, 'entities')
     .flatMap(
@@ -205,7 +282,7 @@ function fixFirst(authored: Json, fieldId: string, message: string): string {
     )
     .find((amount) => amount.fieldId === fieldId)?.currency as Json | undefined;
   const currency = list(authored, 'fields').find(
-    (row) => row.fieldId === named?.fieldId,
+    (row) => row.fieldId === (named?.fieldId ?? stored),
   );
   if (!currency) return '';
   const owner = list(authored, 'entities').find(
@@ -244,12 +321,7 @@ function offForms(authored: Json, entityId: string, fieldId: string): void {
     const form = surface.form as Json | undefined;
     if (form?.fields) {
       form.fields = without(form.fields);
-      // `addField` gave the surface a form for this one field: none again.
-      if ((form.fields as Json[]).length === 0) delete form.fields;
-      if (
-        Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key))
-      )
-        delete surface.form;
+      dropEmptyForm(surface);
     }
     const editor = surface.documentEditor as Json | undefined;
     if (editor) {
@@ -258,5 +330,32 @@ function offForms(authored: Json, entityId: string, fieldId: string): void {
     }
     const columns = surface.list as Json | undefined;
     if (columns?.columns) columns.columns = without(columns.columns);
+  }
+}
+
+/** `addField` gave the surface a form for one field that is gone: none again. */
+function dropEmptyForm(surface: Json): void {
+  const form = surface.form as Json | undefined;
+  if (!form) return;
+  if ((form.fields as Json[] | undefined)?.length === 0) delete form.fields;
+  if (Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key)))
+    delete surface.form;
+}
+
+/** Takes a field off every form, list and table that does not show `beside`. */
+function onlyBeside(authored: Json, fieldId: string, beside: string): void {
+  const named = (row: unknown) =>
+    (row as Json | null)?.fieldId ?? (row as Json | null)?.field;
+  const clean = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    if (Array.isArray(value) && !value.some((row) => named(row) === beside)) {
+      const at = value.findIndex((row) => named(row) === fieldId);
+      if (at >= 0) value.splice(at, 1);
+    }
+    Object.values(value).forEach(clean);
+  };
+  for (const surface of list(authored, 'surfaces')) {
+    clean(surface);
+    dropEmptyForm(surface);
   }
 }

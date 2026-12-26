@@ -144,7 +144,7 @@
     {
       "name": "papers-linked-closed-for-staff",
       "claim": "A signed-in owner cannot open papers of linked records before their own review.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0350_saved_amounts_closed.sql",
       "original": "      ('addDocumentTemplateRevision','$.**.kind ? (@ == \"linkedTable\")'),\n",
       "replacement": "",
       "test": {

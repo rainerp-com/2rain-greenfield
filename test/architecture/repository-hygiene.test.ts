@@ -285,6 +285,7 @@ const suiteDefinitions = [
       'test/unit/line-host.test.ts',
       'test/unit/line-hours-words.test.ts',
       'test/unit/line-logical-field.test.ts',
+      'test/unit/line-prices.test.ts',
       'test/unit/line-pricing.test.ts',
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',

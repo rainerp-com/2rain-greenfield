@@ -531,8 +531,8 @@
       "name": "mt-open-in-worker",
       "claim": "A signed-in owner whose totals were opened cannot make one of what was billed before its own review; the worker closes it.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addDerivedValue: ['kind=made'],\n",
-      "replacement": "",
+      "original": "    addDerivedValue: ['kind=made', 'savedRecords'],\n",
+      "replacement": "    addDerivedValue: ['savedRecords'],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -552,7 +552,7 @@
     {
       "name": "mt-open-in-database",
       "claim": "The same, closed by the database.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0350_saved_amounts_closed.sql",
       "original": "('saveListView','$.**.link'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "replacement": "('saveListView','$.**.link')",
       "test": {

@@ -429,6 +429,7 @@ export const reachabilityProducers = [
     'test/unit/bill-price-customize.test.ts',
     'test/unit/bill-price-live-bodies.test.ts',
     'test/unit/starter-complete-orders.test.ts',
+    'test/unit/line-prices.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

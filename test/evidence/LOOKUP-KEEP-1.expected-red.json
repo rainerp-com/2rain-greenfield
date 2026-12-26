@@ -84,8 +84,8 @@
       "name": "start-costs-the-save",
       "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      !fill.made ||\n",
-      "replacement": "      fill.allowed ||\n",
+      "original": "        !fill!.made ||\n",
+      "replacement": "        fill!.allowed ||\n",
       "test": {
         "files": ["test/postgres/starting-values-billed.test.ts"]
       },
@@ -101,8 +101,8 @@
       "name": "start-keeps-the-old-link",
       "claim": "When the customer of a job is changed, a value nobody typed over follows.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const moved = relinked !== null && rule.relationId === relinked;",
-      "replacement": "    const moved = relinked !== null && rule.relationId === `${relinked}!`;",
+      "original": "        (rule.relationId === relinked ||\n",
+      "replacement": "        (rule.relationId === `${relinked}!` ||\n",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },
@@ -529,8 +529,8 @@
       "name": "start-cleared-link-keeps",
       "claim": "A cleared link is a change: the value goes with it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    { relinked: written.linkSet!.relationId, fill },",
-      "replacement": "    {\n      relinked: written.linkSet!.target && written.linkSet!.relationId,\n      fill,\n    },",
+      "original": "    ? await again(entity, update, recordId, editCompany, { relinked })",
+      "replacement": "    ? await again(entity, update, recordId, editCompany, {\n        relinked: (written.linkSet!.target && relinked) as string,\n      })",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },

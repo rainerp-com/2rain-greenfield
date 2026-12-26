@@ -1078,6 +1078,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // MONEY-ASKS-1: which action issued a hold; see below.
     'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    // PRICE-LIST-ANY-1: which order was made last, for the last price paid.
+    'packages/postgres-provider/src/last-paid-price.ts',
     // SMALL-GAPS-275: the highest number of a series that was written over.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     'packages/postgres-provider/src/open-accounts.ts',

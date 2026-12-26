@@ -36,6 +36,10 @@ export function startsAsNote(
   fieldId: string,
 ): string | undefined {
   const rule = rulesOf(view).get(fieldId);
+  if (rule?.prices)
+    return rule.prices.source.kind === 'lists'
+      ? 'Leave it empty and it is filled in when you save, with the closest price for this customer, day and quantity. For another quantity it is asked again. What you type stays until you empty it, unless it is the same amount.'
+      : `Leave it empty and it is filled in when you save, with what this supplier asks for so many${rule.prices.source.lastPaid ? ', or else the last price paid' : ''}. For another quantity it is asked again. What you type stays until you empty it, unless it is the same amount.`;
   if (rule && rule.relationId === undefined)
     return `Leave it empty and it is filled in when you save, from “${rule.names.source}”. It then stays, also when “${rule.names.source}” is changed later or follows another link: empty it and save to have it worked out again.`;
   return (
