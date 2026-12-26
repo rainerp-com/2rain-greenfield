@@ -3138,6 +3138,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           money: { currency, total },
           columns,
           rows,
+          // LOST-SAYS-1: the code each line gets, where the rules give it.
+          ...(binding.tax?.rules && binding.tax.lineTaxCodeFieldId
+            ? {
+                lineCells: {
+                  fieldId: binding.tax.lineTaxCodeFieldId,
+                  values: Object.fromEntries(
+                    draft.taxLines.map(({ lineId, code }) => [lineId, code]),
+                  ),
+                },
+              }
+            : {}),
         };
       },
     );

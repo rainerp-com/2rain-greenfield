@@ -8,6 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { NS } from '../agent/agent-world.js';
 import type { LostCase } from './lost-unit-cases.js';
+import { lostPages, pageWords } from './lost-unit-pages.js';
+import { taxCatalog } from './sales-tax-world.js';
+import { taxRules } from './tax-rules-world.js';
 import { pages } from './lost-unit-page-cases.js';
 import { managerWithout } from './lost-unit-told-cases.js';
 import { REPORT, type LostWorld } from './lost-unit-world.js';
@@ -381,6 +384,79 @@ export const DRAFT_CASES: readonly LostCase[] = [
         assert.match(told.said, EXISTS);
         assert.match(told.said, /Total CAD 310\.00/u);
       });
+    },
+  },
+];
+
+/** On `LOST_TAXED_STEPS`, where the company's rules name the code of a line. */
+export const CODE_CASES: readonly LostCase[] = [
+  {
+    name: 'the review shows on each line the tax code that the company’s rule gives it, as the issued invoice then has it',
+    async run(w) {
+      const {
+        rows: [scope],
+      } = await w.admin.query<{ t: string; e: string }>(
+        'SELECT tenant_id::text AS t,environment_id::text AS e FROM platform.active_release_pointers LIMIT 1',
+      );
+      await taxCatalog(w.admin, [scope!.t, scope!.e, w.company]);
+      const rules = taxRules({
+        app: w.world,
+        pool: w.admin,
+        world: w.world,
+      } as never);
+      for (const [kind, code] of [
+        ['Rent', 'BOTH'],
+        ['Delivery', 'ONLY-A'],
+        ['Replacement', 'NONE'],
+      ] as const)
+        await rules.enter(kind, code);
+      const rental = await w.out(
+        'Codes',
+        await w.unit('Loader W1'),
+        10,
+        5,
+        'CAD',
+        undefined,
+        '09:00',
+        { used_at: 'Place 1' },
+      );
+      const p = await lostPages(w);
+      try {
+        const told = await p.ask(RENTAL, rental, 'report_lost', {
+          [`value:${NS}:field.${RENTAL}_lost_on`]: w.day(-3),
+        });
+        assert.equal(told.status, 200, told.said);
+        const codes = (html: string) =>
+          [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gu)]
+            .map(([, row]) => pageWords(row!).trim())
+            .flatMap(
+              (row) =>
+                /(11,?300\.00|(?<![\d,.])500\.00|(?<![\d,.])25\.00)[\s\S]*?\b(BOTH|ONLY-A|NONE)\b/u
+                  .exec(row)
+                  ?.slice(1, 3)
+                  .join(' ') ?? [],
+            )
+            .sort();
+        const expected = ['11300.00 NONE', '25.00 ONLY-A', '500.00 BOTH'];
+        assert.deepEqual(
+          codes(told.html).map((one) => one.replace(',', '')),
+          expected,
+          told.said,
+        );
+        const done = await p.yes(RENTAL, rental, told);
+        assert.equal(done.status, 200, done.said);
+        // What Issue kept beside the invoice is what was read.
+        const { rows: kept } = await w.admin.query<{ code: string }>(
+          'SELECT rule_code AS code FROM platform.document_tax_line_rules ORDER BY 1',
+        );
+        assert.deepEqual(
+          kept.map(({ code }) => code),
+          ['BOTH', 'NONE', 'ONLY-A'],
+        );
+        assert.doesNotMatch(told.said, /\d{4}-\d{2}-\d{2}T\d{2}|UTC/u);
+      } finally {
+        await p.close();
+      }
     },
   },
 ];

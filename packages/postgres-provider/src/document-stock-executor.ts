@@ -1,4 +1,7 @@
 import { goodsMarkColumns } from './result-marks.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import { createHash } from 'node:crypto';
 import {
   finishMoney,
@@ -646,6 +649,16 @@ export class DocumentStockExecutor {
             image.original.record,
           )!
         : undefined;
+    // LOST-SAYS-1: the moment, as the company's own calendar reads it.
+    const effective = companyMomentWords(
+      image.effectiveAt,
+      await withTrustedRequestRead(
+        this.service.pool,
+        request.context,
+        async (client) =>
+          (await companyAccountHorizon(client, request.company)).zone,
+      ),
+    );
     return {
       input: {
         recordId: request.recordId,
@@ -682,14 +695,14 @@ export class DocumentStockExecutor {
         : (binding.block.effect === 'receive'
             ? (binding.block.costing === 'actual'
                 ? 'Receive stock at actual cost effective '
-                : 'Receive stock without a cost effective ') + image.effectiveAt
+                : 'Receive stock without a cost effective ') + effective
             : image.original
               ? binding.block.effect === 'sendBack'
-                ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${image.effectiveAt}`
+                ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${effective}`
                 : binding.block.effect === 'takeBack'
-                  ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${image.effectiveAt}`
-                  : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
-              : 'Issue stock effective ' + image.effectiveAt) +
+                  ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${effective}`
+                  : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${effective}`
+              : 'Issue stock effective ' + effective) +
           withSentence(
             image.part
               ? partSummary().replace(/([^.])$/u, '$1.') +

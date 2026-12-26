@@ -320,6 +320,11 @@ export interface StepFigures {
   readonly lines?: StepDraftLines;
   /** The company's day they were worked out on; they hold for that day. */
   readonly day?: string | null;
+  /** LOST-SAYS-1: `OperationReview.lineCells`. */
+  readonly lineCells?: {
+    readonly fieldId: string;
+    readonly values: Readonly<Record<string, string>>;
+  };
 }
 
 /** STEPS-2 (c): a date the person's own read withholds from them. */
@@ -433,7 +438,7 @@ export function figuresDigest(
     .update(
       JSON.stringify([
         summary.replace(
-          /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/gu,
+          /\d{1,2} \p{L}+ \d{4}, \d{2}:\d{2}(?: UTC)?/gu,
           'at the press',
         ),
         columns,

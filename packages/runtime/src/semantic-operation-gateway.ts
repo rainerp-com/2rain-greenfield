@@ -1113,6 +1113,14 @@ export interface OperationReview {
    * issues it. A list tells the date among its own facts instead: the approver
    * may not be allowed to read who said it, and the total did not change. */
   readonly dueWords?: string;
+  /** LOST-SAYS-1: a cell that this very action writes on each line of the
+   * record, by the line's ID: the tax code that the company's rules give it. */
+  readonly lineCells?: LineCells;
+}
+/** One field of the lines of a record, with its value on each. */
+export interface LineCells {
+  readonly fieldId: string;
+  readonly values: Readonly<Record<string, string>>;
 }
 
 export function requiresIssueReview(
@@ -1327,6 +1335,8 @@ export type DescribeStepDraft = ((
 ) => Promise<StepDraftLines | undefined>) & {
   /** LOST-SAYS-1: the list is run once more: what was drawn so far is gone. */
   readonly restart?: () => void;
+  /** LOST-SAYS-1: what a later step writes on lines that were drawn empty. */
+  readonly fill?: (cells: LineCells) => void;
 };
 
 /**
@@ -6073,6 +6083,7 @@ export class SemanticOperationGateway {
             columns: review.columns,
             rows: review.rows,
             day: maker.day ?? null,
+            ...(review.lineCells ? { lineCells: review.lineCells } : {}),
             ...(step.tells
               ? {
                   issued: withDueDate(
@@ -6797,6 +6808,7 @@ export class SemanticOperationGateway {
             ...(draft.joins ? { joins: true as const } : {}),
           });
           if (moment) moments.set(step.stepId, moment);
+          if (figures?.lineCells) describe?.fill?.(figures.lineCells);
           // STEPS-2 (c): the lines its draft was made with go with its figures.
           const drafted = step.madeBy ? lines.get(step.madeBy) : undefined;
           if (figures)

@@ -37,6 +37,7 @@ import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type {
   DescribeStepDraft,
+  LineCells,
   LinkedActionReviewLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
@@ -10885,7 +10886,13 @@ export function stepDraftPages(
   readonly html: () => string;
   readonly made: ReadonlyMap<string, string>;
 } {
-  let drawnParts: { readonly of: string; readonly html: string }[] = [];
+  let drawnParts: { readonly of: string; readonly html: () => string }[] = [];
+  /** LOST-SAYS-1: the drawn lines, for a cell that a later step writes. */
+  let drawnLines: {
+    readonly recordId: string;
+    readonly fields: readonly string[];
+    readonly cells: string[];
+  }[] = [];
   const made = new Map<string, string>();
   const described = new Set<string>();
   const serial = {
@@ -10915,7 +10922,11 @@ export function stepDraftPages(
     const of = draft.recordIds.join(' ');
     if (of) drawnParts = drawnParts.filter((part) => part.of !== of);
     const parts = {
-      push: (html: string) => drawnParts.push({ of, html }),
+      push: (html: string | (() => string)) =>
+        drawnParts.push({
+          of,
+          html: typeof html === 'string' ? () => html : html,
+        }),
     };
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
@@ -10991,6 +11002,13 @@ export function stepDraftPages(
         const rows = shown.map(({ cells }) =>
           columns.map((column) => cells[column.columnId] ?? '—'),
         );
+        drawnLines.push(
+          ...shown.map(({ record: line }, at) => ({
+            recordId: line.recordId,
+            fields: columns.map((column) => String(column.field ?? '')),
+            cells: rows[at]!,
+          })),
+        );
         const title = `${label}: ${child.definition.label}`;
         const more = child.rows.length - shown.length;
         if (child.status === 'failed') whole = false;
@@ -11001,17 +11019,19 @@ export function stepDraftPages(
           rows,
           ...(more ? { more } : {}),
         });
+        const { entityId } = draft;
         parts.push(
-          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(title)}</h2>${
-            child.status === 'failed'
-              ? '<p>These lines could not be shown. Open the record and use its own button instead.</p>'
-              : shown.length
-                ? reviewPairs(
-                    columns.map((column) => column.label),
-                    rows,
-                  )
-                : '<p>No lines.</p>'
-          }${more ? `<p>And ${String(more)} more lines.</p>` : ''}</section>`,
+          () =>
+            `<section data-step-draft="${h(entityId)}"><h2>${h(title)}</h2>${
+              child.status === 'failed'
+                ? '<p>These lines could not be shown. Open the record and use its own button instead.</p>'
+                : shown.length
+                  ? reviewPairs(
+                      columns.map((column) => column.label),
+                      rows,
+                    )
+                  : '<p>No lines.</p>'
+            }${more ? `<p>And ${String(more)} more lines.</p>` : ''}</section>`,
         );
       }
     }
@@ -11026,11 +11046,21 @@ export function stepDraftPages(
     describe: Object.assign(describe, {
       restart: () => {
         drawnParts = [];
+        drawnLines = [];
         made.clear();
         described.clear();
       },
+      fill: ({ fieldId, values }: LineCells) => {
+        // Only an empty cell: one withheld from this person stays so.
+        for (const { recordId, fields, cells } of drawnLines) {
+          const at = fields.indexOf(fieldId);
+          const value = values[recordId];
+          if (at >= 0 && value !== undefined && cells[at] === '—')
+            cells[at] = value;
+        }
+      },
     }),
-    html: () => drawnParts.map(({ html }) => html).join(''),
+    html: () => drawnParts.map(({ html }) => html()).join(''),
     made,
   };
 }
