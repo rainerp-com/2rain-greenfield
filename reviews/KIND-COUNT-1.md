@@ -42,7 +42,7 @@ Answered as asked: totals before and after (design B1), one sum for page and sav
 
 ## Filed
 
-- Missing tests, first those of B1 to B4; then exchange, undone return and two shops with a loss.
+- Exchange both ways, an undone return, two shops, two companies and a second trade are tested; what is missing are the tests named above.
 - Two people press for the last one, by name and by kind: right, and tested with real locks.
 - `safe('booking role down time', …)` is used for the kinds in `targets.ts` too.
 - The controls each break one line and expect the words of their own refusal. None covers B1 to B4.
