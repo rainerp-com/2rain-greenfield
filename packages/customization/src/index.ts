@@ -225,6 +225,7 @@ export {
 export * from './item-flow.js';
 export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './line-hours.js';
+export * from './made-totals-draft.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './contract-draft.js';
@@ -255,6 +256,7 @@ export * from './billing-binding-draft.js';
 export * from './unused-time-draft.js';
 export * from './document-generation-draft.js';
 export * from './document-tax-draft.js';
+export * from './tax-rules-draft.js';
 export * from './line-words-draft.js';
 export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';

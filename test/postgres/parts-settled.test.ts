@@ -11,6 +11,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  draftLineBilling,
+  lineBillingKey,
+  shareBillingTargets,
+} from '../../packages/customization/src/index.js';
+import { deriveGenerationIds } from '../../packages/customization/src/document-generation.js';
 import type { CompiledMoveCondition } from '../../packages/canonical-model/src/move-condition.js';
 import { recordFactReads } from '../../packages/canonical-model/src/record-fact.js';
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
@@ -34,6 +40,47 @@ const rule = (action: string, kind: string, otherwise: string) => ({
   requires: { kind },
   otherwise,
 });
+/** An order may have an agreed price beside its parts, billed in shares. */
+const agreedList = {
+  kind: 'addLineTable',
+  entity: `${NS}entity.${ORDER}`,
+  label: 'Agreed price',
+  fields: [
+    { label: 'Work', type: 'text', required: true },
+    {
+      label: 'Agreed',
+      type: 'money',
+      currency: { kind: 'stored', fieldLabel: 'Currency' },
+      required: true,
+    },
+  ],
+};
+let agreedPress = '';
+const agreedButton = (authored: unknown) => {
+  const offers = shareBillingTargets(authored).filter(
+    (one) =>
+      one.source === `${NS}entity.${ORDER}` &&
+      one.document === `${NS}entity.${BILL}` &&
+      one.amount === `${NS}field.${ORDER}_agreed_price_agreed`,
+  );
+  assert.equal(offers.length, 1, 'one way to bill the agreed price');
+  const { member } = draftLineBilling(
+    offers,
+    lineBillingKey(offers[0]!),
+    'Bill agreed price',
+    {},
+    undefined,
+    [`${NS}state.${ORDER}_open`],
+  );
+  const taken = new Set(
+    (authored as { operations: { operationId: string }[] }).operations.map(
+      ({ operationId }) => operationId,
+    ),
+  );
+  const ids = deriveGenerationIds(member as never, (id) => taken.has(id));
+  agreedPress = ids.operationId.replace(`${NS}operation.`, '');
+  return { ...member, ids };
+};
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
@@ -287,8 +334,103 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
           assert.equal(await stage(sold.id), 'cancelled');
         },
       );
+
+      await t.test(
+        'BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them',
+        async () => {
+          const agreed = async (name: string) => {
+            let line = '';
+            const sold = await order(
+              name,
+              [{ quantity: '10', price: '18', total: '180', perSlip: '3' }],
+              undefined,
+              undefined,
+              undefined,
+              async (parent) => {
+                ({ recordId: line } = await world.create(
+                  `${ORDER}_agreed_price`,
+                  { line_number: '1', work: 'All of it', agreed: '150' },
+                  { parent },
+                ));
+              },
+            );
+            await ship(sold.id);
+            return { ...sold, line };
+          };
+          const fixed = await agreed('Order fixed');
+          assert.notEqual(
+            await refusal(company.press(fixed.id)),
+            'accepted',
+            'parts were billed beside the agreed price',
+          );
+          const upTo = async (percent: string) =>
+            (
+              (
+                await world.invoke(agreedPress, {
+                  recordId: fixed.id,
+                  expectedRevision: await revision(ORDER, fixed.id),
+                  shares: [{ lineId: fixed.line, upTo: percent }],
+                } as never)
+              ).capabilityResult as { documentId: string }
+            ).documentId;
+          const first =
+            'Close is not possible now. Order fixed has an agreed price that is on no issued invoice, and parts from stock that it covers. Press “Bill agreed price” and issue the invoice first. Nothing was changed.';
+          assert.equal(
+            await move('close', fixed.id),
+            first,
+            'closed with 150.00 agreed and nothing billed',
+          );
+          assert.equal(await stop('close', fixed.id), first);
+          const part = await upTo('40');
+          assert.equal(await move('close', fixed.id), first, 'by a draft');
+          await issue(part, '60');
+          assert.match(
+            await move('close', fixed.id),
+            /Not billed yet: CAD 90\.00 of All of it \(40 % is billed\)/u,
+            'a job at an agreed price waits for parts that no button bills',
+          );
+          await voided(BILL, part);
+          assert.equal(await move('close', fixed.id), first, 'by a void bill');
+          await issue(await upTo('100'), '150');
+          assert.equal(
+            await move('close', fixed.id),
+            'accepted',
+            'a job at an agreed price waits for parts that no button bills',
+          );
+          // Credited in full, it is billed all the same: its button bills it
+          // no more, so Close does not send anybody there.
+          const back = await agreed('Order goodwill');
+          const all = (
+            (
+              await world.invoke(agreedPress, {
+                recordId: back.id,
+                expectedRevision: await revision(ORDER, back.id),
+                shares: [{ lineId: back.line, upTo: '100' }],
+              } as never)
+            ).capabilityResult as { documentId: string }
+          ).documentId;
+          await issue(all, '150');
+          const [line] = await billLines(all);
+          await confirm(issueCredit, await credit(all, line!.id, '150'));
+          assert.equal(
+            await move('close', back.id),
+            'accepted',
+            'sent to a button that bills nothing',
+          );
+          const hourly = await order('Order hourly', [
+            { quantity: '10', price: '18', total: '180', perSlip: '3' },
+          ]);
+          await ship(hourly.id);
+          assert.equal(
+            await move('close', hourly.id),
+            open('Order hourly', 'line 1 (UNIT-1) 3 EA, CAD 54.00.'),
+          );
+        },
+      );
     },
     [
+      agreedList,
+      agreedButton,
       rule('Close', 'partsBilled', 'refuse'),
       rule('Cancel', 'partsBack', 'warn'),
     ],

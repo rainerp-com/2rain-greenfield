@@ -179,6 +179,8 @@ test('the assistant always asks before a link change, whatever the catalog says 
  * lines; both are spent by the person's one press of Merge.
  * NUMBER-OWN-1: "Give numbers" mints for the type's own Edit with nothing in it
  * but the record and its revision, at the person's press, spent at once.
+ * MOVE-IN-1: "Open bills at the start day" mints one for each bill a person
+ * reads, for its number and amount; the person's one Confirm spends them.
  */
 test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   const callers = (name: string) =>
@@ -210,12 +212,16 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
     'packages/postgres-provider/src/give-numbers.ts',
+    'packages/postgres-provider/src/opening-bills.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
+    // Issue and the use of each, over the figures whose digest was read.
+    'packages/postgres-provider/src/payment-run.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
   ]);
 });

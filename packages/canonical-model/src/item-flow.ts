@@ -304,7 +304,31 @@ export interface GoodsBackRead {
  * The generated slip has a single child table. Each list query and each
  * relation is checked against its actual entity again at the read boundary.
  */
-export function stockSettlementRead(catalog: unknown, operationId: string) {
+export function stockSettlementRead(
+  catalog: unknown,
+  operationId: string,
+): ReturnType<typeof readStockSettlement> {
+  // DROP-SHIP-1: every write of a record asks this of the same released
+  // catalog, which never changes: the answer is kept with a frozen one.
+  if (
+    typeof catalog !== 'object' ||
+    catalog === null ||
+    !Object.isFrozen(catalog)
+  )
+    return readStockSettlement(catalog, operationId);
+  let known = settlementsByCatalog.get(catalog);
+  if (!known) settlementsByCatalog.set(catalog, (known = new Map()));
+  let found = known.get(operationId);
+  if (found === undefined)
+    known.set(operationId, (found = readStockSettlement(catalog, operationId)));
+  return found;
+}
+const settlementsByCatalog = new WeakMap<
+  object,
+  Map<string, ReturnType<typeof readStockSettlement>>
+>();
+
+function readStockSettlement(catalog: unknown, operationId: string) {
   const ops = rows(catalog, 'operations').filter(
     (op) => op.lifecycle !== 'retired',
   );

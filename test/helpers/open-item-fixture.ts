@@ -554,6 +554,12 @@ export interface OpenItemOptions {
    * every item in this direction (payable: a purchase bill's input tax).
    */
   readonly tax?: 'receivable' | 'payable';
+  /** SALES-TAX-T7A: with `tax` payable, the fee note takes the tax as printed,
+   * at most this many cents from ours. */
+  readonly printedTax?: number;
+  /** BATCH-272: with `tax` receivable, the fee note's lines take their code from
+   * the company's rules (SALES-TAX-T4A), its place typed on the note. */
+  readonly taxRules?: true;
   /** More Customize patches after the fixture's own (BILLING-1 s3b). */
   readonly extraPatches?: readonly unknown[];
   /**
@@ -868,12 +874,19 @@ export function openItemAuthored(
           schemaVersion: 'v6',
           entity: NOTE,
           lineExemptions: true,
+          ...(options.printedTax !== undefined && {
+            printedTax: { limitCents: options.printedTax },
+          }),
+          ...(options.taxRules && { rules: { places: [] } }),
         },
         {
           kind: 'declareDocumentTax',
           schemaVersion: 'v6',
           entity: CREDIT,
           taxPoint: true,
+          ...(options.printedTax !== undefined && {
+            printedTax: { limitCents: options.printedTax },
+          }),
         },
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
     );

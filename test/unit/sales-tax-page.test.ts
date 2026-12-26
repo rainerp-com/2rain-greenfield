@@ -60,6 +60,7 @@ const settings = (over: Partial<TaxSettings> = {}): TaxSettings => ({
     { componentId: 'tax-a', label: 'Tax A', placeId: 'place-1' },
     { componentId: 'tax-b', label: 'Tax B', placeId: 'place-1' },
   ],
+  rules: [],
   codes: [
     {
       codeId: 'c',
@@ -460,6 +461,8 @@ test('the yes for an account comes from a person', async () => {
       {
         companies: [company],
         today: () => Promise.resolve({ day: TODAY, own: true }),
+        customers: () => assert.fail('no customer is asked for'),
+        customerNames: () => Promise.resolve(new Map()),
         accountReview: () => Promise.resolve('grant'),
         accountConfirm: () => {
           asked.push(person ? 'person' : 'AI employee');

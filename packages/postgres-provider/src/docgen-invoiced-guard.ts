@@ -248,6 +248,9 @@ export interface CollectedWrite {
   readonly mayOpen: (queryId: string, company: string) => Promise<boolean>;
 }
 
+/** Who is told: the company, and whether they may open a list there. */
+export type InvoiceReader = Pick<CollectedWrite, 'company' | 'mayOpen'>;
+
 interface Collected {
   readonly ids: ReadonlySet<string>;
   /** The stages Collect bills in; none for a line, which is billed in any. */
@@ -362,12 +365,12 @@ async function changedOf(
 
 /** "issued invoice IN-000031" of every invoice it is on, for a person who may
  * open all of them: a person who voids one is not refused again for another. */
-async function invoiceNamed(
+export async function invoiceNamed(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   payloads: { readonly operation: unknown; readonly query: unknown },
   lineIds: readonly string[],
-  write: CollectedWrite,
+  write: InvoiceReader,
 ): Promise<readonly string[] | null> {
   const company = await write.company();
   const named: string[] = [];

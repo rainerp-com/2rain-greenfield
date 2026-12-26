@@ -259,10 +259,21 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
       const cents = Number((entry!.entry as Record<string, unknown>).seconds);
       assert.ok(cents >= 2, 'the clock did not run');
       await o.visit(job.address);
-      assert.deepEqual(
-        (await o.tables()).find((table) => table.caption === 'Labour')?.rows,
-        [['CAD', (cents / 100).toFixed(2), (-(750 + cents) / 100).toFixed(2)]],
-      );
+      const shown = await o.tables();
+      assert.deepEqual(shown.find((t) => t.caption === 'Labour')?.rows, [
+        ['CAD', (cents / 100).toFixed(2)],
+      ]);
+      // One margin: billed 165.00 less the part and the technician's time.
+      assert.deepEqual(shown.find((t) => t.caption === 'Margin')?.rows, [
+        [
+          'CAD',
+          '165.00',
+          '7.50',
+          (cents / 100).toFixed(2),
+          ((750 + cents) / 100).toFixed(2),
+          ((15_750 - cents) / 100).toFixed(2),
+        ],
+      ]);
       await money(o, 'Customer payments', {
         name: 'Transfer 2',
         customer: 'Customer A',

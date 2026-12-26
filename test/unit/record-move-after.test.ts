@@ -11,8 +11,10 @@ import {
   type RecordMoveDoor,
   type RecordMoveWritten,
 } from '../../packages/postgres-provider/src/record-move-after.js';
+import { KIT, YARD_COST, yardDesign } from '../helpers/made-plan-yard.js';
 
 const ENTITY = 'x.app:entity.job';
+const KIT_TYPE = `northstar.app:entity.${KIT}`;
 const change = (fieldId: string, old: string, now: string) =>
   ({ fieldId, oldState: old, newState: now }) as never;
 
@@ -30,6 +32,7 @@ function move(
       release: { releaseId: 'r1' },
       projections: {
         query: { payload: { postingRules: { rules: extra.rules ?? [] } } },
+        operation: { payload: { operations: [] } },
       },
     },
     definition: {
@@ -160,4 +163,46 @@ test('a linked move is refused before the write for every block its door does no
     'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED:',
     'a linked move with a step of its own was not refused',
   );
+});
+
+test('MADE-PLAN-1: the planned cost is kept after the posting and before the steps, in the named stage only', async () => {
+  const { operations } = yardDesign();
+  const opened = (toStateId: string) => {
+    const one = move('press', {
+      rules: [{ ...rule('x.app:transition.finish'), sourceTypeId: KIT_TYPE }],
+    });
+    return {
+      ...one,
+      entityId: KIT_TYPE,
+      view: {
+        ...one.view,
+        projections: {
+          ...one.view.projections,
+          operation: { payload: { operations } },
+        },
+      },
+      definition: {
+        ...one.definition,
+        effect: {
+          ...one.definition.effect,
+          entity: { targetId: KIT_TYPE },
+          toStateId,
+        },
+      },
+    } as unknown as RecordMoveWritten;
+  };
+  for (const [stage, kept] of [
+    [YARD_COST.stage, ['post:rec']],
+    [YARD_COST.stage.replace(/_open$/u, '_waiting'), []],
+  ] as const) {
+    const w = world();
+    const after = recordMoveAfter(opened(stage));
+    await after.totals(w.parts());
+    await after.engines(w.client, async () => void w.log.push('steps'));
+    assert.deepEqual(w.log.slice(3), [
+      'post:x.app:transition.finish',
+      ...kept,
+      'steps',
+    ]);
+  }
 });

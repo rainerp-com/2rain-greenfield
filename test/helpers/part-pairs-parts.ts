@@ -9,6 +9,7 @@
  * fills one when it can, the slot's first part fills it otherwise. A need
  * with a dot names one part, where only that choice will do.
  */
+import { listChange, structureMember } from './structure-fixture.js';
 import assert from 'node:assert/strict';
 
 import {
@@ -1093,6 +1094,62 @@ part(
   },
 );
 
+// MADE-PLAN-1: a record that makes an item from its parts at cost, and keeps
+// what they were planned to cost; then the plan that drafts it.
+const KITS = 'custom_kit_builds';
+part(
+  'stock.costPlan',
+  'Kits keep what their parts were planned to cost',
+  ['declareCostPlan', 'addRecordType', 'declareLineStock', 'declareItemFlow'],
+  (authored: Row) => {
+    const made = draftLinkedDocument(
+      authored,
+      entity('location'),
+      'Kit builds',
+      'exactDecimal',
+      {
+        linesLabel: 'Contents',
+        valueLabel: 'Count',
+        reference: { label: 'Product', target: ITEM },
+        stock: 'demandAndTakeWithCost',
+        recordCost: true,
+      },
+    ) as { readonly patches: readonly Row[] };
+    return set([
+      ...made.patches,
+      link(KITS, 'Kit', ITEM),
+      {
+        kind: 'addField',
+        entity: entity(KITS),
+        field: { label: 'Sets', type: 'number' },
+      },
+      {
+        kind: 'declareCostPlan',
+        entity: entity(KITS),
+        keeping: 'whenOpened',
+        stage: `${NS}:state.${KITS}_open`,
+      },
+    ]);
+  },
+);
+part(
+  'stock.madePlan',
+  'Kits and purchases, drafted from what open orders need',
+  ['declareMadePlan', 'addRecordType', 'declareStructure'],
+  set([
+    ...listChange().patches,
+    structureMember(),
+    {
+      kind: 'declareMadePlan',
+      entity: entity(KITS),
+      planning: 'fromOrders',
+      makes: relation(`${KITS}_kit`),
+      quantity: field(`${KITS}_sets`),
+    },
+  ]),
+  { needs: ['stock.bought', 'stock.costPlan'] },
+);
+
 // ---- Counting ----------------------------------------------------------------
 part(
   'count.delivered',
@@ -1483,6 +1540,12 @@ part(
   },
   { needs: ['posting'] },
 );
+part(
+  'books.handTax',
+  'Journal lines name their sales tax',
+  'declareJournalTax',
+  { kind: 'declareJournalTax', entity: entity('bookkeeping_draft') },
+);
 const orderPosts = {
   kind: 'addPostingRule',
   schemaVersion: v,
@@ -1523,6 +1586,7 @@ part(
   {
     kind: 'declareOpenItemCarryIn',
     entity: entity(BILL),
+    dueDateField: 'new',
   },
   { needs: ['posting'] },
 );
@@ -2148,6 +2212,34 @@ part('role.narrow', 'One role loses an action', 'narrowPermission', {
   target: { kind: 'operation', id: action(JOB, 'finish') },
 });
 
+part(
+  'role.firstPage',
+  'A role has a first page of its own',
+  'declareFirstPage',
+  {
+    kind: 'declareFirstPage',
+    roleKey: 'mechanic-driver',
+    parts: [
+      `card ${NS}:surface.${JOB}_list`,
+      `list ${NS}:surface.${JOB}_list`,
+      `create ${NS}:surface.${JOB}_form`,
+    ],
+  },
+);
+part(
+  'stage.late',
+  'A job under way is late after two working days',
+  'declareStepDeadline',
+  {
+    kind: 'declareStepDeadline',
+    entity: entity(JOB),
+    state: `${NS}:state.${JOB}_under_way`,
+    days: '2',
+    weekdays: ['1', '2', '3', '4', '5'],
+  },
+  { needs: ['stages'] },
+);
+
 // ---- Views ------------------------------------------------------------------------------------
 part(
   'view.board',
@@ -2331,6 +2423,45 @@ part(
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
+// BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
+part(
+  'view.budget',
+  'The income statement shows a budget',
+  ['addRecordType', 'declareBudget'],
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Budget row',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Account', type: 'text', required: true },
+          { label: 'Month', type: 'date', required: true },
+          {
+            label: 'Amount',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+            required: true,
+          },
+        ],
+      },
+      {
+        kind: 'declareBudget',
+        entity: entity('custom_budget_row'),
+        account: 'northstar.app:field.custom_budget_row_account',
+        month: 'northstar.app:field.custom_budget_row_month',
+        amountField: 'northstar.app:field.custom_budget_row_amount',
+      },
+    ],
+  },
+);
+part('view.books', 'A journal can repeat each month', 'declareMonthlyBooks', {
+  kind: 'declareMonthlyBooks',
+  part: 'repeatingJournal',
+  entity: `${NS}:entity.bookkeeping_draft`,
+  show: true,
+});
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),
@@ -2497,8 +2628,13 @@ part(
   'Agreeing an order prepares its slip',
   STEP,
   step(ORDER, 'Agree', (authored) => ({
-    operation: operationWhere(authored, 'taking stock', (op) =>
-      String(op.operationId).endsWith('_stock_draft_take'),
+    operation: operationWhere(
+      authored,
+      'taking stock',
+      (op) =>
+        // Of the orders: kits take their parts from stock too.
+        String(op.operationId).includes(`:operation.${ORDER}_`) &&
+        String(op.operationId).endsWith('_stock_draft_take'),
     ),
   })),
   { needs: ['stages', 'stock'] },
@@ -2565,4 +2701,6 @@ export const NO_PART: Readonly<Record<string, string>> = {
     'takes a company rule off, which no owner puts on: only our own setup does',
   declareDocumentMatch:
     'needs an order, a delivery and a supplier bill of its own; not tried here',
+  declareOrderedCost:
+    'needs an order and a supplier bill that name each other and the record; it shows a figure and stops nothing; not tried here',
 };

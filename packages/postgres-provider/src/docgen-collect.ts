@@ -73,7 +73,9 @@ import {
   type SuppliedLine,
 } from './open-item-capability-executor.js';
 import {
+  alsoDropped,
   droppedWordsNotes,
+  NOTHING_DROPPED,
   numberFields,
   readableWords,
   wordlessNote,
@@ -1120,7 +1122,7 @@ export async function executeCollect(
       }
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
-      const dropped = { anew: [] as string[], gone: [] as string[] };
+      let dropped = NOTHING_DROPPED;
       const claims = suppliedClaims(r.view, open);
       // Each call takes off the lines its own ones stand for; the first, the
       // rest too.
@@ -1145,8 +1147,7 @@ export async function executeCollect(
           ),
           claims,
         });
-        dropped.anew.push(...written.wordsDropped.anew);
-        dropped.gone.push(...written.wordsDropped.gone);
+        dropped = alsoDropped(dropped, written.wordsDropped);
         for (const [lineId, words] of written.said)
           saidByButton.set(lineId, words);
       }

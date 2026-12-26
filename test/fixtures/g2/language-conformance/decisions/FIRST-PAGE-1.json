@@ -1,0 +1,18 @@
+{
+  "packet": "FIRST-PAGE-1",
+  "rationale": {
+    "unobserved": "The first page a company makes for one of its own roles (firstPages) and by when a stage must be done (stepDeadlines). No first-party package declares either, so the coverage packages do not observe them. firstPageProblem and stepDeadlineProblem are their one check, called by Customize apply and the compiler; test/unit/first-page-customize.test.ts takes every option of both through apply, normalization, compilation, the refusals and the words, test/unit/step-deadline.test.ts the days, and test/postgres/first-page.test.ts, first-page-clicks and step-late what they do on PostgreSQL. Observe them here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.firstPages.$presence",
+    "authoredLanguage:$.firstPages[].parts[].kind",
+    "authoredLanguage:$.firstPages[].parts[].sumField.$presence",
+    "authoredLanguage:$.firstPages[].parts[].view.$presence",
+    "authoredLanguage:$.firstPages[].schemaVersion",
+    "authoredLanguage:$.stepDeadlines.$presence",
+    "authoredLanguage:$.stepDeadlines[].by.closed.$presence",
+    "authoredLanguage:$.stepDeadlines[].by.closed.toFieldId.$presence",
+    "authoredLanguage:$.stepDeadlines[].by.kind",
+    "authoredLanguage:$.stepDeadlines[].schemaVersion"
+  ]
+}

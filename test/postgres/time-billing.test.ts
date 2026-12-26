@@ -122,7 +122,15 @@ test('the lines and the time of one record go onto one draft, whichever is press
     const invoiced = await s.invoicedFrom(JOB, job);
     assert.deepEqual(
       invoiced?.status === 'ready' && invoiced.totals,
-      [{ currency: 'CAD', invoiced: '0.00', draft: '125.00' }],
+      [
+        {
+          currency: 'CAD',
+          invoiced: '0.00',
+          draft: '125.00',
+          credited: '0.00',
+          booked: '0.00',
+        },
+      ],
       'the time billed is not counted on its record',
     );
   }
@@ -178,7 +186,13 @@ test('time is billed once until its invoice is voided; a correction afterwards i
   assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
   const invoiced = await s.invoicedFrom(VISIT, visit);
   assert.deepEqual(invoiced?.status === 'ready' && invoiced.totals, [
-    { currency: 'CAD', invoiced: '127.50', draft: '0.00' },
+    {
+      currency: 'CAD',
+      invoiced: '127.50',
+      draft: '0.00',
+      credited: '0.00',
+      booked: '0.00',
+    },
   ]);
   assert.match(
     await s.refusedPress(VISIT, visit),
@@ -245,7 +259,15 @@ test('two presses at once bill the time once', async () => {
   const invoiced = await s.invoicedFrom(VISIT, visit);
   assert.deepEqual(
     invoiced?.status === 'ready' && invoiced.totals,
-    [{ currency: 'CAD', invoiced: '0.00', draft: '60.00' }],
+    [
+      {
+        currency: 'CAD',
+        invoiced: '0.00',
+        draft: '60.00',
+        credited: '0.00',
+        booked: '0.00',
+      },
+    ],
     'two presses billed the same hours twice',
   );
 });
@@ -459,7 +481,15 @@ test('time clocked after the record was approved is left out, and the page of th
   const invoiced = await s.invoicedFrom(JOB, job);
   assert.deepEqual(
     invoiced?.status === 'ready' && invoiced.totals,
-    [{ currency: 'CAD', invoiced: '0.00', draft: '80.00' }],
+    [
+      {
+        currency: 'CAD',
+        invoiced: '0.00',
+        draft: '80.00',
+        credited: '0.00',
+        booked: '0.00',
+      },
+    ],
     'time clocked after the approval was billed',
   );
   assert.match(

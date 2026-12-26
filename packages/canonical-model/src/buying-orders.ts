@@ -222,6 +222,12 @@ export type BuyingPress =
         readonly name: string;
         readonly lines: number;
       }[];
+      /** MADE-PLAN-1: the records to make something, of the same press. */
+      readonly works?: readonly {
+        readonly recordId: string;
+        readonly name: string;
+        readonly lines: number;
+      }[];
     }
   /** Something was ordered, or taken off, since these items were read. */
   | { readonly status: 'changed'; readonly itemIds: readonly string[] }

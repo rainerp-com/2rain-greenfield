@@ -75,7 +75,14 @@ export const BLOCKS = {
   },
   stock: {
     label: 'Stock by lines',
-    kinds: ['declareLineStock', 'declareItemFlow', 'declareBuyingOrders'],
+    kinds: [
+      'declareLineStock',
+      'declareItemFlow',
+      'declareBuyingOrders',
+      'declareOrderedCost',
+      'declareMadePlan',
+      'declareCostPlan',
+    ],
     engines: ['stock-posting'],
   },
   count: {
@@ -110,6 +117,7 @@ export const BLOCKS = {
       'addPostingRule',
       'endPostingRule',
       'declareDocumentTax',
+      'declareJournalTax',
     ],
     engines: ['ledger'],
   },
@@ -184,6 +192,8 @@ export const BLOCKS = {
       'saveListView',
       'addMetricCard',
       'declareChangeHistory',
+      'declareBudget',
+      'declareMonthlyBooks',
     ],
     engines: [],
   },
@@ -195,13 +205,15 @@ export const BLOCKS = {
       'unNarrowPermission',
       'saveStaffRole',
       'declareRoleReads',
+      'declareFirstPage',
     ],
     engines: [],
   },
   assist: { label: 'Assistant', kinds: [], engines: [] },
   due: {
     label: 'Due again and meters',
-    kinds: ['addMeterReading', 'declareDue'],
+    // FIRST-PAGE-1: by when a stage must be done is worked out as this is.
+    kinds: ['addMeterReading', 'declareDue', 'declareStepDeadline'],
     engines: [],
   },
 } as const satisfies Record<string, Block>;
@@ -775,7 +787,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'together',
-      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out; a clock open longer than the business flags stops nothing and is named on the page. Limit: people can still clock in on a record that is closed already; only an archived one refuses.',
+      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out; a clock open longer than the business flags stops nothing and is named on the page. No clock starts on a record whose work is over (LOOSE-ENDS-271).',
       T + 'has-now.test.ts',
       'a hire with a running clock does not close or get called off; clocked out, it does',
     ],
@@ -1620,10 +1632,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'calc',
-      'refused',
-      'The amount owed is written by the platform, not by a formula.',
-      CM + 'open-item.ts',
-      'The core writes this figure when the item is issued; it is not a total or derived value read from lines.',
+      'together',
+      'A record totals what its button billed, less issued credits. Limit: the amount owed itself is written by the platform, not by a formula.',
+      T + 'made-totals-credited.test.ts',
+      'what was billed so far less what issued credit notes took back',
     ],
     [
       'view',
@@ -2145,7 +2157,6 @@ export const CAUSES = {
     pairs: [
       'stage+owed',
       'stage+cost',
-      'owed+calc',
       'books+time',
       'time+assist',
       'due+owed',
@@ -2247,6 +2258,7 @@ export const CHOICES = {
   'total reads': {
     relationId: ['link+calc', 'line+calc', 'stage+calc'],
     timeEntries: ['time+calc'],
+    made: ['raise+calc', 'owed+calc'],
   },
   /** What "A reading of a meter" names on a record type. */
   'a reading names': {

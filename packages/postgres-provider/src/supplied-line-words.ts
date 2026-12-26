@@ -56,6 +56,9 @@ export interface LineEdits {
   readonly words: readonly string[];
   /** The other fields that changed, when the change names them. */
   readonly claimed: readonly string[];
+  /** SALES-TAX-T4A: a tax code or its reason, where tax rules leave both to a
+   * person. */
+  readonly chosen: readonly string[];
 }
 
 const wordsOf = new WeakMap<object, Map<string, ReadonlySet<string>>>();
@@ -90,27 +93,45 @@ export function lineWordFields(
 function lineTaxCodeFields(
   view: Pick<RequestRuntimeView, 'projections'>,
   line: Entity,
-): readonly string[] {
-  return [
-    ...new Set(
-      parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
-        (operation) => {
-          const openItem =
-            'openItem' in operation ? operation.openItem : undefined;
-          const issue =
-            openItem?.bindingVersion === 'openItem.issueApply/v1' ||
-            openItem?.bindingVersion === 'openItem.issueApply/v2'
-              ? openItem.issue
-              : openItem;
-          return isOpenItemIssue(issue) &&
-            issue.item.lines?.entityId === line.entityId &&
-            issue.tax?.lineTaxCodeFieldId
-            ? [issue.tax.lineTaxCodeFieldId]
-            : [];
-        },
-      ),
-    ),
-  ];
+): {
+  readonly blankFirst: readonly string[];
+  readonly always: readonly string[];
+} {
+  const found = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((operation) => {
+    const openItem = 'openItem' in operation ? operation.openItem : undefined;
+    const issue =
+      openItem?.bindingVersion === 'openItem.issueApply/v1' ||
+      openItem?.bindingVersion === 'openItem.issueApply/v2'
+        ? openItem.issue
+        : openItem;
+    return isOpenItemIssue(issue) &&
+      issue.item.lines?.entityId === line.entityId &&
+      issue.tax?.lineTaxCodeFieldId
+      ? [
+          {
+            blankFirst: [
+              ...(issue.tax.rules
+                ? [issue.tax.rules.lineKindFieldId]
+                : [issue.tax.lineTaxCodeFieldId]),
+            ],
+            // SALES-TAX-T4A: Issue asks the rules about both, whoever
+            // wrote them, and stops at another code without a reason.
+            always: issue.tax.rules
+              ? [
+                  issue.tax.lineTaxCodeFieldId,
+                  issue.tax.rules.lineReasonFieldId,
+                ]
+              : [],
+          },
+        ]
+      : [];
+  });
+  return {
+    blankFirst: found.flatMap((one) => one.blankFirst).map(auditFieldId),
+    always: found.flatMap((one) => one.always).map(auditFieldId),
+  };
 }
 
 /** A text is compared as it is written: "1.0" is another code than "1". */
@@ -140,7 +161,7 @@ export async function editsSinceClaim(
   const moved = lines.filter((line) => line.current !== line.claimed);
   if (!moved.length) return new Map();
   const words = lineWordFields(asked.view, asked.line);
-  const codes = lineTaxCodeFields(asked.view, asked.line).map(auditFieldId);
+  const codes = lineTaxCodeFields(asked.view, asked.line);
   const byAudit = new Map(
     asked.line.columns.map((c) => [
       auditFieldId(c.canonicalFieldId),
@@ -190,7 +211,7 @@ export async function editsSinceClaim(
       const told = new Set(since.map((row) => Number(row.revision)));
       // SALES-TAX-T3A: a tax code the button left blank is a person's to type,
       // and typing it changes nothing the button claimed. One it wrote is not.
-      const answered = codes.filter((code) => {
+      const answered = codes.blankFirst.filter((code) => {
         const first = since
           .filter((row) => row.fields.includes(code))
           .sort((a, b) => Number(a.revision) - Number(b.revision))[0];
@@ -198,11 +219,13 @@ export async function editsSinceClaim(
       });
       const typed = new Set<string>();
       const claimed = new Set<string>();
+      const chosen = new Set<string>();
       let unnamed = false;
       for (const name of since.flatMap((row) => row.fields)) {
         const fieldId = byAudit.get(name);
         if (fieldId === undefined) unnamed = true;
         else if (words.has(fieldId)) typed.add(fieldId);
+        else if (codes.always.includes(name)) chosen.add(fieldId);
         else if (answered.includes(name)) continue;
         else claimed.add(fieldId);
       }
@@ -216,6 +239,7 @@ export async function editsSinceClaim(
             claimed.size === 0,
           words: [...typed].sort(),
           claimed: [...claimed].sort(),
+          chosen: [...chosen].sort(),
         },
       ] as const;
     }),
@@ -542,6 +566,9 @@ export async function draftName(
     /** What was drafted, in cents, without tax. */
     readonly cents: bigint;
     readonly taxed: boolean;
+    /** SECTIONS-ONE-BILL-1: other records will be billed onto it too, so an
+     * amount in its name would soon be untrue. */
+    readonly grows?: boolean;
     readonly instant: string;
   },
 ): Promise<{ readonly fieldId: string; readonly value: string } | null> {
@@ -573,7 +600,10 @@ export async function draftName(
     text ? cutAtWord(text.replace(/\s+/gu, ' ').trim(), NAME_CHARACTERS) : '';
   const digits = asked.cents.toString().padStart(3, '0');
   const amount = `${asked.currency} ${digits.slice(0, -2)}.${digits.slice(-2)}${asked.taxed ? ' plus tax' : ''}`;
-  const value = [short(named), `${amount} on ${day}`]
+  const value = [
+    short(named),
+    asked.grows ? `Draft of ${day}` : `${amount} on ${day}`,
+  ]
     .filter((part) => part !== '')
     .join(' · ');
   return value.length <= textLength(document, title)
@@ -598,15 +628,27 @@ export interface DroppedWords {
   readonly anew: readonly string[];
   /** On a line that was taken off. */
   readonly gone: readonly string[];
+  /** SALES-TAX-T4A: tax codes that stood on such a line, each with its reason. */
+  readonly codes?: readonly string[] | undefined;
 }
 export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [] };
+export const anythingDropped = ({ anew, gone, codes }: DroppedWords): boolean =>
+  anew.length + gone.length + (codes?.length ?? 0) > 0;
+export const alsoDropped = (
+  one: DroppedWords,
+  other: DroppedWords,
+): DroppedWords => ({
+  anew: [...one.anew, ...other.anew],
+  gone: [...one.gone, ...other.gone],
+  codes: [...(one.codes ?? []), ...(other.codes ?? [])],
+});
 
 /**
  * What a press says of them: which, for a person who may read the lines of
  * the document (`line`), so that a correction can be typed again.
  */
 export function droppedWordsNotes(
-  { anew, gone }: DroppedWords,
+  { anew, gone, codes = [] }: DroppedWords,
   line: string,
 ): PressSentence[] {
   const note = (
@@ -641,6 +683,11 @@ export function droppedWordsNotes(
       (which) =>
         `Words typed on the draft went with the lines that were taken off it${which}.`,
     ),
+    ...note(
+      codes,
+      (which) =>
+        `The tax code that stood on a line was not kept, because the line is of another kind now or was taken off${which}. The tax rules answer for the lines that stand. Look at the tax code of each line before you issue, and choose again where it is needed.`,
+    ),
   ];
 }
 
@@ -659,6 +706,15 @@ export type SuppliedLineProblem =
       readonly state: string | null;
       readonly states: readonly string[];
     }
+  /** BILLED-STANDS-1: all the work its record was started for is cancelled. */
+  | {
+      readonly kind: 'work';
+      readonly entityId: string;
+      /** What that record is called. */
+      readonly record: string | null;
+      readonly workEntityId: string;
+      readonly work: string;
+    }
   /** Another, issued bill holds the same line whole (0275). */
   | {
       readonly kind: 'twice';
@@ -672,7 +728,15 @@ export type SuppliedLineProblem =
 /** Which reason speaks when an invoice has several: the lowest. */
 export const LINE_REFUSAL_ORDER: Readonly<
   Record<SuppliedLineProblem['kind'], number>
-> = { edited: 0, removed: 0, header: 0, stage: 1, twice: 2, source: 3 };
+> = {
+  edited: 0,
+  removed: 0,
+  header: 0,
+  stage: 1,
+  work: 1,
+  twice: 2,
+  source: 3,
+};
 
 const REFUSED = 'openItem.lineSourceChanged';
 const NAME_CHARACTERS = 60;
@@ -822,6 +886,8 @@ export function suppliedLineRefusal(asked: {
         return `The customer or the currency of this invoice is not the one ${name === undefined ? 'its lines were' : `${line} was`} billed for. Put the earlier customer and currency back, then issue it.`;
       case 'stage':
         return `What ${name === undefined ? 'a line of this invoice' : line} was billed from is ${stage!.is}: the invoice can be issued once it is ${stage!.names}. ${stage!.way ? `Press ${stage!.way.join(', then ')} first.` : `No action takes it there. Use ${button} again to take the line off this invoice.`}`;
+      case 'work':
+        return `${name === undefined ? 'A line of this invoice' : line} bills ${why.record ? `“${why.record}”` : 'a record'}, and every ${why.work} record it was started for is cancelled. Make a new one for it, or use ${button} again to take the line off this invoice.`;
       case 'twice':
         return `${line} is already billed on ${name === undefined ? 'another bill' : why.bill}. Void that bill first, or remove this draft and use ${button} again: it bills the rest.`;
       case 'source':
@@ -835,10 +901,13 @@ export function suppliedLineRefusal(asked: {
       // The stage of a record is told only to who may read such records.
       plain: stage
         ? 'What a line of this invoice was billed from is in a stage in which the invoice cannot be issued. Ask someone who may open that record.'
-        : say(undefined),
+        : why.kind === 'work'
+          ? 'The work a line of this invoice is for was cancelled. Ask someone who may open that record.'
+          : say(undefined),
       about: [
         asked.line.entityId,
         ...(why.kind === 'stage' ? [why.entityId] : []),
+        ...(why.kind === 'work' ? [why.entityId, why.workEntityId] : []),
         ...(why.kind === 'twice' && why.billType ? [why.billType] : []),
       ],
       stage: stage !== undefined,

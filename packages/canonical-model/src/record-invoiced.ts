@@ -12,6 +12,12 @@ export type RecordInvoiced =
         readonly currency: string;
         readonly invoiced: string;
         readonly draft: string;
+        /** SECTIONS-ONE-BILL-1: what issued credit notes took back of the
+         * issued lines; null when the person may not read them. */
+        readonly credited: string | null;
+        /** What of the issued lines, less their credits, names this record as
+         * the one it is for: the books hold that much of it already. */
+        readonly booked: string;
       }[];
       readonly invoices: readonly {
         readonly entityId: string;

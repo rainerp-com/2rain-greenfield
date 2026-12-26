@@ -339,27 +339,25 @@ export async function neverLeft(s: Stock) {
   );
 }
 /**
- * S23, the undo once the agreed hours are over: expected handed over again,
- * 2/1; today it is refused, and the person is sent to the button they pressed.
+ * S23, the undo once the agreed hours are over: handed over again at its real
+ * time, 2/1, and the rent of those days is billed. Cured by HIRE-FAULTS-2.
  */
 export async function neverLeftThenOver(s: Stock) {
-  const { alder, corrected } = s;
+  const { alder, corrected, billed } = s;
   const y = await s.earlier();
   const one = await y.booked(alder, y.p1, y.d(1), y.d(4));
   await one.out(iso(y.d(1)));
   await corrected(one.id, 'never');
   assert.equal(await y.pieces(), '3/0');
-  assert.match(
-    await refusal(
-      one.step('start', {
-        ...(await bookingNow(s, one.id)),
-        effectiveAt: iso(y.d(1)),
-        reason: 'It did leave',
-      }),
-    ),
-    /booking\.stockTransferRequired/u,
-  );
+  await one.step('start', {
+    ...(await bookingNow(s, one.id)),
+    effectiveAt: iso(y.d(1)),
+    reason: 'It did leave',
+  });
+  assert.equal(await y.pieces(), '2/1');
+  await one.back(iso(y.d(4)));
   assert.equal(await y.pieces(), '3/0');
+  await billed(one, ['270.00']);
 }
 const bookingNow = async ({ w }: Stock, id: string) => {
   const { rows } = await w.pool.query<{

@@ -330,6 +330,15 @@ export function office(w: MakeWorld, customer: string) {
           .map(([role, net]) => [role, cents(net)]),
       );
   };
+  /** What a draft comes to: its total stands on it once it is issued. */
+  const draftTotal = async (bill: string) =>
+    (await linesOf(BILL, bill))
+      .reduce(
+        (sum, { values }) =>
+          sum + Number(values[field(`${BILL}_lines_amount`)]),
+        0,
+      )
+      .toFixed(2);
   return {
     ...w,
     review,
@@ -356,6 +365,8 @@ export function office(w: MakeWorld, customer: string) {
     since,
     balance: (bill: string) => money(BILL, bill, 'balance'),
     total: (bill: string) => money(BILL, bill, 'total'),
+    drafted: draftTotal,
+    draftTotal,
     price: (project: string) => money(DEAL, project, 'agreed_price'),
   };
 }

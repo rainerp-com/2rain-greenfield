@@ -9,6 +9,7 @@
  * confirmed at this moment is not missed. A slip that waits to be confirmed
  * counts as not settled.
  */
+import { agreedPriceOf, billedLines } from './billed-stands.js';
 import {
   MOVE_CONDITION_SENTENCES,
   type CompiledMoveCondition,
@@ -146,6 +147,24 @@ export async function partsOutFact({
     recordId,
     company,
   );
+  // BILLED-STANDS-1: an agreed price covers them, and no button bills them
+  // beside it, but only once a part of that price is issued: the rest of it is
+  // asked for by the move itself. Until then it is what is not billed yet. A
+  // share that was credited, or voided for good, keeps its claim: its button
+  // bills it no more, so it is billed. What waits on a slip is still asked.
+  const scope = { client, storage: target, view, company };
+  const agreed =
+    condition.kind === 'partsBilled' && byLine.size
+      ? await agreedPriceOf(scope, { entityId: given.entityId, recordId }, null)
+      : null;
+  const covered =
+    agreed !== null &&
+    (
+      await billedLines(scope, [
+        { entityId: agreed.entityId, ids: agreed.lineIds },
+      ])
+    ).some((line) => line.share);
+  if (covered) byLine.clear();
   if (!byLine.size && !waiting.length) return null;
   const { figure, item } = partsReads(takeOperationId, factCatalogs(view));
   const held = (reads: readonly FactRead[]) =>
@@ -158,6 +177,25 @@ export async function partsOutFact({
   )
     return hidden(
       MOVE_CONDITION_SENTENCES.partsOutHidden(given.subject, billing),
+    );
+  if (agreed && !covered)
+    return tells(
+      [
+        MOVE_CONDITION_SENTENCES.agreedUnbilled(given.subject, agreed.button),
+        ...(waiting.length
+          ? [
+              MOVE_CONDITION_SENTENCES.partsOut(
+                given.subject,
+                [],
+                null,
+                waiting,
+                true,
+              ),
+            ]
+          : []),
+      ].join(' '),
+      binding.host.lineEntity,
+      byLine.size,
     );
   const mayName = held(item);
   const { lines } = await readTakePosition(client, {

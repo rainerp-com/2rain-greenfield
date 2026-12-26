@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "packet": "BATCH-272",
+  "entries": [
+    {
+      "name": "b272-payment-told-from-claimed-back",
+      "claim": "A payment to the tax office is never shown as tax claimed back by hand.",
+      "file": "db/migrations/0318_tax_report.sql",
+      "original": "h.tax_use IS NOT DISTINCT FROM 'claimedBack' AS by_hand",
+      "replacement": "h.tax_use IS NOT NULL AS by_hand",
+      "test": {
+        "files": ["test/postgres/batch-272-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-joined.test.ts",
+          "name": "claimed back by hand has its own figure; a payment has none; neither is in the difference",
+          "expected": "tax claimed back by hand is not told from a payment"
+        },
+        {
+          "file": "test/postgres/batch-272-joined.test.ts",
+          "name": "the reversal of such an entry takes the figure back on its own day",
+          "expected": "a payment stands among the tax claimed back"
+        }
+      ]
+    },
+    {
+      "name": "b272-reversal-means-its-entry",
+      "claim": "The reversal of tax claimed back by hand takes that figure back.",
+      "file": "db/migrations/0318_tax_report.sql",
+      "original": "coalesce(x.reverses_entry_id,x.entry_id),l.line_number",
+      "replacement": "x.entry_id,l.line_number",
+      "test": {
+        "files": ["test/postgres/batch-272-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-joined.test.ts",
+          "name": "the reversal of such an entry takes the figure back on its own day",
+          "expected": "a reversal does not mean what its entry meant"
+        }
+      ]
+    },
+    {
+      "name": "b272-income-months-open-in-sql",
+      "claim": "Rights: income over months waits for its own review in the real sign-in, and the database asks for itself.",
+      "file": "db/migrations/0320_income_over_months_waits.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").recognizeOverTime')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "recognizeOverTime"
+        }
+      ]
+    },
+    {
+      "name": "b272-income-months-open-in-sign-in",
+      "claim": "Rights: the same in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'recognizeOverTime')",
+      "replacement": "carries(one, 'recognizeOverTimeNever')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of the posting of a ready form has an answer: only months wait",
+          "expected": "income or costs over months are taken inside a set"
+        }
+      ]
+    },
+    {
+      "name": "b272-untaxed-line-shown-as-taxed",
+      "claim": "The page of an issued invoice says which tax of a line's code was not charged, and why.",
+      "file": "db/migrations/0321_tax_rules.sql",
+      "original": "CASE WHEN x.exemption_scope IS NULL THEN '{}'::jsonb ELSE",
+      "replacement": "CASE WHEN true THEN '{}'::jsonb ELSE",
+      "test": {
+        "files": ["test/postgres/batch-272-rules-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-rules-proofs.test.ts",
+          "name": "the paper says why tax B is missing, and the page keeps the reason of the rule beside it",
+          "expected": "the page says that a tax was charged that was not"
+        }
+      ]
+    },
+    {
+      "name": "b272-printed-tax-does-not-hold-the-code",
+      "claim": "A bill with a printed tax holds its codes while it is issued, as every other taxed document does.",
+      "file": "db/migrations/0317_supplier_tax.sql",
+      "original": "ORDER BY c.code_id FOR SHARE;",
+      "replacement": "ORDER BY c.code_id;",
+      "test": {
+        "files": ["test/postgres/batch-272-printed-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-printed-months.test.ts",
+          "name": "a new rate waits for the bill that is being issued with the old one, and is then refused",
+          "expected": "2 writers never waited"
+        }
+      ]
+    },
+    {
+      "name": "b272-menu-answer-of-an-earlier-page",
+      "claim": "What the menu may name is asked again for every page and person. The mutant keeps the first answer for everybody.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "opening?.read === read ? opening.answer : undefined",
+      "replacement": "((globalThis as { kept?: unknown }).kept ??= opening?.answer ?? undefined) && read && (globalThis as { kept?: unknown }).kept",
+      "test": {
+        "files": ["test/postgres/batch-272-menu.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "open: the owner’s menu leads to both at once",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "the links come and go with the owner’s switch, on the next page",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "a person of another company, and one with no role, get no link",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "one held snapshot: two people keep their own answers, and a write is seen",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

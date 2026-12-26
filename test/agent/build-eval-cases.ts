@@ -13,6 +13,12 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import { BUYING, orderTypeChange } from '../helpers/buying-orders.js';
+import {
+  assemblyChain,
+  countsForAssemblies,
+  stage,
+} from '../helpers/ordered-cost-designs.js';
+import { KEEPING, planBase, PLANNING_DAYS } from '../helpers/made-plan.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -140,6 +146,9 @@ export type Expectation =
         | 'dueAgain'
         | 'documentEmail'
         | 'buyingOrders'
+        | 'orderedCost'
+        | 'madePlan'
+        | 'costPlan'
         | 'numbering';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
@@ -976,6 +985,24 @@ export const BUILD_CASES: readonly BuildCase[] = [
       },
     },
   },
+  // SMALL-GAPS-271: what is ordered counts beside the cost until it is billed.
+  {
+    id: 'OC01',
+    split: 'test',
+    category: 'follow-up',
+    base: [...assemblyChain()] as never,
+    request:
+      'We order galvanising from another shop on our Orders. Show its Amount in the cost of the Assembly from the moment the order is open, until their bill comes.',
+    expect: {
+      outcome: 'orderedCost',
+      entity: countsForAssemblies.entity,
+      parts: {
+        link: countsForAssemblies.link,
+        amountField: countsForAssemblies.amountField,
+        stages: [stage('open')],
+      },
+    },
+  },
   // BUY-FROM-LIST-1: draft orders from the list of what must be bought.
   {
     id: 'BL01',
@@ -992,6 +1019,40 @@ export const BUILD_CASES: readonly BuildCase[] = [
         supplier: BUYING.supplier,
         price: BUYING.price,
         lineAmount: BUYING.lineAmount,
+      },
+    },
+  },
+  // MADE-PLAN-1: what a job was planned to cost, beside what it cost.
+  {
+    id: 'CP01',
+    split: 'test',
+    category: 'follow-up',
+    base: planBase(),
+    request:
+      'When one of our Jobs is opened, keep what its parts are planned to cost, and show it on the job beside what it really cost.',
+    expect: {
+      outcome: 'costPlan',
+      entity: KEEPING.entity,
+      parts: { keeping: KEEPING.keeping, stage: KEEPING.stage },
+    },
+  },
+  // MADE-PLAN-1: what open orders need, through the parts lists.
+  {
+    id: 'MP01',
+    split: 'test',
+    category: 'follow-up',
+    base: planBase(),
+    request:
+      'Show me what we still have to make and buy for all open orders, through our parts lists, and let me draft Jobs for what we make. A job says what it Makes and How many, it should be Ready by the day we need it, and Client orders say Needed on.',
+    expect: {
+      outcome: 'madePlan',
+      entity: PLANNING_DAYS.entity,
+      parts: {
+        planning: PLANNING_DAYS.planning,
+        makes: PLANNING_DAYS.makes,
+        quantity: PLANNING_DAYS.quantity,
+        due: PLANNING_DAYS.due,
+        neededOn: PLANNING_DAYS.neededOn,
       },
     },
   },
@@ -3755,6 +3816,9 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
+  if (e.outcome === 'orderedCost') return ['declareOrderedCost'];
+  if (e.outcome === 'madePlan') return ['declareMadePlan'];
+  if (e.outcome === 'costPlan') return ['declareCostPlan'];
   if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
@@ -3809,6 +3873,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // SALES-TAX-T7A: scored offline by a scripted model over a listed offer
+    // (test/unit/declare-journal-tax-customize.test.ts).
+    declareJournalTax: {
+      since: '2026-12-25',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over the listed journal); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // BOM-1: scored offline by a scripted model over a listed offer
     // (test/unit/line-fill-member.test.ts).
@@ -3884,11 +3956,37 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareBudget: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareChangeHistory: {
       since: '2026-12-24',
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareMonthlyBooks: {
+      since: '2026-12-25',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed pairs); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // FIRST-PAGE-1: scored offline by a scripted model through the same member
+    // the Customize form saves (first-page-customize.test.ts).
+    declareFirstPage: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed parts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareStepDeadline: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed stages and dates); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // CLOCK-FIX-1: scored offline by a scripted model through the same member
     // the Customize form saves (declare-clock-stages-customize.test.ts).
@@ -3980,6 +4078,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'OPEN-ITEM-1 slice 4',
       reason:
         'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+    },
+    declareOpenItemCarryIn: {
+      since: '2026-12-25',
+      owner: 'MOVE-IN-1',
+      reason:
+        'Its base is an invoice with its open-item role and a posting rule, which no case installs yet (as for declareOpenItem); parity of form and drafter is asserted in opening-bills-customize.test.ts.',
     },
     declareOpenItemApplication: {
       since: '2026-11-29',
@@ -4244,6 +4348,9 @@ export function dueDraftProblem(
         | 'dueAgain'
         | 'documentEmail'
         | 'buyingOrders'
+        | 'orderedCost'
+        | 'madePlan'
+        | 'costPlan'
         | 'numbering';
     }
   >,
@@ -4257,9 +4364,15 @@ export function dueDraftProblem(
         ? 'declareDocumentEmail'
         : expect.outcome === 'buyingOrders'
           ? 'declareBuyingOrders'
-          : expect.outcome === 'numbering'
-            ? 'declareNumbering'
-            : 'declareDue';
+          : expect.outcome === 'orderedCost'
+            ? 'declareOrderedCost'
+            : expect.outcome === 'madePlan'
+              ? 'declareMadePlan'
+              : expect.outcome === 'costPlan'
+                ? 'declareCostPlan'
+                : expect.outcome === 'numbering'
+                  ? 'declareNumbering'
+                  : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

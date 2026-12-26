@@ -807,6 +807,16 @@ export const RUNNING_CLOCK_MARKS = {
   finished: 'Still running on a finished record',
   cancelled: 'Still running on a cancelled record',
 } as const;
+/** Every move of a record type that an action of the release makes. */
+export const movesOfType = (operations: readonly unknown[], entityId: string) =>
+  (operations as readonly Json[]).flatMap((operation): Json[] => {
+    const effect = operation.effect as Json | undefined;
+    if (!active(operation) || !effect) return [];
+    return effect.kind === 'transitionStateEffect' &&
+      target(effect.entity) === entityId
+      ? [effect]
+      : rows(effect, 'moves').filter((move) => move.entityId === entityId);
+  });
 /**
  * Whether a record is over: a cancelling move led to its stage, or no action
  * leads out of it. A finished stage that can be opened again is not told apart
@@ -817,14 +827,7 @@ export function endedAs(
   entityId: string,
   values: Readonly<Record<string, unknown>>,
 ): keyof typeof RUNNING_CLOCK_MARKS | null {
-  const moves = (operations as readonly Json[]).flatMap((operation): Json[] => {
-    const effect = operation.effect as Json | undefined;
-    if (!active(operation) || !effect) return [];
-    return effect.kind === 'transitionStateEffect' &&
-      target(effect.entity) === entityId
-      ? [effect]
-      : rows(effect, 'moves').filter((move) => move.entityId === entityId);
-  });
+  const moves = movesOfType(operations, entityId);
   const field = moves.find((move) => move.stateFieldId)?.stateFieldId;
   const stage = field === undefined ? undefined : values[String(field)];
   if (typeof stage !== 'string') return null;

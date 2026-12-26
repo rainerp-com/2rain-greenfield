@@ -31,7 +31,7 @@ const lines = async (w: W, invoice: string) =>
     .sort();
 /** "Parts", "Other cost" and "Cost" of the job's own page. */
 const margin = async (w: W, id: string) =>
-  /Currency Revenue Parts Other cost Cost Margin CAD [\d,.]+ ([\d,.]+) ([\d,.]+) ([\d,.]+)/u
+  /Currency Revenue Parts Other cost Cost CAD [\d,.]+ ([\d,.]+) ([\d,.]+) ([\d,.]+)/u
     .exec(await w.recordPage(JOB, id))
     ?.slice(1) ?? ['0.00', '0.00', '0.00'];
 
@@ -267,7 +267,7 @@ export async function atOnce(w: W) {
     );
   }
 }
-/** S36: a job on an issued invoice is cancelled without a word. */
+/** S36: a job on an issued invoice is not cancelled. */
 export async function cancelBilled(w: W) {
   const { id } = await w.job('S36', []);
   await w.create(
@@ -277,8 +277,14 @@ export async function cancelBilled(w: W) {
   );
   const bill = (await w.button(id, COSTS)).documentId!;
   await w.issue(BILL, bill);
-  assert.equal(await w.said(w.move(JOB, id, 'cancel')), 'done');
+  assert.match(
+    await w.said(w.move(JOB, id, 'cancel')),
+    /“Cancel” cannot go ahead: issued job invoice JI-\d+ stands on this record/u,
+  );
   assert.equal(await w.state(BILL, bill), 'open', 'issued, and not void');
+  // Void, and it is cancelled.
+  assert.equal(await w.voided(BILL, bill), 'done');
+  assert.equal(await w.said(w.move(JOB, id, 'cancel')), 'done');
   assert.match(await w.said(w.button(id, COSTS)), /Cancelled/u);
   // A new job with nothing on it can be archived.
   const empty = await w.job('S36 empty', [], { open: false });

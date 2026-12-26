@@ -4,6 +4,7 @@ import {
   type SalesTaxLineMaker,
   type SalesTaxTarget,
 } from './document-tax-draft.js';
+import { taxRulesTargets, type TaxRulesTarget } from './tax-rules-draft.js';
 import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
@@ -25,13 +26,23 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
+import type { BudgetOffer } from './change-kinds/declare-budget.js';
+import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
+import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
+import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
+import type { OpeningBillsOffer } from './apply/opening-bills.js';
+import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
+import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
+import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
 import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
 import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
+import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
@@ -208,7 +219,11 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
-import { draftingQuotes } from './apply/list-view.js';
+import {
+  draftingQuotes,
+  linkedViewChoices,
+  type LinkedViewChoice,
+} from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -290,6 +305,8 @@ export interface CustomizationTargets {
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
   readonly salesTax?: readonly SalesTaxTarget[];
+  /** SALES-TAX-T4A: taxed invoices whose lines the company's rules can answer. */
+  readonly taxRules?: readonly TaxRulesTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -410,14 +427,25 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly journalTaxOffers?: readonly JournalTaxOffer[];
+  readonly budgetOffers?: readonly BudgetOffer[];
+  readonly orderedCostOffers?: readonly OrderedCostOffer[];
+  readonly firstPageOffers?: readonly FirstPageOffer[];
+  readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
+  readonly openingBillsOffers?: readonly OpeningBillsOffer[];
+  readonly madePlanOffers?: readonly MadePlanOffer[];
+  readonly costPlanOffers?: readonly CostPlanOffer[];
+  /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
+  readonly madeTotals?: readonly MadeTotalOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
   readonly dayClockOffers?: readonly DayClockOffer[];
   readonly timeCorrectionsOffers?: readonly TimeCorrectionsOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
+  readonly monthlyBooksOffers?: readonly MonthlyBooksOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
@@ -626,6 +654,8 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** SMALL-GAPS-271: stages and choices of the records its links name. */
+      readonly linked?: readonly LinkedViewChoice[];
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -1692,6 +1722,11 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const linked = linkedViewChoices(
+        definition as unknown as Json,
+        String(entity),
+        (declaredColumns ?? []) as Json[],
+      );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
         0;
@@ -1708,6 +1743,7 @@ export function customizationTargets(definition: {
                 filters,
                 choices,
                 mine,
+                ...(linked.length && { linked }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }
@@ -2149,7 +2185,9 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
+  taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
+  madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
@@ -2233,6 +2271,11 @@ function formOffers(definition: unknown): {
     () => wordedButtons(definition),
     [],
   );
+  const madeTotals = safe(
+    'totals of what a button made',
+    () => madeTotalOffers(definition),
+    [],
+  );
   const timeBilling = safe(
     'clocked time billing',
     () => timeBillingTargets(definition),
@@ -2240,6 +2283,7 @@ function formOffers(definition: unknown): {
   );
   const collect = safe('collect', () => collectTargets(definition), []);
   const salesTax = safe('sales tax', () => salesTaxTargets(definition), []);
+  const taxRules = safe('tax rules', () => taxRulesTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -2290,8 +2334,10 @@ function formOffers(definition: unknown): {
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
+    ...(madeTotals.length ? { madeTotals } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
+    ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),

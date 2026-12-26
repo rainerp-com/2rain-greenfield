@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "packet": "BATCH-271",
+  "entries": [
+    {
+      "name": "b271-robot-behind-an-expired-yes",
+      "claim": "A yes to an expired lot is a person's: the table itself refuses a robot, whatever writes to it.",
+      "file": "db/migrations/0306_shop_stock.sql",
+      "original": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_expired_yes\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "stock_expired_yes\\.principal_id"
+        }
+      ]
+    },
+    {
+      "name": "b271-plan-forgets-the-payment",
+      "claim": "The one function that plans an entry keeps both rules: after goods that go straight to the customer, a supplier can still be paid in a run.",
+      "file": "db/migrations/0311_direct_delivery.sql",
+      "original": "          OR (jsonb_array_length(lines) = 2\n",
+      "replacement": "          OR (jsonb_array_length(lines) = 0\n",
+      "test": {
+        "files": ["test/postgres/batch-271-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-joined.test.ts",
+          "name": "a supplier is paid in a run after a delivery straight to the customer",
+          "expected": "the books refused two payments with one yes"
+        }
+      ]
+    },
+    {
+      "name": "b271-delivery-serves-the-waiting",
+      "claim": "Goods a supplier delivers straight to the customer never lie free, so no waiting line gets them.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        this.#binding.holds &&\n        !straight\n",
+      "replacement": "        this.#binding.holds\n",
+      "test": {
+        "files": ["test/postgres/batch-271-waiting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-waiting.test.ts",
+          "name": "two jobs wait; a delivery to the customer and its undo leave them as they are",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE"
+        },
+        {
+          "file": "test/postgres/batch-271-waiting.test.ts",
+          "name": "what the customer brings back lies on the shelf, and the oldest line gets it",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE"
+        }
+      ]
+    },
+    {
+      "name": "b271-opening-stock-serves-nobody",
+      "claim": "Opening stock is free goods like an arrival's: the oldest line that waits gets it in the same transaction.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        await serve(await applyReliefs(), hosts, parsed.sourceId);\n",
+      "replacement": "        await applyReliefs();\n",
+      "test": {
+        "files": ["test/postgres/batch-271-waiting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-waiting.test.ts",
+          "name": "opening stock: 6 come, 4 and 2 wait for them, and its undo takes them back",
+          "expected": "opening stock did not go to the lines that wait"
+        }
+      ]
+    },
+    {
+      "name": "b271-cancelled-with-a-way-back",
+      "claim": "One rule for cancelled: a stage only cancelling actions lead to, also where a record may be brought back, for the button and for the total.",
+      "file": "packages/runtime/src/bill-stages.ts",
+      "original": "    isCalledOff(\n      state,\n      moves,\n      hasStageMeaning(surfaces, state, 'blocked'),\n      first,\n    ),\n  );\n",
+      "replacement": "    !moves.some(({ from }) => from === state) &&\n    isCalledOff(\n      state,\n      moves,\n      hasStageMeaning(surfaces, state, 'blocked'),\n      first,\n    ),\n  );\n",
+      "test": {
+        "files": ["test/postgres/batch-271-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-cancelled.test.ts",
+          "name": "a request cancelled and made again counts once, and so does one brought back",
+          "expected": "a cancelled request that may come back stands in the way"
+        }
+      ]
+    },
+    {
+      "name": "b271-waiting-lines-open-for-staff",
+      "claim": "A signed-in owner cannot say from which step lines get free stock by themselves before that has had its own review; the database closes it as the worker does.",
+      "file": "db/migrations/0316_made_total.sql",
+      "original": "      ('extendLifecycle','$.**.waitsFrom'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "extendLifecycle"
+        }
+      ]
+    },
+    {
+      "name": "b271-one-machine-one-draft",
+      "claim": "Two jobs for one machine are two jobs: each is billed on a draft of its own, though a rule of the machine asks after both.",
+      "file": "packages/postgres-provider/src/record-above.ts",
+      "original": "        one.otherwise === 'refuse' &&\n        one.whenNone !== 'allow'\n",
+      "replacement": "        one.otherwise === 'refuse'\n",
+      "test": {
+        "files": ["test/postgres/batch-271-sections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-sections.test.ts",
+          "name": "the machine is only lent to them: each has a draft of its own",
+          "expected": "two jobs for one machine stand on one draft"
+        }
+      ]
+    },
+    {
+      "name": "b271-linked-view-by-a-hidden-field",
+      "claim": "A view cut by a field of a linked record that the role does not see is left out of a first page, and its name with it.",
+      "file": "apps/web/src/withheld-names.ts",
+      "original": "      if (hidden?.has(field)) withheld.add(linkedField(queryId, field));\n",
+      "replacement": "      if (hidden?.has('')) withheld.add(linkedField(queryId, field));\n",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "BATCH-271: a view cut by a hidden field of the record its rows link to is not there, not even by its name",
+          "expected": "a view cut by a hidden field is on the page"
+        }
+      ]
+    },
+    {
+      "name": "b271-recorded-step-refused",
+      "claim": "A recorded change keeps its bytes: a step that bills at a cancelled stage with a way back was accepted before BILLED-STANDS-1 and still is; only the press bills nothing there.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "billStagesOf(revision, targetEntityId, isCancelledEnd)",
+      "replacement": "billStagesOf(revision, targetEntityId)",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "“cancel, then bill the lines” is refused in the design: a cancelled record is not billed",
+          "expected": "a recorded change to a stage with a way back is refused now"
+        }
+      ]
+    },
+    {
+      "name": "b271-first-stage-called-off",
+      "claim": "The first stage of a type is never called off, though only a cancelling action leads back to it: a record made once is not made again and again.",
+      "file": "packages/canonical-model/src/bill-stages.ts",
+      "original": "    (state !== first &&\n",
+      "replacement": "    (state !== '' &&\n",
+      "test": {
+        "files": ["test/postgres/batch-271-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-cancelled.test.ts",
+          "name": "a request cancelled and made again counts once, and so does one brought back",
+          "expected": "a new call is not counted"
+        }
+      ]
+    },
+    {
+      "name": "b271-first-stage-let-go",
+      "claim": "The database asks the same: a record that stands in its first stage is not let go when another one is brought back beside it.",
+      "file": "db/migrations/0308_raised_over.sql",
+      "original": "    WHERE ((m->>'toStateId' <> first_stage\n",
+      "replacement": "    WHERE ((true\n",
+      "test": {
+        "files": ["test/postgres/batch-271-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-cancelled.test.ts",
+          "name": "a request cancelled and made again counts once, and so does one brought back",
+          "expected": "the database let go of a new call"
+        }
+      ]
+    },
+    {
+      "name": "b271-first-stage-not-picked",
+      "claim": "An order in its first stage is on the pick list, though only a cancelling action leads back there.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "                  (e.cancels === true && e.toStateId !== first),\n",
+      "replacement": "                  e.cancels === true,\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "of a day: 6 here, 4 and 5 wanted, 3 short on the second",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "of ticked records: only those, and all that is free is theirs",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "a page to print has the same rows and no form",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what was taken is not listed again; the list itself wrote nothing",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "lots with a date: the one that ends first, once",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what is past its date is not counted as here",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "a person who may not read reservations is not told what is here or short",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "who may not see movements is told that expired stock is not taken off, and no figure",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "lines that may not be read are named with their records, never as nothing",
+          "expected": "You may not read the lines of"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "2 boxes of an item counted in pieces: not known, and no lot is given to them",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    }
+  ]
+}

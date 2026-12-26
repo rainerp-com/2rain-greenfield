@@ -23,6 +23,9 @@ import {
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
+import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
+import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
+import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
 import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
@@ -33,6 +36,7 @@ import {
   LINE_TIME_TOTAL_NOTE,
   WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  MADE_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
   TIME_TOTAL_OPEN_NOTE,
@@ -210,9 +214,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, ROLE_READS_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -255,6 +259,27 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CHANGE_HISTORY_OPERATION_READER,
     // ROLE-CHOICES-1.
     226,
+    COMPANY_BUDGET_OPERATION_READER,
+    REPORT_CHART_SURFACE_READER,
+    MONTHLY_BOOKS_OPERATION_READER,
+    // MADE-PLAN-1: one number in three families.
+    MADE_TOTAL_QUERY_READER,
+    // DROP-SHIP-1.
+    229,
+    // SMALL-GAPS-271; WAITING-STOCK-1 has 230 in another family.
+    230,
+    230,
+    231,
+    // MADE-PLAN-1: what was planned, and the plan beside the buying list.
+    231,
+    232,
+    // SALES-TAX-T7A, in the family of operations.
+    232,
+    // FIRST-PAGE-1: the page of a role, and when a stage is late (234).
+    233,
+    // SALES-TAX-T4A, in the family of operations.
+    233,
+    234,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

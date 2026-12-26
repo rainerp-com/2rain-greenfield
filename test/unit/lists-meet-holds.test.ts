@@ -54,7 +54,7 @@ const billOf = (revision: Row) =>
   )! as Row & { target: { lines: Row }; gateStateIds?: string[] };
 
 test('“cancel, then bill the lines” is refused in the design: a cancelled record is not billed', () => {
-  const problem = (cancels: boolean, chosen?: true) => {
+  const problem = (cancels: boolean, chosen = false, wayBack = false) => {
     const revision = world();
     const bill = billOf(revision);
     delete bill.gateStateIds;
@@ -71,6 +71,19 @@ test('“cancel, then bill the lines” is refused in the design: a cancelled re
           (one.fromState as Row | undefined)?.targetId !== to &&
           (one === move || (one.toState as Row | undefined)?.targetId !== to),
       );
+    if (wayBack)
+      (
+        (revision.stateMachines as Row[]).find((one) =>
+          (one.transitions as Row[]).includes(move),
+        )!.transitions as Row[]
+      ).push({
+        ...move,
+        transitionId: `${String(move.transitionId)}_back`,
+        fromState: move.toState,
+        toState: move.fromState,
+        meaning: undefined,
+        linkedSteps: undefined,
+      });
     if (cancels) move.meaning = 'cancels';
     else delete move.meaning;
     if (chosen) bill.gateStateIds = [to];
@@ -94,6 +107,12 @@ test('“cancel, then bill the lines” is refused in the design: a cancelled re
   );
   assert.equal(problem(false), undefined, 'a finished order is billed');
   assert.equal(problem(true, true), undefined, 'the owner chose that stage');
+  // The press bills nothing there; the design was accepted before, and is.
+  assert.equal(
+    problem(true, false, true),
+    undefined,
+    'a recorded change to a stage with a way back is refused now',
+  );
 });
 
 test('only the button that bills lines is a step: not one that bills what was taken, clocked or credited', () => {

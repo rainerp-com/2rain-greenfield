@@ -68,7 +68,7 @@
     },
     {
       "name": "oo-2a-carry-in-has-no-executor",
-      "claim": "Nothing executes the declared carry-in yet: no executor registers its capability, so the gateway refuses the invocation (NoSuchRegisteredCapabilityError) before any executor prepares a grant, a number or a posting.",
+      "claim": "An installation without the carry-in executor (MOVE-IN-1 registers it) executes nothing: the gateway refuses the invocation (NoSuchRegisteredCapabilityError) before any executor prepares a grant, a number or a posting.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY,",
       "replacement": "  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY && 'northstar.openitem:capability.open_item_carry_in',",

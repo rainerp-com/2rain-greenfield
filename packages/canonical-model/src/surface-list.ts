@@ -13,6 +13,7 @@ import {
 import {
   ITEM_FLOW_LISTS,
   itemFlowFigureIds,
+  itemFlowsOf,
   stockSettlementRead,
 } from './item-flow.js';
 import {
@@ -20,6 +21,12 @@ import {
   buyingOrdersOf,
   type BuyingOrdersDeclaration,
 } from './buying-orders.js';
+import { linkedViewProblem } from './linked-view-filter.js';
+import {
+  madePlanOf,
+  makingLists,
+  type MadePlanDeclaration,
+} from './made-plan.js';
 import { searchChildProblem } from './picker-eligibility.js';
 import { BILLING_QUOTE_CAPABILITY } from './billing.js';
 import { readsRollups } from './line-totals.js';
@@ -314,6 +321,85 @@ function buyingOrdersProblem(
     held(into.amount, [line], 'exactDecimalFieldType')
     ? null
     : 'an order made from a List fills active fields of that order and its lines';
+}
+
+/** MADE-PLAN-1: why the plan of a List cannot hold, or null. */
+function madePlanProblem(
+  model: VersionedNormalizedApplicationPackage,
+  surfaceId: string,
+  plan: MadePlanDeclaration,
+): string | null {
+  const flow = madePlanOf(model)?.flow;
+  if (
+    !surfaceId.endsWith(`:surface.${BUYING_ORDER_LIST}`) ||
+    !flow ||
+    !buyingOrdersOf(model) ||
+    !makingLists(model).length
+  )
+    return 'a plan for made parts stands on the Buying worklist, beside the orders it makes, with parts lists that say what they make and records whose lines are promised there';
+  const relation = (id: string) =>
+    model.relations.find(
+      (r) => r.relationId === id && r.lifecycle === 'active',
+    );
+  const parent = relation(flow.parentRelationId);
+  const record = parent?.targetEntity.targetId;
+  const line = parent?.sourceEntity.targetId;
+  const linked = (id: string | undefined, target: (id: string) => boolean) => {
+    const found = id === undefined ? null : relation(id);
+    return (
+      found === null ||
+      (found?.cardinality === 'manyToOne' &&
+        found.ownership === 'reference' &&
+        found.sourceEntity.targetId === record &&
+        target(found.targetEntity.targetId))
+    );
+  };
+  if (
+    !linked(plan.makes, (id) => id.endsWith(':entity.item')) ||
+    !linked(plan.place, (id) => id.endsWith(':entity.location')) ||
+    !linked(plan.partsList, (id) =>
+      makingLists(model).some(({ binding }) => binding.entity === id),
+    )
+  )
+    return 'a record that makes something links to its item, its place and its parts list itself';
+  const held = (
+    id: string | undefined,
+    sources: readonly unknown[] | null,
+    ...kinds: string[]
+  ) =>
+    id === undefined ||
+    model.fields.some(
+      (f) =>
+        f.fieldId === id &&
+        f.lifecycle === 'active' &&
+        (sources === null || sources.includes(f.entity.targetId)) &&
+        kinds.includes(f.fieldType.kind),
+    );
+  const starts = model.stateMachines.find(
+    (m) => m.lifecycle === 'active' && m.entity.targetId === record,
+  )?.initialState.targetId;
+  if (
+    plan.draft !== (flow.states.includes(String(starts)) ? undefined : starts)
+  )
+    return 'a plan for made parts names the stage a new record starts in, unless its lines are promised there';
+  const dated = itemFlowsOf(model).flatMap((f) => {
+    const own = f.direction === 'demand' && relation(f.parentRelationId);
+    return own ? [own.sourceEntity.targetId, own.targetEntity.targetId] : [];
+  });
+  return held(
+    plan.quantity,
+    [record],
+    'exactDecimalFieldType',
+    'integerFieldType',
+  ) &&
+    held(plan.name, [record], 'textFieldType') &&
+    held(plan.due, [record], 'dateFieldType') &&
+    held(plan.neededOn, dated, 'dateFieldType') &&
+    held(plan.lineNumber, [line], 'integerFieldType') &&
+    held(plan.description, [line], 'textFieldType') &&
+    held(plan.unit, [line], 'textFieldType')
+    ? null
+    : 'a plan for made parts fills and reads active fields of its records and their lines';
 }
 
 export function validateSurfaceLists(
@@ -674,6 +760,22 @@ export function validateSurfaceLists(
       );
       for (const filter of view.filters)
         filterable(filter.field, filter.value, view.viewId);
+      for (const linked of view.linked ?? []) {
+        const problem = linkedViewProblem(
+          model,
+          String(query.sourceEntity.targetId),
+          list.columns,
+          linked,
+        );
+        if (problem) fail(view.viewId, problem);
+      }
+      unique(
+        (view.linked ?? []).map((l) => `${l.relation} ${l.field}`),
+        view.viewId,
+        'conditions on a linked record',
+      );
+      if (view.linked && !view.layout)
+        fail(view.viewId, 'only a saved view reads a linked record');
       if (view.layout) {
         if (view.open || view.before || view.band || view.supply)
           fail(
@@ -1438,6 +1540,10 @@ export function validateSurfaceLists(
     if (list.figures) validateFigures(list.figures);
     if (list.ordersInto) {
       const problem = buyingOrdersProblem(model, id, list.ordersInto);
+      if (problem) fail(id, problem);
+    }
+    if (list.madePlan) {
+      const problem = madePlanProblem(model, id, list.madePlan);
       if (problem) fail(id, problem);
     }
     // CATALOG-EXTRAS: a search that also finds a row through its children,

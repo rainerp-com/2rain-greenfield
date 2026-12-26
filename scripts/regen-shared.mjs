@@ -19,7 +19,7 @@
 //   postgres-package    package.json test:postgres:<n> scripts and aggregates,
 //   postgres-run-matrix scripts/run-matrix.sh shard lines, and
 //   postgres-ci-matrix  the ci.yml PostgreSQL matrices (longest first; the job
-//                       `postgres-b` is `postgres` with the other half) and the
+//                       `postgres-b` and `postgres-c` are `postgres` with their share) and the
 //                       shard that builds for the production smoke: all from
 //                       the file tags (scripts/postgres-shards.mjs, CI-SPEED-1)
 //   unit-ci-matrix      the ci.yml `unit` matrix: one part per `unit-<n>`
@@ -410,14 +410,15 @@ const CI_MATRIX = /^( {8}shard:\n {10}\[\n)((?: {12}\d+,\n)+)( {10}\])$/mu;
 const CI_BUILD_STEP =
   /^( {6}- name: Build the compiled application for the PostgreSQL production smoke test\n {8}if: )(matrix\.shard == \d+(?: \|\| matrix\.shard == \d+)*)(\n {8}run: corepack pnpm build)$/mu;
 
-const [FIRST_JOB, SECOND_JOB] = CI_SHARD_JOBS;
+const [FIRST_JOB, ...MORE_JOBS] = CI_SHARD_JOBS;
 /** One job of ci.yml, its own lines only: no comment between two jobs. */
 const jobBlock = (id) => new RegExp(`^ {2}${id}:\\n(?:(?: {4}.*)?\\n)+`, 'mu');
 
 /**
  * ci.yml: the PostgreSQL matrices, the longest estimated shard first. With a
- * `postgres-b` job (BATCH-258) each job has half of the shards, and that job is
- * written whole from `postgres`, so the two run the same steps.
+ * `postgres-b` job (BATCH-258) the shards are dealt to all of CI_SHARD_JOBS, and
+ * each further job is written whole from `postgres`, so they run the same
+ * steps. One that is not there yet is put behind the job before it (BATCH-271).
  */
 export function regenCiMatrix(
   root,
@@ -444,19 +445,25 @@ export function regenCiMatrix(
         (_, open, __, close) =>
           `${open}${build.map((number) => `matrix.shard == ${String(number)}`).join(' || ')}${close}`,
       );
-  const second = jobBlock(SECOND_JOB);
   // A fixture with one job keeps one; the size is refused either way.
-  if (!second.test(text))
+  if (!jobBlock(MORE_JOBS[0]).test(text))
     return filled(text, checkMatrixSize(FIRST_JOB, ciMatrixOrder(shards)));
-  const [a, b] = ciShardJobs(shards).map(({ job, shards: numbers }) =>
+  const [own, ...others] = ciShardJobs(shards).map(({ job, shards: numbers }) =>
     checkMatrixSize(job, numbers),
   );
   const first = jobBlock(FIRST_JOB).exec(text)[0];
-  return text
-    .replace(second, () =>
-      filled(first, b).replace(`  ${FIRST_JOB}:\n`, `  ${SECOND_JOB}:\n`),
-    )
-    .replace(first, () => filled(first, a));
+  let written = text;
+  for (const [k, numbers] of others.entries()) {
+    const job = filled(first, numbers).replace(
+      `  ${FIRST_JOB}:\n`,
+      `  ${MORE_JOBS[k]}:\n`,
+    );
+    const block = jobBlock(MORE_JOBS[k]);
+    written = block.test(written)
+      ? written.replace(block, () => job)
+      : written.replace(jobBlock(MORE_JOBS[k - 1]), (before) => before + job);
+  }
+  return written.replace(first, () => filled(first, own));
 }
 
 /** ci.yml: the `unit` matrix lists every `unit-<n>` producer, by number. */

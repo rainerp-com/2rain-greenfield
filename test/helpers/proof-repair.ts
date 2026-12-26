@@ -405,7 +405,10 @@ export function repairDay(
     const tables = await o.tables();
     const row = (caption: string) =>
       tables.find((one) => one.caption === caption)?.rows[0] ?? [];
-    return { parts: cents(row('Margin')[2]), labour: cents(row('Labour')[1]) };
+    return {
+      parts: cents(row('Posted to this record')[2]),
+      labour: cents(row('Labour')[1]),
+    };
   };
   /** Pieces and value of an item, by the two stock lists. */
   const shelf = async (item: string) => {

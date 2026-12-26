@@ -7,6 +7,7 @@ import pg from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { worldOver } from '../agent/agent-world.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { supplierTaxes, TAX_A } from '../helpers/supplier-tax-world.js';
 
 // INTERCOMPANY-2: the whole path through the product's own gateway, on
 // records the owner built through it. Two companies are created with the
@@ -823,6 +824,26 @@ test(
                 typed.set('taskStage', 'prepare');
                 return visit(typed);
               };
+              // SALES-TAX-T7A: the partner's account is chosen for a tax.
+              await supplierTaxes(pool, [tenant, environment, b]);
+              const bound = [tenant, environment, b, TAX_A];
+              await pool.query(
+                `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,qualifier,account_id)
+                 SELECT tenant_id,environment_id,company_id,'northstar.ledger:role.tax_payable',$4,account_id FROM platform.ledger_accounts
+                  WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,'6000')`,
+                bound,
+              );
+              const taxed = await prepare('');
+              await pool.query(
+                `DELETE FROM platform.ledger_account_bindings
+                  WHERE (tenant_id,environment_id,company_id,qualifier)=($1,$2,$3,$4)`,
+                bound,
+              );
+              assert.match(
+                decoded(taxed.html),
+                /is the account of a sales tax.*Book it by hand with a journal in each company, and name the tax/u,
+              );
+              assert.doesNotMatch(taxed.html, /name="preparedId"/u);
               const wrong = await prepare('0'.repeat(64));
               assert.match(
                 decoded(wrong.html),

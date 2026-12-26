@@ -12,7 +12,10 @@ import type { PoolClient } from 'pg';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { keptBy, withBookedNumbers } from '../helpers/booked-number-world.js';
-import { countBooks } from '../helpers/count-books-world.js';
+import {
+  countBooks,
+  openStockDifferences,
+} from '../helpers/count-books-world.js';
 import { MANAGER, NS } from '../helpers/line-stock-world.js';
 import { writableColumns } from '../helpers/unit-stock-world.js';
 import { operatorDesignatesCostOfSales } from '../helpers/stock-operator-fixture.js';
@@ -221,6 +224,37 @@ test('COUNT-BOOKS-1 units', { timeout: 900_000 }, async (t) =>
       // One of a kind nobody follows by number was never in stock: as before.
       const plain = await w.pages.item('unit', 'Never here');
       await w.book(await w.tool('N-1', plain), 'Smith', undefined, false);
+    });
+
+    // MOVE-IN-1: each unit that was there when the books started, at its own cost.
+    await t.test('opening stock of units, each at its own cost', async () => {
+      await openStockDifferences(w.pool, true, 'openingStock');
+      await scoped((db) =>
+        account(db, randomUUID(), '3900', 'opening_balance'),
+      );
+      const before = await c.balances();
+      const item = await w.pages.item('unit', 'Moved over');
+      const count = await c.counting([
+        { item, physical: '1', number: 'M-1' },
+        { item, physical: '1', number: 'M-2' },
+      ]);
+      const step = await c.review(count);
+      const shown = await c.post(step, {
+        [count.lines[0]!]: '900',
+        [count.lines[1]!]: '650.55',
+      });
+      assert.match(
+        shown.summary,
+        /^CAD 1550\.55 comes into Inventory against/u,
+      );
+      assert.deepEqual(await w.held(item), { 'M-1': '1', 'M-2': '1' });
+      assert.equal((await c.balances()).stock, before.stock + 155055);
+      assert.equal((await c.balances()).differences, before.differences);
+      await c.post(await scrap(item, 'M-1'));
+      await c.refused(
+        await c.reversal(step.recordId),
+        /moved after this opening stock was brought in/u,
+      );
     });
   }),
 );

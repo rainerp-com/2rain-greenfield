@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // BUDGET-CHARTS-1: what the income statement compares with.
+  declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
   declareNumbering: NONE,
   // SEND-MAIL-1: a document may leave the company, as with a customer link.
@@ -137,6 +139,15 @@ const KIND_EFFECTS: Readonly<
   declarePreparedBills: PRICE,
   // BUY-FROM-LIST-1: drafts a person confirms, with the rights they have.
   declareBuyingOrders: NONE,
+  // SALES-TAX-T7A: what a journal by hand must say before it posts.
+  declareJournalTax: POSTING,
+  // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
+  // the rights they have.
+  declareMonthlyBooks: NONE,
+  // SMALL-GAPS-271: a figure on a page; nothing is posted.
+  declareOrderedCost: NONE,
+  declareMadePlan: NONE,
+  declareCostPlan: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
@@ -145,6 +156,9 @@ const KIND_EFFECTS: Readonly<
   declareKeptLinks: LIFECYCLE,
   // READ-SCOPE-1: what a role of the company does not see.
   declareRoleReads: PERMISSION,
+  // FIRST-PAGE-1: what a role meets first, and when a stage is late.
+  declareFirstPage: NONE,
+  declareStepDeadline: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
   declareStartingValue: PRICE,
   saveStaffRole: PERMISSION,
@@ -229,6 +243,11 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareNumbering: 'Numbers records by themselves',
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
+  declareJournalTax: 'Names the tax of a journal line',
+  declareMonthlyBooks: 'Adds a part to the monthly books',
+  declareOrderedCost: 'Counts what is ordered beside the cost',
+  declareMadePlan: 'Plans what open orders still need to be made and bought',
+  declareCostPlan: 'Keeps what a record was planned to cost',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareStartingValue: 'Says what a field starts as',
@@ -238,7 +257,10 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareDayClock: 'Adds a clock for the whole day',
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
+  declareFirstPage: 'Sets the first page of a role',
+  declareStepDeadline: 'Says by when a stage must be done',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

@@ -68,9 +68,9 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       const table = async (caption: string) =>
         (await o.tables()).find((one) => one.caption === caption)?.rows;
       await o.visit(job.address);
-      const margin = await table('Margin');
+      const margin = await table('Posted to this record');
       const cost = (seconds / 100).toFixed(2);
-      assert.deepEqual(await table('Labour'), [['CAD', cost, `-${cost}`]]);
+      assert.deepEqual(await table('Labour'), [['CAD', cost]]);
 
       // Bill the parts and the clocked time, nobody typing the charge.
       await task(o, 'Bill lines');
@@ -97,12 +97,15 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
         new RegExp(`${invoice.number} · CAD 165\\.00`, 'u'),
         'the job does not count the time it was billed for',
       );
-      // BATCH-256: CAD 120.00 of it is time, so the page may not say that time
-      // is left out: only its cost is, which stands under Labour.
-      assert.match(
+      // One margin: billed 165.00 less what the time cost. No part was taken.
+      const spent = Number(cost);
+      assert.deepEqual(await table('Margin'), [
+        ['CAD', '165.00', '0.00', cost, cost, (165 - spent).toFixed(2)],
+      ]);
+      assert.doesNotMatch(
         await o.text(),
-        /Invoiced less cost: CAD 165\.00\. Drafts are not in it, and neither is the cost of recorded time, which is not posted\. Recorded time that was invoiced is in it\./u,
-        'the job does not say that only the cost of its time is left out',
+        /Invoiced less cost|Margin after labour/u,
+        'a second margin stands on the job',
       );
       await money(o, 'Customer payments', {
         name: 'Transfer 1',
@@ -113,7 +116,7 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       await applyTo(o, `${invoice.called} · CAD 165.00`, '165.00');
       await o.visit(job.address);
       // Gap R4: the invoiced CAD 165 does not reach the job's own margin.
-      assert.deepEqual(await table('Margin'), margin);
+      assert.deepEqual(await table('Posted to this record'), margin);
       mark('invoiced and paid');
 
       assert.deepEqual(await trialBalance(o), [

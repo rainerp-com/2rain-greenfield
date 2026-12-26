@@ -1,6 +1,7 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
 import { costSpreadSentence } from '../../canonical-model/src/recognition.js';
+import { readRecordLabels } from './record-labels.js';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
 import {
   BANK_CAPABILITY_IDS,
@@ -938,6 +939,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       readonly label: string;
       readonly side: string;
       readonly amount: string;
+      /** JOB-MARK-1: the record a month's cost or income belongs to. */
+      readonly costObject?: { entityId: string; recordId: string };
     }
     const review = await withTrustedRequestTransaction(
       this.service.pool,
@@ -983,10 +986,32 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     const { minorUnit } = review;
     const money = (amount: string) =>
       minorUnit === undefined ? amount : minorUnits(amount, minorUnit);
+    // JOB-MARK-1: each record is named as this person may read it; an entry
+    // without one keeps the columns it had.
+    const named = new Map<string, string>();
+    // The undo shows the latest run, not these months, so it reads no name.
+    for (const { costObject } of this.action === RECOGNITION_REVERSE
+      ? []
+      : review.legs)
+      if (costObject && !named.has(costObject.recordId))
+        for (const [id, label] of await readRecordLabels(
+          this.service.queryGateway,
+          request.view,
+          costObject.entityId,
+          [costObject.recordId],
+          request.company,
+          true,
+        ))
+          named.set(id, label);
     const columns = ['Account', 'Debit', 'Credit'];
     const rows = (legs: readonly Leg[]) =>
       legs.map((leg) => [
-        leg.code + ' ' + leg.label,
+        leg.code +
+          ' ' +
+          leg.label +
+          (leg.costObject
+            ? `, for ${named.get(leg.costObject.recordId)!}`
+            : ''),
         leg.side === 'D' ? money(leg.amount) : '',
         leg.side === 'C' ? money(leg.amount) : '',
       ]);

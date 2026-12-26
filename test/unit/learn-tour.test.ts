@@ -191,6 +191,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/component-registry.ts': {
     '<button class="secondary-action bulk-ready" type="reset">': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
+    // BUDGET-CHARTS-1: reading pasted rows, and the yes that adds them.
+    '<button type="submit" class="primary-action" name="budgetStep" value="ad': 1,
+    '<button type="submit" name="budgetStep" value="check"${state.kind === \'r': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
@@ -210,13 +213,17 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
+    // SALES-TAX-T8: Show, on the tax report. SALES-TAX-T5: Find, above the proofs.
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
-    '<button type="submit">': 39,
+    // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
+    '<button type="submit">': 43,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
     '<button class="primary-action" type="submit" name="taxStep" value="confi': 1,
     '<button class="secondary-action" type="submit" name="taxStep" value="mor': 1,
+    // SALES-TAX-T5: Find a customer, on the form of a proof.
+    '<button class="secondary-action" type="submit" name="taxStep" value="fin': 1,
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
@@ -270,9 +277,19 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button>': 1,
     '<button class="secondary-action">': 1,
     // LOT-SERIAL-2: and Find on "Where did this number go".
-    '<button type="submit">': 2,
+    // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
+    // and its ticked records, Save the date, and the yes to an expired lot.
+    '<button type="submit">': 8,
+    // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
+    // dates of one item on or off.
+    '<button type="submit" class="primary-action">': 1,
+    '<button type="submit" class="secondary-action">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
+    // MOVE-IN-1: Read, Confirm and Change of "Open bills at the start day", its
+    // own page from a type's list; no step of a declared Task.
+    '<button class="primary-action">': 2,
+    '<button class="secondary-action">': 1,
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
@@ -282,7 +299,18 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
     // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
-    '<button type="submit">': 7,
+    // BOOKS-MONTH-1: + Show, for another period of the cash flow.
+    // MADE-PLAN-1: + Read the drafts, on "Plan for made parts".
+    // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
+    '<button type="submit">': 10,
+    // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
+    // end; several bills picked, read and paid. No step of a declared Task.
+    '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,
+    '<button type="submit" name="${BOOKS_STEP}" value="stop">': 1,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
@@ -409,6 +437,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
       'Preview additions',
       // MAKE-STOCK-1: what a record makes goes into stock.
       'Preview finished goods',
+      'Preview delivery by the supplier',
       // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
       'Preview goods back',
       'Save draft',

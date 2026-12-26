@@ -79,6 +79,7 @@ export async function partForRecordWorld(
  * through Customize, so that it can be rolled back and made again. */
 export async function partForRecordService(
   authored: Json,
+  /** Put live in the open business first; undefined: it is in the design. */
   change: unknown,
   tenantSlug: string,
   connection: PoolConfig,
@@ -115,7 +116,7 @@ export async function partForRecordService(
             assert.equal(live.status, 'activated', JSON.stringify(live));
             return drafted;
           };
-          await publish(change);
+          if (change !== undefined) await publish(change);
           const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
             `SELECT north_star_internal.booking_projection(tenant_id, environment_id, release_id, 'storageTargetPayload') AS plan
                FROM platform.active_release_pointers WHERE tenant_id = $1`,
@@ -141,6 +142,20 @@ export async function partForRecordService(
       );
     },
   );
+}
+
+/** The same steps on a runtime that serves a release already. */
+export async function partForRecordStepsOf(
+  runtime: Runtime,
+  connection: PoolConfig,
+  pool: Pool,
+) {
+  const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
+    `SELECT north_star_internal.booking_projection(tenant_id, environment_id, release_id, 'storageTargetPayload') AS plan
+       FROM platform.active_release_pointers WHERE tenant_id = $1`,
+    [runtime.identity.tenantId],
+  );
+  return partForRecordSteps(runtime, rows[0]!.plan, connection, pool);
 }
 
 type Runtime = Awaited<ReturnType<typeof createComposedApplicationRuntime>>;
@@ -248,10 +263,12 @@ async function partForRecordSteps(
     parts: readonly (readonly [string, string])[],
     draft = false,
     description = 'Part',
+    /** DROP-SHIP-1: a price for each unit, where the design bills its lines. */
+    price?: string,
   ) => {
     const { recordId } = await world.create(
       JOB,
-      { name },
+      { name, ...(price && { currency: 'CAD' }) },
       { customer, location: main },
     );
     const lines: string[] = [];
@@ -260,7 +277,15 @@ async function partForRecordSteps(
         (
           await world.create(
             `${JOB}_lines`,
-            { line_number: String(k + 1), description, needed },
+            {
+              line_number: String(k + 1),
+              description,
+              needed,
+              ...(price && {
+                price,
+                charge: String(Number(price) * Number(needed)),
+              }),
+            },
             { parent: recordId, product: productId },
           )
         ).recordId,

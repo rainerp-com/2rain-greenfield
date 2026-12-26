@@ -3,7 +3,8 @@
  * bills its lines or its clocked time. The owner chooses them (the button's
  * `gateStateIds`). A design that says nothing bills in every stage but a
  * cancelled one: a stage no action leaves, which the owner marked as one that
- * ends the work without finishing it. Read from marks only, never from a name:
+ * ends the work without finishing it, or one that only cancelling actions lead
+ * to (`isCalledOff`). Read from marks only, never from a name:
  * the stage has the meaning Blocked, or every action into it is marked as
  * cancelling the record. An end with neither mark cannot be told from a
  * finished one and is billed as before.
@@ -23,6 +24,30 @@ export function isCancelledEnd(
   if (real.some((move) => move.from === state)) return false;
   const into = real.filter((move) => move.to === state);
   return blocked || (into.length > 0 && into.every((move) => move.cancels));
+}
+
+/** BILLED-STANDS-1: a cancelled end, or a stage that only cancelling actions
+ * lead to, also where a record may be brought back from there. The first stage
+ * is none of the latter: every new record stands there, and an action that
+ * cancels a record by taking it back makes it a new one again. `first`:
+ * undefined where it is not known (a page); then a stage that leads on needs
+ * the mark Blocked as well. */
+export function isCalledOff(
+  state: string,
+  moves: readonly StageMove[],
+  blocked: boolean,
+  first: string | undefined,
+): boolean {
+  const into = moves.filter(
+    (move) => move.from !== move.to && move.to === state,
+  );
+  return (
+    isCancelledEnd(state, moves, blocked) ||
+    (state !== first &&
+      (first !== undefined || blocked) &&
+      into.length > 0 &&
+      into.every((move) => move.cancels))
+  );
 }
 
 type Json = Record<string, unknown>;
@@ -61,6 +86,9 @@ export interface BillStage {
 export function billStagesOf(
   definition: unknown,
   entityId: string,
+  /** `isCancelledEnd` where compile refuses: a change that was accepted before
+   * a record could come back from "Cancelled" still gives its bytes. */
+  is: typeof isCancelledEnd | typeof isCalledOff = isCalledOff,
 ): readonly BillStage[] {
   const { stateMachines, surfaces } = (definition ?? {}) as Json;
   const machine = rows(stateMachines).find(
@@ -74,12 +102,12 @@ export function billStagesOf(
   return rows(machine?.states).map((state) => {
     const id = String(state.stateId);
     const blocked = hasStageMeaning(surfaces, id, 'blocked');
-    const cancelled = isCancelledEnd(id, moves, blocked);
+    const cancelled = is(id, moves, blocked, targetOf(machine?.initialState));
     return {
       id,
       label: String(state.label ?? id),
       cancelled,
-      blockedEnd: cancelled && blocked,
+      blockedEnd: blocked && isCancelledEnd(id, moves, blocked),
       unmarkedEnd:
         !cancelled &&
         !moves.some((move) => move.from === id && move.to !== id) &&
