@@ -61,6 +61,7 @@ import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { ownCostSources } from '../../packages/compiler/src/document-stock-dependencies.js';
 import { installableRelease } from './combined-business.js';
 
 type Row = Record<string, unknown>;
@@ -590,6 +591,8 @@ const ruleSteps: Step[] = [
   },
 ];
 
+const BUILT_IN_COSTS =
+  /^(?:goods_receipt|purchase_order|vendor_bill)(?:_line)? read$/u;
 export const role = (given: {
   readonly name: string;
   readonly permissions: readonly string[];
@@ -603,7 +606,18 @@ export const role = (given: {
       definition.permissions.map((p) => String(p.permissionId)),
     );
     const offered = staffRoleChoices(definition as never, all);
-    const permissionIds = given.permissions.map((label) => {
+    // COST-HOME-1: who takes parts at cost reads what brought them in. Without
+    // the built-in receipts, bills and orders those are the owner's own.
+    const own = ownCostSources(definition as never);
+    const permissions = own
+      ? [
+          ...given.permissions.filter((label) => !BUILT_IN_COSTS.test(label)),
+          ...(given.permissions.some((label) => BUILT_IN_COSTS.test(label))
+            ? own.map((read) => read.permissionId!)
+            : []),
+        ]
+      : given.permissions;
+    const permissionIds = permissions.map((label) => {
       const found = offered.filter(
         (one) => one.label === label || one.permissionId === label,
       );

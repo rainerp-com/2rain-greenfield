@@ -181,6 +181,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'a posted settlement (open-item-schema.ts)',
   },
+  // MOVE-IN-BOOKS-1: the place a unit leaves from. The writer asks the bookings
+  // and the stock before it changes (unit_place_rests), whoever sets it.
+  'operations[].documentPosting.roles.location': {
+    class: 'confirm',
+    reason:
+      'a hand-over takes the stock of the unit from it; the writer refuses while a booking or its stock rests on the old place (stock-place-change.ts)',
+  },
   'operations[].documentPosting.lines.relation': {
     class: 'never',
     reason: 'document posting reads its lines through it when it posts',
@@ -287,7 +294,35 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'the rate row is matched at each press (docgen-time.ts)',
   },
+  'operations[].timeClock.openWork.relationId': {
+    class: 'emit',
+    reason: 'open work is looked for at each Clock in (time-clock.ts)',
+  },
   // GREEN-TAG-1: a step that also opens a record.
+  'operations[].booking.asks.sameRelationId': {
+    class: 'emit',
+    reason: 'read when the exchange is confirmed; not recomputed',
+  },
+  'operations[].booking.asks.record.ownerRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.backRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.outRelationId': {
+    class: 'emit',
+    reason: 'written once with the exchange; a later change is an edit',
+  },
+  'operations[].booking.asks.record.header[].from': {
+    class: 'emit',
+    reason: 'copied once when the exchange is confirmed; not recomputed',
+  },
+  'operations[].booking.asks.record.header[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
+  },
   'operations[].opens.links[].relationId': {
     class: 'never',
     reason:
@@ -401,6 +436,18 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'progress reads a line-table link; line tables are refused at emission (A9)',
+  },
+  'catalogPricing.customer.eligibility.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'catalogPricing.rows.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'catalogPricing.tables.assignment.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
   },
   'resolvedValues[].parentRelationId': {
     class: 'emit',

@@ -33,6 +33,7 @@ import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
   hasStockCostInputs,
+  takesAtCost,
   lineEntityOfRelation,
   type DeclareLineStock,
   type RecordedLineStockIds,
@@ -106,6 +107,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     'Taking stock on a move or per line is coming soon; choose a button for now.',
   costReads:
     'Include the stock cost records in this release before choosing moving average cost.',
+  costSource:
+    'First add a record that brings goods in at a cost, such as an arrival with a unit cost. Then lines can take stock at moving average cost.',
   costObjectLink: (record: string) =>
     `To record part costs on each ${record}, take stock with cost and mark ${record} as a cost object first.`,
   movesLater:
@@ -294,6 +297,8 @@ export function declareLineStock(
     return invalid(LINE_STOCK_SENTENCES.movesLater);
   if (patch.costing === 'withCost' && !hasStockCostInputs(authored))
     return invalid(LINE_STOCK_SENTENCES.costReads);
+  if (patch.costing === 'withCost' && !takesAtCost(authored))
+    return invalid(LINE_STOCK_SENTENCES.costSource);
   if (
     patch.costObjectLink !== undefined &&
     (patch.costing !== 'withCost' ||

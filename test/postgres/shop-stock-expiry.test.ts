@@ -245,6 +245,7 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
                   act: 'date',
                   lot: 'X',
                   expires: yesterday,
+                  reason: 'Read wrong on the box',
                 })
               ).status,
               303,

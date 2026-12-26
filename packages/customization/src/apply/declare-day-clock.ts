@@ -1,3 +1,4 @@
+import { noteUnreadOffer } from '../unread-offers.js';
 import { blockHost } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
@@ -25,6 +26,7 @@ export function dayClockHosts(authored: Readonly<Json>): Json[] {
         .map((one) => one.entityId),
     );
   } catch {
+    noteUnreadOffer();
     return [];
   }
   return list(authored, 'entities').filter((entity) =>

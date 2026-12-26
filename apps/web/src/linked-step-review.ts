@@ -54,6 +54,8 @@ export interface LinkedStepNames {
   readonly leaves?: readonly (string | null)[];
   /** The type of the record a Return also opens. */
   readonly opens?: string;
+  /** EXCHANGE-ASKS-1: a signature place of the other record is empty. */
+  readonly unsigned?: string;
   /** In which stage or state the unit may not leave, and who has it there,
    * null where unseen. */
   readonly kept?: {
@@ -141,7 +143,7 @@ export function linkedStepLine(
     case 'notOut':
       return `${cap(unitRef(names))} isn't out on ${targetRef(names)} yet, so there is nothing to return.`;
     case 'handOver':
-      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}`;
+      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}${names.unsigned ? ` On ${targetRef(names)}, ${names.unsigned}` : ''}`;
     case 'alreadyOut':
       return `${cap(unitRef(names))} was already handed over on ${targetRef(names)} by ${line.handedOverByName ?? 'someone'} at ${minute(line.handedOverAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is handed over again.`;
     case 'notRecorded':

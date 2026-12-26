@@ -208,8 +208,18 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
-    extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
-    addLinkedStep: ['madeBy'],
+    // LOST-UNIT-1B: an action that asks, and shares a right that is there.
+    extendLifecycle: ['stock', 'cancels', 'waitsFrom', 'asks', 'right'],
+    // ... and what is worked out at the press: a booking, stock and money.
+    addLinkedStep: [
+      'madeBy',
+      'booked',
+      'onDay',
+      'addLine',
+      'whenNothing',
+      'undoes',
+      'above',
+    ],
     declareLineStock: ['beforeApproval'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
@@ -220,6 +230,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moments',
       // SMALL-GAPS-275: what is still to bill of many records, on one list.
       'kind=ready',
+      // START-UNDO-1: one yes that calls off all that a press made.
+      'kind=takeBack',
     ],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
@@ -240,22 +252,43 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     // SMALL-GAPS-275: and what the linked records are.
     // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
+    // JOB-GAPS-276: what an action needs on the record.
+    // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
     guardMove: [
       'kind=creditLimit',
       'kind=linkedActive',
       'kind=linksAgree',
       'throughLines',
+      'kind=hasLine',
+      'kind=numberGiven',
+      'kind=filesGiven',
+      'nobodyHas',
+      'stockLeaves',
     ],
+    // JOB-GAPS-276: prices that come with a ready-made list.
+    declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
     addReportRevision: ['kind=chart'],
     addMeasureRevision: ['kind=chart'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
-    addBookingSlotTasks: ['corrections', 'dates'],
+    // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
+    // MOVE-IN-BOOKS-1: the place of booked stock, changed on a saved record.
+    // LOST-UNIT-1B: and what is lost.
+    addBookingSlotTasks: [
+      'corrections',
+      'dates',
+      'losses',
+      'asks',
+      'placeChanges',
+    ],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     addDerivedValue: ['kind=made'],
+    // BATCH-276: a credit that lowers the account each of its lines was billed
+    // to: a supplier's bill, or an invoice whose lines choose their account.
+    declareOpenItem: ['eachAccount'],
   },
 });
 
@@ -277,6 +310,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-1, asked by the posting too (migration 0309): opening stock at its
  * cost against opening balance equity:
  *   openingStock
+ * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
+ * hand in a company that keeps its stock in the books:
+ *   stockTransfers
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -295,6 +331,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'fillGaps',
   'stockDifferences',
   'openingStock',
+  'stockTransfers',
   'approvalAmount',
   'roleChoices',
   'lotExpiry',
@@ -347,7 +384,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * booked hours that change, a hand-over put right, a rule that prepares its own
  * drafts, a price on a line, a rhythm a customer or a record says, a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
- * days, the list of what is ready to bill (SMALL-GAPS-275). No name opens them
+ * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
+ * the account each of its lines was billed to (BATCH-276). No name opens them
  * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
@@ -365,11 +403,20 @@ const onNoForm = (change: unknown): boolean => {
             'kind=unusedTime',
             'kind=correctedTime',
             'kind=ready',
+            // START-UNDO-1: one yes that calls off all that a press made.
+            'kind=takeBack',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
-          ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
-            carries(one, part),
-          )) ||
+          [
+            'downTime',
+            'chargeStop',
+            'corrections',
+            'dates',
+            // EXCHANGE-ASKS-1: what an exchange asks, as the database says too.
+            'asks',
+            'placeChanges',
+            'losses',
+          ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
@@ -377,6 +424,8 @@ const onNoForm = (change: unknown): boolean => {
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         (one.kind === 'declareOpenItemPosting' &&
           (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||
+        // BATCH-276: a credit line by line on accounts its lines chose.
+        (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         (one.kind === 'declareCustomerLink' &&
           Number(

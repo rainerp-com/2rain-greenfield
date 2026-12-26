@@ -133,6 +133,8 @@ export function fixedAssetRefusal(message: string): string {
     return `Not an amount in this currency: ${detail ?? ''}.`;
   if (code === 'fixedAsset.inServiceClosed')
     return `That in-service month is closed or before the books start, so its depreciation could never be posted. Choose an in-service date in ${detail ?? 'the first open month'} or later, or reopen the books first.`;
+  // ASSET-VOID-GUARD-1: the ledger's own sentences (0344).
+  if (code === 'fixedAsset.costReversalDue' && detail) return detail;
   if (code === 'fixedAsset.disposalDate')
     return `Type a disposal day from ${detail ?? 'the in-service date'} up to today.`;
   return PLAIN[code!] ?? `This step cannot be reviewed (${code!}).`;

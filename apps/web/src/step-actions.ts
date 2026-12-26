@@ -6,6 +6,8 @@ import type { StepActionKind } from '../../../packages/canonical-model/src/step-
 import { sameRecord } from './linked-step-review.js';
 import { issuedWords } from '../../../packages/runtime/src/step-actions.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
+import { operationMessageRef } from './gateway-error-codes.js';
+import { surfaceMessage } from './message-catalog.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { timeClockSentence } from './time-clock.js';
 import { moveRefusalOf } from './validation-refusal.js';
@@ -43,6 +45,8 @@ export interface StepActionNames {
     readonly maker: string;
     readonly dated: boolean;
   };
+  /** LOST-UNIT-2: the refused button of an undo: “Void” on customer invoice. */
+  readonly denied?: string;
   /** STEPS-2 (a): the field it sets, and the value as the page reads it. */
   readonly sets?: { readonly field: string; readonly value: string };
 }
@@ -114,7 +118,7 @@ export function stepActionRefusal(
       : names.press && NOTHING_TO_TAKE.test(message)
         ? `${message} “${names.press.action}” also takes parts, so nothing of it was done: a ${names.press.record} without parts, or whose parts were all taken by hand, cannot be moved by it. If parts are missing here, add them; if they were taken by hand, put that slip back and press “${names.press.action}” again. ${withoutIt(names.press)}`
         : message;
-  const plain = plainRefusalSentence(refusal);
+  const plain = plainRefusalSentence(refusal) ?? catalogWords(refusal);
   // STEPS-2: what the list makes is undone with it: there is no record to
   // open, so each refusal says here what to do.
   if (names.inList && names.press)
@@ -127,11 +131,38 @@ export function stepActionRefusal(
     return `${plain} “${names.press.action}” also bills, so nothing of it was done: a ${names.press.record} that was already billed by hand cannot be moved by it. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “${names.press.action}” again. ${withoutIt(names.press)}`;
   if (names.press && plain && NOTHING_CHARGED.test(plain))
     return `${plain} “${names.press.action}” also bills, so nothing of it was done. If something is to be billed, give its line an amount and press “${names.press.action}” again. ${withoutIt(names.press)}`;
+  // LOST-UNIT-2: the record shows no button that takes back what is not done.
+  if (!plain && names.kind === 'takeBack')
+    return `Nothing was taken back: a part of it was refused${codeOf(refusal)}. Give this to whoever looks after the application.`;
   return (
     plain ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
   );
 }
+
+/** LOST-UNIT-2: a refusal that a page of its own already has words for. */
+function catalogWords(refusal: unknown): string | null {
+  const { code } = operationMessageRef(refusal);
+  if (
+    [
+      'OPERATION_REFUSED',
+      'OPERATION_UNAVAILABLE',
+      'OPERATION_UNSUPPORTED',
+      'OPERATION_PERMISSION_DENIED',
+      'OPERATION_CONFIRMATION_REQUIRED',
+      'OPERATION_STOCK_NOT_PREPARED',
+    ].includes(code)
+  )
+    return null;
+  const { detail, nextAction } = surfaceMessage(code);
+  return [detail, nextAction].filter(Boolean).join(' ');
+}
+const codeOf = (refusal: unknown) => {
+  const { code } = (refusal ?? {}) as { readonly code?: unknown };
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]+$/u.test(code)
+    ? ` (${code})`
+    : '';
+};
 
 const NOTHING_TO_BILL = /^Nothing new to bill/u;
 /** Every line is free, or has no amount: a job under warranty. */
@@ -191,12 +222,16 @@ function madeRefusal(
     case 'openItem.supplyOverTaken':
       return `${nothing} Some of what the draft ${type} charges for has come back to stock. Press “${maker}” on this ${record}, which brings the draft up to date, ${again}.`;
     case 'openItem.lineTaxCodeMissing':
-      // SALES-TAX-T3A: the refusal itself names the line.
-      if (plain) break;
+      // SALES-TAX-T3A: the refusal itself names the line. LOST-UNIT-2: that line
+      // went back with the rest, so its code is chosen where it is made.
+      if (plain)
+        return `${nothing} ${plain} The draft ${type} went back with the rest, so nothing can be typed on it: ask whoever may change the application to choose the tax code of what makes that line, in Customize under “Sales tax”; ${again}.`;
       return `${nothing} A line of the ${type} has no tax code. Give the line it comes from its tax code; ${again}.`;
     case 'openItem.lineTaxAnswer':
-      // SALES-TAX-T4A: the refusal itself says which line, and why.
-      if (plain) break;
+      // SALES-TAX-T4A: the refusal itself says which line, and why. LOST-UNIT-2:
+      // its other way out, typing on the draft, is none here.
+      if (plain)
+        return `${nothing} ${plain} The draft ${type} went back with the rest, so nothing can be typed on it: have the place or the rule put right where they are kept; ${again}.`;
       return `${nothing} The tax rules have no answer for a line of the ${type}. Open the draft ${type}: it says which line and what is missing; ${again}.`;
     default:
   }
@@ -206,7 +241,10 @@ function madeRefusal(
     )?.[1];
   if (tax)
     return `${nothing} No account is set up for the tax ${tax}. Ask your bookkeeper to choose the account of that tax for this company; ${again}.`;
-  if (plain) return `${nothing} ${plain}`;
+  if (plain)
+    return /Nothing was (?:changed|taken|done)\./u.test(plain)
+      ? plain
+      : `${nothing} ${plain}`;
   return `${nothing} ${step} was refused for the ${type} this action makes. To see why, do the steps one by one: “${maker}” on this ${record}, and then “${step}” on the ${type} it makes, which says what is missing.`;
 }
 
@@ -223,7 +261,10 @@ export function stepActionLine(
     case 'permission':
       if (names.kind === 'setField')
         return `You can't edit ${target}, so you can't set ${names.sets?.field ?? 'its field'}. The whole action waits for somebody who may do every step.`;
-      return `You can't use ${step} on ${target}. The whole action waits for somebody who may do every step.`;
+      // LOST-UNIT-2: of an undo, the button that was refused, not the undo.
+      return names.denied
+        ? `You can't use ${names.denied}, which is a part of this. The whole action waits for somebody who may do every step.`
+        : `You can't use ${step} on ${target}. The whole action waits for somebody who may do every step.`;
     case 'unavailable':
       return `The linked ${names.typeLabel.toLowerCase()} can't be found.`;
     case 'tryAgain':
@@ -253,6 +294,18 @@ export function stepActionLine(
       return `This will also make a ${made ?? 'record'} from ${target} (${step}).${notes}`;
     case 'billLines':
       return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+    // LOST-UNIT-1B: what each of these does is said by its notes, worked out
+    // on this record.
+    case 'billTime':
+      return `This will also draft every charge of ${target} that is due (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+    case 'endLost':
+      return `This will also end the booking, because what it has booked is lost.${notes}`;
+    case 'moveBooked':
+      return `This will also do ${step} on what is booked.${notes}`;
+    case 'addLine':
+      return `This will also add a line for it to ${names.typeLabel}.${notes}`;
+    case 'takeBack':
+      return `This takes back, all of it or none:${notes}`;
     case 'clockIn':
       return `This will also clock you in on ${target} when you confirm.`;
     case 'clockOut':

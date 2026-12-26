@@ -9,23 +9,28 @@ import assert from 'node:assert/strict';
 import {
   draftLineBilling,
   draftSettlement,
+  draftSlotStock,
   lineBillingKey,
   lineBillingTargets,
+  slotStockTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { deriveGenerationIds } from '../../packages/customization/src/document-generation.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
+import { exchangeStep } from './exchange-asks-steps.js';
 import { BILL as JOB_BILL, JOB, RATE } from './proof-jobs.js';
 import {
   CHECK,
   HIRE,
   PUMP,
   RULE_STEPS,
+  SLOT,
   STOCK_STEPS,
   required,
   rule,
-} from './proof-hire-stock.js';
+} from './proof-hire-stock-steps.js';
 import { N, entity, field, relation, type Json } from './proof-names.js';
 import { FEE_STEPS } from './proof2-hire-money-steps.js';
 import { LATER_STEPS } from './proof2-hire-stock-steps.js';
@@ -396,6 +401,16 @@ const taskClock: Step = {
     timeEntriesChange(authored as never, { entityId: entity(JOB_TASK) }),
 };
 /** (f) What an agreed hire leads to, and where it is signed. */
+/** OPENED-FILLS-1: while a task of a job is open, time goes on the task. */
+const timeOnTasks: Step = {
+  name: 'Time on a job goes on its open tasks',
+  draft: () => ({
+    kind: 'declareClockStages',
+    entity: entity(JOB),
+    of: entity(JOB_TASK),
+    states: [`${N}state.${JOB_TASK}_open`],
+  }),
+};
 export const PAPER = `${N}template.custom_hire_paper`;
 /** Who reads or signs is a contact named by a link made for it. */
 const contact = (type: string, label: string) => ({
@@ -405,7 +420,8 @@ const contact = (type: string, label: string) => ({
 const agreed: readonly Step[] = [
   opening({
     from: HIRE,
-    action: 'Agree',
+    // OPENED-FILLS-1: at Agree nothing is booked, so the check named no pump.
+    action: /^Confirm/u,
     opens: CHECK,
     copies: { Name: 'Name' },
   }),
@@ -461,6 +477,8 @@ const breakdown: readonly Step[] = [
         link(entity(PUMP), 'Kind', entity(KIND), false),
       ]),
   },
+  // EXCHANGE-ASKS-1: what this company wants to know of an exchange.
+  exchangeStep({ sameLink: relation(`${PUMP}_kind`), askReason: true }),
   {
     name: 'A report of a technician, and what the office decides on it',
     draft: () =>
@@ -617,13 +635,14 @@ export const mixed: readonly Step[] = [
       }),
   },
   {
-    name: 'A credit of it, against one account',
+    name: 'A credit of it, line by line',
     draft: (authored) => {
       const made = draftSettlement(authored, 'Mixed credits', {
         target: entity(MIXED),
         applicationLabel: 'Mixed credit uses',
         prefix: 'MC',
-        creditRole: REVENUE,
+        // CREDIT-LINE-ACCOUNT-1: each line lowers the account it was billed to.
+        creditRole: CREDIT_INVOICE_LINES,
       });
       assert.ok(made, 'the credit is not offered');
       return made;
@@ -720,6 +739,19 @@ const ownCosts = (step: Step): readonly Step[] =>
       ];
 const rest = RULE_STEPS.slice(STOCK_STEPS.length);
 const onHold = rest.find(({ name }) => name === 'A customer can be on hold')!;
+/** MOVE-IN-BOOKS-1: the pump's own place can be put right on a saved one. */
+const keptLater: Step = {
+  name: 'Where a pump is kept may be changed later',
+  draft: (authored) =>
+    draftSlotStock(slotStockTargets(authored), {
+      action: 'linkStock',
+      slotId: SLOT,
+      item: relation(`${PUMP}_stock_item`),
+      location: relation(`${PUMP}_kept_at`),
+      outLocation: relation(`${PUMP}_out_at`),
+      placeChanges: true,
+    })[0],
+};
 export const COMPANY_STEPS: readonly Step[] = [
   ...needed(STOCK_JOB_STEPS).flatMap(ownCosts),
   ordered,
@@ -732,11 +764,13 @@ export const COMPANY_STEPS: readonly Step[] = [
   onHold,
   customers,
   taskClock,
+  timeOnTasks,
   taxed,
   lessTen,
   withTax,
   ...STEPS.slice(4, 5),
   ...needed(LATER_STEPS.filter((step) => !FEE_STEPS.includes(step))),
+  keptLater,
   ...needed(rest.filter((step) => step !== onHold)),
   ...needed(CONTRACT_STEPS)
     .map(sectionBill)

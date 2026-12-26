@@ -82,6 +82,11 @@ import {
   DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  boundTakeBacks,
+  isTakeBack,
+  TAKE_BACK_SURFACE_READER,
+} from '../../canonical-model/src/press-undo.js';
 import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
@@ -100,7 +105,9 @@ import {
 import {
   bindOrderedCosts,
   ORDERED_COST_SURFACE_READER,
+  ORDERED_PARTS_SURFACE_READER,
   orderedCostsOf,
+  orderedPartsDeclared,
 } from '../../canonical-model/src/ordered-cost.js';
 import {
   LINKED_VIEW_SURFACE_READER,
@@ -1352,9 +1359,9 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: namedDrafts(
+      documentGenerations: boundTakeBacks(
         verificationPackageRevision,
-        generations,
+        namedDrafts(verificationPackageRevision, generations),
       ),
     };
     surface.requiredRuntimeCapability = {
@@ -1448,6 +1455,10 @@ export function lowerBaseProjectionPayloads(
         // CLOCK-FIX-1: a credit for corrected time needs its reader.
         generations.some((g) => g.target.kind === 'correctedTime')
           ? CORRECTED_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // START-UNDO-1: a runtime without it would not know what it undoes.
+        generations.some(isTakeBack)
+          ? TAKE_BACK_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.
@@ -2577,6 +2588,8 @@ function surfaceManifestPayload(
       : 0,
     // SMALL-GAPS-271: an older reader refuses the block, and the view's key.
     orderedCostsOf(original).length ? ORDERED_COST_SURFACE_READER : 0,
+    // ORDERED-PARTS-1: an older one would leave credits and quantities out.
+    orderedPartsDeclared(original) ? ORDERED_PARTS_SURFACE_READER : 0,
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,

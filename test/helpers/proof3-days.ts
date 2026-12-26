@@ -12,16 +12,21 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { workDayAfter } from '../../packages/canonical-model/src/index.js';
 import type { WorkPlanPage } from '../../packages/canonical-model/src/work-plan-page.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { pageOf } from './booking-edges-world.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { openStockDifferences } from './count-books-world.js';
+import { transfers } from './transfer-books.js';
 import { later, wall } from './proof-hire-price.js';
 import {
   CHECK,
   HIRE,
   JOB as DELIVERY,
   PUMP,
+  refusal,
   stocked,
 } from './proof-hire-stock.js';
 import { BILL as JOB_BILL, JOB, PART_LINE, RATE } from './proof-jobs.js';
-import { N, field, relation, type Json } from './proof-world.js';
+import { N, field, type Json } from './proof-world.js';
 import { DEAL, PRICE } from './proof2-make-contract.js';
 import { day, workshop, type Workshop } from './proof2-repair-shop.js';
 import {
@@ -434,7 +439,7 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(d) a passed day: a fixed one is said; A GAP: “not before” a passed day says nothing of having slipped',
+    '(d) a passed day is said, a fixed one and since OPENED-FILLS-1 a “not before” one',
     async () => {
       const saw = await station('Saw 3');
       const passed = workDayAfter(TODAY, -3);
@@ -446,28 +451,38 @@ export async function longRun(t: TestContext, c: Company) {
       assert.deepEqual(line('F').marks, ['fixedPassed']);
       for (const name of ['F', 'G'])
         assert.ok(line(name).start! >= TODAY, `${name} on a day gone by`);
-      // Expected: a mark that it slipped from the day it stood on.
-      assert.deepEqual(line('G').marks, []);
+      assert.deepEqual(line('G').marks, ['earliestPassed']);
       const shown = await s.page(surfaceId.split('surface.')[1]!, {
         [`${N}parameter.${TASK}_list_legal_entity_scope`]: s.company,
       });
       assert.match(shown, /F Its fixed date has passed/u);
-      assert.doesNotMatch(shown, /slipped/iu);
+      assert.match(
+        shown,
+        /G Its “not before” day has passed and nothing has begun/u,
+      );
     },
   );
 
   await t.test(
-    '(e) A GAP: a clock starts on a job with two open tasks and nobody asks which one',
+    '(e) since OPENED-FILLS-1 a job with two open tasks asks which one, and takes time itself once both are done',
     async () => {
       const { id } = await s.job('With tasks', []);
-      const [drain] = [
-        await s.create(JOB_TASK, { name: 'Drain' }, { job: id }),
-        await s.create(JOB_TASK, { name: 'Weld' }, { job: id }),
-      ];
-      // Expected: refused, or asked for the task. The hour stands on the job.
+      const drain = await s.create(JOB_TASK, { name: 'Drain' }, { job: id });
+      const weld = await s.create(JOB_TASK, { name: 'Weld' }, { job: id });
+      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
+      // The question stands above the part that `text` reads.
+      const asked = await s.recordPage(JOB, id);
+      assert.match(
+        asked,
+        /goes on its Job tasks while one is open\. Which one do you work on\? Open it to clock in there: (?:Drain Weld|Weld Drain)/u,
+      );
+      assert.doesNotMatch(asked, /Clock in as/u);
+      await s.clocked(drain, 30, JOB_TASK);
+      await s.move(JOB_TASK, drain, 'finish');
+      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
+      await s.move(JOB_TASK, weld, 'finish');
       await s.clocked(id, 30);
       assert.match(await text(JOB, id), /Labour \(not posted\) CAD 15\.00/u);
-      await s.clocked(drain, 30, JOB_TASK);
     },
   );
 
@@ -507,29 +522,35 @@ export async function longRun(t: TestContext, c: Company) {
     );
   };
   await t.test(
-    '(f) TODAY WRONG: agreeing a hire opens a check, but the check never names the thing',
+    '(f) since OPENED-FILLS-1 confirming a hire opens a check that names the hire and the pump',
     async () => {
       await hire.move('agree');
-      assert.equal((await checks()).length, 1);
       await hire.hold(s1);
+      assert.equal((await checks()).length, 0);
       await hire.confirm();
-      const [check] = await checks();
+      const [check, ...more] = await checks();
+      assert.equal(more.length, 0);
       assert.equal(check!.state, 'new');
       assert.match(check!.page, new RegExp(`Hire Hire from ${start}`, 'u'));
-      // Expected: "Pump S-1", at the latest once the hire holds it.
-      assert.doesNotMatch(check!.page, /S-1/u);
+      assert.match(check!.page, /Pump S-1/u);
     },
   );
   await t.test(
-    '(f) nobody signed: it goes out all the same, 2/1; A GAP: the page does not say that the signature is empty',
+    '(f) nobody signed: it goes out all the same, 2/1, and the page says so before the yes',
     async () => {
       await sleep(Math.max(0, minute + 500 - Date.now()));
       await now();
+      // EXCHANGE-ASKS-1: read, not refused.
+      const task = pageOf(w.world as never, HIRE, hire.id);
+      await task.post('pump_start');
+      assert.match(
+        await task.post('pump_start', { taskStage: 'prepare' }),
+        /“Customer signature” is not signed\. You can still confirm\./u,
+      );
       await hire.out();
       assert.equal(await y.pieces(), '2/1');
       const page = await text(HIRE, hire.id);
       assert.match(page, /S-1 since /u);
-      assert.doesNotMatch(page, /not signed|unsigned|signature/iu);
     },
   );
   await t.test(
@@ -558,23 +579,40 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(g) exchanged for one of the same kind, 2/1; TODAY WRONG: one of another kind is taken too, and no reason is asked',
+    '(g) exchanged for one of the same kind, 2/1; one of another kind, or without a reason, is refused',
     async () => {
       await now();
-      await hire.exchange(s2);
+      const swap = (other: string, reason: string | null) =>
+        hire.step(
+          'exchange',
+          { ...hire.now(), replacementResourceId: other, reason },
+          other,
+        );
+      assert.match(
+        await refusal(swap(s2, null)),
+        /booking\.exchangeReasonRequired/u,
+      );
+      await swap(s2, 'The shaft broke');
       assert.equal(await y.pieces(), '2/1');
       assert.equal(await s.state(PUMP, s1), 'in_check');
       await now();
-      // Expected: refused, a Large for a Small, and a reason for either.
-      await hire.exchange(big);
+      // A Large for a Small.
+      assert.match(
+        await refusal(swap(big, 'It is there')),
+        /booking\.exchangeOtherKind/u,
+      );
       assert.equal(await y.pieces(), '2/1');
-      assert.match(await text(HIRE, hire.id), /L-1 since /u);
+      assert.match(await text(HIRE, hire.id), /S-2 since /u);
+      // Above what `text` reads: beside the buttons of the page.
+      assert.match(
+        await w.page(HIRE, hire.id),
+        /S-2 took the place of S-1\. Reason: The shaft broke/u,
+      );
     },
   );
   await t.test(
-    '(g) A GAP: no delivery and no collection job is made by the exchange',
+    '(g) no delivery and no collection job by itself: this company writes no exchange down (exchange-asks has one that does)',
     async () => {
-      // Expected: one that brings the other, one that fetches the first.
       assert.deepEqual(await s.all(DELIVERY), []);
     },
   );
@@ -587,7 +625,8 @@ export async function longRun(t: TestContext, c: Company) {
       const open = (await checks()).filter(
         ({ state }) => state === 'being_checked',
       );
-      assert.equal(open.length, 3);
+      // S-1 by the exchange, S-2 by its return.
+      assert.equal(open.length, 2);
       for (const one of open)
         assert.match(one.page, /Photos Up to 2 images, JPG or PNG/u);
       await s.move(CHECK, open[0]!.id, 'in_order');
@@ -595,62 +634,73 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(h) TODAY WRONG: the place cannot be put right to the second yard: not on the pump, and its stock is not moved by hand either',
+    '(h) put right to the second yard since MOVE-IN-BOOKS-1: its stock by a transfer, then its place on its page, 1 and 2',
     async () => {
       const yard = await s.place('YARD2');
-      // Expected: the return is put right with its place, or the pump's own
-      // place changes. A link of a saved record cannot be changed.
-      assert.match(
-        await s.tried(`${PUMP}_update`, {
-          ...(await s.onRecord(PUMP, big)),
-          patch: { [relation(`${PUMP}_kept_at`)]: yard },
-        }),
-        /^MODULE_FIELD_UNSUPPORTED operation input contains a field outside its writable set/u,
-      );
+      const worth = (await s.ledger())['1200'];
+      // Its place alone: refused while no stock was moved.
+      const change = async (stage: Record<string, string>) => {
+        const url = new URL('/', w.app.baseUrl);
+        url.searchParams.set('surface', `${N}surface.${PUMP}_detail`);
+        url.searchParams.set('record', big);
+        url.searchParams.set(
+          `${N}parameter.${PUMP}_get_legal_entity_scope`,
+          COMPANY,
+        );
+        const answer = await fetch(url, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: { ...MANAGER.headers, origin: url.origin },
+          body: new URLSearchParams({
+            expectedRevision: String(
+              (await s.onRecord(PUMP, big)).expectedRevision,
+            ),
+            newPlace: yard,
+            ...stage,
+          }),
+        });
+        return { status: answer.status, html: await answer.text() };
+      };
+      const confirmed = async () => {
+        const asked = await change({ placeAction: 'review' });
+        assert.equal(asked.status, 200, asked.html);
+        assert.match(
+          asked.html,
+          /From MAIN[^<]* to YARD2[^<]*\. No stock moves/u,
+        );
+        return change({
+          placeAction: 'confirm',
+          confirmationGrant: /name="confirmationGrant" value="([^"]+)"/u.exec(
+            asked.html,
+          )![1]!,
+        });
+      };
+      const early = await confirmed();
+      assert.equal(early.status, 422);
+      // Six pumps are written down here for three pieces, so what stops it is
+      // that no piece stands in the second yard.
+      assert.match(early.html, /No stock of it stands free at the new place/u);
+      assert.match(await text(PUMP, big), /Kept at MAIN/u);
+
+      await openStockDifferences(w.pool as never, true, 'stockTransfers');
+      const move = transfers({ world: w.world, ns: N } as never);
       await now();
-      const id = randomUUID();
-      const at = new Date().toISOString();
-      await w.world.create(
-        'inventory_transaction',
-        {
-          actor_id: 'office',
-          recorded_at: at,
-          source_id: id,
-          source_type: 'inventoryTransaction',
-          state: `${N}option.inventory_transaction_state_draft`,
-          effective_at: at,
-          reason_code: 'MOVE',
-          reason_narrative: 'It came back to the second yard',
-          type: `${N}option.inventory_transaction_type_transfer`,
-        },
-        {},
-        id,
-      );
-      await s.create(
-        'inventory_transaction_line',
-        {
-          from_location_id: s.main,
-          to_location_id: yard,
-          item_id: y.item,
-          line_number: '1',
-          quantity: '1',
-          unit_id: 'EA',
-        },
-        { transaction: id },
-      );
-      // Expected: 1 in the second yard and 2 in the first.
-      assert.match(
-        await s.tried(
-          'inventory_transaction_post',
-          await s.onRecord('inventory_transaction', id),
-        ),
-        /^INVENTORY_STOCK_ACCOUNTING_INCOMPLETE/u,
-      );
+      const step = await move([{ item: y.item, from: s.main, to: yard }]);
+      await s.press('inventory_transaction_post', {
+        recordId: step.recordId,
+        expectedRevision: step.expectedRevision,
+      });
       assert.deepEqual(
         [await s.at(y.item, yard), await s.at(y.item, s.main)],
-        [0, 3],
+        [1, 2],
       );
-      assert.match(await text(PUMP, big), /Kept at MAIN/u);
+      assert.equal(
+        (await s.ledger())['1200'],
+        worth,
+        'the stock account moved',
+      );
+      assert.equal((await confirmed()).status, 303);
+      assert.match(await text(PUMP, big), /Kept at YARD2/u);
     },
   );
 
@@ -757,21 +807,24 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(i) TODAY WRONG: a bill of 100.00 and 50.00 on two income accounts, lowered by 30.00 and 15.00: all 45.00 come off one',
+    '(i) a bill of 100.00 and 50.00 on two income accounts, lowered by 30.00 and 15.00: each off its own (CREDIT-LINE-ACCOUNT-1)',
     async () => {
       const bill = await s.create(
         MIXED,
         { name: 'Mixed', currency: 'CAD', document_date: day() },
         { customer: s.customer },
       );
+      const billedLines: string[] = [];
       for (const [n, item, amount, account] of [
         ['1', 'Work', '100', REVENUE],
         ['2', 'Hall', '50', OTHER_INCOME],
       ] as const)
-        await s.create(
-          `${MIXED}_lines`,
-          { line_number: n, item, amount, posting_role: account },
-          { parent: bill },
+        billedLines.push(
+          await s.create(
+            `${MIXED}_lines`,
+            { line_number: n, item, amount, posting_role: account },
+            { parent: bill },
+          ),
         );
       const billed = await since();
       await s.post(`${MIXED}_action_issue`, bill);
@@ -783,7 +836,7 @@ export async function longRun(t: TestContext, c: Company) {
       const credit = await s.create(
         MIXED_CREDIT,
         { name: 'Less', currency: 'CAD', document_date: day() },
-        { customer: s.customer },
+        { customer: s.customer, invoice: bill },
       );
       for (const [n, item, amount] of [
         ['1', 'Work', '30'],
@@ -792,7 +845,7 @@ export async function longRun(t: TestContext, c: Company) {
         await s.create(
           `${MIXED_CREDIT}_lines`,
           { line_number: n, item, amount },
-          { parent: credit },
+          { parent: credit, invoice_line: billedLines[Number(n) - 1]! },
         );
       const lowered = await since();
       await s.post(`${MIXED_CREDIT}_action_issue`, credit);
@@ -803,8 +856,11 @@ export async function longRun(t: TestContext, c: Company) {
         }),
       );
       assert.equal(await s.value(MIXED, bill, 'balance'), '105.00');
-      // Expected: 4000 by 30.00 and 4500 by 15.00.
-      assert.deepEqual(await lowered(), { '1100': '-45.00', '4000': '45.00' });
+      assert.deepEqual(await lowered(), {
+        '1100': '-45.00',
+        '4000': '30.00',
+        '4500': '15.00',
+      });
     },
   );
 }

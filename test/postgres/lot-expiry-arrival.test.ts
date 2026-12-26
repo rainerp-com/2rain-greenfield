@@ -1,0 +1,570 @@
+// postgres-suite: postgres-633 (estimate 180 s)
+/**
+ * LOT-EXPIRY-1 on PostgreSQL, through the application's own pages: the day a
+ * lot is good to is asked where a person confirms that it comes in, a company
+ * may refuse an expired lot, a wrong day is corrected with a reason, and the
+ * list says what runs out soon, by place, with what it is worth.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  managerIsOwner,
+  openDailyStock,
+} from '../helpers/daily-stock-world.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import {
+  OTHER_PLACE,
+  trackedStockWorld,
+  words,
+} from '../helpers/tracked-stock-world.js';
+
+const ns = 'northstar.app';
+const MANAGER = 'northstar-demo-actor=manager';
+
+test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
+  await withOrderEntryFixture(async (f) => {
+    const w = await trackedStockWorld(f);
+    const scope = {
+      tenantId: f.app.runtime.identity.tenantId,
+      environmentId: f.app.runtime.identity.environmentId,
+    };
+    await managerIsOwner(f as never, f.pool, scope);
+    const sealant = await w.item('batch', 'Sealant');
+    const resin = await w.item('batch', 'Resin');
+    /** An item's code, which a spreadsheet may name it by. */
+    const code = async (item: string) =>
+      f.app.runtime.entry.run({ headers: { cookie: MANAGER } }, async (view) =>
+        String(
+          (
+            await f.app.runtime.queryGateway.invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: `${ns}:query.item_get`,
+              arguments: { recordId: item, includeArchived: false },
+            })
+          ).records[0]!.values[`${ns}:field.item_sku`],
+        ),
+      );
+    const day = async (after: number) =>
+      (
+        await f.pool.query<{ day: string }>(
+          `SELECT (north_star_internal.inventory_business_period($1,clock_timestamp())+$2::int)::text AS day`,
+          [scope.tenantId, after],
+        )
+      ).rows[0]!.day;
+    const [yesterday, soon, later] = [
+      await day(-1),
+      await day(20),
+      await day(80),
+    ];
+    const at = (more: Record<string, string> = {}) =>
+      `${f.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: f.scope, ...more }).toString()}`;
+    const open = async (more?: Record<string, string>) =>
+      (await fetch(at(more), { headers: { cookie: MANAGER } })).text();
+    const press = async (
+      form: Record<string, string>,
+      more?: Record<string, string>,
+    ) => {
+      const response = await fetch(at(more), {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { cookie: MANAGER, origin: f.app.baseUrl },
+        body: new URLSearchParams(form),
+      });
+      return { status: response.status, said: words(await response.text()) };
+    };
+    const pressed = async (...args: Parameters<typeof press>) => {
+      const { status, said } = await press(...args);
+      assert.equal(status, 303, said.slice(0, 600));
+    };
+    /** The lots a review asks a day for, and those that have one. */
+    const asks = (review: string) => ({
+      asked: [
+        ...review.matchAll(
+          /<input type="date" name="([^"]+)"[^>]*data-arriving-lot="([^"]+)"/gu,
+        ),
+      ].map(([, input, lot]) => [lot!, input!] as const),
+      has: [
+        ...review.matchAll(/<p data-arriving-lot="([^"]+)">([^<]*)</gu),
+      ].map(([, lot, said]) => [lot!, said!] as const),
+    });
+    /** Which day the database holds of a lot, oldest entry first. */
+    const history = async (item: string, lot: string) =>
+      (
+        await f.pool.query<{ expires: string | null; reason: string | null }>(
+          'SELECT expires_on::text AS expires,reason FROM platform.stock_lot_dates WHERE item_id=$1 AND lot=$2 ORDER BY change_no',
+          [item, lot],
+        )
+      ).rows.map(({ expires, reason }) => [expires, reason]);
+    const receive = async (
+      item: string,
+      quantity: string,
+      numbers: string,
+      cost = '3.25',
+    ) => {
+      const order = await w.buy([[item, quantity, cost]]);
+      const line = order.lines[0]!;
+      return w.task(w.purchasePage(order.orderId), 'receive_lines_known', {
+        receive_lines_location: f.location,
+        receive_lines_currency: 'CAD',
+        [`receive_lines_quantity@${line}`]: quantity,
+        [`receive_lines_cost@${line}`]: cost,
+        [`receive_lines_numbers@${line}`]: numbers,
+      });
+    };
+
+    await t.test('closed, or not added: nothing is asked', async () => {
+      const closed = await receive(sealant, '1', 'L-1');
+      assert.doesNotMatch(closed.review, /data-arriving-lot/u);
+      await closed.confirm();
+      await openDailyStock(f.pool, scope, ['lotExpiry']);
+      const open = await receive(sealant, '1', 'L-2');
+      assert.doesNotMatch(open.review, /data-arriving-lot/u);
+      await open.confirm();
+      assert.deepEqual(await w.stock(sealant), { 'L-1': '1', 'L-2': '1' });
+      assert.deepEqual(await history(sealant, 'L-1'), []);
+    });
+    await pressed({ act: 'on' }, { item: sealant });
+    await pressed({ act: 'on' }, { item: resin });
+
+    await t.test(
+      'a receipt asks for the day of each lot, and one may stay empty',
+      async () => {
+        const run = await receive(sealant, '12', 'L-17 = 7\nl-18 = 5');
+        const { asked } = asks(run.review);
+        assert.deepEqual(
+          asked.map(([lot]) => lot),
+          ['L-17', 'L-18'],
+        );
+        await run.confirm({ [asked[0]![1]]: soon });
+        assert.deepEqual(await w.stock(sealant), {
+          'L-1': '1',
+          'L-17': '7',
+          'L-18': '5',
+          'L-2': '1',
+        });
+        assert.deepEqual(await history(sealant, 'L-17'), [[soon, null]]);
+        assert.deepEqual(await history(sealant, 'L-18'), []);
+      },
+    );
+
+    await t.test(
+      'more of a lot that has its day is not asked again',
+      async () => {
+        const run = await receive(sealant, '3', 'L-17');
+        const { asked, has } = asks(run.review);
+        assert.deepEqual(asked, []);
+        assert.equal(has[0]![0], 'L-17');
+        assert.match(has[0]![1], new RegExp(`is good to ${soon} already`, 'u'));
+        await run.confirm();
+        assert.equal((await w.stock(sealant))['L-17'], '10');
+      },
+    );
+
+    await t.test(
+      'a day that is none, or another one than somebody just gave the lot, stops the receipt before anything moves',
+      async () => {
+        const run = await receive(sealant, '4', 'L-19');
+        const [[, input]] = asks(run.review).asked as [
+          readonly [string, string],
+        ];
+        const wrong = await run.confirm({ [input]: '2027-02-30' });
+        assert.match(words(wrong), /“2027-02-30” is not a day lot L-19/u);
+        await f.app.runtime.entry.run(
+          { headers: { cookie: MANAGER } },
+          (view) =>
+            f.app.runtime.dailyStock.setDate(view, {
+              company: f.scope,
+              itemId: sealant,
+              lot: 'L-19',
+              expires: later,
+            }),
+        );
+        const other = await run.confirm({ [input]: soon });
+        assert.match(
+          words(other),
+          new RegExp(`Lot L-19 is good to ${later} already`, 'u'),
+        );
+        assert.equal((await w.stock(sealant))['L-19'], undefined);
+        assert.deepEqual(await history(sealant, 'L-19'), [[later, null]]);
+        // With the day it has, the same review goes through.
+        await run.confirm({ [input]: later });
+        assert.equal((await w.stock(sealant))['L-19'], '4');
+        assert.deepEqual(await history(sealant, 'L-19'), [[later, null]]);
+      },
+    );
+
+    await t.test(
+      'a count that finds a lot asks for its day at Post',
+      async () => {
+        const option = (one: string) => `${ns}:option.stock_count_${one}`;
+        const count = await f.create('stock_count', {
+          state: option('state_draft'),
+          kind: option('kind_initial'),
+          counted_at: new Date().toISOString(),
+          location_id: OTHER_PLACE,
+          count_type: option('count_type_opening'),
+          counting_mode: option('counting_mode_open'),
+          reason_code: 'OPENING',
+          reason_narrative: 'What was here',
+        });
+        await f.create(
+          'stock_count_line',
+          {
+            line_number: '1',
+            item_id: resin,
+            unit_id: 'EA',
+            expected_quantity: '0',
+            counted_quantity: '0',
+            variance_quantity: '0',
+            physical_quantity: '6',
+            tracking_number: 'r-1',
+          },
+          { session: count.recordId },
+        );
+        await w.operate('stock_count_start', count);
+        await w.operate('stock_count_review', {
+          ...count,
+          revision: count.revision + 1,
+        });
+        const page = w.pageOf('stock_count_detail', 'stock_count_get', {
+          record: count.recordId,
+        });
+        const run = await w.task(page, 'count_post', {});
+        const { asked } = asks(run.review);
+        assert.deepEqual(
+          asked.map(([lot]) => lot),
+          ['R-1'],
+          words(run.review).slice(-900),
+        );
+        await run.confirm({ [asked[0]![1]]: soon });
+        assert.deepEqual(await w.stock(resin), { 'R-1@other': '6' });
+        assert.deepEqual(await history(resin, 'R-1'), [[soon, null]]);
+      },
+    );
+
+    await t.test(
+      'the list: by place, within the days the company set, and what it is worth',
+      async () => {
+        const rows = async (more?: Record<string, string>) =>
+          (await open(more))
+            .split('data-lots-expiring="')
+            .slice(1)
+            .flatMap((section) =>
+              [...section.matchAll(/<tr data-lot[^]*?<\/tr>/gu)].map(
+                ([row]) => [
+                  section.slice(0, section.indexOf('"')),
+                  ...[...row.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)].map(
+                    ([, cell]) => words(cell!),
+                  ),
+                ],
+              ),
+            );
+        const [first, second] = await rows();
+        assert.equal((await rows()).length, 2);
+        const both = [first!, second!].toSorted((a, b) =>
+          a[3]! < b[3]! ? -1 : 1,
+        );
+        assert.notEqual(both[0]![0], both[1]![0], 'two places');
+        // 10 at 3.25; the resin was found and nobody said what it cost.
+        assert.deepEqual(both[0]!.slice(1, 2).concat(both[0]!.slice(3)), [
+          soon,
+          'L-17',
+          '10',
+          'CAD 32.50',
+        ]);
+        assert.deepEqual(both[1]!.slice(3), ['R-1', '6', 'Not known']);
+        assert.match(words(await open()), /3 lots on hand of these items/u);
+        // The company looks further ahead; one look may still ask otherwise.
+        for (const [days, said] of [
+          ['0', /from 1 to 3650/u],
+          ['soon', /from 1 to 3650/u],
+        ] as const)
+          assert.match(
+            (await press({ act: 'rule', expired: 'ask', soonDays: days })).said,
+            said,
+          );
+        await pressed({ act: 'rule', expired: 'ask', soonDays: '90' });
+        assert.deepEqual((await rows()).map((row) => row[3]).toSorted(), [
+          'L-17',
+          'L-19',
+          'R-1',
+        ]);
+        assert.deepEqual(await rows({ days: '19' }), []);
+      },
+    );
+
+    await t.test(
+      'goods found without a cost beside goods bought: no lot of the item is given a value',
+      async () => {
+        const values = async () =>
+          f.app.runtime.entry.run({ headers: { cookie: MANAGER } }, (view) =>
+            f.app.runtime.dailyStock
+              .page(view, f.scope, { days: null, itemId: null })
+              .then((page) =>
+                page === 'withheld'
+                  ? []
+                  : page.lots
+                      .filter((one) => one.itemId === resin)
+                      .map((one) => [one.lot, one.quantity, one.value]),
+              ),
+          );
+        // 6 were found and nobody said what they cost; now 10 come at 3.25.
+        const run = await receive(resin, '10', 'R-2');
+        const [[, input]] = asks(run.review).asked as [
+          readonly [string, string],
+        ];
+        await run.confirm({ [input]: soon });
+        assert.deepEqual((await values()).toSorted(), [
+          ['R-1', '6', null],
+          ['R-2', '10', null],
+        ]);
+      },
+    );
+
+    await t.test(
+      'who may not see what items cost sees the list without it, and only the owner chooses',
+      async () => {
+        const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+        const buyer = await f.app.runtime.entry.run(BUYER, (view) =>
+          Promise.resolve(view.principalId),
+        );
+        const held = await f.pool.query<{ id: string; role: string }>(
+          `SELECT m.membership_id AS id,m.role_id AS role FROM platform.current_policy_memberships m
+            WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
+          [scope.tenantId, scope.environmentId, buyer],
+        );
+        const role = randomUUID();
+        await f.pool.query(
+          'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+          [scope.tenantId, scope.environmentId, role, 'store-keeper'],
+        );
+        const see = async () =>
+          f.app.runtime.entry.run(BUYER, (view) =>
+            f.app.runtime.dailyStock.page(view, f.scope, {
+              days: null,
+              itemId: null,
+            }),
+          );
+        const before = await see();
+        assert.ok(before !== 'withheld');
+        assert.ok(
+          before.lots.some(({ value }) => value === 'CAD 32.50'),
+          'the buyer sees costs',
+        );
+        await f.pool.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+           SELECT DISTINCT tenant_id,environment_id,$3::uuid,permission_id,resource_id FROM platform.current_policy_permission_grants
+            WHERE (tenant_id,environment_id)=($1,$2) AND role_id=ANY($4::uuid[]) AND revoked_at IS NULL
+              AND permission_id NOT LIKE '%vendor_bill%' AND permission_id NOT LIKE '%inventory_value%'`,
+          [
+            scope.tenantId,
+            scope.environmentId,
+            role,
+            held.rows.map((one) => one.role),
+          ],
+        );
+        await f.pool.query(
+          'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE membership_id=ANY($1::uuid[])',
+          [held.rows.map(({ id }) => id)],
+        );
+        await f.pool.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
+          [scope.tenantId, scope.environmentId, buyer, role],
+        );
+        const after = await see();
+        assert.ok(after !== 'withheld');
+        assert.equal(after.lots.length, before.lots.length);
+        assert.ok(after.lots.every((lot) => !('value' in lot)));
+        assert.match(
+          (await f.app.runtime.entry.run(BUYER, (view) =>
+            f.app.runtime.dailyStock.setRule(view, f.scope, {
+              refuse: true,
+              days: 5,
+            }),
+          )) ?? 'changed',
+          /Only the owner can change this/u,
+        );
+      },
+    );
+
+    await t.test(
+      'a wrong day is corrected with a reason, and the old one stays in the history',
+      async () => {
+        const change = { act: 'date', lot: 'L-17', expires: yesterday };
+        for (const reason of ['', '  x '])
+          assert.match(
+            (await press({ ...change, reason }, { item: sealant })).said,
+            new RegExp(
+              `Lot L-17 is good to ${soon} already, so another day needs a reason`,
+              'u',
+            ),
+          );
+        assert.match(
+          (await press({ ...change, expires: '' }, { item: sealant })).said,
+          /needs a reason/u,
+        );
+        assert.deepEqual(await history(sealant, 'L-17'), [[soon, null]]);
+        await pressed(
+          { ...change, reason: 'Read from the wrong box' },
+          { item: sealant },
+        );
+        assert.deepEqual(await history(sealant, 'L-17'), [
+          [soon, null],
+          [yesterday, 'Read from the wrong box'],
+        ]);
+        const said = words(await open({ item: sealant }));
+        assert.match(
+          said,
+          new RegExp(
+            `L-17 ${yesterday} Kim Specimen .*? Read from the wrong box .*?L-17 ${soon} Kim Specimen`,
+            'u',
+          ),
+        );
+      },
+    );
+
+    const ship = async (lots: Record<string, string>) => {
+      const quantity = String(
+        Object.values(lots).reduce((sum, one) => sum + Number(one), 0),
+      );
+      const sale = await w.sell([[sealant, quantity]]);
+      const line = sale.lines[0]!;
+      return w.task(w.salesPage(sale.orderId), 'ship_lines', {
+        ship_lines_location: f.location,
+        ship_lines_reference_kind: `${ns}:option.shipment_shipping_reference_kind_tracking`,
+        ship_lines_reference: 'TRK-1',
+        [`ship_lines_quantity@${line}`]: quantity,
+        ...Object.fromEntries(
+          Object.entries(lots).map(([lot, amount]) => [
+            `ship_lines_numbers@${line}~${lot}`,
+            amount,
+          ]),
+        ),
+      });
+    };
+    const yes = () =>
+      press(
+        {
+          act: 'allow',
+          lot: 'L-17',
+          shown: yesterday,
+          quantity: '2',
+          reason: 'Tested, still good',
+        },
+        { item: sealant },
+      );
+
+    await t.test(
+      'a company that refuses an expired lot: no yes opens it, none given before either',
+      async () => {
+        assert.equal((await yes()).status, 303);
+        await pressed({ act: 'rule', expired: 'refuse', soonDays: '90' });
+        const run = await ship({ 'L-17': '2' });
+        assert.match(
+          words(await run.confirm()),
+          new RegExp(
+            `Lot L-17 expired on ${yesterday}, and this company does not let an expired lot go out`,
+            'u',
+          ),
+        );
+        assert.equal((await w.stock(sealant))['L-17'], '10');
+        assert.match((await yes()).said, /there is no yes to give/u);
+        assert.doesNotMatch(
+          await open({ item: sealant }),
+          /Yes, I take it although it is expired/u,
+        );
+        // A good lot goes out as ever.
+        await (await ship({ 'L-19': '1' })).confirm();
+        assert.equal((await w.stock(sealant))['L-19'], '3');
+        // Asked again instead: the yes from before counts.
+        await pressed({ act: 'rule', expired: 'ask', soonDays: '90' });
+        await (await ship({ 'L-17': '2' })).confirm();
+        assert.equal((await w.stock(sealant))['L-17'], '8');
+      },
+    );
+
+    await t.test(
+      'days from a spreadsheet: all rows or none, each wrong one by its row',
+      async () => {
+        const seal = await code(sealant);
+        const file = (rows: string) => press({ act: 'file', rows });
+        for (const [rows, why] of [
+          [
+            `Item\tLot\tDay\n${seal}\tL-18\t${later}`,
+            /Row 1: “Day” is not a day/u,
+          ],
+          [
+            `${seal}\tL-18\t${later}\n${seal}\tL-99\t${later}`,
+            /Row 2: no lot “L-99”/u,
+          ],
+          [
+            `${seal}\tL-18\t${later}\nNobody\tL-1\t${later}`,
+            /Row 2: no item .* “Nobody”/u,
+          ],
+          [
+            `${seal};L-18;${later}\n${seal};L-18;${soon}`,
+            /twice, with two days/u,
+          ],
+          [
+            `${seal}\tL-18\t${later}\n${seal}\tL-19\t${soon}`,
+            /Lot L-19 is good to/u,
+          ],
+        ] as const) {
+          assert.match((await file(rows)).said, why);
+          assert.deepEqual(await history(sealant, 'L-18'), [], rows);
+        }
+        await pressed({
+          act: 'file',
+          rows: `${seal}\tl-18\t${later}\r\nresin\tR-1\t${soon}\n\n${seal.toLowerCase()}\tL-1\t${soon}`,
+        });
+        assert.deepEqual(await history(sealant, 'L-18'), [[later, null]]);
+        assert.deepEqual(await history(sealant, 'L-1'), [[soon, null]]);
+        // It had this day already: nothing new is written.
+        assert.deepEqual(await history(resin, 'R-1'), [[soon, null]]);
+      },
+    );
+
+    await t.test(
+      'another company that shares the item reads and asks nothing',
+      async () => {
+        const other = await f.create(
+          'legal_entity',
+          {
+            code: 'SECOND',
+            name: 'Second company',
+            status: `${ns}:option.legal_entity_status_active`,
+            is_default: false,
+          },
+          {},
+          false,
+        );
+        const { dailyStock } = f.app.runtime;
+        const [arriving, page, refusal] = await f.app.runtime.entry.run(
+          { headers: { cookie: MANAGER } },
+          async (view) => [
+            await dailyStock.arriving(view, other.recordId, {
+              operationIds: [`${ns}:operation.goods_receipt_post`],
+              recordId: randomUUID(),
+              typed: [{ itemId: sealant, lot: 'L-17' }],
+            }),
+            await dailyStock.page(view, other.recordId, {
+              days: null,
+              itemId: sealant,
+            }),
+            await dailyStock.setDates(view, other.recordId, [
+              { itemId: sealant, lot: 'L-50', expires: later },
+            ]),
+          ],
+        );
+        assert.deepEqual(arriving, []);
+        assert.ok(typeof page === 'object' && page && 'rule' in page);
+        assert.deepEqual(page.rule, { refuse: false, days: 30 });
+        assert.deepEqual([page.item!.on, page.item!.dates], [false, []]);
+        assert.match(String(refusal), /have no expiry date in this company/u);
+      },
+    );
+  });
+});

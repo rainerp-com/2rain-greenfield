@@ -42,8 +42,8 @@
       "name": "lsl-c5-required",
       "claim": "C5: a required link has no set operation; it stays create-only.",
       "file": "packages/compiler/src/conformance.ts",
-      "original": "        relation.required ||\n        relation.ownership !== 'reference' ||\n",
-      "replacement": "        (relation.required && !relation) ||\n        relation.ownership !== 'reference' ||\n",
+      "original": "        (relation.required &&\n          operation.lifecycle !== 'retired' &&\n          !stockPlaceRelations(packageRevision).has(relation.relationId)) ||\n",
+      "replacement": "        (relation.required && !relation &&\n          operation.lifecycle !== 'retired' &&\n          !stockPlaceRelations(packageRevision).has(relation.relationId)) ||\n",
       "test": {
         "files": ["test/unit/link-set-later.test.ts"],
         "namePattern": "^(?:a\\ required\\ link\\ has\\ no\\ set\\ operation\\ \\(C5\\))$"

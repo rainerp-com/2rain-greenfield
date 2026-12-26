@@ -1380,8 +1380,11 @@ test('date, time, decimal, money, and quantity shapes reject ambiguous values', 
 
 test('family, collection, and authored-byte bounds fail with stable codes', () => {
   const tooManySurfaces = structuredClone(fixture());
-  tooManySurfaces.surfaces = Array.from({ length: 513 }, () =>
-    structuredClone(tooManySurfaces.surfaces[0]!),
+  // One more than the limit allows, at any limit (it was a literal 513); the
+  // values themselves are pinned by app-size-counts.test.ts.
+  tooManySurfaces.surfaces = Array.from(
+    { length: STRUCTURAL_LIMITS_V0.families.surfaces + 1 },
+    () => structuredClone(tooManySurfaces.surfaces[0]!),
   );
   expectDiagnostic(
     () => normalizeApplicationPackage(tooManySurfaces),
@@ -1418,12 +1421,12 @@ test('family, collection, and authored-byte bounds fail with stable codes', () =
 });
 
 /**
- * STRUCTURAL-LIMITS-RAISE (ADR-0070, owner ruling 2026-10-05): the 4 MiB maximum
+ * STRUCTURAL-LIMITS-RAISE (ADR-0070, owner rulings 2026-10-05 and 2026-12-25): the maximum
  * admits exactly its value and refuses one byte more, with one deterministic
  * diagnostic, at each of the four places the package bytes are measured. The
  * maximum is the pinned literal, not the constant, so a silent move reds here.
  */
-test('the 4 MiB package-byte maximum admits exactly its value and refuses one byte more on every path', () => {
+test('the package-byte maximum admits exactly its value and refuses one byte more on every path', () => {
   assert.equal(
     STRUCTURAL_LIMITS_V0.maximumAuthoredBytes,
     PACKAGE_BYTE_MAXIMUM_V0,
@@ -1441,7 +1444,7 @@ test('the 4 MiB package-byte maximum admits exactly its value and refuses one by
     occurrenceIndex: 0,
     path: '$',
     phase: 'canonicalModel',
-    rule: 'authored package bytes must not exceed 4194304',
+    rule: 'authored package bytes must not exceed 7667712',
   };
   const normalizedRefusal = {
     acceptedAlternative: 'split the package or reduce canonical definitions',
@@ -1449,7 +1452,7 @@ test('the 4 MiB package-byte maximum admits exactly its value and refuses one by
     occurrenceIndex: 0,
     path: '$',
     phase: 'canonicalModel',
-    rule: 'normalized package bytes must not exceed 4194304',
+    rule: 'normalized package bytes must not exceed 7667712',
   };
   const refusedTwiceAlike = (action: () => unknown, expected: object) => {
     const first = refusal(action);

@@ -246,6 +246,9 @@ export function linkedStepProblem(
         subject: operationId,
         rule: 'A move with a linked step cannot change the link the step follows.',
       };
+    // LOST-UNIT-2: a line and its record are one tree, and the list locks them
+    // in its order, the line first; no other link leads into it.
+    if (ends.above) continue;
     const own = tree(ends.sourceEntityId);
     const theirs = new Set([
       ...tree(ends.targetEntityId),

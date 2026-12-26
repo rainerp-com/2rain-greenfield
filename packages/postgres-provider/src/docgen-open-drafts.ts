@@ -20,6 +20,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { listCharges } from './record-writer-transaction.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { recordsAbove } from './record-above.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -766,7 +767,9 @@ export async function openDraftsOf(
     readonly currency: string;
   },
 ): Promise<string | undefined> {
-  const rows = await draftedRows(client, asked);
+  // LOST-UNIT-1B: before any other, what this very list charged for its time.
+  const charged = listCharges(asked.recordId);
+  const rows = [...charged, ...(await draftedRows(client, asked))];
   const states = await suppliedLineStates(
     client,
     asked.storage,
@@ -775,7 +778,8 @@ export async function openDraftsOf(
     rows.map((row) => row.line_id),
     suppliedClaims(asked.view, rows),
   );
-  return rows
+  const own = new Set(charged.map(({ item_id }) => item_id));
+  const open = rows
     .filter((row) => {
       const now = states.get(row.line_id);
       return (
@@ -788,5 +792,6 @@ export async function openDraftsOf(
       );
     })
     .map((row) => row.item_id)
-    .sort()[0];
+    .sort();
+  return open.find((id) => own.has(id)) ?? open[0];
 }

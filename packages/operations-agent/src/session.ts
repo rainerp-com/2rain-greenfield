@@ -1,5 +1,6 @@
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -2474,8 +2475,11 @@ export class OperationsAgentSession {
           recordId: target,
           pinnedRevision: preview.input.expectedRevision,
           arguments: preview.input.arguments,
-          lineFillReview:
-            'Add ' + String(cells.length) + ' lines. ' + cells.join(' · '),
+          lineFillReview: [
+            'Add ' + String(cells.length) + ' lines.',
+            cells.join(' · '),
+            ...(preview.notes ?? []),
+          ].join(' '),
           targetLabel: recordLabel(record),
         },
         check: 'The reviewed lines will be checked again at confirmation.',
@@ -3506,8 +3510,15 @@ const warnsBeforeMove = (
   operation: RegisteredOperationDefinition,
 ): boolean =>
   letsGoOfOthers(catalog, operation) ||
+  // SELL-HOME-1: which slip its stock still needs.
+  stockBesideMove(catalog, operation.effect) !== null ||
   (operation.effect.kind === 'transitionStateEffect' &&
-    operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
+    operation.effect.conditions?.some(
+      (c) =>
+        c.otherwise === 'warn' ||
+        // SELL-HOME-1: who has it is said before the yes, a refusal too.
+        (c.kind === 'notBooked' && c.nobodyHas === true),
+    ) === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
 

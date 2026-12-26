@@ -924,7 +924,7 @@
       "name": "billing-early-return-rules-only",
       "claim": "Early return is rated under calculation v4 only: a plan that does not declare it is refused one.",
       "file": "packages/domain/src/billing/arrears.ts",
-      "original": "  if (use?.earlyReturn && !hasBillingRules(plan))",
+      "original": "  if (use?.earlyReturn && !evidence.noMinimum && !hasBillingRules(plan))",
       "replacement": "  if (false)",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],

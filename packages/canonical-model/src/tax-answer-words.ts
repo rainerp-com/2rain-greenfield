@@ -59,13 +59,23 @@ export function taxProblemWords(answer: TaxAnswer): string {
 export const lineWords = (
   name: string | null | undefined,
   number: string | null | undefined,
-): string => (name ? `“${name}”` : number ? `Line ${number}` : 'A line');
+  /** LOST-UNIT-2: a charge without words of its own is known by its amount. */
+  amount?: string | null | undefined,
+): string =>
+  name
+    ? `“${name}”`
+    : number
+      ? `Line ${number}`
+      : amount && /^-?\d+(?:\.\d+)?$/u.test(amount)
+        ? `The line of ${amount.replace(/^(-?\d+)(?:\.(\d*?)0*)?$/u, (_, whole: string, cents = '') => `${whole}.${String(cents).padEnd(2, '0')}`)}`
+        : 'A line';
 
 /** Null when every line has an answer; else each that has none, by name. */
 export function taxAnswerRefusal(
   lines: readonly {
     readonly name: string | null;
     readonly number: string | null;
+    readonly amount?: string | null;
     readonly answer: TaxAnswer;
   }[],
 ): string | null {
@@ -74,8 +84,8 @@ export function taxAnswerRefusal(
   const said = open
     .slice(0, 5)
     .map(
-      ({ name, number, answer }) =>
-        `${lineWords(name, number)}: ${taxProblemWords(answer)}`,
+      ({ name, number, amount, answer }) =>
+        `${lineWords(name, number, amount)}: ${taxProblemWords(answer)}`,
     );
   const more = open.length - said.length;
   return [

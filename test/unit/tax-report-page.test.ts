@@ -14,6 +14,7 @@ import {
   taxReportHref,
 } from '../../apps/web/src/tax-report.js';
 import type { TaxReport } from '../../packages/postgres-provider/src/tax-report.js';
+import { withoutTags } from '../helpers/visible-text.js';
 
 const COMPANY = '10000000-0000-4000-8000-000000000001';
 const ACCOUNT = '20000000-0000-4000-8000-000000000001';
@@ -287,8 +288,7 @@ test('the file holds every figure and every sentence that the page holds', () =>
       /<\/?(?:td|th|li|h2|h3|p|section|ul|table|tr|thead|tbody|div)\b[^>]*>/u,
     )
     .map((piece) =>
-      piece
-        .replaceAll(/<[^>]*>/gu, '')
+      withoutTags(piece)
         .replaceAll('&#39;', "'")
         .replaceAll('&quot;', '"')
         .replaceAll(/[",\s]+/gu, ' ')

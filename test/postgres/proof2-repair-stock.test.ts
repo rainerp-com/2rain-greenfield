@@ -37,7 +37,7 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
       days.anotherShop,
     );
     await say(
-      'S33 billed at 110.00: the page says 10.00 less, the line 12.00 less, and nothing moves by itself',
+      'S33 billed at 110.00: the other 10.00 still counts as ordered, the line 12.00 less, and nothing moves by itself',
       days.cheaperShop,
     );
     await say(

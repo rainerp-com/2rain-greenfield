@@ -1,0 +1,264 @@
+// postgres-suite: postgres-654 (estimate 300 s)
+/**
+ * PRICES-HOME-1 on PostgreSQL: a company without the sales module and one with
+ * it price a trade order the same, bill it the same and read the same on the
+ * customer's page. The prices: 9.00 from 100 pieces for a group of customers,
+ * 12.50 below, 8.75 for one named customer from 1 July.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { withCreditLimit } from '../helpers/credit-limit-world.js';
+import { withoutSales } from '../helpers/holds-world.js';
+import {
+  shippedAuthored,
+  tradeOrderChanges,
+} from '../helpers/prices-home-design.js';
+import { BILL, NS, ORDER } from '../helpers/taken-billing-fixture.js';
+
+const TRADE = 'custom_trade_order';
+const LINES = `${TRADE}_lines`;
+type Company = Parameters<Parameters<typeof withCreditLimit>[1]>[0];
+const plain = (value: unknown) =>
+  String(value)
+    .replace(/(\.\d*?)0+$/u, '$1')
+    .replace(/\.$/u, '');
+
+async function priceLists(company: Company, named: string, group: string[]) {
+  const { invoke, master, product, revision } = company;
+  await invoke('item_update', {
+    recordId: product,
+    expectedRevision: await revision('item', product),
+    patch: { [`${NS}field.item_price_cad`]: '12.5' },
+  });
+  const list = async (
+    code: string,
+    priority: string,
+    minimum: string,
+    price: string,
+    customers: readonly string[],
+    from?: string,
+  ) => {
+    const id = await master(
+      'price_list',
+      {
+        code,
+        name: code,
+        currency: 'CAD',
+        priority,
+        status: `${NS}option.price_list_status_active`,
+      },
+      false,
+    );
+    const add = (kind: string, values: Record<string, string>) =>
+      invoke(`price_list_${kind}_create`, {
+        recordId: randomUUID(),
+        values: Object.fromEntries(
+          Object.entries({ ...values, ...(from && { valid_from: from }) }).map(
+            ([key, value]) => [`${NS}field.price_list_${kind}_${key}`, value],
+          ),
+        ),
+        relations: { [`${NS}relation.price_list_${kind}_price_list`]: id },
+      });
+    await add('entry', {
+      item_id: product,
+      minimum_quantity: minimum,
+      unit_price: price,
+    });
+    for (const party_id of customers) await add('assignment', { party_id });
+  };
+  await list('WHOLESALE', '10', '100', '9', [named, ...group]);
+  await list('NAMED', '20', '1', '8.75', [named], '2026-07-01');
+}
+
+export async function journey(company: Company) {
+  const { world, invoke, revision, buyer, product, pool } = company;
+  const [named, other] = [await buyer('5000'), await buyer('5000')];
+  for (const recordId of [named, other])
+    await invoke('party_role_create', {
+      recordId: randomUUID(),
+      values: {
+        [`${NS}field.party_role_kind`]: `${NS}option.customer`,
+        [`${NS}field.party_role_status`]: `${NS}option.active`,
+      },
+      relations: { [`${NS}relation.party_role_party`]: recordId },
+    });
+  await priceLists(company, named, [other]);
+
+  /** A trade order; each line's price is found, its Amount then stated. */
+  const trade = async (
+    customer: string,
+    day: string,
+    pieces: readonly number[],
+  ) => {
+    const { recordId } = await world.create(
+      TRADE,
+      { name: `Order of ${day}`, customer, currency: 'CAD', pricing_date: day },
+      { account: customer },
+    );
+    const lines: string[][] = [];
+    for (const [k, count] of pieces.entries()) {
+      const line = await world.create(
+        LINES,
+        { line_number: String(k + 1), item: product, pieces: String(count) },
+        { parent: recordId },
+      );
+      const read = (await world.read(LINES, line.recordId)).values;
+      const at = (name: string) => plain(read[`${NS}field.${LINES}_${name}`]);
+      const cents = Math.round(Number(at('unit_price')) * count * 100);
+      const amount = `${String(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`;
+      await invoke(`${LINES}_update`, {
+        recordId: line.recordId,
+        expectedRevision: await revision(LINES, line.recordId),
+        patch: { [`${NS}field.${LINES}_amount`]: plain(amount) },
+      });
+      lines.push([at('unit_price'), at('price_basis'), amount]);
+    }
+    return { recordId, lines };
+  };
+  const bill = async (recordId: string, total: string) => {
+    const made = (
+      await invoke(`${TRADE}_${BILL.replace('custom_', '')}_generate`, {
+        recordId,
+        expectedRevision: await revision(TRADE, recordId),
+      })
+    ).capabilityResult as unknown as { documentId: string };
+    const amounts = (await company.billLines(made.documentId))
+      .map((one) => Number(one.amount).toFixed(2))
+      .sort();
+    await company.issue(made.documentId, total);
+    return amounts;
+  };
+
+  const june = await trade(named, '2026-06-30', [10, 100]);
+  const july = await trade(named, '2026-07-01', [10, 100]);
+  const group = await trade(other, '2026-07-01', [99, 100]);
+  const billed = await bill(july.recordId, '962.5');
+  const before = await company.customerPage(named);
+  // Agreed work on the company's own order counts beside the open bill.
+  const agreed = await company.draft('Agreed', named, ['1000']);
+  assert.equal(await company.move(agreed.id), 'accepted');
+  const page = await company.customerPage(named);
+
+  // The page and the rule add up the same: 0.01 more than is left is stopped.
+  const more = await company.draft('One cent', named, ['3037.51']);
+  const stopped = await company.move(more.id);
+
+  // Who may not read one of the types that count reads no figure.
+  const grant = async (revoked: string) => {
+    const { rowCount } = await pool.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=${revoked}
+        WHERE permission_id=$1`,
+      [`${NS}permission.${ORDER}_read`],
+    );
+    assert.ok(rowCount);
+  };
+  await grant('transaction_timestamp()');
+  const unseen = await company.customerPage(named);
+  await grant('NULL');
+
+  // Nor anybody while a company that is not on their list counts.
+  const { table, scope } = company;
+  const elsewhere = randomUUID();
+  const owner = await pool.connect();
+  try {
+    await owner.query('BEGIN');
+    await owner.query("SET LOCAL session_replication_role='replica'");
+    const { rows } = await owner.query<{ names: string; company: string }>(
+      `SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum)
+                FILTER (WHERE attname <> 'legal_entity_id') AS names,
+              max(attname) FILTER (WHERE attname = 'legal_entity_id') AS company
+         FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0
+          AND NOT attisdropped AND attgenerated=''`,
+      [table(ORDER)],
+    );
+    assert.equal(rows[0]!.company, 'legal_entity_id');
+    const copied = await owner.query(
+      `INSERT INTO ${table(ORDER)}(legal_entity_id, ${rows[0]!.names})
+       SELECT $3::uuid, ${rows[0]!.names} FROM ${table(ORDER)}
+        WHERE tenant_id=$1 AND record_id=$2`,
+      [scope[0], agreed.id, elsewhere],
+    );
+    assert.equal(copied.rowCount, 1);
+    await owner.query('COMMIT');
+  } finally {
+    await owner.query('ROLLBACK');
+    owner.release();
+  }
+  const foreign = await company.customerPage(named);
+
+  return {
+    june: june.lines,
+    july: july.lines,
+    group: group.lines,
+    billed,
+    before,
+    page,
+    stopped,
+    unseen,
+    foreign,
+  };
+}
+
+const LIMIT_ONLY = {
+  limit: '5000.00',
+  open: null,
+  agreed: null,
+  available: null,
+  status: null,
+};
+const EXPECTED = {
+  june: [
+    ['12.5', 'item', '125.00'],
+    ['9', 'list', '900.00'],
+  ],
+  july: [
+    ['8.75', 'list', '87.50'],
+    ['8.75', 'list', '875.00'],
+  ],
+  group: [
+    ['12.5', 'item', '1237.50'],
+    ['9', 'list', '900.00'],
+  ],
+  billed: ['87.50', '875.00'],
+  before: {
+    limit: '5000.00',
+    open: '962.50',
+    agreed: '0.00',
+    available: '4037.50',
+    status: 'Within limit',
+  },
+  page: {
+    limit: '5000.00',
+    open: '962.50',
+    agreed: '1000.00',
+    available: '3037.50',
+    status: 'Within limit',
+  },
+  unseen: LIMIT_ONLY,
+  foreign: LIMIT_ONLY,
+};
+
+for (const [name, authored] of [
+  ['without', withoutSales],
+  ['with', shippedAuthored],
+] as const)
+  test(
+    `PRICES-HOME-1: prices, the bill and the customer's page ${name} the sales module`,
+    { timeout: 600_000 },
+    () =>
+      withCreditLimit(
+        `prices-home-${name}`,
+        async (company) => {
+          const { stopped, ...found } = await journey(company);
+          assert.deepEqual(found, EXPECTED);
+          assert.match(stopped, /CAD 0\.01 is over/u);
+        },
+        undefined,
+        {
+          authored: authored(),
+          more: tradeOrderChanges(`${NS}entity.${BILL}`),
+        },
+      ),
+  );

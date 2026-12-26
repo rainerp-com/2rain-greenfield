@@ -62,6 +62,7 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
 import { createRecordMergeGateway } from './record-merge.js';
@@ -158,9 +159,10 @@ import { servingPointersSql } from './verified-release-generation.js';
 import { VALUATION_CAPABILITY_ID } from '../../domain/src/inventory/valuation.js';
 import {
   inventoryValuationReadModel,
-  commercialReadModelWithInventoryCost,
+  commercialReadModelWithStoredCost,
 } from './inventory-valuation-read-model.js';
 import { FULFILLMENT_CAPABILITY_ID } from './fulfillment.js';
+import { withOwnCredit } from './own-credit-read.js';
 import { withAccountLinkState } from './account-link-read-model.js';
 import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/sales/definition.js';
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
@@ -341,7 +343,7 @@ export function composeServingGateways(
     },
     [COMMERCIAL_CAPABILITY_ID]: withAccountLinkState(
       runtimePool,
-      commercialReadModelWithInventoryCost,
+      commercialReadModelWithStoredCost(runtimePool),
     ),
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
@@ -378,6 +380,15 @@ export function composeServingGateways(
     release: ServingRelease,
     policy: PostgresCurrentPolicyGateway = policyFor(release),
   ): ReleaseServing => {
+    let openItems: OpenAccountsRelease | undefined;
+    const openAccounts = () =>
+      (openItems ??= {
+        definition: parseNormalizedApplicationPackageJson(
+          release.normalizedDefinitionBytes,
+        ),
+        storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as unknown as StorageTargetPayloadV1,
+      });
     const queryGateway = new SemanticQueryGateway(
       policy,
       interpreter,
@@ -385,7 +396,16 @@ export function composeServingGateways(
       narrowing,
       latency,
       denialRecorder,
-      readModels,
+      {
+        ...readModels,
+        // PRICES-HOME-1: the company's own types on the customer's page.
+        [COMMERCIAL_CAPABILITY_ID]: withOwnCredit(
+          runtimePool,
+          policy,
+          openAccounts,
+          readModels[COMMERCIAL_CAPABILITY_ID],
+        ),
+      },
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],
@@ -411,7 +431,6 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
-    let openItems: OpenAccountsRelease | undefined;
     return Object.freeze({
       operationGateway: new SemanticOperationGateway(
         policy,
@@ -424,14 +443,7 @@ export function composeServingGateways(
       ),
       policy,
       queryGateway,
-      openItems: () =>
-        (openItems ??= {
-          definition: parseNormalizedApplicationPackageJson(
-            release.normalizedDefinitionBytes,
-          ),
-          storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
-            .payload as unknown as StorageTargetPayloadV1,
-        }),
+      openItems: openAccounts,
       storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
         .contentHash,
       storageTarget: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
@@ -835,6 +847,12 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // LOST-UNIT-2: who was faster, and which roles may.
+  const pressTold = createPressTold({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
   const recordMerges = createRecordMergeGateway({
     pool: runtimePool,
@@ -873,6 +891,7 @@ export function composeServingGateways(
     stepLate,
     heldRoles,
     recordChanges,
+    pressTold,
     recordMerges,
     lineCostMoves,
     recordNumbers,
@@ -1298,6 +1317,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewExchangeStage(...args));
+  }
+  /** EXCHANGE-ASKS-1: read live, like the stage beside it. */
+  override async previewExchangeAsks(
+    ...args: Parameters<SemanticOperationGateway['previewExchangeAsks']>
+  ): ReturnType<SemanticOperationGateway['previewExchangeAsks']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewExchangeAsks(...args));
   }
   override async previewUnitStock(
     ...args: Parameters<SemanticOperationGateway['previewUnitStock']>

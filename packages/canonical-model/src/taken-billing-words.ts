@@ -1,3 +1,4 @@
+import { withoutTrailing } from './linear-text.js';
 import { billableCents } from './document-generation.js';
 import { decimalUnits } from './line-stock.js';
 
@@ -153,8 +154,10 @@ const listed = (names: readonly string[]) =>
 const blank = (value: string | null) => value === null || value.trim() === '';
 
 /** Trailing zeros off a stored decimal, for a sentence. */
-export const plainDecimal = (value: string) =>
-  value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
+export const plainDecimal = (value: string) => {
+  const kept = value.includes('.') ? withoutTrailing(value, '0') : value;
+  return kept !== value && kept.endsWith('.') ? kept.slice(0, -1) : kept;
+};
 
 /** "35.00" from 3500. */
 export const centsText = (cents: bigint) => {

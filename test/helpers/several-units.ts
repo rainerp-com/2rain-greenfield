@@ -110,6 +110,10 @@ export async function severalUnits(
       return {
         line,
         move: (action: string) => w.move(UNIT, line, action),
+        /** Its booking was written this many times by something else. */
+        written: (times: number) => {
+          booking = { ...booking!, revision: booking!.revision + times };
+        },
         hold: (what: string) =>
           step('hold', {
             resourceId: what,
@@ -118,7 +122,14 @@ export async function severalUnits(
           }),
         confirm: () => step('confirm', now()),
         cancel: () => step('cancel', { ...now(), reason: null }),
-        out: () => step('start', { ...now(), reason: null }),
+        /** Now, or written down now for an earlier time. */
+        out: (effectiveAt?: string) =>
+          step('start', {
+            ...now(),
+            ...(effectiveAt
+              ? { effectiveAt, reason: 'Written down later' }
+              : { reason: null }),
+          }),
         /** Now, or written down now for an earlier time. */
         back: (effectiveAt?: string) =>
           step('return', {

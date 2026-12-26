@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { mayGiveTimeBack } from './billing.js';
 
 import { givesTimeBack } from './document-generation-schema.js';
+import { takeBackProblem, type TakeBackDeclaration } from './press-undo.js';
 import type {
   DocumentGenerationBillableSource,
   DocumentGenerationCalculatedPrice,
@@ -212,10 +213,12 @@ export {
   COLLECT_LOOKUP_CAP,
   type DocumentGenerationBillTarget,
   type DocumentGenerationCollectTarget,
+  type DocumentGenerationCreateTarget,
   type DocumentGenerationCreditTarget,
   type DocumentGenerationDeclaration,
   type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
+  type DocumentGenerationTakeBackTarget,
   type DocumentGenerationTakenLines,
   type DocumentGenerationRelationLines,
   type DocumentGenerationTimeLines,
@@ -943,6 +946,12 @@ export function documentGenerationProblem(
     const problem = creditProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
   }
+  if (decl.target.kind === 'takeBack') {
+    const problem = line
+      ? `Undo a press on the ${line.label} itself, not on one of its lines.`
+      : takeBackProblem(def, decl as TakeBackDeclaration);
+    return problem ?? operationProblem(def, decl, source);
+  }
   if (givesTimeBack(decl.target)) {
     const problem = unusedTimeProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
@@ -1377,7 +1386,9 @@ function operationProblem(
   // D7, fix round 1: a bill press drafts money onto an invoice, so a person
   // confirms it; a compiled package cannot declare it with confirmation none.
   if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')
-    return `${decl.label} bills money; a person must confirm each press.`;
+    return decl.target.kind === 'takeBack'
+      ? `${decl.label} calls records off; a person must confirm each press.`
+      : `${decl.label} bills money; a person must confirm each press.`;
   if (
     decl.target.kind === 'create' &&
     decl.target.perLinked &&

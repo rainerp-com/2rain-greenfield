@@ -9,9 +9,9 @@ import {
 /**
  * The v0 package-byte maximum, written as a literal on purpose: the boundary
  * tests pin the VALUE, so moving `STRUCTURAL_LIMITS_V0` without an owner ruling
- * (ADR-0070, STRUCTURAL-LIMITS-RAISE) reds them instead of silently following.
+ * (ADR-0070, STRUCTURAL-LIMITS-RAISE and APP-SIZE-1) reds them instead of silently following.
  */
-export const PACKAGE_BYTE_MAXIMUM_V0 = 4_194_304;
+export const PACKAGE_BYTE_MAXIMUM_V0 = 7_667_712;
 
 /** One text default may carry at most this many scalars (`maximumStringScalars`). */
 const PADDING_VALUE_MAXIMUM = 4_000;

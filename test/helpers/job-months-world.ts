@@ -448,6 +448,7 @@ async function build(
     app,
     steps: {
       app,
+      databaseUrl,
       world,
       pool,
       scope,

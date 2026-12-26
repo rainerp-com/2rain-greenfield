@@ -38,57 +38,18 @@ function cents(value: ImmutableJsonValue | undefined): bigint | null {
   return parsed.units % divisor === 0n ? parsed.units / divisor : null;
 }
 
-/**
- * A customer's credit position, read through the read model's declared
- * dependency queries under current policy (SALES-EXTRAS), in one currency
- * across every company of the tenant -- the same figures the receivables
- * capability checks when an order is confirmed. A restricted company list
- * withholds the entire position. A denied dependency or an unstated order
- * total leaves the stored limit and hold visible while withholding exposure.
- */
-export async function readCreditPosition(input: {
+/** The lists a customer's credit is read from, by dependency key. */
+function dependencyReads({
+  view,
+  gateway,
+  queries,
+}: {
   readonly view: RequestRuntimeView;
   readonly gateway: Read;
-  /** Dependency keys to query ids: companies, invoices, orders, lines. */
   readonly queries: Readonly<Record<string, { readonly targetId: string }>>;
-  readonly namespace: string;
-  readonly party: SemanticRecordDto;
-  /** The currency the figures are in: the order's, else the customer's. */
-  readonly currency: string | null;
-}): Promise<CreditPosition | null> {
-  const { view, gateway, namespace: ns } = input;
-  const field = (name: string) => `${ns}:field.${name}`;
-  const values = input.party.values;
-  const hold = values[field('party_credit_hold')] === true;
-  // CREDIT-LIMIT-2: where the company's own records keep to this limit, zero
-  // is nothing on credit and their figures count too. This page cannot read
-  // those, so it states the limit and no figure rather than too much room.
-  const own = companyCreditLimit(view, `${ns}:entity.party`) !== null;
-  const stored = values[field('party_credit_limit')];
-  const limitCents = own ? ownLimitCents(stored) : creditLimitCents(stored);
-  // The customer's currency is an enumeration whose options are its codes:
-  // `party_default_currency_cad` is CAD.
-  const chosen = values[field('party_default_currency')];
-  const marker = ':option.party_default_currency_';
-  const limitCurrency =
-    typeof chosen === 'string' && chosen.includes(marker)
-      ? chosen.slice(chosen.indexOf(marker) + marker.length).toUpperCase()
-      : null;
-  const currency = input.currency ?? limitCurrency;
-  const position = (
-    openBalanceCents: bigint | null,
-    onOrderCents: bigint | null,
-  ) =>
-    creditPosition({
-      hold,
-      limitCents,
-      sameCurrency: currency !== null && limitCurrency === currency,
-      openBalanceCents,
-      onOrderCents,
-    });
-  if (currency === null || own) return position(null, null);
+}) {
   const dependency = (key: string): RegisteredSemanticQueryDefinition => {
-    const queryId = input.queries[key]?.targetId;
+    const queryId = queries[key]?.targetId;
     const query = queryId
       ? registeredSemanticQueryFromPinnedView(view, queryId)
       : null;
@@ -168,6 +129,96 @@ export async function readCreditPosition(input: {
     } while (cursor !== null);
     return records;
   };
+  return every;
+}
+
+/** Every company of the tenant, or null where this person may not see all. */
+export async function everyCompany(
+  input: Parameters<typeof dependencyReads>[0],
+): Promise<readonly string[] | null> {
+  try {
+    return (await dependencyReads(input)('companies', null, {})).map(
+      ({ recordId }) => recordId,
+    );
+  } catch (error) {
+    if (
+      error instanceof RestrictedCompanyListError ||
+      error instanceof SemanticQueryPolicyDeniedError
+    )
+      return null;
+    throw error;
+  }
+}
+
+/** What the customer's own record says of its credit. */
+export function storedCredit(
+  view: RequestRuntimeView,
+  ns: string,
+  values: SemanticRecordDto['values'],
+) {
+  const field = (name: string) => `${ns}:field.${name}`;
+  // CREDIT-LIMIT-2: where the company's own records keep to this limit, zero
+  // is nothing on credit.
+  const own = companyCreditLimit(view, `${ns}:entity.party`);
+  const stored = values[field('party_credit_limit')];
+  // The customer's currency is an enumeration whose options are its codes:
+  // `party_default_currency_cad` is CAD.
+  const chosen = values[field('party_default_currency')];
+  const marker = ':option.party_default_currency_';
+  return {
+    own,
+    hold: values[field('party_credit_hold')] === true,
+    limitCents: own ? ownLimitCents(stored) : creditLimitCents(stored),
+    limitCurrency:
+      typeof chosen === 'string' && chosen.includes(marker)
+        ? chosen.slice(chosen.indexOf(marker) + marker.length).toUpperCase()
+        : null,
+  };
+}
+
+/**
+ * A customer's credit position, read through the read model's declared
+ * dependency queries under current policy (SALES-EXTRAS), in one currency
+ * across every company of the tenant -- the same figures the receivables
+ * capability checks when an order is confirmed. A restricted company list
+ * withholds the entire position. A denied dependency or an unstated order
+ * total leaves the stored limit and hold visible while withholding exposure.
+ */
+export async function readCreditPosition(input: {
+  readonly view: RequestRuntimeView;
+  readonly gateway: Read;
+  /** Dependency keys to query ids: companies, invoices, orders, lines. */
+  readonly queries: Readonly<Record<string, { readonly targetId: string }>>;
+  readonly namespace: string;
+  readonly party: SemanticRecordDto;
+  /** The currency the figures are in: the order's, else the customer's. */
+  readonly currency: string | null;
+}): Promise<CreditPosition | null> {
+  const { view, namespace: ns } = input;
+  const field = (name: string) => `${ns}:field.${name}`;
+  const { own, hold, limitCents, limitCurrency } = storedCredit(
+    view,
+    ns,
+    input.party.values,
+  );
+  const currency = input.currency ?? limitCurrency;
+  const position = (
+    openBalanceCents: bigint | null,
+    onOrderCents: bigint | null,
+  ) =>
+    creditPosition({
+      hold,
+      limitCents,
+      sameCurrency: currency !== null && limitCurrency === currency,
+      openBalanceCents,
+      onOrderCents,
+    });
+  // This read adds up the built-in documents alone. Where the company's own
+  // types count too it states no figure rather than too much room, and
+  // `own-credit-read.ts` adds up both. Without any of them nothing is known.
+  if (currency === null || own) return position(null, null);
+  if (!input.queries.invoices) return position(null, null);
+  const every = dependencyReads(input);
   const customer = input.party.recordId;
   const invoice = (name: string) => field(`customer_invoice_${name}`);
   const order = (name: string) => field(`sales_order_${name}`);

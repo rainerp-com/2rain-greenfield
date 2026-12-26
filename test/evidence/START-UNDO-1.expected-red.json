@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "packet": "START-UNDO-1",
+  "entries": [
+    {
+      "name": "undo-own-right",
+      "claim": "Permissions: nobody calls a record off through the undo who may not press that record's own action.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            if (refusal) throw takeBackRefusal(refusal);",
+      "replacement": "            if (refusal && company === '') throw takeBackRefusal(refusal);",
+      "test": {
+        "files": ["test/postgres/start-undo-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-people.test.ts",
+          "name": "without the right to cancel a job nothing is undone",
+          "expected": "jobs were cancelled for somebody who may not cancel one"
+        }
+      ]
+    },
+    {
+      "name": "undo-clock-told",
+      "claim": "Permissions: clocked time is told only to a person who may read the time of that record.",
+      "file": "packages/postgres-provider/src/press-taken-back.ts",
+      "original": "        ? `has ${hours(seconds)} clocked`\n        : null;",
+      "replacement": "        ? `has ${hours(seconds)} clocked`\n        : 'has clocked time';",
+      "test": {
+        "files": ["test/postgres/start-undo-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-people.test.ts",
+          "name": "without the right to see clocked time no figure is told",
+          "expected": "clocked time was told to somebody who may not read it"
+        }
+      ]
+    },
+    {
+      "name": "undo-hidden-told",
+      "claim": "Permissions: of a record the person may not see they learn nothing, also not whether something stands on it.",
+      "file": "packages/postgres-provider/src/press-taken-back.ts",
+      "original": "  if ([...all, ...found.gone].some(({ recordId }) => seen(recordId) === null))",
+      "replacement": "  if (all.length > NAMED && all.some(({ recordId }) => seen(recordId) === null))",
+      "test": {
+        "files": ["test/postgres/start-undo-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-people.test.ts",
+          "name": "jobs they may not see: one sentence, whatever stands there",
+          "expected": "what stands on hidden jobs could be told apart"
+        }
+      ]
+    },
+    {
+      "name": "undo-other-company",
+      "claim": "Company separation: a press is found, and what it made is told, only in the company that was asked about.",
+      "file": "db/migrations/0340_press_undo.sql",
+      "original": "        ON (d.tenant_id, d.environment_id, d.legal_entity_id, d.operation_id) = (at.t, at.e, company, operation)\n       AND d.source_record_id = ANY (sources)\n      JOIN platform.record_creation_occurrences o\n        ON (o.tenant_id, o.environment_id, o.record_type, o.record_id, o.company_id, o.kind)\n         = (at.t, at.e, d.target_entity_id, d.target_record_id, company, 'created')),",
+      "replacement": "        ON (d.tenant_id, d.environment_id, d.legal_entity_id, d.operation_id) = (at.t, at.e, d.legal_entity_id, operation)\n       AND d.source_record_id = ANY (sources)\n      JOIN platform.record_creation_occurrences o\n        ON (o.tenant_id, o.environment_id, o.record_type, o.record_id, o.company_id, o.kind)\n         = (at.t, at.e, d.target_entity_id, d.target_record_id, d.legal_entity_id, 'created')),",
+      "test": {
+        "files": ["test/postgres/start-undo-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-people.test.ts",
+          "name": "another company: neither its press nor what stands there",
+          "expected": "another company was told of this press"
+        }
+      ]
+    },
+    {
+      "name": "undo-read-before-locks",
+      "claim": "Bookings, time and stock: what stands on the records is read again after all of them are held, so nothing that began meanwhile is lost.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            const plan = await own.plan(asked);\n            if (plan?.refusal)",
+      "replacement": "            const plan: PressUndoPlan | null = before;\n            if (plan?.refusal)",
+      "test": {
+        "files": ["test/postgres/start-undo-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-people.test.ts",
+          "name": "a clock that starts while the yes waits is seen",
+          "expected": "a job was called off under a clock that runs on it"
+        }
+      ]
+    },
+    {
+      "name": "undo-touched-ignored",
+      "claim": "Stock and money: a press is undone only while nothing stands on what it made: no part taken, no bill or draft of one.",
+      "file": "packages/postgres-provider/src/press-taken-back.ts",
+      "original": "  if (held.length) {",
+      "replacement": "  if (held.length > RECORDS_CAP) {",
+      "test": {
+        "files": ["test/postgres/start-undo-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-stock.test.ts",
+          "name": "a follow-up and a waiting slip go back with the stage",
+          "expected": "parts that were taken stayed taken under a press that was undone"
+        },
+        {
+          "file": "test/postgres/start-undo-stock.test.ts",
+          "name": "a check that another press made still stops it",
+          "expected": "a check that another press made was left behind"
+        },
+        {
+          "file": "test/postgres/start-undo-stock.test.ts",
+          "name": "an order on a draft bill of 1,500.00 is not called off",
+          "expected": "an order was called off while a draft bill still charges it"
+        }
+      ]
+    },
+    {
+      "name": "undo-other-press-counts",
+      "claim": "Stock and bookings: only what the press itself made is left out of what stands on its records; a record that another press made from one still stops the undo.",
+      "file": "db/migrations/0340_press_undo.sql",
+      "original": "            = (t, e, d.target_entity_id, d.target_record_id, 'created', press::xid8)))\n",
+      "replacement": "            = (t, e, d.target_entity_id, d.target_record_id, 'created', o.writer_xid)))\n",
+      "test": {
+        "files": ["test/postgres/start-undo-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-stock.test.ts",
+          "name": "a check that another press made still stops it",
+          "expected": "a check that another press made was left behind"
+        }
+      ]
+    }
+  ]
+}

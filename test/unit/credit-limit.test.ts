@@ -315,6 +315,13 @@ test('it is closed for a signed-in owner until its own review', () => {
     'kind=linksAgree',
     // PARTS-BY-SECTION-1: a condition that looks through a line.
     'throughLines',
+    // JOB-GAPS-276: beside it, what an action needs on the record.
+    'kind=hasLine',
+    'kind=numberGiven',
+    'kind=filesGiven',
+    // SELL-HOME-1: what may be sold or written off.
+    'nobodyHas',
+    'stockLeaves',
   ]);
 });
 

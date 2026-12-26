@@ -47,6 +47,7 @@ import {
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
+import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftSlotPause } from './booking-slot-pause.js';
@@ -538,15 +539,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               moves,
               linkedLifecycles,
               booked,
+              stocked,
+              holders,
               lineAnswers,
               parts,
               clocks,
               partsBill,
               creditLimit,
               signatures,
+              files,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -707,7 +711,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.linkedSteps?.length
       ? [
-          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs); does lists the steps the move does already, up to six, and a new one runs last:',
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs); does lists the steps the move does already, up to ten, and a new one runs last; press, where a step has it, is copied as it stands:',
           ...targets.linkedSteps.map(listedForAssistant),
         ]
       : []),
@@ -739,6 +743,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs). One listed with beside has a first button already: give this one its own name and copyLines from a listed line table. One listed with forEach makes one for each record that names the pressed one: add forEachLinked {link, states: listed forEach states} and no copyLines:',
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.pressUndos?.length
+      ? [
+          'Presses a button can undo (declareDocumentGeneration with only label and undo: {press, back? one of backs when any are listed}):',
+          ...targets.pressUndos.map((o) => JSON.stringify(o)),
         ]
       : []),
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
@@ -836,6 +846,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for putting right what was recorded of one (addBookingSlotTasks with action allowCorrections or stopCorrections): whether it can be corrected today (allowed), how many days back (days), the right it asks (right), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotCorrections.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotLosses?.length
+      ? [
+          'Booking roles that track hand-over and return, for saying that the booked one is lost (addBookingSlotTasks with action allowLosses or stopLosses): whether it can today (allowed), the right it asks (right) and whether its hand-over moves stock (movesStock). It adds no button: an action then does it as a step:',
+          ...targets.bookingSlotLosses.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.workPlans?.length
@@ -1265,7 +1281,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Line fill offers (a record whose lines can be filled from the lines of the record a link names):',
           ...targets.lineFills.map(
             (o) =>
-              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : ''}`).join(', ')}`,
+              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : c.amount ? ' (amount)' : ''}`).join(', ')}`,
           ),
         ]
       : []),
@@ -2247,6 +2263,7 @@ function guardMoveMember(
         'partsBack',
         'partsBilled',
         'signature',
+        'filesGiven',
         'message',
       ].some((key) => req[key] !== undefined) ||
       req.otherwise === 'warn'
@@ -2319,6 +2336,28 @@ function guardMoveMember(
     typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
       : {};
+  if (req.filesGiven !== undefined) {
+    const files = target?.files?.find((one) => one.fieldId === req.filesGiven);
+    if (
+      !target ||
+      !move ||
+      !files ||
+      ['link', 'states', 'whenEmpty', 'notBooked', 'signature'].some(
+        (key) => req[key] !== undefined,
+      ) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type, one of its listed actions and one of its listed files fields, with nothing else to wait for and no warning.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'filesGiven', field: files.fieldId },
+      ...message,
+    };
+  }
   if (req.signature !== undefined) {
     const signature = target?.signatures?.find(
       (s) => s.field === req.signature,
@@ -2349,11 +2388,19 @@ function guardMoveMember(
       throw new Error(
         'Choose a listed record type that other records book, and one of its listed actions; no link or stages.',
       );
+    if (req.stockLeaves && !(req.nobodyHas && target.stocked))
+      throw new Error(
+        'Say how the stock leaves only for a type listed as stock, with nobodyHas.',
+      );
     return {
       kind: 'guardMove',
       entity: target.entityId,
       action: move.label,
-      requires: { kind: 'notBooked' },
+      requires: {
+        kind: 'notBooked',
+        ...(req.nobodyHas ? { nobodyHas: true } : {}),
+        ...(req.stockLeaves ? { stockLeaves: req.stockLeaves } : {}),
+      },
       ...otherwise,
     };
   }
@@ -2591,6 +2638,8 @@ function convertMember(
         return [
           draftSlotCorrections(local().bookingSlotCorrections ?? [], setting),
         ];
+      if (setting.action === 'allowLosses' || setting.action === 'stopLosses')
+        return [draftSlotLosses(local().bookingSlotLosses ?? [], setting)];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (
@@ -2776,14 +2825,22 @@ function lineFillMember(
   const copy = Array.isArray(input.copy)
     ? (input.copy as { to?: unknown; multiply?: unknown }[])
     : [];
-  const map = copy.map((choice) => {
+  const chosen = copy.map((choice) => {
     const pair = offer.pairs.find((p) => p.id === choice.to);
     if (!pair || (choice.multiply === true && !pair.number))
       throw new Error(
         'Copy only listed fields of this offer; multiply only a listed number.',
       );
-    return { from: pair.from, to: pair.id, scaled: choice.multiply === true };
+    return { pair, scaled: choice.multiply === true };
   });
+  const amounts = chosen.flatMap(({ pair }) =>
+    pair.amount ? [{ from: pair.from, to: pair.id }] : [],
+  );
+  const map = chosen.flatMap(({ pair, scaled }) =>
+    pair.amount ? [] : [{ from: pair.from, to: pair.id, scaled }],
+  );
+  if (!map.length)
+    throw new Error('Copy at least one listed field beside the amounts.');
   return {
     kind: 'declareLineFill',
     schemaVersion: 'v6',
@@ -2797,6 +2854,7 @@ function lineFillMember(
     states,
     ...(input.append === true ? { mode: 'append' } : {}),
     ...(input.roundUp === true ? { round: 'up' } : {}),
+    ...(amounts.length ? { amounts } : {}),
   };
 }
 

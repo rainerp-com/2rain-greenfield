@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   asksOnlyFoundCosts,
@@ -14,6 +13,7 @@ import {
   stockDifferenceSentence,
   type DifferenceDocument,
 } from '../../packages/postgres-provider/src/stock-difference.js';
+import { allMigrations } from '../helpers/last-function-text.js';
 
 const LINE = '00000000-0000-4000-8000-000000000001';
 const document: DifferenceDocument = {
@@ -116,10 +116,7 @@ test('a company without stock in its books meets nothing of this', async () => {
 });
 
 test('every refusal the database raises about a difference has its sentence', () => {
-  const migration = readFileSync(
-    'db/migrations/0299_stock_differences.sql',
-    'utf8',
-  );
+  const migration = allMigrations();
   const raised = new Set(
     [...migration.matchAll(/'(stockDifference\.[A-Za-z]+)/gu)].map(
       ([, code]) => code!,

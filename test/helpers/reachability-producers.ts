@@ -117,6 +117,9 @@ export const reachabilityProducers = [
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/app-size-replay.test.ts',
+    'test/unit/lost-unit-design.test.ts',
+    'test/unit/sell-home.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -190,6 +193,9 @@ export const reachabilityProducers = [
     'test/unit/unit-parts.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
+    'test/unit/batch-276-undo-line.test.ts',
+    'test/unit/lot-expiry.test.ts',
+    'test/unit/settled-plan.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-10.test.ts',
@@ -264,6 +270,8 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/withheld-list-names.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/charge-page.test.ts',
+    'test/unit/made-unit.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -339,6 +347,8 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/cost-home-sources.test.ts',
+    'test/unit/opened-fills.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -413,6 +423,9 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/app-size-claim.test.ts',
+    'test/unit/exchange-asks-customize.test.ts',
+    'test/unit/own-credit-read.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -487,6 +500,9 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
+    'test/unit/app-size-counts.test.ts',
+    'test/unit/exchange-asks-words.test.ts',
+    'test/unit/press-undo.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -561,6 +577,9 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/app-size-once.test.ts',
+    'test/unit/job-gaps-276.test.ts',
+    'test/unit/prices-home.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -607,6 +626,7 @@ export const reachabilityProducers = [
     'test/compiler/reversibility-census.test.ts',
     'test/compiler/report-company-access.test.ts',
     'test/compiler/report-analysis.test.ts',
+    'test/compiler/app-size-limits.test.ts',
   ]),
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',

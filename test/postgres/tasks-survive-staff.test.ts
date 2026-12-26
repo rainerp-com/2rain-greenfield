@@ -25,6 +25,7 @@ import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { sessionFor } from '../helpers/staff-preview-client.js';
 import { startStaffWorkerProcess } from '../helpers/staff-worker-process.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { decodeEntities, visibleText } from '../helpers/visible-text.js';
 
 // TASKS-SURVIVE-3 (B2, B3, M1-M6). The Task journal on the staff server, for
 // a person signed in with a real passkey (Chromium's virtual authenticator,
@@ -95,21 +96,13 @@ function call(
   });
 }
 
-const decoded = (value: string) =>
-  value
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&');
-
 /** The fields of the one rendered form holding a button that says `button`. */
 function formFor(html: string, button: RegExp) {
   const forms = [
     ...html.matchAll(/<form\b[^>]*action="([^"]*)"[^>]*>(.*?)<\/form>/gsu),
   ].filter((match) =>
     [...match[2]!.matchAll(/<button\b[^>]*>(.*?)<\/button>/gsu)].some((b) =>
-      button.test(decoded(b[1]!.replace(/<[^>]+>/gu, '').trim())),
+      button.test(visibleText(b[1]!).trim()),
     ),
   );
   assert.equal(forms.length, 1, `expected one form with a ${button} button`);
@@ -118,17 +111,18 @@ function formFor(html: string, button: RegExp) {
     const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
     if (name === undefined) continue;
     fields.set(
-      decoded(name),
-      decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
+      decodeEntities(name),
+      decodeEntities(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
     );
   }
   const pressed = [
     ...forms[0]![2]!.matchAll(
       /<button\b[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>(.*?)<\/button>/gsu,
     ),
-  ].find((b) => button.test(decoded(b[3]!.replace(/<[^>]+>/gu, '').trim())));
-  if (pressed) fields.set(decoded(pressed[1]!), decoded(pressed[2]!));
-  return { action: decoded(forms[0]![1]!), fields };
+  ].find((b) => button.test(visibleText(b[3]!).trim()));
+  if (pressed)
+    fields.set(decodeEntities(pressed[1]!), decodeEntities(pressed[2]!));
+  return { action: decodeEntities(forms[0]![1]!), fields };
 }
 
 /** What the page says: its alert and status sentences, as text. */

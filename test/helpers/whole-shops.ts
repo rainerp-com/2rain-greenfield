@@ -76,6 +76,7 @@ const HIRE_CLOCKS = [
   'billing_quote_terms_page',
   'booking_owner_live',
   'booking_owner_usage',
+  'booking_owner_page',
 ];
 
 /**

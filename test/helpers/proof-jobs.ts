@@ -21,7 +21,7 @@ import {
 } from '../../packages/customization/src/collect-draft.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
-import { entity, field, relation, N, type Json } from './proof-world.js';
+import { entity, field, relation, N, type Json } from './proof-names.js';
 import {
   link,
   recordType,

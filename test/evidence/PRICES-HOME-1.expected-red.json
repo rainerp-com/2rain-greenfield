@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "packet": "PRICES-HOME-1",
+  "entries": [
+    {
+      "name": "ph1-supplier-priced-as-customer",
+      "claim": "Without the built-in order a priced document still names a customer: a party that is only a supplier gets no customer's price.",
+      "file": "packages/domain/src/catalog/price-source.ts",
+      "original": "customer: pickers.party('customer'),",
+      "replacement": "customer: pickers.party('supplier'),",
+      "test": {
+        "files": ["test/unit/prices-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/prices-home.test.ts",
+          "name": "PRICES-HOME-1: a priced line is the same definition with and without the sales module",
+          "expected": "option\\.supplier"
+        }
+      ]
+    },
+    {
+      "name": "ph1-page-figures-to-anyone",
+      "claim": "The customer's page tells open and agreed amounts only to a person who may read every type that counts.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "        (await readsAllThatCounts(policy, view, own, companies))\n",
+      "replacement": "        ((await readsAllThatCounts(policy, view, own, companies)) || true)\n",
+      "test": {
+        "files": ["test/postgres/prices-home.test.ts"],
+        "namePattern": "page without the sales module$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prices-home.test.ts",
+          "name": "PRICES-HOME-1: prices, the bill and the customer's page without the sales module",
+          "expected": "unseen[\\s\\S]*agreed: '1000\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "ph1-page-counts-hidden-company",
+      "claim": "No figure of the customer's page counts a legal company that is not on the person's list.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "  if ([...own.companies, ...sold.companies].some((c) => !companies.includes(c)))\n    return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/prices-home.test.ts"],
+        "namePattern": "page without the sales module$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prices-home.test.ts",
+          "name": "PRICES-HOME-1: prices, the bill and the customer's page without the sales module",
+          "expected": "foreign[\\s\\S]*agreed: '1000\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "ph1-page-built-in-left-out",
+      "claim": "The customer's page adds the built-in invoices and orders where they are there: without them it would show more room than there is.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "  const sold = rule.builtIn\n",
+      "replacement": "  const sold = rule.builtIn && currency === ''\n",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the page of a customer states what the rule adds up, own and built-in",
+          "expected": "agreed: '90\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "ph1-page-own-records-only",
+      "claim": "Who sees only their own records of a type reads no sum over everybody's.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "    if (await countsOthersRecords(policy, view, [rule], company)) return false;\n",
+      "replacement": "    await countsOthersRecords(policy, view, [rule], company);\n",
+      "test": {
+        "files": ["test/postgres/prices-home-own-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prices-home-own-records.test.ts",
+          "name": "PRICES-HOME-1: who sees only their own jobs reads no figure of the customer",
+          "expected": "'200\\.50'"
+        }
+      ]
+    },
+    {
+      "name": "ph1-page-tells-agreed-rate",
+      "claim": "An amount that is worked out from an agreed rate is not told in a sum on the customer's page to a person who may not read that rate.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "  ).size;\n}",
+      "replacement": "  ).size || companies.length > 0;\n}",
+      "test": {
+        "files": ["test/postgres/credit-limit-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "an amount agreed with a customer is told only to who may read it",
+          "expected": "'10\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "ph1-page-built-in-lines-unasked",
+      "claim": "The customer's page tells what built-in orders are worth only to a person who may read their lines.",
+      "file": "packages/postgres-provider/src/own-credit-read.ts",
+      "original": "    ...builtInCreditReads(rule, factCatalogs(view).queries),\n",
+      "replacement": "    ...(rule.builtIn ? builtInCreditReads(rule, []) : []),\n",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the page of a customer states what the rule adds up, own and built-in",
+          "expected": "\\+\\s+agreed: '95\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "ph1-sentence-built-in-lines-unasked",
+      "claim": "The sentence that stops an action tells what built-in orders are worth only to a person who may read their lines.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "      ...builtInCreditReads(rule, factCatalogs(given.view).queries),\n",
+      "replacement": "      ...(rule.builtIn ? builtInCreditReads(rule, []) : []),\n",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the page of a customer states what the rule adds up, own and built-in",
+          "expected": "You cannot see the figures[\\s\\S]*CAD 95\\.00"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "who may not read one of them, or another company counts, reads no figure",
+          "expected": "query\\.customer_invoice_list[\\s\\S]*CAD 90\\.00"
+        }
+      ]
+    }
+  ]
+}

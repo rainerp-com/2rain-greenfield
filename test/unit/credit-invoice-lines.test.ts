@@ -27,12 +27,20 @@ import {
   draftLinkedDocument,
   draftSettlement,
   matchesLinkedDocument,
+  renderReleaseDiff,
   parseCustomizationPatch,
   pinCompiledPostings,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { heldUseRefusal } from '../../apps/web/src/surface-runtime.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
+import {
+  openDocument,
+  staffLineReferenceTargets,
+  staffSettlementTargets,
+} from '../../packages/customization/src/linked-document-draft.js';
+import { inShares, projects, sold } from '../helpers/line-account-design.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 import { creditLineRefusal } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 
@@ -74,6 +82,19 @@ const base = apply(
     ),
   ),
 );
+type Said = {
+  patches: { creditsLines?: { eachAccount?: true } }[];
+};
+const refusal = (authored: Json, change: unknown) => {
+  const result = applyCustomizationPatches(
+    authored,
+    [recorded(change)],
+    undefined,
+    true,
+  );
+  assert.notEqual(result.status, 'applied', 'it was applied');
+  return JSON.stringify(result);
+};
 const intent = {
   target: ns + 'entity.custom_customer_bill',
   applicationLabel: 'Use bill credit',
@@ -375,4 +396,148 @@ test('a refused press on held money says a figure changed only when one did', ()
   for (const key of ['recordChanged', 'policyChanged', 'figureMissing'])
     assert.match(said(key)!, /Nothing was done\./u);
   assert.equal(heldUseRefusal(new Error('something else broke')), null);
+});
+
+test('CREDIT-LINE-ACCOUNT-1: lines that choose their account are credited line by line, for a customer and a supplier', () => {
+  const income = 'northstar.ledger:role.other_income';
+  const revenue = 'northstar.ledger:role.revenue';
+  const costs = [
+    'northstar.ledger:role.expense',
+    'northstar.ledger:role.other_expense',
+  ];
+  for (const [direction, type, label, roles, own, link] of [
+    [
+      'receivable',
+      'custom_mixed',
+      'Mixed',
+      [income, revenue],
+      revenue,
+      'invoice',
+    ],
+    ['payable', 'custom_costs', 'Costs', costs, costs[0]!, 'bill'],
+  ] as const) {
+    const patches = openDocument(
+      `${ns}entity.${type}`,
+      label,
+      ns + 'entity.party',
+      'MX',
+      'debit',
+      direction,
+    );
+    const app = apply(
+      base,
+      recorded({
+        kind: 'changeSet',
+        patches: [
+          ...patches.slice(0, -1),
+          {
+            ...patches.at(-1),
+            allowedRoleIds: roles,
+            lineChoosesAccount: true,
+          },
+        ],
+      }),
+    );
+    const target = staffSettlementTargets(
+      app,
+      staffLineReferenceTargets(app),
+    ).find((one) => one.target === `${ns}entity.${type}`);
+    assert.equal(target?.lineCredit?.chosen, true, 'the form does not know');
+    const patch = recorded(
+      draftSettlement(app, 'Less', {
+        target: `${ns}entity.${type}`,
+        applicationLabel: 'Less used',
+        prefix: 'LS',
+        creditRole: CREDIT_INVOICE_LINES,
+      }),
+    );
+    // BATCH-276: said in the change itself, by which the real sign-in holds it back.
+    const unsaid = structuredClone(patch) as unknown as Said;
+    const opens = unsaid.patches.find((one) => one.creditsLines)!.creditsLines!;
+    assert.equal(opens.eachAccount, true, 'the change does not say it');
+    delete opens.eachAccount;
+    assert.match(
+      refusal(app, unsaid),
+      /Say that each line lowers the account it was billed to/u,
+    );
+    const credited = apply(app, patch);
+    assert.ok(
+      matchesLinkedDocument(
+        app,
+        pinCompiledPostings(
+          patch,
+          normalizeApplicationPackage(credited as never),
+        ),
+      ),
+      'approval does not rebuild it',
+    );
+    const result = bind(credited);
+    assert.ok(result.status === 'bound', JSON.stringify(result));
+    const issue = result.binding.operations.get(
+      ns + 'operation.custom_less_action_issue',
+    );
+    assert.ok(issue?.bindingVersion === 'openItem.issue/v2');
+    // The credit has no choice of its own: the invoice's entry is the answer.
+    assert.deepEqual(issue.item.posting?.counterRole.allowedRoleIds, [own]);
+    assert.equal(issue.item.posting?.counterRole.lineRoleFieldId, undefined);
+    assert.equal(
+      issue.item.credits?.invoiceRelationId,
+      `${ns}relation.custom_less_${link}`,
+    );
+    assert.match(
+      renderReleaseDiff({
+        from: app as never,
+        to: credited as never,
+        storage: [],
+        diff: { changes: [] } as never,
+      }).text,
+      /Each line of “?Less”? lowers the account that the .* line it takes back was billed to/u,
+    );
+  }
+});
+
+test('BATCH-276: a credit on one account may not say that each line has its own', () => {
+  const said = structuredClone(change()) as unknown as Said;
+  const opens = said.patches.find((one) => one.creditsLines)!.creditsLines!;
+  assert.equal(opens.eachAccount, undefined);
+  opens.eachAccount = true;
+  assert.match(refusal(base, said), /lines that all went to one account/u);
+});
+
+test('CREDIT-LINE-ACCOUNT-1: a refusal about a supplier’s bill speaks of a bill and a supplier', () => {
+  const said = (key: string) =>
+    creditLineRefusal(new Error('openItemPost.' + key), 'payable')!;
+  assert.equal(
+    said('creditPartyDiffers'),
+    'The bill belongs to another supplier. A credit goes to the supplier who billed.',
+  );
+  assert.match(
+    said('creditOverLine: CAD 1.00 2.00'),
+    /of a bill line is left/u,
+  );
+  assert.match(
+    said('creditAssetLine: #7'),
+    /takes back a bill line that was booked as a fixed asset\..* It is asset #7 in the register: withdraw that asset first\. .*void the bill and enter it again/u,
+  );
+  assert.doesNotMatch(said('creditAssetLine: '), /register/u);
+  assert.ok(said('creditAssetLine: #7').length <= 600);
+  assert.match(
+    said('creditAssetLine: ask'),
+    /It may be in the asset register: ask whoever keeps it\./u,
+  );
+  assert.match(
+    said('creditAssetLine: disposed'),
+    /The bill of a sold or scrapped asset is put right by the bookkeeper\. The other lines/u,
+  );
+  assert.doesNotMatch(said('creditAssetLine: disposed'), /withdraw|void/u);
+  // A name somebody typed stays as it was typed.
+  assert.match(
+    said('creditAccountRetired: 6000 Late invoice fees'),
+    /^The bill was booked on account 6000 Late invoice fees, which/u,
+  );
+});
+
+test('CREDIT-LINE-ACCOUNT-1: shares onto a bill whose lines choose their account ask that account', () => {
+  // The design's own step asks the form's offers and fails without the account.
+  assert.doesNotThrow(() => composeSteps([sold, projects, inShares]));
 });
