@@ -109,8 +109,9 @@ test(
             });
             await w.publish(UNIT, o.units[0].line, CHECK, { price: '12' });
             await w.publish(ORDER, o.id, TRIP, { price: '30' });
-            for (const [k, unit] of o.units.entries()) {
+            for (const [k, unit] of o.units.entries())
               await s.goesOut(unit, `T-${String(k)}`);
+            for (const unit of o.units) {
               await w.clock(Date.now());
               await unit.out();
             }
