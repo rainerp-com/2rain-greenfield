@@ -104,8 +104,8 @@
       "name": "docgen1-grant-reuses-create",
       "claim": "D3 (wider grant): Raise runs under its own dedicated grant, a copy of the target create grant, never _create itself.",
       "file": "packages/customization/src/apply/document-generation.ts",
-      "original": "    permission: ref('permissionReference', ids.permissionId),\n",
-      "replacement": "    permission: ref('permissionReference', String(createGrant.permissionId)),\n",
+      "original": "      : ref('permissionReference', ids.permissionId),\n",
+      "replacement": "      : ref('permissionReference', String(createGrant.permissionId)),\n",
       "test": {
         "files": ["test/unit/docgen-customize.test.ts"],
         "namePattern": "^D3: Raise writes a dedicated grant"
@@ -253,8 +253,8 @@
       "name": "docgen1-grant-runtime",
       "claim": "C4 (wider grant): at runtime the gateway checks the dedicated generation grant; an operation checking the target create grant lets a role without the generation grant raise.",
       "file": "packages/customization/src/apply/document-generation.ts",
-      "original": "    permission: ref('permissionReference', ids.permissionId),\n",
-      "replacement": "    permission: ref('permissionReference', String(createGrant.permissionId)),\n",
+      "original": "      : ref('permissionReference', ids.permissionId),\n",
+      "replacement": "      : ref('permissionReference', String(createGrant.permissionId)),\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },

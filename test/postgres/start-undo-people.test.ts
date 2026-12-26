@@ -196,8 +196,7 @@ test('the press a person made, by a person who may', (t) =>
           await waiting(1);
           undone = w.confirm('quote', q.recordId, UNDO.jobs, {
             read: String(shown.carries?.read),
-            await w.time.settle();
-    });
+          });
           await waiting(2);
         } finally {
           await w.admin.query('UPDATE public.time_test_clock SET gate=false');
@@ -214,6 +213,7 @@ test('the press a person made, by a person who may', (t) =>
           'Q11 North new',
           'Q11 South new',
         ]);
+        await w.time.settle();
       },
     );
     // From here on the buyer loses one right after the other.
