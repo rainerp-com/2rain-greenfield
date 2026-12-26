@@ -1,6 +1,6 @@
 # BUDGET-GROUPS-1 — A line for each group of accounts in the statements, the budget and the report by shop
 
-Status: BUILDING
+Status: BUILDING (code final; waits for its one full review)
 CI tier: pending full
 **Read this first: depreciation in the company of TASKS-BOOKS.** There account 6200 has the kind “other expense”, chosen only because two accounts of the kind “expense” stop every bill (its F2). So that company reads Operating expenses 984.50 and Other costs 600.00, not the 1,584.50 of the brief; with 6200 of the kind “expense”, as in the test here, it reads 1,584.50, 584.50 over. The group follows the kind the company gave the account and nothing else. When BILL-ACCOUNT-1 cures F2 the kind can be the right one. Result and cost of sales are the same either way.
 
@@ -51,7 +51,7 @@ Older ones, repaired because they are about money (BUDGET-CHARTS-1): `budget-unk
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - **PostgreSQL, 0 failed, 0 skipped:** `statement-groups` 7 (new, 71 s), `company-budget` 8, `company-budget-limits` 8, `company-budget-clicks` 1, `ledger-statements` 4, `result-report` 13, `result-report-bill` 4, `result-report-clicks` 2, `result-report-speed` 3, `result-marks-goods` 1, `goods-marks-taken` 11, `batch-275-joined` 6, `price-difference-account` 1, `move-in-clicks` 1, `migrations` 10; `check-schema` green. The schema picture is made with `C.utf8`, as on the base.
 - **Speed by shop** with the new read: 311 and 400 ms over 200,000 lines (the gate is 1,000).
-- **Unit, compiler, integration:** @@UNIT@@
+- **Unit, compiler, integration:** the 338 files that load a changed module, 5,815 tests: 5,812 passed, 2 skipped as on the base, 1 red only because the tree was not committed at that moment (`record-import-task`; run again on the committed tree: 6 of 6). `apps/web` `surface-runtime-contract`: 93 of 93.
 - **Architecture:** 451 of 457. The six need a real Docker or a user who is not root, for the orchestrator: `matrix pre-lock guard sweeps a planted stale PostgreSQL container`, `matrix pre-lock guard does not touch a concurrent lane container`, `matrix refuses to start when a recent planted container remains after lock acquisition`, `matrix lock and legacy-process waits fail busy at their bounded deadline`, `the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`.
 - Types, eslint and prettier on the touched files, `regen-shared --check`, `pack --check`: green.
 - **Not verified:** hosted CI; the fresh-tenant picture; the unit files that load no changed module; a screen reader.
