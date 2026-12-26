@@ -1090,6 +1090,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
+    // SMALL-GAPS-275: when a record came into the stages that mean done.
+    'packages/postgres-provider/src/unbilled-lines-read.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
     'packages/postgres-provider/src/waiting-stock.ts',
@@ -1305,6 +1307,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   assert.match(billed, / AND c->>'fieldId'=\$5\n/u);
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
+  // SMALL-GAPS-275: “Ready to bill” compares the stage field, chosen by a
+  // parameter, with the stages the owner named, and answers with the record's
+  // ID and an instant.
+  const ready = source('unbilled-lines-read');
+  assert.deepEqual(
+    [
+      ready.match(/\bd\.changes\b[^\n]*/gu),
+      ready.match(/c->>'fieldId'[^\n]*/gu),
+    ],
+    [['d.changes) c'], ["c->>'fieldId'=$5"]],
+    'Ready to bill reads a change document’s values elsewhere',
+  );
+  assert.match(
+    ready,
+    /`SELECT r\.id, to_char\(coalesce\(came\.at, made\.at\) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.MS"Z"'\) AS since\n\s+FROM unnest/u,
+    'Ready to bill returns something of a change document but an instant',
+  );
   // STEPS-1: a repeated request says again which step stayed undone: the one
   // member its own action stored under that step's ID, chosen by a parameter.
   const undone = source('step-notes');
