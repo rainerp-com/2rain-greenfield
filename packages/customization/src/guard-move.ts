@@ -92,6 +92,7 @@ import {
   whenThenWords,
   type FactOffers,
 } from './when-then.js';
+import { relationLabels } from './relation-labels.js';
 import { noLongerWaitsWords, signedTermsWords } from './signed-terms.js';
 import {
   type Json,
@@ -491,6 +492,7 @@ function movesOf(source: Source, entityId: string): GuardMoveMove[] {
 
 /** Note §2.4: the catalog the screen form and the drafter choose from. */
 export function guardMoveTargets(source: Source): GuardMoveTarget[] {
+  let label: ReturnType<typeof relationLabels> | undefined;
   return source.entities.flatMap((entity) => {
     if (entity.lifecycle === 'retired') return [];
     const entityId = String(entity.entityId);
@@ -513,7 +515,9 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
       : {};
-    const asked = moves.length ? factOffers(source, entityId) : null;
+    const asked = moves.length
+      ? factOffers(source, entityId, (label ??= relationLabels(source)))
+      : null;
     return moves.length &&
       (links.length ||
         booked ||
