@@ -9433,7 +9433,7 @@ function renderLotExpiry(page: LotExpiryShown): string {
     return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${days}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
       sections ||
       `<p class="panel" data-lots-none>Nothing on hand expires within ${days} days, and nothing on hand is expired.</p>`
-    }<div class="panel">${undated}<p>Only lots that have a date are listed. A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”.</p></div>${file}${choice}`;
+    }<div class="panel">${read.valueUnread ? '<p data-lots-value-unread>What these lots are worth could not be worked out just now, so it is not shown.</p>' : ''}${undated}<p>Only lots that have a date are listed. A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”.</p></div>${file}${choice}`;
   }
   const switchForm = page.owner
     ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`

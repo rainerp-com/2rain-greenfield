@@ -297,6 +297,34 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
     );
 
     await t.test(
+      'goods found without a cost beside goods bought: no lot of the item is given a value',
+      async () => {
+        const values = async () =>
+          f.app.runtime.entry.run({ headers: { cookie: MANAGER } }, (view) =>
+            f.app.runtime.dailyStock
+              .page(view, f.scope, { days: null, itemId: null })
+              .then((page) =>
+                page === 'withheld'
+                  ? []
+                  : page.lots
+                      .filter((one) => one.itemId === resin)
+                      .map((one) => [one.lot, one.quantity, one.value]),
+              ),
+          );
+        // 6 were found and nobody said what they cost; now 10 come at 3.25.
+        const run = await receive(resin, '10', 'R-2');
+        const [[, input]] = asks(run.review).asked as [
+          readonly [string, string],
+        ];
+        await run.confirm({ [input]: soon });
+        assert.deepEqual((await values()).toSorted(), [
+          ['R-1', '6', null],
+          ['R-2', '10', null],
+        ]);
+      },
+    );
+
+    await t.test(
       'who may not see what items cost sees the list without it, and only the owner chooses',
       async () => {
         const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };

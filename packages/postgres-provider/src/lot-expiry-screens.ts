@@ -159,6 +159,8 @@ export interface LotExpiryPage {
   readonly rule: { readonly refuse: boolean; readonly days: number };
   /** Within how many days the list looks. */
   readonly days: number;
+  /** What the lots are worth could not be worked out just now. */
+  readonly valueUnread?: true;
   /** Lots on hand of dated items that have no day. */
   readonly undated: number;
   readonly lots: readonly ExpiringLot[];
@@ -221,16 +223,20 @@ interface ItemWorth {
   readonly average: string | null;
   readonly onHand: string;
   readonly whole: string;
+  /** How many of it have no known cost; '0' when every one has. */
+  readonly unvalued: string;
 }
 
 /** What so many of an item are worth: all of it is exactly the item's value,
- * a part is that many at its average. Null in two currencies or unknown. */
+ * a part is that many at its average. Null in two currencies, or while some of
+ * the item have no known cost: the average is that of the others, and which
+ * lot those are in is not known. */
 export function lotValue(
   worth: ItemWorth | undefined,
   quantity: string,
 ): string | null {
   const said = /^([A-Z]{3}) (\d+(?:\.\d+)?)$/u.exec(worth?.average ?? '');
-  if (!worth || !said) return null;
+  if (!worth || !said || worth.unvalued !== '0') return null;
   return worth.onHand === quantity && worth.whole.startsWith(`${said[1]!} `)
     ? worth.whole
     : `${said[1]!} ${display(multiply(exact(said[2]!), exact(quantity)), 2)}`;
@@ -381,6 +387,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
             average: typeof average === 'string' ? average : null,
             onHand: String(figure('on_hand') ?? ''),
             whole: String(figure('inventory_value') ?? ''),
+            unvalued: String(figure('unvalued_quantity') ?? ''),
           });
         }
         cursor =
@@ -695,7 +702,12 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       // Only the list says what is at stake, and only to who may see costs.
       const values =
         asked.itemId === null && held.length
-          ? await itemValues(view, company, new Set(held.map((h) => h.item)))
+          ? await itemValues(
+              view,
+              company,
+              new Set(held.map((h) => h.item)),
+              // The days matter more: the list stands without its values.
+            ).catch(() => 'unread' as const)
           : null;
       const names = (entity: string, ids: readonly string[]) =>
         readRecordLabels(
@@ -764,6 +776,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         mayDate,
         rule,
         days,
+        ...(values === 'unread' && { valueUnread: true as const }),
         undated: new Set(
           all.held
             .filter(({ expires }) => expires === null)
@@ -777,9 +790,10 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
           quantity: row.quantity,
           expires: row.expires,
           expired: row.expired,
-          ...(values && {
-            value: lotValue(values.get(row.item), row.quantity),
-          }),
+          ...(values &&
+            values !== 'unread' && {
+              value: lotValue(values.get(row.item), row.quantity),
+            }),
         })),
         item: asked.itemId
           ? {

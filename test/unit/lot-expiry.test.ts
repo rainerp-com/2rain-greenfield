@@ -75,7 +75,12 @@ test('LOT-EXPIRY-1 arrival: a typed day is read or refused, never dropped', () =
 });
 
 test('LOT-EXPIRY-1 value: all of an item is its value to the cent, a part is its share', () => {
-  const worth = { average: 'CAD 3.333333', onHand: '3', whole: 'CAD 10.00' };
+  const worth = {
+    average: 'CAD 3.333333',
+    onHand: '3',
+    whole: 'CAD 10.00',
+    unvalued: '0',
+  };
   assert.equal(lotValue(worth, '3'), 'CAD 10.00');
   assert.equal(lotValue(worth, '1'), 'CAD 3.33');
   assert.equal(lotValue(worth, '2.5'), 'CAD 8.33');
@@ -83,6 +88,16 @@ test('LOT-EXPIRY-1 value: all of an item is its value to the cent, a part is its
   assert.equal(lotValue({ ...worth, average: null }, '1'), null);
   assert.equal(lotValue({ ...worth, average: 'CAD 1 · USD 2' }, '1'), null);
   assert.equal(lotValue(undefined, '1'), null);
+  // 10 received at 3.25 and 90 found without a cost: the average is that of
+  // the 10, and which lot the 90 are in is not known, so no lot has a value.
+  const found = {
+    average: 'CAD 3.25',
+    onHand: '100',
+    whole: 'CAD 32.50',
+    unvalued: '90',
+  };
+  for (const quantity of ['10', '90', '100'])
+    assert.equal(lotValue(found, quantity), null, quantity);
 });
 
 test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
@@ -96,7 +111,11 @@ test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
     expired: false,
     ...(value !== undefined && { value }),
   });
-  const page = (lots: ReturnType<typeof lot>[], owner = false) =>
+  const page = (
+    lots: ReturnType<typeof lot>[],
+    owner = false,
+    more: { valueUnread?: true } = {},
+  ) =>
     renderDailyStockPage({
       kind: 'expiry',
       title: 'Expiry dates of lots',
@@ -112,6 +131,7 @@ test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
         rule: { refuse: true, days: 45 },
         days: 45,
         undated: 1,
+        ...more,
         lots,
         item: null,
       },
@@ -124,5 +144,10 @@ test('LOT-EXPIRY-1 list: by place; the value only where it was given', () => {
   assert.match(seen, /value="refuse" checked/u);
   const without = page([lot('Yard')]);
   assert.doesNotMatch(without, /Value at average cost|Not known/u);
+  assert.doesNotMatch(without, /could not be worked out/u);
+  assert.match(
+    page([lot('Yard')], false, { valueUnread: true }),
+    /What these lots are worth could not be worked out just now/u,
+  );
   assert.doesNotMatch(without, /data-lot-rule|data-lot-days-file/u);
 });

@@ -146,6 +146,7 @@ interface LotExpiryView {
   readonly mayDate: boolean;
   readonly rule: { readonly refuse: boolean; readonly days: number };
   readonly days: number;
+  readonly valueUnread?: true;
   readonly undated: number;
   readonly lots: readonly {
     readonly itemId: string;
