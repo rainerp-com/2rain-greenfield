@@ -125,6 +125,18 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
           // Back to what it was: nothing is left to say.
           await edit(work, { cost: '120' });
           assert.equal(await note(work), 'Cost 120.00 plus 25 %');
+          // Another price typed: the difference is the one from there.
+          await edit(work, { cost: '135' });
+          await edit(work, { price: '160' });
+          assert.match(
+            await note(work),
+            /^Typed over: Cost 120\.00 plus 25 %\. Since then: .*makes 168\.75, 8\.75 more than here/u,
+          );
+          await edit(work, { price: '150' });
+          assert.equal(await note(work), told);
+          await edit(work, { price: '168.75' });
+          assert.equal(await note(work), 'Cost 135.00 plus 25 %');
+          await edit(work, { price: '150', cost: '120' });
           // A person decides: emptied, it is worked out again.
           await edit(work, { cost: '135' });
           await edit(work, { price: null });
@@ -160,6 +172,39 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
         assert.equal(await amount(holes, 'comes_to'), '41.00');
       });
 
+      await t.test(
+        'a long name costs neither the note nor the save',
+        async () => {
+          const site = await record(JOBS);
+          const haul = await line(COSTS, site, { rate: '25000' });
+          assert.equal(await amount(haul, 'long_price'), '1500000.00');
+          const said = async (now: string, by: string) => {
+            assert.equal(await amount(haul, 'long_price'), '1500000.00');
+            const told = await note(haul, 'long_price');
+            assert.ok(
+              told.includes(now) && told.includes(by),
+              `the note is not told: ${told}`,
+            );
+          };
+          await edit(haul, { rate: '28125' });
+          await said('1687500.00', '187500.00 more');
+          // Through the job: 28125.00 x 40.
+          await w.edit(JOBS, site, { distance: '40' });
+          await said('1406250.00', '93750.00 less');
+        },
+      );
+
+      await t.test(
+        'the currency of a job is fixed when it is made',
+        async () => {
+          const site = await record(JOBS);
+          await line(COSTS, site, { cost: '120' });
+          await assert.rejects(w.edit(JOBS, site, { currency: 'USD' }));
+          const { values } = await w.world.read(JOBS, site);
+          assert.equal(values[field(`${JOBS}_currency`)], 'CAD');
+        },
+      );
+
       await t.test('0.00 is a cost, and an empty one is none', async () => {
         const free = await line(COSTS, job, { cost: '0' });
         assert.equal(await amount(free, 'price'), '0.00');
@@ -175,7 +220,10 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
         'agreed: the price stays, up and down, and the note offers no way that is closed',
         async () => {
           const agreed = await record(JOBS);
-          const work = await line(COSTS, agreed, { cost: '120' });
+          const work = await line(COSTS, agreed, {
+            cost: '120',
+            rate: '25000',
+          });
           await w.move(JOBS, agreed, 'agree');
           const as = <T>(body: (view: never) => Promise<T>) =>
             w.app.runtime.entry.run(
@@ -196,17 +244,8 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
             await w.tried(`${COSTS}_update`, await patched({ price: null })),
             /APPROVAL/u,
           );
-          for (const [cost, said] of [
-            [
-              '135',
-              /It is agreed, so it stays at 150\.00\. Now it would be 168\.75, 18\.75 more: put the difference on a line of its own/u,
-            ],
-            [
-              '110',
-              /It is agreed, so it stays at 150\.00\. Now it would be 137\.50, 12\.50 less: give the difference back with a credit/u,
-            ],
-          ] as const) {
-            const input = await patched({ cost });
+          const agree = async (values: Json) => {
+            const input = await patched(values);
             const id = await as((view) =>
               approvals.submit(
                 view,
@@ -221,10 +260,36 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
               ),
               'decided',
             );
+          };
+          for (const [cost, said] of [
+            [
+              '135',
+              /It is agreed, so it stays at 150\.00\. Now it would be 168\.75, 18\.75 more: put the difference on a line of its own/u,
+            ],
+            [
+              '110',
+              /It is agreed, so it stays at 150\.00\. Now it would be 137\.50, 12\.50 less: give the difference back with a credit/u,
+            ],
+          ] as const) {
+            await agree({ cost });
             assert.equal(await amount(work, 'cost'), `${cost}.00`);
             assert.equal(await amount(work, 'price'), '150.00');
             assert.match(await note(work), said);
           }
+          // Another price agreed: the difference is the one from there.
+          await agree({ cost: '135' });
+          await agree({ price: '160' });
+          assert.match(
+            await note(work),
+            /It is agreed, so it stays at 160\.00\. Now it would be 168\.75, 8\.75 more/u,
+          );
+          // The note of a long name fits, or the approved cost is not written.
+          await agree({ rate: '28125' });
+          assert.equal(await amount(work, 'long_price'), '1500000.00');
+          assert.match(
+            await note(work, 'long_price'),
+            /1200000\.00 plus 25 %.*1350000\.00 plus 25 %.*1687500\.00, 187500\.00 more/u,
+          );
         },
       );
 

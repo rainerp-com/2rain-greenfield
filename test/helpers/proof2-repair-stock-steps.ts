@@ -273,6 +273,15 @@ const soldAt = (list: string, percent: string): Step => ({
 });
 const pricedCosts: readonly Step[] = [
   {
+    name: 'The currency of a job is fixed when it is made',
+    draft: () => ({
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(JOB),
+      value: { kind: 'createOnly', fieldId: field(`${JOB}_currency`) },
+    }),
+  },
+  {
     name: 'A job has a list of other costs and one of outside work',
     draft: () =>
       set([

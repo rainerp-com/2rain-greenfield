@@ -615,11 +615,23 @@ function workedOutOfSeen(
   const below = new Set([...above, fieldId]);
   const through = (id: string) =>
     sees(id) ? [id] : workedOutOfSeen(definition, id, sees, below);
-  // One that may be taken over as it is tells it by itself.
+  const all = (ids: readonly string[]) => {
+    const from = ids.map(through);
+    return from.every((one) => one !== null)
+      ? [...new Set(from.flatMap((one) => one!))]
+      : null;
+  };
+  // One that may be taken over as it is tells it by itself; so does one with
+  // a percentage on top, which stands in the rule, and one with a table's,
+  // for who sees the table.
   for (const rule of startsOf(definition))
     if (rule.fieldId === fieldId)
-      for (const id of startingValueCopies(rule)) {
-        const from = through(id);
+      for (const ids of [
+        ...startingValueCopies(rule).map((id) => [id]),
+        ...(rule.percent === undefined ? [] : [[rule.sourceFieldId]]),
+        ...(rule.bands ? [[rule.sourceFieldId, ...markUpFields(rule)]] : []),
+      ]) {
+        const from = all(ids);
         if (from) return from;
       }
   const known = rowsOf(definition, 'fields').map((row) => String(row.fieldId));
@@ -627,11 +639,10 @@ function workedOutOfSeen(
     for (const { fieldId: made, ...rest } of rowsOf(definition, section)) {
       if (made !== fieldId) continue;
       const text = JSON.stringify(rest);
-      const found = known
-        .filter((id) => id !== fieldId && text.includes(`"${id}"`))
-        .map(through);
-      if (found.every((one) => one !== null))
-        return [...new Set(found.flatMap((one) => one!))];
+      const found = all(
+        known.filter((id) => id !== fieldId && text.includes(`"${id}"`)),
+      );
+      if (found) return found;
     }
   return null;
 }

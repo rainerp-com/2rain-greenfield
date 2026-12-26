@@ -24,9 +24,10 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
   inAnotherCurrency,
-  keepSince,
+  namesOf,
   notTypedOver,
   sameStartingValue,
+  saysSince,
   sinceThen,
   startingValueOf,
   StartingValueRefusal,
@@ -7035,13 +7036,21 @@ async function resolveStartingValues(
       // while the rule was off, or by an older release.
       let basis = basisOfTyped(rule, old, current);
       if (own && (fill?.allowed !== false || fill.staged)) {
+        const before = old[basisFieldId];
         const changed = [rule.sourceFieldId, rule.atLeastFieldId].some(
           (id) =>
             id !== undefined &&
             !sameStartingValue(own[id] ?? null, old[id] ?? null),
         );
-        if (!changed) basis = keepSince(basis, old[basisFieldId]);
-        else {
+        // What was said since is of that cost and that price: with either
+        // changed it is worked out anew.
+        if (
+          !changed &&
+          saysSince(before) &&
+          sameStartingValue(current, old[fieldId] ?? null)
+        )
+          basis = before;
+        else if (changed || saysSince(before)) {
           const said = await sinceSaid(
             client,
             storage,
@@ -7145,6 +7154,7 @@ async function resolveStartingValues(
           ? found.basis
           : typedOver(
               found.value === null ? { value: null, basis: null } : found,
+              namesOf(rule),
             );
     // What an edit leaves as it was is no change of the record.
     if (old) {
@@ -7212,6 +7222,7 @@ async function sinceSaid(
         : (await standsOnIssued(client, entity.entityId, input.recordId))
           ? 'issued'
           : null,
+      namesOf(rule),
     ),
   };
 }

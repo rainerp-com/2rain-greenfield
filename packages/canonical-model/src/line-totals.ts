@@ -3774,6 +3774,17 @@ export function bindLineTotals(
         bound ??
           'A field that starts from a linked record is an active stored field of its record type.',
       );
+    // An amount taken over in one currency must not become one in another: the
+    // field that names it is fixed at creation.
+    const loose =
+      bound.compiled.currencies &&
+      requireFrozenCurrency(
+        '$.resolvedValues',
+        start.fieldId,
+        decimalTypeOf(v6, target!)?.binding ?? null,
+        false,
+      );
+    if (loose) return loose;
     startShows.set(start.fieldId, bound.shows);
     startShows.set(start.referenceValueFieldId, bound.shows);
     resolved.set(entityId, [...(resolved.get(entityId) ?? []), bound.compiled]);

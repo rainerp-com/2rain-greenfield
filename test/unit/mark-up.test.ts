@@ -21,7 +21,7 @@ import {
   type CompiledStartingValue,
 } from '../../packages/canonical-model/src/starting-value-schema.js';
 import {
-  keepSince,
+  saysSince,
   notTypedOver,
   sinceThen,
   startingValueOf,
@@ -40,12 +40,21 @@ import {
   delivery,
   field,
   MARK_UP_RULES,
+  LOOSE_CURRENCY_TYPES,
   MARK_UP_TYPES,
+  ORDERED,
   orderedCost,
   plus25,
   TABLE,
   travel,
 } from '../helpers/mark-up-fixture.js';
+import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/index.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
+import { logicBlockUseIssues } from '../../packages/postgres-provider/src/logic-block-verification.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import { installableRelease } from '../helpers/combined-business.js';
 import { hide, technicianRole } from '../helpers/role-reads-fixture.js';
 import {
   changeSet,
@@ -170,8 +179,129 @@ test('what the price would be now is said beside it, once', () => {
     sinceThen('a', { value: '137.5', basis: 'b' }, '150', 'agreed')!,
     /It is agreed, so it stays at 150\.00\. Now it would be 137\.50, 12\.50 less: give the difference back with a credit/u,
   );
-  assert.equal(keepSince('Cost 120.00 plus 25 %', said), said);
-  assert.equal(keepSince('Cost', 'Cost'), 'Cost');
+  assert.ok(saysSince(said));
+  assert.ok(!saysSince('Cost 120.00 plus 25 %'));
+});
+
+test('the note always fits its field: a name or the advice gives way, never an amount', () => {
+  const long = `What the subcontractor asks for this part of the work ${'and more '.repeat(20)}`;
+  for (const name of [
+    'Cost of outside work',
+    'What the subcontractor asks',
+    long.slice(0, 80),
+    long.slice(0, 180),
+  ])
+    for (const percent of ['25', '-12.5']) {
+      const made: CompiledStartingValue = {
+        ...rule(percent),
+        names: { source: name },
+      };
+      const names = [name];
+      const was = startingValueOf(made, { source: '1200000.00' });
+      const now = startingValueOf(made, { source: '1350000.00' });
+      const more = percent === '25' ? '187500.00 more' : '131250.00 more';
+      for (const base of [
+        was.basis,
+        typedOver(was, names),
+        // Said again over a note that was shortened already.
+        notTypedOver(sinceThen(was.basis, now, was.value, null, names)),
+      ])
+        for (const held of [null, 'issued', 'agreed'] as const) {
+          const said = sinceThen(base, now, was.value, held, names)!;
+          assert.ok(said.length <= 240, `${String(said.length)}: ${said}`);
+          for (const amount of ['1200000.00', '1350000.00', more])
+            assert.ok(said.includes(amount), `${amount} is missing: ${said}`);
+          assert.match(said, /Since then/u);
+        }
+    }
+  assert.ok(
+    typedOver(
+      { value: '1', basis: `${long.slice(0, 180)} 1 ${'9'.repeat(60)}` },
+      [long.slice(0, 180)],
+    ).length <= 240,
+  );
+});
+
+test('a company’s own calculation never sets what a price is made of, whichever came first', () => {
+  const block = (target: string) => {
+    const definition = LogicBlockDefinitionSchema.parse({
+      logicBlockId: 'least-cost',
+      label: 'Least cost',
+      description: 'A cost for so many.',
+      inputs: [{ key: 'count', label: 'Count', type: 'integer' }],
+      outputs: [{ key: 'cost', label: 'Cost', type: 'integer' }],
+      body: 'return { cost: input.count * 0 + 12000 };',
+      examples: [
+        { label: 'One', input: { count: 100 }, output: { cost: 12000 } },
+      ],
+      uses: [
+        {
+          entityId: plus25.entity,
+          inputs: [
+            { port: 'count', fieldId: field(`${COSTS}_count`), decimals: 2 },
+          ],
+          sets: [
+            {
+              port: 'cost',
+              fieldId: field(`${COSTS}_${target}`),
+              when: 'always',
+              decimals: 2,
+            },
+          ],
+          guards: [],
+        },
+      ],
+    });
+    return {
+      kind: 'saveLogicBlock',
+      block: { ...definition, compiled: compileLogicBlock(definition) },
+    };
+  };
+  const setup = [
+    ...MARK_UP_TYPES.map((one) => one.draft()),
+    MARK_UP_RULES[0]!.draft(),
+  ];
+  const issues = (...changes: unknown[]) => {
+    const { application } = parseCompiledApplication(
+      installableRelease([...setup, ...changes].map(parse) as never) as never,
+    );
+    return logicBlockUseIssues(
+      JSON.parse(
+        new TextDecoder().decode(application.normalizedDefinitionBytes),
+      ) as object,
+      projectionPayload(
+        application.compiled as never,
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      ),
+    ).join(' ');
+  };
+  const refusal = (label: string) =>
+    new RegExp(
+      `“Least cost” cannot set (?:“)?${label}.*price or value lookup, which runs before a calculation`,
+      'u',
+    );
+  assert.equal(issues(block('cost_each')), '');
+  // The cost itself, in both orders.
+  assert.match(issues(block('cost'), plus25), refusal('Cost'));
+  assert.match(issues(plus25, block('cost')), refusal('Cost'));
+  // The lowest price, and what the cost is worked out from.
+  assert.match(issues(travel, block('lowest')), refusal('Lowest'));
+  assert.match(issues(block('rate'), travel), refusal('Rate'));
+});
+
+test('a price that is compared with another currency stays in the one it was made in', () => {
+  const loose = applied(shipped, ...LOOSE_CURRENCY_TYPES);
+  const outcome = customization.applyCustomizationPatches(
+    loose,
+    [orderedCost].map(parse),
+  );
+  assert.equal(outcome.status, 'refused');
+  assert.match(
+    (outcome as { message: string }).message,
+    /The currency field this value reads must be declared create-only and required.*“Currency” of Repairs/su,
+  );
+  // One field names both, and no table: nothing is compared.
+  applied(loose, plus25);
 });
 
 test('the binder: the ordered cost comes first, currencies are compared, one field needs none', () => {
@@ -332,25 +462,16 @@ test('a price is shown without its cost only where the mark-up can be hidden', (
     roleReadsProblem(applied(trip, tick(plus25.fieldId, workedOut, rate))),
     null,
   );
-  const twice = applied(base, {
-    kind: 'addField',
-    entity: plus25.entity,
-    field: {
-      label: 'Twice',
-      type: 'money',
-      currency: { kind: 'fixed', code: 'CAD' },
-    },
-  });
   const second = applied(
     applied(
-      twice,
+      base,
       {
         kind: 'addDerivedValue',
         schemaVersion: 'v6',
         entity: plus25.entity,
         value: {
           kind: 'derived',
-          fieldId: field(`${COSTS}_twice`),
+          fieldId: field(`${COSTS}_comes_to`),
           expression: {
             kind: 'arithmetic',
             operator: 'multiply',
@@ -359,15 +480,70 @@ test('a price is shown without its cost only where the mark-up can be hidden', (
           },
         },
       },
-      { ...table, from: beside(COSTS, 'twice') },
+      { ...table, from: beside(COSTS, 'comes_to') },
     ),
     role,
   );
   assert.match(
-    refusedOn(second, tick(plus25.fieldId, workedOut, field(`${COSTS}_twice`))),
-    /“Twice”, which is worked out from “(?:Distance|Rate)” and/u,
+    refusedOn(
+      second,
+      tick(plus25.fieldId, workedOut, field(`${COSTS}_comes_to`)),
+    ),
+    /“Comes to”, which is worked out from “(?:Distance|Rate)” and/u,
   );
   assert.ok(distance);
+  // An amount the role sees, plus a percentage it can read, is the cost.
+  const amount = field(`${ORDERED}_amount`);
+  const marked = people({ ...orderedCost, percent: '10' }, table);
+  assert.match(
+    refusedOn(marked, tick(plus25.fieldId, cost)),
+    /“Cost”, which is worked out from “Amount”, and this role sees that/u,
+  );
+  assert.equal(
+    roleReadsProblem(
+      applied(
+        applied(marked, hide(ORDERED, amount)),
+        tick(plus25.fieldId, cost),
+      ),
+    ),
+    null,
+  );
+  // By another table: only while the role sees that table as well.
+  const marks = 'custom_buying_marks';
+  const [upTo, share] = [field(`${marks}_up_to`), field(`${marks}_share`)];
+  const withMarks = applied(base, {
+    kind: 'addRecordType',
+    label: 'Buying marks',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      {
+        label: 'Up to',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+      },
+      { label: 'Share', type: 'decimal', scale: 2 },
+    ],
+  });
+  // The role reads that table too, so the change is drafted after it.
+  const bought = applied(
+    applied(withMarks, parse(technicianRole(withMarks))),
+    {
+      ...orderedCost,
+      markUp: `northstar.app:entity.${marks} ${upTo} ${share}`,
+    },
+    table,
+  );
+  assert.match(
+    refusedOn(bought, tick(plus25.fieldId, cost)),
+    /“Cost”, which is worked out from “Amount” and “Up to” and “Share”/u,
+  );
+  assert.equal(
+    roleReadsProblem(
+      applied(applied(bought, hide(marks, share)), tick(plus25.fieldId, cost)),
+    ),
+    null,
+  );
 });
 
 test('the form offers an amount beside it, and the approver reads what happens', () => {

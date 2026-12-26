@@ -145,6 +145,57 @@
           "expected": "MARKED_UP_OPERATION_READER"
         }
       ]
+    },
+    {
+      "name": "mark-up-before-a-calculation",
+      "claim": "A company’s own calculation, which runs after the price is made, sets nothing the price is made of.",
+      "file": "packages/canonical-model/src/logic-block-use.ts",
+      "original": "    startsPriceFrom(own, entityId, id)\n",
+      "replacement": "    startsPriceFrom([], entityId, id)\n",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a company’s own calculation never sets what a price is made of, whichever came first",
+          "expected": "Cost"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-currency-changes-later",
+      "claim": "An amount compared with another currency stands on a record whose currency is fixed at creation.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    if (loose) return loose;\n",
+      "replacement": "    if (loose && loose.status === 'bound') return loose;\n",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price that is compared with another currency stays in the one it was made in",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "mark-up-cost-plus-a-read-percentage",
+      "claim": "A cost made of an amount the role sees and a percentage of the design counts as seen.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "        ...(rule.percent === undefined ? [] : [[rule.sourceFieldId]]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/mark-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "a price is shown without its cost only where the mark-up can be hidden",
+          "expected": "applied"
+        }
+      ]
     }
   ]
 }

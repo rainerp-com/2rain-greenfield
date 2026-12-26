@@ -189,8 +189,29 @@ export function applyStartingValue(
     );
   return after.status === 'refused' &&
     (after.subjectId === patch.fieldId || before.status === 'bound')
-    ? fail(after.message)
+    ? fail(
+        `${after.message}${fixFirst(authored, patch.fieldId, after.message)}`,
+      )
     : null;
+}
+
+/** Names the currency that must be fixed first, and how. */
+function fixFirst(authored: Json, fieldId: string, message: string): string {
+  if (!message.includes('declared create-only and required')) return '';
+  const named = list(authored, 'entities')
+    .flatMap(
+      (entity) =>
+        ((entity.reportSource as Json | undefined)?.amounts ?? []) as Json[],
+    )
+    .find((amount) => amount.fieldId === fieldId)?.currency as Json | undefined;
+  const currency = list(authored, 'fields').find(
+    (row) => row.fieldId === named?.fieldId,
+  );
+  if (!currency) return '';
+  const owner = list(authored, 'entities').find(
+    (row) => row.entityId === targetOf(currency.entity),
+  );
+  return ` Fix “${String(currency.label)}” of ${String(owner?.label)} at creation first (a required field, “fixed at creation”): otherwise an amount looked up in one currency could become one in another.`;
 }
 
 /** What the compiler's own binder says of the package as it stands. */

@@ -4,6 +4,7 @@
  * yard bills what a carrier asks for a delivery. Test words only: no runtime
  * code knows them. All numbers are invented.
  */
+import { slug } from '../../packages/canonical-model/src/record-field.js';
 import {
   BANDS,
   changeSet,
@@ -20,6 +21,9 @@ export const DELIVERIES = `${HIRES}_lines`;
 export const ORDERS = 'custom_work_orders';
 export const ORDERED = `${ORDERS}_lines`;
 
+/** As long as a company may name a field: 80 characters. */
+export const LONG =
+  'What the haulier asks for all of the way to the site and back again, before tax';
 const named = { label: 'Name', type: 'text', required: true };
 const decimal = (label: string) => ({ label, type: 'decimal', scale: 2 });
 const cad = (label: string) => ({
@@ -47,7 +51,8 @@ const lines = (of: string, label: string, fields: readonly unknown[]) => ({
 });
 const currency = { label: 'Currency', type: 'currency', required: true };
 
-const TYPES = [
+/** Before the currency of a repair is fixed at its creation. */
+export const LOOSE_CURRENCY_TYPES = [
   changeSet([
     type('Repairs', [currency, decimal('Distance')]),
     type('Hires', [currency]),
@@ -68,6 +73,8 @@ const TYPES = [
       cad('Price each'),
       decimal('Count'),
       cad('Comes to'),
+      cad(LONG),
+      cad('Long price'),
     ]),
     lines(HIRES, 'Deliveries', [
       money('Carrier asks', HIRES),
@@ -82,11 +89,21 @@ const TYPES = [
     required: false,
   },
 ];
+const TYPES = [
+  ...LOOSE_CURRENCY_TYPES,
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(JOBS),
+    value: { kind: 'createOnly', fieldId: field(`${JOBS}_currency`) },
+  },
+];
 export const TABLE = [
   entity(BANDS),
   field(`${BANDS}_cost_up_to`),
   field(`${BANDS}_percent`),
 ].join(' ');
+const longId = field(`${COSTS}_${slug(LONG)}`);
 const starts = (on: string, name: string, from: string, more: object = {}) => ({
   kind: 'declareStartingValue',
   entity: entity(on),
@@ -146,6 +163,13 @@ const COMES_TO = {
     },
   },
 };
+const LONG_COST = {
+  ...WORKED_OUT,
+  value: { ...WORKED_OUT.value, fieldId: longId },
+};
+const longPrice = starts(COSTS, 'long_price', `this ${longId}`, {
+  percent: '25',
+});
 export const travel = starts(
   COSTS,
   'travel_price',
@@ -190,5 +214,7 @@ export const MARK_UP_RULES = [
   step('Travel sells at its cost plus 30 %', travel),
   step('One of many sells at its cost plus 25 %', each),
   step('What many of them come to', COMES_TO),
+  step('A cost with a long name', LONG_COST),
+  step('and its price', longPrice),
   step('A delivery is charged at 10 % more than the carrier asks', delivery),
 ];
