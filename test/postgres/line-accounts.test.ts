@@ -32,11 +32,15 @@ test(
             { amount: '30.05', ...RENT },
           ]);
           const review = await bill.review();
-          assert.deepEqual(review.rows, [
-            ['6000 Operating expenses', 'expense', '', '120.00', ''],
-            ['6050 Rent', 'expense', '', '880.05', ''],
-            ['2000 Payables', 'payable', '', '', '1000.05'],
-          ]);
+          assert.deepEqual(
+            review.rows,
+            [
+              ['6000 Operating expenses', 'expense', '', '120.00', ''],
+              ['6050 Rent', 'expense', '', '880.05', ''],
+              ['2000 Payables', 'payable', '', '', '1000.05'],
+            ],
+            'a line did not go to the account it says',
+          );
           await w.ok(bill.issue('1000.05'));
           assert.deepEqual(
             await w.byAccount(owner),
@@ -114,11 +118,15 @@ test(
             { amount: '120', account: '6000' },
             { amount: '5', ...RENT },
           ]);
-          assert.deepEqual((await bill.review()).rows, [
-            ['6000 Operating expenses', 'expense', '', '120.00', ''],
-            ['6050 Rent', 'expense', '', '855.00', ''],
-            ['2000 Payables', 'payable', '', '', '975.00'],
-          ]);
+          assert.deepEqual(
+            (await bill.review()).rows,
+            [
+              ['6000 Operating expenses', 'expense', '', '120.00', ''],
+              ['6050 Rent', 'expense', '', '855.00', ''],
+              ['2000 Payables', 'payable', '', '', '975.00'],
+            ],
+            'the silent line did not join its account',
+          );
         },
       );
 
@@ -208,11 +216,11 @@ test(
           'USD',
         );
         await w.ok(bill.issue('30.03'));
-        assert.deepEqual(await w.byAccount(owner), {
-          '2000': -3003,
-          '6000': 2002,
-          '6050': 1001,
-        });
+        assert.deepEqual(
+          await w.byAccount(owner),
+          { '2000': -3003, '6000': 2002, '6050': 1001 },
+          'another currency went elsewhere',
+        );
       });
 
       await t.test(
@@ -274,10 +282,11 @@ test(
         ]);
         await w.ok(bill.issue('1200'));
         await w.run(owner, bill.recordId);
-        assert.deepEqual(await w.byAccount(owner), {
-          '2000': -120_000,
-          '6050': 120_000,
-        });
+        assert.deepEqual(
+          await w.byAccount(owner),
+          { '2000': -120_000, '6050': 120_000 },
+          'the rest of a cost went to another account',
+        );
       });
 
       await t.test(

@@ -423,6 +423,11 @@
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a run stays inside its company",
           "expected": "a review of one company read another company’s periods"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a confirmation runs exactly the reviewed moves, or is refused",
+          "expected": "a review of one company read another company"
         }
       ]
     },

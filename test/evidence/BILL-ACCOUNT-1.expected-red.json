@@ -9,14 +9,38 @@
       "original": "      account := a.account_id;\n",
       "replacement": "      SELECT x.account_id INTO account FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(company,line->>'role') ORDER BY x.account_code LIMIT 1;\n",
       "test": {
-        "files": ["test/postgres/line-accounts.test.ts"],
-        "namePattern": "the rent goes to Rent, the rest where it says, and back at the void"
+        "files": ["test/postgres/line-accounts.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-accounts.test.ts",
           "name": "the rent goes to Rent, the rest where it says, and back at the void",
           "expected": "a line did not go to the account it says"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "a silent line beside one that speaks takes the account of the map, in one amount",
+          "expected": "the silent line did not join its account"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "switched off after the review: refused at the yes, nothing posted",
+          "expected": "another account than the reviewed one was booked"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "another currency keeps its own cents",
+          "expected": "another currency went elsewhere"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "months: each share goes to the account its line said",
+          "expected": "the paid months were booked at once"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "a cost ended early goes there too",
+          "expected": "the rest of a cost went to another account"
         }
       ]
     },
@@ -78,14 +102,18 @@
       "original": "north_star_internal.ledger_dimension_join(s->'costObject', s->'dimensions'), (s->>'accountId')::uuid\n",
       "replacement": "north_star_internal.ledger_dimension_join(s->'costObject', s->'dimensions'), (SELECT x.account_id FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(d.company_id,s->>'roleId') ORDER BY x.account_code LIMIT 1)\n",
       "test": {
-        "files": ["test/postgres/line-accounts.test.ts"],
-        "namePattern": "months: each share goes to the account its line said"
+        "files": ["test/postgres/line-accounts.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/line-accounts.test.ts",
           "name": "months: each share goes to the account its line said",
           "expected": "a month did not go to the account its line said"
+        },
+        {
+          "file": "test/postgres/line-accounts.test.ts",
+          "name": "a cost ended early goes there too",
+          "expected": "the rest of a cost went to another account"
         }
       ]
     },
