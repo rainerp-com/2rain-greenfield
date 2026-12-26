@@ -11,6 +11,7 @@ import {
   draftBookableResource,
   draftBookingSlot,
   draftResourceBlock,
+  draftTimeEntries,
   draftWorkPlan,
   workPlanOffers,
   type CustomizationPatch,
@@ -106,7 +107,7 @@ export function severalChain(
   const work = id('entity', local(trade.shop.work));
   const second = local(trade.second);
   const chain = [
-    ...shopChain(base, trade.shop, options),
+    ...shopChain(base, trade.shop),
     ...[
       {
         kind: 'addRecordType',
@@ -210,6 +211,18 @@ export function severalChain(
       },
     }),
   );
+  // Its clock comes last: with it, booking has two rights to choose from.
+  if (options.clock)
+    chain.push({
+      kind: 'changeSet',
+      patches: [
+        ...draftTimeEntries(
+          applied(base, chain) as never,
+          { entityId: work },
+          chain,
+        ),
+      ],
+    } as unknown as CustomizationPatch);
   return chain;
 }
 export function severalPlan(
@@ -333,6 +346,7 @@ export function withVisits(
   const revision = draftWorkPlan(workPlanOffers(applied(base, typed)), {
     ...planInput(visit),
     resourceHoursFieldId: '',
+    anyOf: field('person', 'can_weld'),
   });
   return {
     chain: [...typed, revision as unknown as CustomizationPatch],

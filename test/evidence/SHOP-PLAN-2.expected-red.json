@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "SHOP-PLAN-2",
+  "entries": [
+    {
+      "name": "sp2-crew-held",
+      "claim": "Nobody a piece of work needs is planned elsewhere meanwhile. Red: only its first machine is held, and the helper is given to other work in the same hour.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "    for (const { id, place } of found.chosen)\n      take(id, firstOf(found.run, place.length));",
+      "replacement": "    for (const { id, place } of found.chosen.slice(0, 1))\n      take(id, firstOf(found.run, place.length));",
+      "test": {
+        "files": ["test/unit/work-plan-times.test.ts"],
+        "namePattern": "^the helper only for the first hour is free for other work after it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-times.test.ts",
+          "name": "the helper only for the first hour is free for other work after it",
+          "expected": "11-02 08:00 to 11-02 11:00"
+        }
+      ]
+    },
+    {
+      "name": "sp2-booking-holds-crew",
+      "claim": "Those an agreed booking needs are held for its time before anything else is placed. Red: other work of one of them is planned into the booking.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      if (w.phase !== 'quoted' && w.booked?.length && !refused.has(w.id))",
+      "replacement": "      if (w.phase === 'started' && w.booked?.length && !refused.has(w.id))",
+      "test": {
+        "files": ["test/unit/work-plan-times.test.ts"],
+        "namePattern": "^a booking stands, and those the work needs then are held for it first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-times.test.ts",
+          "name": "a booking stands, and those the work needs then are held for it first",
+          "expected": "11-02 08:00 to 11-03 12:00"
+        }
+      ]
+    },
+    {
+      "name": "sp2-further-booking-once",
+      "claim": "A booking of a further person by the work itself counts once. Red: it stands there as other work beside the work.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "              booked: mine(c.id, c.place.length),",
+      "replacement": "              booked: [],",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^booked and hidden work holds people too: nobody is planned twice, and nothing is told$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "booked and hidden work holds people too: nobody is planned twice, and nothing is told",
+          "expected": "other 3"
+        }
+      ]
+    },
+    {
+      "name": "sp2-people-need-their-right",
+      "claim": "A plan that needs people is shown only to who may read people. Red: only the machines are asked for.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "          ? planPlaces(intervalSource)",
+      "replacement": "          ? planPlaces({ ...intervalSource, also: undefined })",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^without the right to read the people there is no plan of the work they do$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "without the right to read the people there is no plan of the work they do",
+          "expected": "a plan was shown"
+        }
+      ]
+    },
+    {
+      "name": "sp2-elsewhere-unnamed",
+      "claim": "Machines that only another plan names are counted and never shown. Red: they stand on the page by name.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "      r.elsewhere",
+      "replacement": "      r.elsewhere === undefined && false",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^a plan of the same people alone counts the work on the machines, and names no machine$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "a plan of the same people alone counts the work on the machines, and names no machine",
+          "expected": "HIDDEN-BOOTH"
+        }
+      ]
+    }
+  ]
+}

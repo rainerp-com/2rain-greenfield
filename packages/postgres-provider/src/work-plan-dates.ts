@@ -266,7 +266,14 @@ export function workPlanDates(
         : [];
     });
     const digest = createHash('sha256')
-      .update(JSON.stringify([ask, rows, requests.map((r) => r.input)]))
+      .update(
+        JSON.stringify([
+          ask.surfaceId,
+          ask.company,
+          rows,
+          requests.map((r) => r.input),
+        ]),
+      )
       .digest('hex');
     return { review: { rows, digest, changes: requests.length }, requests };
   };

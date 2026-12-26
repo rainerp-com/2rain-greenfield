@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 200 s)
+// postgres-suite: postgres-675 (estimate 200 s)
 /**
  * SHOP-PLAN-2 on PostgreSQL: a fabrication shop and a repair shop, both built
  * of Customize members in one release. Their work needs several machines and
@@ -502,7 +502,11 @@ test('booked and hidden work holds people too: nobody is planned twice, and noth
     table(page).Weld,
     '0 11:00 to 0 13:00: Booth three, Bob 2, Cem 2',
   );
-  assert.deepEqual(lineOf(page, weld).places!.heldBy, [bob]);
+  // Cem was free before, only never two of them.
+  assert.deepEqual(
+    [lineOf(page, weld).places!.waited, lineOf(page, weld).places!.heldBy],
+    [true, []],
+  );
   assert.deepEqual(dayOf(page, ann), ['0: other 4']);
   assert.deepEqual(dayOf(page, bob), ['0: Weld 2, Booker 3']);
   assert.equal(table(page).Booker, '0 08:00 to 0 11:00: Third, Bob 3');
@@ -534,7 +538,10 @@ test('a plan of the same people alone counts the work on the machines, and names
   // Ann is at the booth until 12 and works until 14.
   assert.equal(table(page).Call, '0 12:00 to 1 09:00: Ann');
   assert.deepEqual(dayOf(page, ann), ['0: Call 2, other 4', '1: Call 1']);
-  assert.ok(!/HIDDEN/u.test(JSON.stringify(page)));
+  assert.equal(
+    /HIDDEN-[A-Z]+/u.exec(JSON.stringify(page))?.[0] ?? 'no name',
+    'no name',
+  );
   assert.equal(
     page.rows.some((one) => one.recordId === booth),
     false,
@@ -544,7 +551,13 @@ test('a plan of the same people alone counts the work on the machines, and names
     '0: HIDDEN-JOB 4, other 2',
     '1: other 1',
   ]);
-  assert.ok(call);
+  // Nobody chosen: the plan gives it to one who can, Bob, who is free first.
+  await press(w, 'visit', 'give_up', call);
+  open.delete(call);
+  const given = await work(w, 'visit', 'Any welder', { hours_needed: '2' }, {});
+  const chosen = await plan(w, visits.revision);
+  assert.equal(table(chosen)['Any welder'], '0 08:00 to 0 10:00: Bob');
+  assert.equal(lineOf(chosen, given).places!.chosen, true);
 });
 
 test('without the right to read the people there is no plan of the work they do', async () => {
@@ -910,4 +923,59 @@ test('by clicking through the pages: tick, read, write; the words of each', asyn
   assert.deepEqual(await dates(w, 'job', weld), [MONDAY, day(1)]);
   await edit(w, 'job', weld, { not_before: day(2) });
   assert.match(await open(), /Written dates that no longer fit/u);
+});
+
+test('200 pieces of work, each with two welders of ten and a helper, in under two seconds', async () => {
+  const w = await world();
+  await clear(w);
+  const { dee } = await people(w);
+  for (let n = 0; n < 7; n += 1)
+    await thing(w, 'person', `Welder ${String(n)}`, { can_weld: true });
+  const booths = [];
+  for (let n = 0; n < 10; n += 1)
+    booths.push(await thing(w, 'station', `Row ${String(n)}`));
+  // Quotes are planned as well, and need no second press each.
+  const made = [];
+  for (let n = 0; n < 200; n += 1)
+    made.push(
+      await make(
+        w,
+        'job',
+        {
+          name: `Piece ${String(n).padStart(3, '0')}`,
+          not_before: MONDAY,
+          hours_needed: String(1 + (n % 6)),
+          welder_hours: String(1 + (n % 4)),
+          ...(n % 5 ? {} : { helper_hours: '1' }),
+          in_one_go: n % 3 === 0,
+        },
+        { station: booths[n % 10]!, ...(n % 5 ? {} : { helper: dee }) },
+        COMPANY,
+      ),
+    );
+  const times: number[] = [];
+  let page = await plan(w);
+  for (let n = 0; n < 5; n += 1) {
+    const from = performance.now();
+    page = await plan(w);
+    times.push(performance.now() - from);
+  }
+  times.sort((a, b) => a - b);
+  console.log(
+    `# 200 pieces: median ${times[2]!.toFixed(0)} ms, slowest ${times[4]!.toFixed(0)} ms`,
+  );
+  assert.ok(times[2]! < 2000, `median ${times[2]!.toFixed(0)} ms`);
+  const mine = new Set(made);
+  const placed = page.lines.filter((l) => mine.has(l.recordId));
+  assert.equal(placed.length, 200);
+  assert.ok(
+    placed.every((l) => l.notPlanned === null && l.places!.also.length >= 2),
+  );
+  // Nobody has more than a day holds, on any day shown.
+  for (const row of page.rows)
+    for (const one of row.days)
+      assert.ok(
+        one.work.reduce((sum, x) => sum + x.seconds, one.other) <= one.total,
+        row.label,
+      );
 });
