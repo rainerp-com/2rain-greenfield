@@ -13,11 +13,18 @@ Review: ACCEPT at e6caa86d3, no blocking point (`origin/claude/review-CHARGE-FAS
 | a price rule compiled and its fingerprint made | again for every review | once for each page |
 | statements | 626 | 319 |
 
-Four runs each, one after the other on the same quiet sandbox, `charge-so-far-possession` "25 rows read within 3 seconds":
-- old code 715, 697, 682, 682 ms; now 375, 367, 375, 370 ms: 54 %, so **well under the goal of 800 ms, but not quite "less than half"** in this test. A page of 25 mixed rows in a warm process: about 690 to 317 ms (46 %).
-- `charge-so-far-periods`: 1,166, 1,151, 1,136 to 793, 750, 765 ms. Its longest wait of another request (limit 250 ms): 58, 53, 52 to 45, 42, 42 ms. The pause between rows costs no time that can be measured.
-- One record by itself (its page): about 140 to 90 ms. Generate was not timed; the questions it shares do less work than before.
-- On GitHub's machines (1,165 to 2,152 ms for the old code) nothing was measured yet.
+Old code (610cd3762) and new (87c0b6a6d) one after the other on the same quiet machine, one database each, nothing beside it, 26 December. All in ms:
+| Reading | Before | Now |
+|---|---|---|
+| 25 rows (`charge-so-far-possession`), four runs | 613, 664, 572, 624 | 337, 325, 320, 326 |
+| 25 records of 26 weeks (`charge-so-far-periods`), three runs | 1,045, 1,025, 1,042 | 659, 647, 622 |
+| the longest wait of another request there (limit 250) | 51, 47, 46 | 35, 36, 34 |
+| one record's charge alone, median of 36 | 144 | 97 |
+| Generate for one record, median of 12 | 560 | 379 |
+
+The goal of 800 ms is met. The time is 53 % of the old one (median 325 of 618), so a little over the half the title names. In both versions 5 of the 25 long records are worked out whole.
+
+Measured a second time in another sandbox: 715, 697, 682, 682 to 375, 367, 375, 370 ms (54 %); without the pause between rows the same. A warm page of 25 mixed rows: about 690 to 317 ms (46 %). On GitHub’s machines nothing was measured yet.
 
 ## What changed
 1. **Migration 0327, bookings.** `booking_usage_owner` is split: what is the same for all records of a question (release, fence, the two queries, the storage plan) and what is asked of EACH record (it is there, its company, both rights of the person, its cursor). The answers of `booking_owner_usage` (0062) and `booking_owner_live` (0293) are one internal text each, for one record and for a page; the public functions keep name, arguments, grants and every refusal. The five parts of the live answer take the operations instead of reading them five times.
