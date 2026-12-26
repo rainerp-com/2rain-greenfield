@@ -1,8 +1,8 @@
 # BATCH-276 — accepted pieces joined, and their crossings with batch 275
 
-Status: BUILDING (all seventeen pieces joined; the gates are running)
+Status: BUILT (all 17 pieces joined; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green). Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green), and main at `2d971abc5`, which is the same tree. Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -54,19 +54,27 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | `batch-276-lost-beside`: a unit that came by an exchange is lost, no exchange back until the loss is taken back; and its yard | 8,800.00 + 300.00 + 25.00 = 9,125.00, then void; stock 9/1, 9/0, 9/1; the others go out while loose pieces lie at the second yard |
 | `batch-276-lost-money`: a loss between two bills of a 7-day rhythm, by shop, then the unit sold | 400.00 twice, 11,525.00, void; at the end the same as a twin that was never lost; 9,400.00 cost with its shop, and 0.00 after the undo; sold only once it is home |
 | `lost-of-several` (the piece's own, on the joined tree): one of three lost on its line | one bill of 180.00 + 270.00 + 9,400.00; the third goes on, 360.00 |
+| `batch-276-lost-free`: a loss the company does not charge, the same press sent twice, and its undo | 400.00 + 100.00 + 25.00 = 525.00, once, then void; no line of the unit |
 
 ## The general rule: does a compile check become stricter for something that could be live?
 No, for all seventeen. Each new refusal needs the piece's own new choice; APP-SIZE-1 widens limits, CREDIT-LINE-ACCOUNT-1 allows what was refused, CHARGE-FAST-1, LOT-EXPIRY-1, SCAN-CLEAN-2 and ASSET-VOID-GUARD-1 change no check. COST-HOME-1 refuses a take at cost only where no record brings goods in at one and the built-in ones are gone, which no shipped design is.
 
 ## Migrations, readers, shards
-0335 to 0347; operation readers 246 to 255, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 673 of their own.
+0335 to 0347; operation readers 246 to 255, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 674 of their own.
 
 ## Older controls
 95 controls in money, stock, bookings and rights only name a later file now, because their function is stated again: `BATCH-276-older-controls.md`, run by the orchestrator on GitHub, with 18 more that got a new text and the 144 new ones.
 
+**The six the orchestrator found not red, repaired at `6d210dea33`; tests and evidence only.** `sh-open-in-database` read a stale migration: that test and every other that reads a closed part, a refusal or a state by a fixed file name now find the last text themselves (`last-function-text`); only `sell-home` had gone stale. `lu1b-undo-forgets-the-rent-alone` and `lu1b-repeated-press-called-changed` stand on `batch-276-lost-free`, the design that still reaches them. `b276-lost-stands-nowhere` and `hire-right-late-hand-over` name the second test they turn red (S29 hands over late too). `cla-marks-as-issued` has the room it needs. “TODAY WRONG S29” is still true and another road: a write-off by hand, in a company without a “Report lost” list. All six red here on the text they name, and restored; their files are green.
+
 ## Filed by the second join read (ACCEPT at `eaf393fb8`), for LOST-SAYS-1
 The lock order of a list of steps with followers; the place of a lost unit is refused with a reason that is not the real one.
 
-## Gates on the joined tree (still running; counts as they end)
-- Types; production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries): green.
-- Node 22.22.2: integration 483 (2 skipped), agent 110, compiler 241 (1 skipped), walkthroughs 511, `test:contracts` 93; 0 failed.
+## Gates on the joined tree
+- With main at `2d971abc5` merged: types; the real production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries); `git diff --check origin/main...HEAD`: green.
+- Node 22.22.2, 0 failed: integration 483 (2 skipped), agent 110, compiler 241 (1 skipped), walkthroughs 511, `test:contracts` 93, compile-perf 5. Unit, all 522 files: 311 on the rehearsed join (`27b771d09`, the same program code: 1,146, 1,327 and 1,219 pass, one red that LOST-UNIT-2's last commit cures), the other 216 on `5db7fbba5` (1,107, 1,336 and 1,277). Seven parts of 1,756 to 1,958 s, no file twice, none lost.
+- **Found by the page budget and cured:** the review of a task asked 49 statements where 46 are allowed (batch 275: 45). LOT-EXPIRY-1 asked which items have dates by a read of its own; it now takes the answer the page's snapshot carries for its menu. 45 again; `lot-expiry-arrival` 13, `-finish` 4, `-paper` 3.
+- Alone on an idle machine: performance-budget 7; the densest design 7,655,771 of 7,667,712 bytes, its output 16,392,750 of 16,777,216; `charge-so-far-periods` 3 (934, 887 and 885 ms for 25 records, longest wait of another request 19 ms, limit 250); `result-report-speed` 3.
+- Browser, on the installed Chromium: `message-catalog` 19; the composed journeys 28 (`assistant-panel` twice red by a time limit beside other work, each of its two tests green once).
+- PostgreSQL: 215 files, 1,533 tests, 0 failed, 0 skipped, counting the last run of each: every piece’s own files, the crossings, and those that meet a function stated again. They ran while the pieces were being joined, the last ones on `0b441ccf4`; not every file was run again on that head. `migrations` and the snapshot are right on a `C.utf8` cluster; in this sandbox's own en_US six `attest_booking_approval` rows change places.
+- By the orchestrator on GitHub: the 46 architecture files, all controls named above, the schema picture. Its full run of `0b441ccf4` has one red, `prepaid-costs`, which was not among the files run here: since LOST-UNIT-2’s `reviewRefused` a person without the ledger’s own right reads 422 instead of 403; nothing is shown or booked. The orchestrator cured it in `surface-runtime.ts` (`9fab82dd0`), with tests moved to the new words and the 409 of an overtaken page (`aa3b97565`). Checked here: types; `prepaid-costs` 16 and `lost-of-several` 9 on `a5b03c150`; `owner-clicks-contract` 1 and `lost-of-several-locks` 3 on `aa3b97565`. Not run here: the full matrix.
