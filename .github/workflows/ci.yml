@@ -2262,10 +2262,16 @@ jobs:
           pattern: reachability-*[13579][1]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (2, after an even digit or none)
+      - name: Download executed-file evidence (2, after 0 or no digit)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[!13579][2]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!1-9][2]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (2, after 2, 4, 6 or 8)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[2468][2]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (2, after an odd digit)
