@@ -20,10 +20,10 @@ import {
 test('(g) a text of a decision starts as the report says', () => {
   assert.equal(startsAs('text'), 'applied');
 });
-test('(g) TODAY WRONG: a yes/no that starts from another record ends in an error of the program, without a sentence', () => {
+test('(g) a yes/no starts from another record, as the form offers', () => {
   // The form offers it: “Use a number, an amount in one currency, a date, a
-  // yes/no or a text.” Expected: 'applied'.
-  assert.match(startsAs('yesNo'), /Cannot read properties of undefined/u);
+  // yes/no or a text.”
+  assert.equal(startsAs('yesNo'), 'applied');
 });
 test('(c) A GAP: the price of a ready-made kit is not copied with its lines', () => {
   assert.match(
