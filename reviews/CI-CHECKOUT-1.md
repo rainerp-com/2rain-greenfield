@@ -1,3 +1,30 @@
+Verdict: ACCEPT
+1dc86f233162253c39dc2636dc9e1d554ac7ade9
+
+Reread of the difference from 5084ff57c. By reading; nothing was run. The three points are cured and nothing new blocks.
+
+| Point | Finding |
+|---|---|
+| 1. Short names | Both stand in full. The guard walks every suite outside the whole-history jobs and names the file and the full commit. Its one exception, `79fdcdac3` in `booking-slot-ui.test.ts`, is a label compared with a recorded fixture; no git call sees it. |
+| 2. Second download | `one` now fetches `+$CI_COMMIT:refs/remotes/origin/ci-commit`. The test runs the action's own fetch line after the step and refuses any object sent, for `one` and `whole`. |
+| 3. Quick selection | `test/architecture/` is left out, with a test. |
+| Tested commit | The ref cannot change it: the step checks out `$CI_COMMIT`, the action checks out its own `ref`, both by SHA. A branch named `ci-commit` cannot get in, because `one` fetches no branches. |
+| Token, permissions | One line of code and one comment differ in `.github`: the fetch line. Token, `permissions`, `ref`, pinned action and depths are untouched. |
+
+## The measuring full run, before it lands (full tier, on this branch with main merged)
+1. The whole run green with the same number of jobs as main; the reachability proof and `ci-gate` green, no job skipped that main runs.
+2. Shards 499 and 123 green: each fetches its older commit by the full name.
+3. In three jobs of kind `one` (a shard, a unit part, a browser job): the action's log says nothing of "Deleting the contents" or "recreated", and its fetch shows "Total 0" or no objects.
+4. `quality`, `architecture`, `security`, `select`: the second fetch brings nothing. 5. The time of both steps together, median and longest, over all jobs, beside main's 34 s and 232 s; and how many jobs needed a second try.
+Then one pull request or queue run shows the merge commit case; the queue run of its own batch does that.
+
+## Order with CONTROLS-TRIM-1 (local 8d4de293d, not on origin)
+No file in common, and the two merge without conflict, so either order works. CI-CHECKOUT-1 first: it stands alone, and each later run gains from it. CONTROLS-TRIM-1 after it, on main merged again: it is 1,230 commits behind, and its last commit says that two of its test files never ran. Not in one batch, so that a red run has one cause.
+
+## Owed in the record (no further read)
+- It is unchanged since the first read: 43 older commits, not 41; the counts per shard again (499 and 123 now fetch one more); why the action finds the commit (the ref); the gates on this tree; this verdict and SHA.
+
+---
 Verdict: REVISE
 5084ff57cd4566f2746787a7f30c1d76bd485462
 
