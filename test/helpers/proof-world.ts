@@ -80,6 +80,7 @@ const CLOCKED = [
   'billing_quote_terms_for',
   'booking_owner_live',
   'booking_owner_usage',
+  'booking_owner_page',
 ];
 
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
