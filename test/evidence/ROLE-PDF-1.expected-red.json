@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/role-papers.test.ts",
           "name": "the database itself keeps to whole papers of this company",
-          "expected": "false !== true"
+          "expected": "true !== false"
         }
       ]
     },
