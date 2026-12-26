@@ -661,6 +661,10 @@ function scanForBypass(
     // MOVE-IN-BOOKS-1: the "Change Kept at" panel of a record's page, imported
     // only by surface-runtime.ts; no surface authority of its own.
     'apps/web/src/place-change.ts',
+    // IMPORT-FILE-1: the page that brings a file into a list and the line that
+    // names the file on a record's page, imported only by surface-runtime.ts and
+    // component-registry.ts; no surface authority of its own.
+    'apps/web/src/file-import-page.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

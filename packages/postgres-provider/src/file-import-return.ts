@@ -50,6 +50,24 @@ import { holdBusinessWriteFence } from './write-fence.js';
 const AT_ONCE = 20;
 const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 
+/** What `press_touched` answers, as the reason a record stays. */
+const HAPPENED: Readonly<Record<string, string>> = {
+  approval: 'An approval was asked for it.',
+  billed: 'It was billed.',
+  booking: 'It was booked.',
+  clock: 'Time was clocked on it.',
+  custody: 'It was handed over.',
+  made: 'Another record was made from it.',
+  message: 'Somebody wrote about it.',
+  moved: 'It was moved to another step.',
+  paper: 'A file or a paper was added to it.',
+  posted: 'It is in the books.',
+  sent: 'Something was sent out for it.',
+  signature: 'A signature was asked for it.',
+  stock: 'Stock was moved or costed for it.',
+  worked: 'Work was written down on it.',
+};
+
 interface Made {
   readonly entityId: string;
   readonly recordId: string;
@@ -250,8 +268,8 @@ export function fileImportReturns(options: {
         worked: new Map(
           (
             await client.query<{ id: string; what: string }>(
-              'SELECT record_id::text AS id, what FROM platform.file_import_worked_on($1,$2,$3,$4)',
-              asked,
+              'SELECT record_id::text AS id, what FROM platform.file_import_worked_on($1,$2,$3,$4,$5)',
+              [...asked, input.company],
             )
           ).rows.map(({ id, what }) => [id, what]),
         ),
@@ -286,9 +304,8 @@ export function fileImportReturns(options: {
         else if (worked.has(one.recordId))
           why.set(
             one.recordId,
-            worked.get(one.recordId) === 'time'
-              ? 'Time was clocked on it.'
-              : 'A file was added to it.',
+            HAPPENED[worked.get(one.recordId)!] ??
+              'Something has happened with it since.',
           );
         else open.push(one);
       }

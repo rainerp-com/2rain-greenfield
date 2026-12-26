@@ -12,6 +12,7 @@ import test from 'node:test';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { NS } from '../helpers/change-history-fixture.js';
 import { PEOPLE } from '../helpers/change-history-world.js';
+import { publishedPhoto } from '../helpers/published-photo.js';
 import {
   PARTY,
   PUMP,
@@ -236,6 +237,9 @@ test('a file of records: good rows, wrong rows, links, money, and the way back',
           { pump: used.id },
           'manager',
         );
+        // A file on a record is use too, though nothing links to it.
+        const filed = (await pumps()).find(({ code }) => code === 'P-5')!;
+        await publishedPhoto(w.f, 'custom_pump', filed.id);
         const page = await w.get(w.importPath('custom_pump'));
         const rows = [
           ...page.html.matchAll(
@@ -249,14 +253,14 @@ test('a file of records: good rows, wrong rows, links, money, and the way back',
           importId: ten,
         });
         const words = said(press.html);
-        assert.match(words, /Taken back: 9 records archived/u, words);
+        assert.match(words, /Taken back: 8 records archived/u, words);
         assert.match(
           words,
-          /1 record stays.*4 P-3 Used by Job: Repair of the yard/u,
+          /2 records stay.*4 P-3 Used by Job: Repair of the yard\. 6 P-5 A file or a paper was added to it/u,
           words,
         );
         // Exactly that import: the two of the other file stay.
-        assert.deepEqual(await codes(), ['P-11', 'P-3', 'P-7']);
+        assert.deepEqual(await codes(), ['P-11', 'P-3', 'P-5', 'P-7']);
         const twice = said(
           (
             await w.post('custom_pump', {
@@ -266,17 +270,17 @@ test('a file of records: good rows, wrong rows, links, money, and the way back',
           ).html,
         );
         assert.match(twice, /Taken back: 0 records archived/u, twice);
-        assert.match(twice, /9 records had been archived before/u, twice);
+        assert.match(twice, /8 records had been archived before/u, twice);
 
         // The rows that went may come again; the ones that are there do not.
         const again = await w.press('custom_pump', 'check', twelve, CAD);
         assert.match(
           said(again.html),
-          /Save the 9 good rows/u,
+          /Save the 8 good rows/u,
           said(again.html),
         );
         const anew = await w.bring('custom_pump', twelve, CAD);
-        assert.match(said(anew.html), /Added 9 records/u);
+        assert.match(said(anew.html), /Added 8 records/u);
         assert.equal((await codes()).length, 12);
         const third = said(
           (await w.press('custom_pump', 'check', twelve, CAD)).html,

@@ -10,8 +10,8 @@
 -- 3. file_import_list, file_import_rows and file_import_of answer only a person who holds the record
 --    type's own read right, for the company named; a name of a person is asked of record_change_people
 --    (0298), which knows whom the reader may see named. file_rows_returned tells which of a file's rows
---    were taken back, so that they may be brought in again; file_import_worked_on, which have clocked
---    time or a file on them, and therefore stay.
+--    were taken back, so that they may be brought in again; file_import_worked_on, with which something
+--    has happened since, and which therefore stay.
 -- No role, permission or table grant. Seven EXECUTE grants, for the serving login.
 
 CREATE TABLE platform.file_imports (
@@ -158,24 +158,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND b.record_id=ANY(records) AND f.company_id IS NOT DISTINCT FROM company
       AND north_star_internal.file_import_reader(permission,entity,company)
 $$;
--- Which records of this import have clocked time or a file on them: that is use, and no link says it.
-CREATE FUNCTION platform.file_import_worked_on(permission text,entity text,company uuid,import uuid) RETURNS TABLE(record_id uuid,what text)
+-- What has happened with the records of this import since it made them, asked of every table that names a record
+-- (press_touched, 0340): time, a file, a booking, stock, a bill, a message, another step. A changed field alone
+-- is no use of a record. `working`: the company the person works in, where every company shares the records.
+CREATE FUNCTION platform.file_import_worked_on(permission text,entity text,company uuid,import uuid,working uuid) RETURNS TABLE(record_id uuid,what text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT r.record_id,CASE WHEN EXISTS (SELECT FROM platform.time_entry_heads h
-      WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id) AND h.state<>'void')
-      THEN 'time' ELSE 'file' END
-    FROM platform.file_imports f JOIN platform.file_import_records r USING (tenant_id,environment_id,import_id)
-    WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id)=(north_star_internal.trusted_tenant_id(),
-        north_star_internal.trusted_environment_id(),import,entity)
-      AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
-      AND (EXISTS (SELECT FROM platform.time_entry_heads h
-          WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id) AND h.state<>'void')
-        OR EXISTS (SELECT FROM platform.document_versions v
-          WHERE (v.tenant_id,v.environment_id,v.entity_id,v.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id)))
+  SELECT p.record,min(p.what) FROM (SELECT d.writer_xid::text AS press,array_agg(r.entity_id) AS entities,array_agg(r.record_id) AS records
+      FROM platform.file_imports f JOIN platform.file_import_records r USING (tenant_id,environment_id,import_id)
+      JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,change_document_id)
+      WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id,r.entity_id)=(north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(),import,entity,entity)
+        AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
+      GROUP BY d.writer_xid) made
+    CROSS JOIN LATERAL platform.press_touched(coalesce(company,working),made.press,made.entities,made.records) p
+    WHERE p.what<>'changed' GROUP BY p.record
 $$;
 REVOKE ALL ON FUNCTION platform.record_file_import(uuid,text,uuid,text,text,jsonb),platform.return_file_import(uuid,jsonb),
   platform.file_import_list(text,text,uuid),platform.file_import_rows(text,text,uuid,uuid),
-  platform.file_import_of(text,text,uuid,uuid),platform.file_import_worked_on(text,text,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) FROM PUBLIC;
+  platform.file_import_of(text,text,uuid,uuid),platform.file_import_worked_on(text,text,uuid,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_file_import(uuid,text,uuid,text,text,jsonb),platform.return_file_import(uuid,jsonb),
   platform.file_import_list(text,text,uuid),platform.file_import_rows(text,text,uuid,uuid),
-  platform.file_import_of(text,text,uuid,uuid),platform.file_import_worked_on(text,text,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) TO north_star_runtime;
+  platform.file_import_of(text,text,uuid,uuid),platform.file_import_worked_on(text,text,uuid,uuid,uuid),platform.file_rows_returned(text,text,uuid,uuid[]) TO north_star_runtime;

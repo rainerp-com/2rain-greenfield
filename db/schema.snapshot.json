@@ -165690,12 +165690,12 @@
     {
       "schema": "platform",
       "name": "file_import_worked_on",
-      "identity_arguments": "permission text, entity text, company uuid, import uuid",
+      "identity_arguments": "permission text, entity text, company uuid, import uuid, working uuid",
       "kind": "f",
       "language": "sql",
       "owner": "postgres",
       "result_type": "TABLE(record_id uuid, what text)",
-      "definition": "CREATE OR REPLACE FUNCTION platform.file_import_worked_on(permission text, entity text, company uuid, import uuid)\n RETURNS TABLE(record_id uuid, what text)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT r.record_id,CASE WHEN EXISTS (SELECT FROM platform.time_entry_heads h\n      WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id) AND h.state<>'void')\n      THEN 'time' ELSE 'file' END\n    FROM platform.file_imports f JOIN platform.file_import_records r USING (tenant_id,environment_id,import_id)\n    WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),import,entity)\n      AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n      AND (EXISTS (SELECT FROM platform.time_entry_heads h\n          WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id) AND h.state<>'void')\n        OR EXISTS (SELECT FROM platform.document_versions v\n          WHERE (v.tenant_id,v.environment_id,v.entity_id,v.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id)))\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.file_import_worked_on(permission text, entity text, company uuid, import uuid, working uuid)\n RETURNS TABLE(record_id uuid, what text)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT p.record,min(p.what) FROM (SELECT d.writer_xid::text AS press,array_agg(r.entity_id) AS entities,array_agg(r.record_id) AS records\n      FROM platform.file_imports f JOIN platform.file_import_records r USING (tenant_id,environment_id,import_id)\n      JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,change_document_id)\n      WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id,r.entity_id)=(north_star_internal.trusted_tenant_id(),\n          north_star_internal.trusted_environment_id(),import,entity,entity)\n        AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n      GROUP BY d.writer_xid) made\n    CROSS JOIN LATERAL platform.press_touched(coalesce(company,working),made.press,made.entities,made.records) p\n    WHERE p.what<>'changed' GROUP BY p.record\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -189593,7 +189593,7 @@
     {
       "schema": "platform",
       "name": "file_import_worked_on",
-      "identity_arguments": "permission text, entity text, company uuid, import uuid",
+      "identity_arguments": "permission text, entity text, company uuid, import uuid, working uuid",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -189602,7 +189602,7 @@
     {
       "schema": "platform",
       "name": "file_import_worked_on",
-      "identity_arguments": "permission text, entity text, company uuid, import uuid",
+      "identity_arguments": "permission text, entity text, company uuid, import uuid, working uuid",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
