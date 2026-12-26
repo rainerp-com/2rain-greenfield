@@ -106,8 +106,8 @@
       "name": "mib-place-number",
       "claim": "An item followed by number is asked by that number, not by how many there are.",
       "file": "db/migrations/0327_move_in_books.sql",
-      "original": "  own:=CASE WHEN followed THEN coalesce(own,'') END; END $$;",
-      "replacement": "  own:=NULL; END $$;",
+      "original": "  own:=CASE WHEN followed THEN coalesce(own,'') END;",
+      "replacement": "  own:=NULL;",
       "test": {
         "files": ["test/postgres/kept-at-change.test.ts"]
       },
