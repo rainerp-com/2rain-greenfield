@@ -273,6 +273,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
                   act: 'date',
                   lot: 'Y',
                   expires: yesterday,
+                  reason: 'Read wrong on the box',
                 }),
               },
             );

@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "packet": "LOT-EXPIRY-1",
+  "entries": [
+    {
+      "name": "le1-refused-lot-leaves",
+      "claim": "Where the company refuses an expired lot, none leaves, not even on a yes given before it chose so. The mutant looks for a yes all the same.",
+      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "original": "    IF refuses THEN RAISE EXCEPTION",
+      "replacement": "    IF false THEN RAISE EXCEPTION",
+      "test": {
+        "files": ["test/postgres/lot-expiry-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a company that refuses an expired lot: no yes opens it, none given before either",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "le1-yes-where-refused",
+      "claim": "Where the company refuses an expired lot, nobody can give a yes. The mutant takes it.",
+      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "original": "  IF (SELECT r.refuse_expired FROM north_star_internal.stock_lot_rule_of(c) r) THEN RAISE",
+      "replacement": "  IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/lot-expiry-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a company that refuses an expired lot: no yes opens it, none given before either",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "le1-rule-by-a-colleague",
+      "claim": "Only the owner chooses what happens with an expired lot. The mutant lets anybody. The rule that person left behind then refuses a yes in the later step.",
+      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "original": "  IF NOT platform.stock_tracking_owner() THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/lot-expiry-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "who may not see what items cost sees the list without it, and only the owner chooses",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a company that refuses an expired lot: no yes opens it, none given before either",
+          "expected": "ERR_ASSERTION|did not match|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "le1-rule-of-another-company",
+      "claim": "A company never follows the rule of another one. The mutant reads the newest rule of any company.",
+      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)\n        AND north_star_internal.stock_part_open('lotExpiry')",
+      "replacement": "WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())\n        AND north_star_internal.stock_part_open('lotExpiry')",
+      "test": {
+        "files": ["test/postgres/lot-expiry-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "another company that shares the item reads and asks nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "le1-day-changed-in-silence",
+      "claim": "A lot that has a day gets another one only with a reason, so an arrival never moves the day of goods that are here already. The mutant writes it. The company that refuses an expired lot fails with it: its lots carry the days that were written over.",
+      "file": "db/migrations/0339_lot_expiry_arrival.sql",
+      "original": "  IF stands IS NOT NULL AND (why IS NULL",
+      "replacement": "  IF false AND (why IS NULL",
+      "test": {
+        "files": ["test/postgres/lot-expiry-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a day that is none, or another one than somebody just gave the lot, stops the receipt before anything moves",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a wrong day is corrected with a reason, and the old one stays in the history",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "days from a spreadsheet: all rows or none, each wrong one by its row",
+          "expected": "ERR_ASSERTION|did not match"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a company that refuses an expired lot: no yes opens it, none given before either",
+          "expected": "ERR_ASSERTION|did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "the list: by place, within the days the company set, and what it is worth",
+          "expected": "did not match|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "le1-receipt-past-a-refused-day",
+      "claim": "Goods are not received when the day typed for a lot could not be kept. The mutant goes on. The stock and the days it leaves behind are wrong in the later steps too.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      if (problem !== null)\n        return taskDocument(",
+      "replacement": "      if (problem === '')\n        return taskDocument(",
+      "test": {
+        "files": ["test/postgres/lot-expiry-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a day that is none, or another one than somebody just gave the lot, stops the receipt before anything moves",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "days from a spreadsheet: all rows or none, each wrong one by its row",
+          "expected": "ERR_ASSERTION|did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "the list: by place, within the days the company set, and what it is worth",
+          "expected": "did not match|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "le1-finish-past-a-refused-day",
+      "claim": "An owner's own document is not posted when the day typed for a lot could not be kept. The mutant goes on.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (problem !== null)\n      return issue && !linked",
+      "replacement": "    if (problem === '')\n      return issue && !linked",
+      "test": {
+        "files": ["test/postgres/lot-expiry-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lot-expiry-finish.test.ts",
+          "name": "the day is asked beside the yes, and kept with the goods",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-finish.test.ts",
+          "name": "a lot that got another day while the page was open is not put into stock",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

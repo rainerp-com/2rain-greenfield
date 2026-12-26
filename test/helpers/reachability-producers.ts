@@ -562,6 +562,7 @@ export const reachabilityProducers = [
     'test/unit/goods-marks-customize.test.ts',
     'test/unit/parts-by-section.test.ts',
     'test/unit/app-size-counts.test.ts',
+    'test/unit/lot-expiry.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

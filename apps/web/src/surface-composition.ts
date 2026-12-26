@@ -269,13 +269,17 @@ import {
   type TracedRecord,
 } from './stock-number-page.js';
 import {
+  arrivalDayName,
+  type ArrivingLotView,
   bookedWords,
+  type DailyStockGateway,
   LOT_EXPIRY_PARAMETER,
   lotExpiryHref,
   PICK_LIST_PARAMETER,
   type LotExpiryShown,
   type PickListShown,
   type PickRecordView,
+  typedLotDays,
 } from './daily-stock.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
@@ -4570,6 +4574,8 @@ interface TaskSession {
     >;
     /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
     readonly stepShown?: string;
+    /** LOT-EXPIRY-1: the lots that come in, as the review listed them. */
+    readonly arriving?: readonly ArrivingLotView[];
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
   } | null;
@@ -6177,6 +6183,29 @@ async function submitTaskStage(
     }
     return byRow;
   };
+  /** LOT-EXPIRY-1: the lots typed because they come in, each with its item. */
+  const typedArrivals = (
+    rowIds: readonly string[],
+    rowsPrepared: Readonly<Record<string, Readonly<Record<string, string>>>>,
+    inputs: Readonly<Record<string, string>>,
+  ) => {
+    const lots: { itemId: string; lot: string }[] = [];
+    if (numbersInput && numbersPlan && !numbersPlan.location)
+      for (const rowId of rowIds) {
+        const row = frozenRow(rowId);
+        const lot = rowsPrepared[rowId]?.[numbersInput.inputId];
+        const itemId = row && numbersValue(numbersPlan.item, row, inputs);
+        if (lot && itemId) lots.push({ itemId, lot });
+      }
+    for (const input of headerInputs) {
+      const plan = input.presentation;
+      const lot = inputs[input.inputId];
+      if (plan?.kind !== 'stockNumbers' || plan.location || !lot) continue;
+      const itemId = resolveValue(plan.item, current.data, inputs, {}, {});
+      if (typeof itemId === 'string' && itemId) lots.push({ itemId, lot });
+    }
+    return lots;
+  };
   const rowField = (inputId: string, rowId: string) => `${inputId}@${rowId}`;
   // A Task that fills its rows from one declared column (what is still
   // open) shows that column as its figure; the rest of the line's figures
@@ -7308,6 +7337,29 @@ async function submitTaskStage(
               : ''
           }</section>`
         : '';
+      // LOT-EXPIRY-1: which lots come in, to ask for the day of each. When
+      // that cannot be read, nothing is posted without having asked.
+      const arriving: readonly ArrivingLotView[] | null =
+        gateways.dailyStock && current.data.scope
+          ? await gateways.dailyStock
+              .arriving(view as never, current.data.scope, {
+                operationIds: current.action.steps.map(
+                  (step) => step.operation.targetId,
+                ),
+                recordId: current.data.record.recordId,
+                typed: typedArrivals(includedRows, preparedRows, inputs),
+              })
+              .catch(() => null)
+          : [];
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (!arriving)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>Which lots come in could not be read just now. Nothing was changed. Try again.</p></div>${back}`,
+        );
       // EARLY-OUT-1: what time before the agreed start costs, before the yes.
       const earlyNotice = earlyHoursNotice(
         view,
@@ -7381,10 +7433,11 @@ async function submitTaskStage(
         ...(reviewed?.kind === 'reviewed' &&
           reviewed.rowInputs && { boundRowInputs: reviewed.rowInputs }),
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
+        ...(arriving.length && { arriving }),
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
       });
       current.prepared = prepared;
-      if (apply && !earlyNotice) applyPrepared = true;
+      if (apply && !earlyNotice && !arriving.length) applyPrepared = true;
       else
         return taskDocument(
           () =>
@@ -7402,7 +7455,7 @@ async function submitTaskStage(
                     .map((note) => `<li>${h(note)}</li>`)
                     .join('')}</ul>`
                 : ''
-            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7427,6 +7480,37 @@ async function submitTaskStage(
     ((submission.taskStage === 'retry' || submission.taskStage === 'finish') &&
       current.confirmed)
   ) {
+    // LOT-EXPIRY-1: the days are kept before anything is posted, so that a
+    // typed day is never lost. A lot that got another day since stops it.
+    const lots = current.prepared!.arriving;
+    if (lots && !current.confirmed) {
+      const typed = typedLotDays(lots, submission);
+      current.busy = true;
+      const problem = await (
+        'problem' in typed
+          ? Promise.resolve(typed.problem)
+          : typed.days.length
+            ? gateways.dailyStock!.setDates(
+                view as never,
+                current.data.scope!,
+                typed.days,
+              )
+            : Promise.resolve(null)
+      )
+        .catch(
+          () => 'The days could not be saved, so nothing was done. Try again.',
+        )
+        .finally(() => {
+          current.busy = false;
+        });
+      if (problem !== null)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-arriving-lots-refused><p>${h(problem)}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${renderArrivingLots(lots, submission)}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form>${back}`,
+          current.inputs,
+          current.prepared,
+        );
+    }
     current.boundInputs = { ...current.prepared!.inputs };
     if (!current.plan) {
       // Fixed once, at the first confirmation: each per-row step runs once for
@@ -9162,6 +9246,8 @@ interface CompositionGateways {
   readonly unbilledLines?: UnbilledLinesGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
   readonly stockNumbers?: StockNumbersGateway;
+  /** LOT-EXPIRY-1: which lots a Task brings in, and the day of each. */
+  readonly dailyStock?: Pick<DailyStockGateway, 'arriving' | 'setDates'>;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
@@ -9509,28 +9595,73 @@ function stockCompanyForm(
     : `<form class="panel" method="get">${stockHidden({ [parameter]: '', ...rest })}<label>Company <select name="company">${page.companies.map((c) => `<option value="${h(c.id)}"${c.id === page.company ? ' selected' : ''}>${h(c.name)}</option>`).join('')}</select></label> <button type="submit">Show</button></form>`;
 }
 
+/** LOT-EXPIRY-1: a day for each lot that comes in without one. */
+export function renderArrivingLots(
+  lots: readonly ArrivingLotView[],
+  typed: Readonly<Record<string, string>>,
+): string {
+  return lots.length
+    ? `<fieldset data-arriving-lots><legend>Use by</legend><p>The last day each lot is good. Leave a day empty when none is known; it can be entered later on the page of the item.</p>${lots
+        .map((one) => {
+          const name = arrivalDayName(one);
+          return one.expires === null
+            ? `<label class="stock-number">${h(one.item)} · lot ${h(one.lot)} <input type="date" name="${h(name)}" value="${h(typed[name] ?? '')}" data-arriving-lot="${h(one.lot)}"></label>`
+            : `<p data-arriving-lot="${h(one.lot)}">${h(one.item)} · lot ${h(one.lot)} is good to ${h(one.expires)} already.</p>`;
+        })
+        .join('')}</fieldset>`
+    : '';
+}
+
 function renderLotExpiry(page: LotExpiryShown): string {
-  const { title, company, days, read, problem } = page;
+  const { title, company, read, problem } = page;
   const heading = `<h1>${h(title)}</h1>`;
   if (read === 'withheld')
     return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<p class="panel" data-lot-expiry-withheld>You may not see the stock movements of this company, so its lots are not shown to you.</p>`;
+  const { rule } = read;
+  const days = String(read.days);
   const dayOf = (lot: { expires: string | null; expired: boolean }) =>
     lot.expires
       ? `${h(lot.expires)}${lot.expired ? ' <strong data-lot-expired>Expired</strong>' : ''}`
       : 'No date';
   const { item } = read;
   if (!item) {
-    const rows = read.lots
+    // By place: whoever goes through a shelf reads one list.
+    const places = Map.groupBy(read.lots, (lot) => lot.place);
+    const valued = read.lots.some((lot) => lot.value !== undefined);
+    const sections = [...places]
+      .toSorted(([a], [b]) => a.localeCompare(b))
       .map(
-        (lot) =>
-          `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td><td>${h(lot.place)}</td>${stockFigure(h(lot.quantity))}</tr>`,
+        ([place, lots]) =>
+          `<section class="panel print-section" data-lots-expiring="${h(place)}"><h2>${h(place)}</h2>${stockTable(
+            [
+              'Expires',
+              'Item',
+              'Lot',
+              'On hand',
+              ...(valued ? ['Value at average cost'] : []),
+            ],
+            lots
+              .map(
+                (lot) =>
+                  `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td>${stockFigure(h(lot.quantity))}${valued ? stockFigure(h(lot.value ?? 'Not known')) : ''}</tr>`,
+              )
+              .join(''),
+          )}</section>`,
       )
       .join('');
-    return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER, { days: String(days) })}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${String(days)}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
-      read.lots.length
-        ? `<section class="panel print-section" data-lots-expiring>${stockTable(['Expires', 'Item', 'Lot', 'Place', 'On hand'], rows)}</section>`
-        : `<p class="panel" data-lots-none>Nothing on hand expires within ${String(days)} days, and nothing on hand is expired.</p>`
-    }<p class="panel">Only lots that have a date are listed. A lot gets its date on the page of its item: open the item, then “${h(title)}”.</p>`;
+    const undated = read.undated
+      ? `<p data-lots-undated>${read.undated === 1 ? '1 lot' : `${String(read.undated)} lots`} on hand of these items ${read.undated === 1 ? 'has' : 'have'} no day and ${read.undated === 1 ? 'is' : 'are'} not listed.</p>`
+      : '';
+    const choice = page.owner
+      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><label>This list looks ahead <input name="soonDays" value="${String(rule.days)}" inputmode="numeric" size="4" required> days</label> <button type="submit">Save for this company</button></form>`
+      : '';
+    const file = read.mayDate
+      ? `<details class="panel" data-lot-days-file${page.pasted ? ' open' : ''}><summary>Enter days from a spreadsheet</summary><form method="post">${stockHidden({ act: 'file' })}<label>One row for each lot on hand: item, lot, day <textarea name="rows" rows="6" placeholder="${h('Sealant; L-17; 2027-01-31')}" required>${h(page.pasted)}</textarea></label><p>The item by its name or code, the day as 2027-01-31. A lot that has another day is not changed here. All rows are kept, or none.</p><button type="submit">Save these days</button></form></details>`
+      : '';
+    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${days}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
+      sections ||
+      `<p class="panel" data-lots-none>Nothing on hand expires within ${days} days, and nothing on hand is expired.</p>`
+    }<div class="panel">${read.valueUnread ? '<p data-lots-value-unread>What these lots are worth could not be worked out just now, so it is not shown.</p>' : ''}${undated}<p>Only lots that have a date are listed. A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”.</p></div>${file}${choice}`;
   }
   const switchForm = page.owner
     ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`
@@ -9551,24 +9682,26 @@ function renderLotExpiry(page: LotExpiryShown): string {
                   (lot) =>
                     `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}${
                       read.mayDate
-                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}"> <button type="submit">Save the date</button></form>`
+                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}">${lot.expires ? ` <input name="reason" minlength="3" maxlength="300" autocomplete="off" required placeholder="Why it changes" aria-label="${h(`Why the date of lot ${lot.lot} changes`)}">` : ''} <button type="submit">Save the date</button></form>`
                         : ''
                     }</td></tr>`,
                 )
                 .join(''),
             )
           : '<p>No lot of this item is on hand.</p>'
-      }<p>A lot is good to the end of its day. Leave the day empty to take a date off.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
+      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. Leave the day empty to take a date off. A date that is there changes only with a reason; the old one stays below.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
     : '';
   const expired = lots.filter((lot) => lot.expired);
-  const allow = expired.length
-    ? `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
-        .map(
-          (lot) =>
-            `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
-        )
-        .join('')}</section>`
-    : '';
+  const allow = !expired.length
+    ? ''
+    : rule.refuse
+      ? '<p class="panel" data-lot-refused>This company does not let an expired lot go out.</p>'
+      : `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
+          .map(
+            (lot) =>
+              `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
+          )
+          .join('')}</section>`;
   const yeses = item.yeses.length
     ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${stockTable(
         ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],
@@ -9582,11 +9715,11 @@ function renderLotExpiry(page: LotExpiryShown): string {
     : '';
   const history = item.dates.length
     ? `<details class="panel print-section" data-lot-date-history><summary>Who entered these dates</summary>${stockTable(
-        ['Lot', 'Expires', 'By', 'When'],
+        ['Lot', 'Expires', 'By', 'When', 'Why'],
         item.dates
           .map(
             (one) =>
-              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(one.at.slice(0, 16).replace('T', ' '))} UTC</td></tr>`,
+              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(one.at.slice(0, 16).replace('T', ' '))} UTC</td><td>${h(one.reason ?? '')}</td></tr>`,
           )
           .join(''),
       )}</details>`
@@ -9594,7 +9727,7 @@ function renderLotExpiry(page: LotExpiryShown): string {
   return `${heading}${stockAlert(problem)}<section class="panel" data-lot-expiry-item><h2>${h(item.label)}</h2><p>${
     item.mode === 'batch'
       ? item.on
-        ? 'Its lots can have an expiry date in this company. The one that ends first is offered first.'
+        ? 'Its lots can have an expiry date in this company. The day is asked when a lot comes in, and the one that ends first is offered first.'
         : 'Its lots have no expiry date in this company.'
       : 'Only an item followed by lot can have expiry dates.'
   }</p>${item.mode === 'batch' || item.on ? switchForm : ''}</section>${dates}${allow}${yeses}${history}<p class="panel"><a href="${h(lotExpiryHref(company))}">Everything that expires soon</a></p>`;
