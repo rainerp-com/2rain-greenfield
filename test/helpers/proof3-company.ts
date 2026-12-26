@@ -25,7 +25,7 @@ import {
   STOCK_STEPS,
   required,
   rule,
-} from './proof-hire-stock.js';
+} from './proof-hire-stock-steps.js';
 import { N, ZONE, entity, field, relation, type Json } from './proof-names.js';
 import { FEE_STEPS } from './proof2-hire-money-steps.js';
 import { LATER_STEPS } from './proof2-hire-stock-steps.js';
