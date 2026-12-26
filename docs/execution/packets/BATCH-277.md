@@ -37,4 +37,9 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
 7. **The order of locks** of a sale, a shipment, a bill and a write-off: request and stock keys; charges (coverage); the diaries of booked things, up to their kind; bill, order and arrival rows; items, ascending; clearing rows; the company's books; and at commit, for goods that leave, the things' rows (never waited for) and the kinds' rows (0.7 s at most, below PostgreSQL's 1 s: never longer). A list of steps and the undo of a loss now take the kind with the thing (`lock_record_allocations`, `keysOfTakeBack`). A bill at another price moves no goods and asks no kind; goods sent back to a supplier do.
 
 ## The general rule: does a compile check become stricter for something that could be live?
-BILL-PRICE-1, STARTER-2: no. PAPER-NAMES-1: a stored number is refused only through a link (`via`), which is new; an old template that prints one still opens.
+No, for all seven; each new refusal needs a choice that is new with its piece.
+- BILL-PRICE-1 (`billPrice`), STARTER-2, PICK-LIST-1 (no design at all): no check of an older design changes.
+- PAPER-NAMES-1: a stored number is refused only through a link (`via`), which is new; an old template that prints one still opens.
+- PRICE-LIST-ANY-1: who sees a price must see its list, and a role may not write a price it cannot see: asked only where a price starts from a list, which is new. A price that starts so may be left empty, before it could not: wider.
+- LINK-START-1: rules in a circle are refused; only a link that starts can close one, and none could before.
+- KIND-COUNT-1: stock may belong to a kind, which was refused altogether: wider. That kind may not hand over by itself: no older design has one.

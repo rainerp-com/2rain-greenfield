@@ -88,6 +88,22 @@ test(
         name: 'North yard',
         type: `${N}option.warehouse`,
       });
+      // FIXTURE: a release sets the rules of posting stock for its own first
+      // company; the second takes the same ones.
+      const rules = await w.pool.connect();
+      try {
+        await rules.query('SET session_replication_role=replica');
+        const { rowCount } = await rules.query(
+          `INSERT INTO platform.inventory_posting_configurations
+           SELECT (jsonb_populate_record(c, jsonb_build_object('legal_entity_id',$1::text))).*
+             FROM platform.inventory_posting_configurations c WHERE c.legal_entity_id=$2`,
+          [northId, COMPANY],
+        );
+        assert.equal(rowCount, 1);
+      } finally {
+        await rules.query('RESET session_replication_role');
+        rules.release();
+      }
       await openingStock(north, s.item, yard, '1');
       const fourth = (
         await north.create(
