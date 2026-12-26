@@ -754,7 +754,7 @@ function reviewCharges(
   let cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
   if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);
   const turn = billedWithTime(plan) ? options?.withTime : undefined;
-  if (turn) cycle = withTimeCycle(evidence, turn);
+  if (turn) return withItsTime(turn);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
@@ -777,10 +777,7 @@ function reviewCharges(
       serviceUseCoverage(
         use,
         plan.serviceUnit,
-        // What is known of the use ends now, also on a bill that ends later.
-        advance.length || instant(cycle!.end) > instant(evidence.asOf)
-          ? evidence.asOf
-          : cycle!.end,
+        advance.length ? evidence.asOf : cycle!.end,
         evidence.serviceEnd,
       ),
     );
@@ -864,6 +861,38 @@ function reviewCharges(
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
 
+  /** FEE-AT-28-1: a fee on the bill of a period of its time, from the start of
+   * the service on. A bill for days before that start is not one of its own. */
+  function withItsTime(turn: FeeTurn) {
+    if (turn === 'waits' || instant(turn.end) <= instant(evidence.anchor))
+      return { status: 'notDue' as const };
+    const cycle = { start: evidence.anchor, end: turn.end };
+    evidence.owed = 'withTime';
+    evidence.periodStart = cycle.start;
+    if (use)
+      Object.assign(
+        evidence,
+        serviceUseCoverage(
+          use,
+          plan.serviceUnit,
+          // What is known of the use ends now, also on a bill that ends later.
+          iso(Math.min(instant(cycle.end), instant(evidence.asOf))),
+          evidence.serviceEnd,
+        ),
+      );
+    const quote = rate(cycle.end);
+    if (options) leaveOwed(options, plan, evidence);
+    return {
+      status: 'due' as const,
+      cycle,
+      quote,
+      quoteDigest: digest({
+        cycle,
+        inputDigest: quote.inputDigest,
+        resultDigest: quote.resultDigest,
+      }),
+    };
+  }
   /** The first period that has ended and begins at this moment or later. */
   function laterPeriod(from: string) {
     const end = evidence.serviceEnd && instant(evidence.serviceEnd);
@@ -909,16 +938,6 @@ function reviewCharges(
     evidence.periodStart = iso(first.start);
     return { start: evidence.periodStart, end: iso(first.end) };
   }
-}
-
-/** FEE-AT-28-1: from the start of the service to the end of the bill the fee
- * stands on. A bill for days before that start is not one of its own. */
-function withTimeCycle(evidence: BillingQuoteEvidence, turn: FeeTurn) {
-  if (turn === 'waits' || instant(turn.end) <= instant(evidence.anchor))
-    return null;
-  evidence.owed = 'withTime';
-  evidence.periodStart = evidence.anchor;
-  return { start: evidence.anchor, end: turn.end };
 }
 
 type Said = (error: unknown) => unknown;

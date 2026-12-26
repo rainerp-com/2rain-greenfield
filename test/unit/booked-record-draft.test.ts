@@ -197,9 +197,11 @@ test('every price unit and schedule becomes a valid plan with one price, and the
   for (const [unit, schedule] of [
     ...PRICE_UNITS.map((unit) => [unit, 'end'] as const),
     // One price has no cheapest combination to reach (BILL-AT-CAP-1).
-    ...PRICE_SCHEDULES.filter((s) => s !== 'days28Reached').map(
-      (schedule) => ['day', schedule] as const,
-    ),
+    // Time has bills of its own to go with (FEE-AT-28-1).
+    ...PRICE_SCHEDULES.filter(
+      (s) => s !== 'days28Reached' && s !== 'withTime',
+    ).map((schedule) => ['day', schedule] as const),
+    ['atStart', 'withTime'] as const,
   ]) {
     const choice = rule({ unit, schedule });
     const drafted = stored(

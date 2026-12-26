@@ -153,6 +153,12 @@ test('prices that differ wait for a name of their own in a price rule set, and w
   assert.equal(waits(rule({ rhythm: {} }), ...all), true);
   assert.equal(waits(rule({}, { bindings: { rhythm: {} } }), ...all), true);
   assert.equal(waits(rule({}, { schedule: { closingDay: 5 } }), ...all), true);
+  // FEE-AT-28-1: a fee charged once that goes with the first bill of its time.
+  assert.equal(
+    waits(rule({}, { schedule: { orWith: 'firstTimeBill' } }), ...all),
+    true,
+    'a fee that goes with its time is taken',
+  );
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
   // START-UNDO-1: one yes that calls off all that a press made.
   for (const kind of ['correctedTime', 'takeBack'])

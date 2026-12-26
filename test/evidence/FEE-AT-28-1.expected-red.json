@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "FEE-AT-28-1",
+  "entries": [
+    {
+      "name": "fat-fee-billed-again",
+      "claim": "A fee that goes with its time is billed once for each record (silent harm: 30.00 again with every bill of the time).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      allocated = prior?.allocatedCents ?? '0',",
+      "replacement": "      allocated = withTime ? '0' : (prior?.allocatedCents ?? '0'),",
+      "test": {
+        "files": ["test/unit/fee-with-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fee-with-time.test.ts",
+          "name": "the calculation: 30.00 when its time says so, nothing while it waits, once",
+          "expected": "\\+\\s+'3000'"
+        },
+        {
+          "file": "test/unit/fee-with-time.test.ts",
+          "name": "per unit: three units 90.00; the quantity it was invoiced for stands",
+          "expected": "\\+\\s+'9000'|\\+\\s+'12000'"
+        }
+      ]
+    },
+    {
+      "name": "fat-fee-makes-a-bill",
+      "claim": "While its time goes on, a fee makes no bill of its own (silent harm: an invoice of 30.00 alone, before the first bill).",
+      "file": "packages/postgres-provider/src/billing-with-time.ts",
+      "original": "  return time.some((one) => one.goesOn) ? 'waits' : undefined;",
+      "replacement": "  return undefined;",
+      "test": {
+        "files": ["test/unit/fee-with-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fee-with-time.test.ts",
+          "name": "when: the first period of any of its rules; again on its own draft; else it waits",
+          "expected": "'waits'"
+        }
+      ]
+    },
+    {
+      "name": "fat-last-period",
+      "claim": "Of several periods drafted together the fee is on the first one (silent harm: it is billed months later than its time).",
+      "file": "packages/postgres-provider/src/billing-with-time.ts",
+      "original": "  if (billing.length) return { end: billing[0]! };",
+      "replacement": "  if (billing.length) return { end: billing.at(-1)! };",
+      "test": {
+        "files": ["test/unit/fee-with-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/fee-with-time.test.ts",
+          "name": "when: the first period of any of its rules; again on its own draft; else it waits",
+          "expected": "2026-06-29"
+        }
+      ]
+    },
+    {
+      "name": "fat-order-before-its-units",
+      "claim": "A fee of an order asks what is billed of its lines first (silent harm: billed alone once the order's own dates are over, while its units are out).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          if (together && feesWithTime(bindings))",
+      "replacement": "          if (!together && feesWithTime(bindings))",
+      "test": {
+        "files": ["test/postgres/fee-with-time-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fee-with-time-units.test.ts",
+          "name": "the dates of the order are over and its units are still out: nothing is billed for the fee alone",
+          "expected": "Nothing new to charge"
+        }
+      ]
+    },
+    {
+      "name": "fat-closed-in-sign-in",
+      "claim": "The word is closed in the real sign-in by the database, also for a change of one member.",
+      "file": "db/migrations/0353_fee_with_time.sql",
+      "original": "      ('addRatePlanVersion','$.**.orWith'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "orWith"
+        }
+      ]
+    },
+    {
+      "name": "fat-set-waits-in-sql",
+      "claim": "Nor does a set of a ready form carry it through the database, whatever was opened.",
+      "file": "db/migrations/0353_fee_with_time.sql",
+      "original": "@.kind == \"addRatePlanVersion\").**.orWith')",
+      "replacement": "@.kind == \"addRatePlanVersion\").**.orWith_')",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "orWith"
+        }
+      ]
+    }
+  ]
+}
