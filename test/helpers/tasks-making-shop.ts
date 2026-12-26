@@ -15,9 +15,14 @@ import {
   lineBillingKey,
   shareBillingTargets,
 } from '../../packages/customization/src/index.js';
+import { catalogDefinition } from '../../packages/customization/src/catalog-definition.js';
 import { stockCostsIds } from '../../packages/customization/src/apply/declare-stock-costs.js';
 import { finishedGoodsIds } from '../../packages/customization/src/finished-goods-draft.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
+import {
+  draftMadeTotal,
+  madeTotalOffers,
+} from '../../packages/customization/src/made-totals-draft.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { N, entity, field, relation, type Json } from './proof-names.js';
 import { company } from './starter-rounds.js';
@@ -440,6 +445,21 @@ const projects: readonly Step[] = [
       return draftLineBilling(offers, lineBillingKey(offers[0]!), 'Bill up to')
         .member;
     },
+  },
+  {
+    name: 'What a project was billed, and what is to go',
+    draft: (authored) =>
+      drafted(
+        draftMadeTotal(madeTotalOffers(catalogDefinition(authored as never)), {
+          entityId: entity(PROJECT),
+          madeEntityId: entity(INVOICE),
+          label: 'Billed in all',
+          measure: 'amount',
+          leftOf: 'Agreed price',
+          leftLabel: 'To go',
+        }),
+        'What a project was billed',
+      ),
   },
 ];
 

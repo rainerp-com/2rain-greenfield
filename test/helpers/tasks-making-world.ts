@@ -347,6 +347,21 @@ async function open(w: Blank, scope: { t: string; e: string }) {
     'bookkeeping_chart_setup',
     await company({ starter: 'canada', version: '3', jurisdiction: 'CA' }),
   );
+  for (const [code, kind, label] of [
+    ['1590', 'accumulated_depreciation', 'Accumulated depreciation'],
+    ['6200', 'expense', 'Depreciation'],
+  ] as const)
+    await nora.press(
+      'bookkeeping_account_put',
+      await company({
+        code,
+        kind,
+        label,
+        active: 'yes',
+        expectedLabel: '',
+        expectedActive: '',
+      }),
+    );
   await nora.press(
     'bookkeeping_account_put',
     await company({

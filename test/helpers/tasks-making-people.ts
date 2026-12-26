@@ -122,7 +122,7 @@ export const OFFICE = {
     write(OTHER, ...posted, 'stock_cost_add', 'stock_cost_undo'),
     ...[PAYMENT, OTHER_PAYMENT].map((type) => [
       ...may(type, 'read', 'create', 'update', ...posted),
-      ...may(type.replace(/s$/u, '_uses'), 'read', 'create'),
+      ...may(type.replace(/s$/u, '_uses'), 'read', 'create', 'archive'),
     ]),
   ),
 };

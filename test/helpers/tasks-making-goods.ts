@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
-import { entity, field, type Json } from './proof-names.js';
+import { entity, field } from './proof-names.js';
 import {
   ADD_COST,
   BILL,
@@ -74,10 +74,9 @@ export async function quoteToOrder(s: Shop, of: Things) {
       `${QUOTE}_sales_orders_generate`,
       await omar.onRecord(QUOTE, quote),
     );
+  const older = new Set((await s.all(SALE)).map(({ recordId }) => recordId));
   const orders = async () =>
-    (await s.all(SALE)).filter(({ values }) =>
-      String(values[field(`${SALE}_name`)]).startsWith('Delmar Gates'),
-    );
+    (await s.all(SALE)).filter(({ recordId }) => !older.has(recordId));
   await make();
   const check = async (id: string) => {
     // It names the customer and the quote.
@@ -102,6 +101,8 @@ export async function quoteToOrder(s: Shop, of: Things) {
   assert.match(await said(make()), /this record already raised one/u);
   assert.equal((await orders()).length, 1);
   // Undo: the order is cancelled, and the quote can be ordered again, once.
+  // Only an open one can be cancelled.
+  await omar.move(SALE, first!.recordId, 'open');
   await omar.move(SALE, first!.recordId, 'cancel');
   await make();
   const again = (await orders()).filter(
@@ -115,6 +116,10 @@ export async function quoteToOrder(s: Shop, of: Things) {
   return again[0]!.recordId;
 }
 
+export interface Cancelled {
+  readonly toOrder: readonly string[];
+  readonly committed: string;
+}
 /** 12: what 5 frames need, by their parts list. */
 export async function whatIsNeeded(s: Shop, of: Things) {
   await s.day(4);
@@ -174,7 +179,11 @@ export async function whatIsNeeded(s: Shop, of: Things) {
   // Cancelled, nothing is needed. Only an open one can be cancelled.
   await omar.move(WORK, work, 'open');
   await omar.move(WORK, work, 'cancel');
-  assert.deepEqual(await read(), ['0', '0']);
+  const cancelled = {
+    toOrder: await read(),
+    /** What the store's own list still promises of the bars. */
+    committed: (await s.stockRow(of.bar)).Committed!,
+  };
   // Once more, for the days that follow: opened, it waits for its parts.
   const again = await create();
   await omar.fill(WORK, 'list', again);
@@ -183,7 +192,7 @@ export async function whatIsNeeded(s: Shop, of: Things) {
   assert.deepEqual(await needed(), [20, 5]);
   assert.deepEqual(await read(), ['20', '5']);
   assert.deepEqual(await s.books(), before, 'an entry was made');
-  return work;
+  return { work, cancelled };
 }
 
 /** 13: asked by one person, answered by another. */
@@ -333,7 +342,6 @@ export async function inTwoParts(s: Shop, of: Things): Promise<Bought> {
     books: await s.books(),
     coming: await onOrder(s, of.bar),
   });
-  const before = await s.books();
   const one = await receive('First arrival', ['16', '6']);
   const day7 = await stands();
   await s.day(9);
@@ -365,7 +373,7 @@ export async function inTwoParts(s: Shop, of: Things): Promise<Bought> {
       { id: one.made[1]!, of: 1 },
       { id: three.made[0]!, of: 0 },
     ],
-    seen: { before, day7, day9, undone, again },
+    seen: { day7, day9, undone, again },
   };
 }
 /** 16, as Omar is told when he types what arrived. */
@@ -415,14 +423,11 @@ export async function receivedLineRefused(s: Shop, of: Things) {
         },
       ),
     );
-  const said1 = await typed(omar);
+  const refused = await typed(omar);
   assert.equal(await typed(s.nora), 'done', 'the same line by the owner');
   // Nothing of it is wanted: the order is cancelled, nothing came.
-  await omar
-    .press(`${RECEIPT}_archive`, await omar.onRecord(RECEIPT, receipt))
-    .catch(() => undefined);
   await omar.move(ORDER, order, 'cancel');
-  return said1;
+  return refused;
 }
 /** What "Stock by item" says is still to come of an item. */
 export const onOrder = async (s: Shop, item: string) =>
@@ -502,12 +507,16 @@ export async function freightAndPay(s: Shop, of: Things, bought: Bought) {
       `SELECT north_star_internal.stock_cost_plan((SELECT release_id FROM platform.active_release_pointers LIMIT 1),$1,$2,$3,$4) AS plan`,
       [s.company, entity(OTHER), freight, JSON.stringify(args)],
     );
-    const added = await priya.press(
+    await priya.press(
       local(ADD_COST),
       await priya.onRecord(OTHER, freight, {
         ...args,
         digest: review!.plan.digest,
       }),
+    );
+    const [standing] = await s.scoped<{ id: string }>(
+      'SELECT addition_id::text AS id FROM platform.stock_cost_additions WHERE source_record_id=$1 AND undoes IS NULL AND north_star_internal.stock_cost_standing(company_id,addition_id)',
+      [freight],
     );
     const inStock = await stands();
     const paid: string[] = [];
@@ -535,14 +544,92 @@ export async function freightAndPay(s: Shop, of: Things, bought: Bought) {
       paid,
       billed,
       carried,
-      shares: review!.plan.lines.map(({ share }) => cents(share)),
-      added: added.capabilityResult,
+      shares: review!.plan.lines
+        .map(({ share }) => cents(share))
+        .sort((a, b) => Number(a) - Number(b)),
+      // The one its undo form offers.
+      addition: standing!.id,
       inStock,
       after: await stands(),
     };
   };
   const first = await once();
-  return { before, first, priya };
+  // Undo: the added cost off the goods, then the payments, then the bills.
+  const [undo] = await s.scoped<{ plan: { digest: string } }>(
+    'SELECT north_star_internal.stock_cost_undo_plan($1,$2,$3,$4) AS plan',
+    [s.company, entity(OTHER), first.freight, first.addition],
+  );
+  await priya.press(
+    local(UNDO_COST),
+    await priya.onRecord(OTHER, first.freight, {
+      addition: first.addition,
+      digest: undo!.plan.digest,
+    }),
+  );
+  const costOff = await stands();
+  for (const [k, type] of [PAYMENT, OTHER_PAYMENT].entries()) {
+    await priya.unpay(type, first.paid[k]!);
+    await priya.voided(type, first.paid[k]!);
+  }
+  await priya.voided(OTHER, first.freight);
+  await priya.voided(BILL, first.bill);
+  const undone = await stands();
+  const again = await once();
+  const seen = ({ shares, billed, carried, inStock, after }: typeof first) => ({
+    shares,
+    billed,
+    carried,
+    inStock,
+    after,
+  });
+  return { before, first: seen(first), costOff, undone, again: seen(again) };
 }
-void [UNDO_COST, deriveLineStockIds, WORK];
-export type Keep = Json;
+
+const STOCK = deriveLineStockIds(entity(PART));
+/** 25: 20 bars and 5 kits for the 5 frames, put back, and taken again. */
+export async function material(s: Shop, of: Things, work: string) {
+  await s.day(12);
+  await s.works(FLOOR);
+  const omar = s.other;
+  const stands = async () => ({
+    bars: await s.shelf(of.bar),
+    kits: await s.shelf(of.kit),
+    books: await s.books(),
+    cost: await costOn(s, work),
+  });
+  const take = async () => {
+    const slip = (
+      await omar.press(local(STOCK.takeOperationId), { recordId: work })
+    ).readBack!.recordId;
+    await omar.post(local(STOCK.issueOperationId), slip);
+    return slip;
+  };
+  const before = await stands();
+  const slip = await take();
+  const taken = await stands();
+  const lines = await s.lines(`${PART}_stock_slip`, slip);
+  const back = await omar.press(local(STOCK.putBackOperationId), {
+    recordId: slip,
+    quantities: lines.map(({ recordId, values }) => ({
+      lineId: recordId,
+      quantity: String(
+        Number(values[field(`${PART}_stock_slip_lines_quantity`)]),
+      ),
+    })),
+    sendAgain: true,
+  });
+  await omar.post(local(STOCK.returnOperationId), back.readBack!.recordId);
+  const undone = await stands();
+  await take();
+  return { before, taken, undone, again: await stands() };
+}
+/** What stands on a work order in the books, by its own page of the owner. */
+export const costOn = async (s: Shop, work: string) => {
+  const page = await s.nora.page(WORK, work);
+  return (
+    /CAD ([\d,.]+) of cost stands on this record/u.exec(page)?.[1] ??
+    (/No attributed journal lines|No cost stands on this record/u.test(page)
+      ? '0.00'
+      : page.slice(-1500))
+  );
+};
