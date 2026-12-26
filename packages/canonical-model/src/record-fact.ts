@@ -475,10 +475,17 @@ const compiledGet = (
 const holderReads = (entityId: string, catalogs: FactCatalogs): FactRead[] =>
   (catalogs.operations as readonly Json[]).flatMap((operation) => {
     if (!active(operation)) return [];
-    const effect = operation.effect as Json;
+    // The compiled action: its own steps and those of a company rule, joined.
+    const effect = operation.effect as {
+      readonly entity?: unknown;
+      readonly linkedSteps?: readonly {
+        readonly operationKind?: string;
+        readonly targetEntityId: string;
+      }[];
+    };
     const opens = operation.opens as { readonly entityId: string } | undefined;
     return [
-      ...(rows(effect, 'linkedSteps').some(
+      ...(effect.linkedSteps?.some(
         (step) =>
           step.operationKind === 'move' && step.targetEntityId === entityId,
       )
