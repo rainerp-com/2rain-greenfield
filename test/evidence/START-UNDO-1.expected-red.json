@@ -104,8 +104,30 @@
         },
         {
           "file": "test/postgres/start-undo-stock.test.ts",
+          "name": "a check that another press made still stops it",
+          "expected": "a check that another press made was left behind"
+        },
+        {
+          "file": "test/postgres/start-undo-stock.test.ts",
           "name": "an order on a draft bill of 1,500.00 is not called off",
           "expected": "an order was called off while a draft bill still charges it"
+        }
+      ]
+    },
+    {
+      "name": "undo-other-press-counts",
+      "claim": "Stock and bookings: only what the press itself made is left out of what stands on its records; a record that another press made from one still stops the undo.",
+      "file": "db/migrations/0327_press_undo.sql",
+      "original": "            = (t, e, d.target_entity_id, d.target_record_id, 'created', press::xid8)))\n",
+      "replacement": "            = (t, e, d.target_entity_id, d.target_record_id, 'created', o.writer_xid)))\n",
+      "test": {
+        "files": ["test/postgres/start-undo-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/start-undo-stock.test.ts",
+          "name": "a check that another press made still stops it",
+          "expected": "a check that another press made was left behind"
         }
       ]
     }

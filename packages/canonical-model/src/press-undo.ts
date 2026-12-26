@@ -12,7 +12,7 @@ import type {
   TakenBackType,
 } from './document-generation-schema.js';
 import { listOr } from './bill-stages.js';
-import { lineStockMintedEntities } from './line-stock.js';
+import { lineStockBindings, lineStockMintedEntities } from './line-stock.js';
 import { linkableAction, madeTypes } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import {
@@ -110,6 +110,20 @@ function madeBySteps(def: unknown, entityId: string, operationId: string) {
   );
   if (!move || !operation) return null;
   const label = String(operation.label ?? 'This action');
+  // A hold is a record of its own that no action of a person calls off.
+  if (
+    lineStockBindings(def).some(
+      ({ binding: { host } }) =>
+        host.entity === entityId &&
+        [
+          ...(host.hold?.placeMoves ?? []),
+          ...(host.hold?.approvedMoves ?? []),
+        ].includes(operationId),
+    )
+  )
+    return unfit(
+      `“${label}” also holds stock for the ${labelOf(def, entityId)}, and an undo cannot let that go. Undo a press that only makes records.`,
+    );
   const types: string[] = [];
   for (const step of stepsOfMove(design, move)) {
     const on = step.relationId

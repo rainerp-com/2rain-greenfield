@@ -26,7 +26,7 @@ export const UNDO = {
   fixes: op('intake_undo_intake_fix_generate_generate'),
 } as const;
 
-const type = (label: string, fields: readonly Json[] = []): Json => ({
+export const type = (label: string, fields: readonly Json[] = []): Json => ({
   kind: 'addRecordType',
   label,
   companyOwnership: 'entityOwned',

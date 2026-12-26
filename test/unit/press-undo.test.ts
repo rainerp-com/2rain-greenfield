@@ -12,6 +12,7 @@ import { documentGenerationsOf } from '../../packages/canonical-model/src/index.
 import {
   boundTakeBacks,
   pressUndoneWords,
+  takeBackProblem,
   TAKE_BACK_SURFACE_READER,
 } from '../../packages/canonical-model/src/press-undo.js';
 import { pressUndoForms } from '../../apps/web/src/customize-press-undo-form.js';
@@ -26,9 +27,18 @@ import {
   type Json,
 } from '../helpers/record-follows-fixture.js';
 import {
+  applyChain,
+  ent,
+  fld,
+  hostChange,
+  lineStockMember,
+  rel,
+} from '../helpers/line-stock-fixture.js';
+import {
   button,
   op,
   starts,
+  type,
   UNDO,
   undo,
   undos,
@@ -120,6 +130,84 @@ test('an action that does more than make records is not offered', () => {
     ),
     /“Start hire” does more than make records/u,
   );
+});
+
+test('an action that also holds stock is refused in words, and not offered', () => {
+  const order = ent('repair_order');
+  const used = op('repair_order_action_parts_used');
+  const reopen = op('repair_order_action_reopen');
+  const at = (hold: Json) =>
+    applyChain([
+      hostChange(),
+      lineStockMember({ noun: 'parts' }, hold),
+      type('Follow up'),
+      {
+        kind: 'addLink',
+        entity: ent('follow_up'),
+        label: 'Job',
+        target: order,
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: ent('follow_up'),
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Dropped', role: 'blocked' }],
+        transitions: [
+          { label: 'Drop', from: 'Open', to: 'Dropped', cancels: true },
+        ],
+      },
+      {
+        ...button('Make follow up', 'repair_order', 'follow_up'),
+        target: {
+          kind: 'create',
+          entity: ent('follow_up'),
+          backLink: rel('follow_up_job'),
+          header: [
+            { from: fld('repair_order_name'), to: fld('follow_up_name') },
+          ],
+          repeat: 'eachPress',
+        },
+      },
+      {
+        kind: 'addLinkedStep',
+        entity: order,
+        action: 'Parts used',
+        operation: op('repair_order_follow_up_generate'),
+      },
+    ]);
+  const drawn = (hold: Json) => {
+    const result = at(hold);
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+    return (result as unknown as { authored: Json }).authored;
+  };
+  const why = (def: Json) =>
+    takeBackProblem(def, {
+      schemaVersion: 'v6',
+      operationId: '',
+      label: 'Undo',
+      sourceEntityId: order,
+      target: {
+        kind: 'takeBack',
+        pressOperationId: used,
+        backOperationId: reopen,
+      },
+    } as never);
+  const plain = drawn({});
+  assert.equal(why(plain), null);
+  assert.ok(pressUndoTargets(plain).some((one) => one.press === used));
+  const holding = drawn({
+    hold: {
+      on: [used],
+      releaseOn: ['cancel', 'invoice', 'reopen'].map((one) =>
+        op(`repair_order_action_${one}`),
+      ),
+    },
+  });
+  assert.match(
+    why(holding) ?? '',
+    /^“Parts used” also holds stock for the Repair order, and an undo cannot let that go\./u,
+  );
+  assert.ok(!pressUndoTargets(holding).some((one) => one.press === used));
 });
 
 test('the form, the assistant and the change are one', () => {

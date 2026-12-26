@@ -183,9 +183,27 @@ async function sourcesOf(
   return rows.map(({ id }) => id);
 }
 
+/** The stages the type's own call-offs lead to. The Discard of a slip is not
+ * marked as cancelling; nothing else leads to its stage (`lineStock.handMove`). */
+function calledOffBy(
+  view: RequestRuntimeView,
+  { target }: TakeBackDeclaration,
+  entityId: string,
+): readonly string[] {
+  const own = target.made?.find((type) => type.entityId === entityId);
+  return parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap(({ operationId, effect }) =>
+    effect.kind === 'transitionStateEffect' &&
+    own?.callOffOperationIds.includes(operationId)
+      ? [effect.toStateId]
+      : [],
+  );
+}
+
 async function readMade(
   client: PoolClient,
-  storage: StorageTargetPayloadV1,
+  { storage, generation }: Asked,
   view: RequestRuntimeView,
   made: ReadonlyMap<string, readonly string[]>,
 ): Promise<readonly MadeRecord[]> {
@@ -194,7 +212,10 @@ async function readMade(
     const entity = entityOf(storage, entityId);
     const stage = stageOf(view, entity);
     const up = parentOf(storage, entity);
-    const { stateIds } = overStates(view, entity);
+    const over = new Set([
+      ...overStates(view, entity).stateIds,
+      ...calledOffBy(view, generation, entityId),
+    ]);
     const { rows } = await client.query<{
       id: string;
       revision: string;
@@ -218,7 +239,7 @@ async function readMade(
         revision: Number(row.revision),
         state: row.state,
         lineOf: row.line_of,
-        over: row.archived || stateIds.includes(row.state ?? ''),
+        over: row.archived || over.has(row.state ?? ''),
       });
   }
   return out;
@@ -265,12 +286,14 @@ async function linesOf(
 }
 
 /** Live records outside the press that name one of its records: by a link, or,
- * for the program's own documents, by the stored id. */
+ * for the program's own documents, by the stored id. `made`: all that the press
+ * made, with its lines, called off since or not. */
 async function namedBy(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   pressed: string,
   own: readonly Row[],
+  made: readonly string[],
 ): Promise<readonly { readonly at: string; readonly holding: Holding }[]> {
   const out: { at: string; holding: Holding }[] = [];
   const types = new Set(own.map(({ entityId }) => entityId));
@@ -306,7 +329,7 @@ async function namedBy(
           WHERE ${HERE('r')} AND r.${column} = ANY($1::${uuid ? 'uuid' : 'text'}[])
             AND r.archived_at IS NULL AND r.record_id <> ALL($2::uuid[])
           ORDER BY r.record_id LIMIT ${String(NAMED + 1)}`,
-        [ids, [...ids, pressed]],
+        [ids, [...ids, ...made, pressed]],
       );
       for (const { at, id, holder } of rows)
         // The pressed record names what it made by its own design. A line is
@@ -378,14 +401,20 @@ async function holdingsOf(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   at: At & { readonly company: string; readonly press: string },
-  standing: readonly MadeRecord[],
+  headers: readonly MadeRecord[],
   /** What the press itself made. */
   ids: ReadonlySet<string>,
 ): Promise<Pick<Found, 'holdings' | 'seconds'>> {
   const { view, company, press, recordId } = at;
-  const lines = await withModuleRuntimeRole(client, () =>
-    linesOf(client, storage, standing),
-  );
+  const standing = headers.filter(({ over }) => !over);
+  const [lines, linesOver] = await withModuleRuntimeRole(client, async () => [
+    await linesOf(client, storage, standing),
+    await linesOf(
+      client,
+      storage,
+      headers.filter(({ over }) => over),
+    ),
+  ]);
   const all: readonly Row[] = [...standing, ...lines];
   const row = new Map(all.map((one) => [one.recordId, one]));
   const heads = new Set(standing.map((one) => one.recordId));
@@ -416,7 +445,10 @@ async function holdingsOf(
     if (!ids.has(one.recordId))
       hold(one.recordId, { kind: 'line', of: one.entityId });
   for (const { at: id, holding } of await withModuleRuntimeRole(client, () =>
-    namedBy(client, storage, recordId, all),
+    namedBy(client, storage, recordId, all, [
+      ...ids,
+      ...linesOver.map((one) => one.recordId),
+    ]),
   ))
     hold(id, holding);
   const clocked = touched.flatMap(({ record, what }) =>
@@ -440,9 +472,10 @@ async function holdingsOf(
 
 async function find(
   client: PoolClient,
-  { storage, generation }: Asked,
+  asked: Asked,
   { view, recordId }: At,
 ): Promise<Found | null> {
+  const { storage, generation } = asked;
   const under = <T>(run: () => Promise<T>) =>
     withModuleRuntimeRole(client, run);
   const { pressOperationId } = generation.target;
@@ -492,15 +525,14 @@ async function find(
     for (const { act, entity, record } of its)
       if (act === 'made')
         made.set(entity, [...(made.get(entity) ?? []), record]);
-    const own = await under(() => readMade(client, storage, view, made));
+    const own = await under(() => readMade(client, asked, view, made));
     const ids = new Set(own.map((one) => one.recordId));
     const headers = own.filter(
       ({ lineOf }) =>
         lineOf === null || !(ids.has(lineOf) || lineOf === recordId),
     );
-    const standing = headers.filter(({ over }) => !over);
     // All of it is called off already: the press before it, if any.
-    if (!standing.length) {
+    if (headers.every(({ over }) => over)) {
       gone.push(...headers);
       continue;
     }
@@ -525,7 +557,7 @@ async function find(
         client,
         storage,
         { view, company, press, recordId },
-        standing,
+        headers,
         ids,
       )),
     };

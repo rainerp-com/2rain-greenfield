@@ -166,7 +166,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ON (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) AND a.id IN (c.target_id, c.line_id)
     UNION ALL SELECT a.id, 'made' FROM asked a JOIN platform.docgen_raised_records d
         ON (d.tenant_id, d.environment_id) = (t, e) AND a.id IN (d.source_record_id, d.source_line_id)
-     WHERE NOT EXISTS (SELECT FROM asked own WHERE own.id = d.target_record_id))
+     WHERE NOT EXISTS (SELECT FROM asked own WHERE own.id = d.target_record_id)
+       -- What the press itself made, called off since or not, is no record made later.
+       AND NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
+        WHERE (o.tenant_id, o.environment_id, o.record_type, o.record_id, o.kind, o.writer_xid)
+            = (t, e, d.target_entity_id, d.target_record_id, 'created', press::xid8)))
   SELECT DISTINCT f.id, f.what FROM found f ORDER BY f.id, f.what; END $$;
 REVOKE ALL ON FUNCTION platform.press_touched(uuid,text,text[],uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.press_touched(uuid,text,text[],uuid[]) TO north_star_runtime;

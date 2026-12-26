@@ -61,6 +61,28 @@ const types = (): Json[] => [
       { label: 'Drop', from: 'Open', to: 'Dropped', cancels: true },
     ],
   },
+  // What follows a follow-up, as the check of a delivery does.
+  {
+    kind: 'addRecordType',
+    label: 'Check',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text' }],
+  },
+  {
+    kind: 'addLink',
+    entity: ent('check'),
+    label: 'Follow up',
+    target: ent('follow_up'),
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ent('check'),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Dropped', role: 'blocked' }],
+    transitions: [
+      { label: 'Drop', from: 'Open', to: 'Dropped', cancels: true },
+    ],
+  },
   ...(docgenBillTypes().patches as Json[]).map((patch) =>
     patch.kind === 'declareLifecycle' && patch.entity === b.order
       ? {
@@ -120,6 +142,20 @@ const buttons = (): Json[] => {
       header: [{ from: fld('repair_order_name'), to: fld('follow_up_name') }],
       repeat: 'eachPress',
     }),
+    button('Make check', ent('follow_up'), {
+      kind: 'create',
+      entity: ent('check'),
+      backLink: rel('check_follow_up'),
+      header: [{ from: fld('follow_up_name'), to: fld('check_name') }],
+      repeat: 'once',
+    }),
+    {
+      kind: 'declareFollower',
+      entity: ent('follow_up'),
+      madeBy: op('follow_up_check_generate'),
+      stages: [`${ent('follow_up').replace(':entity.', ':state.')}_open`],
+      callOff: [op('check_action_drop')],
+    },
     button('Make work order', ent('deal'), {
       kind: 'create',
       entity: b.order,
@@ -202,23 +238,35 @@ test('with a slip, and with a draft bill', (t) =>
               runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
             ),
           );
-        const press = async (local: string, recordId: string) => {
-          const prepared = await run((view) =>
-            gateway.prepareMoveReview(
+        /** Reviewed, read with what follows it, and confirmed, as its page does. */
+        const press = (recordId: string) =>
+          run(async (view) => {
+            const ui = (follows?: string) =>
+              runtime.operationMediation.issueInvocation(
+                view,
+                'UI',
+                COMPANY,
+                undefined,
+                follows,
+              );
+            const prepared = await gateway.prepareMoveReview(
               view,
-              runtime.operationMediation.issueInvocation(view, 'UI'),
+              ui(),
               USED,
               recordId,
               COMPANY,
-            ),
-          );
-          assert.ok(prepared.grant, JSON.stringify(prepared.review));
-          return invoke(
-            USED,
-            prepared.input as Record<string, ImmutableJsonValue>,
-            prepared.grant,
-          );
-        };
+            );
+            assert.ok(prepared.grant, JSON.stringify(prepared.review));
+            const request = () => ({
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: USED,
+              input: prepared.input!,
+              confirmationGrant: prepared.grant!,
+              idempotencyKey: randomUUID(),
+            });
+            const asked = await gateway.previewFollows(view, request(), ui());
+            return gateway.invoke(view, request(), ui(asked?.digest));
+          });
         const undo = async (local: string, recordId: string, by: string) => {
           const expectedRevision = (await w.world.read(local, recordId))
             .revision;
@@ -261,27 +309,43 @@ test('with a slip, and with a draft bill', (t) =>
             state: state.split('_slip_')[1],
           }));
 
+        const byHand = async (type: string, id: string, action: string) =>
+          w.world.invoke(`custom_${type}_action_${action}`, {
+            recordId: id,
+            expectedRevision: (await w.world.read(`custom_${type}`, id))
+              .revision,
+          });
+        const SLIP = 'repair_order_lines_stock_slip';
+        const linked = async (type: string, by: string, to: string) =>
+          (
+            await pool.query<{ id: string }>(
+              `SELECT record_id::text AS id FROM ${w.table(ent(type))}
+                WHERE ${w.relation(rel(`${type}_${by}`))}=$1 ORDER BY 1`,
+              [to],
+            )
+          ).rows.map(({ id }) => id);
+
         await t.test(
           'a follow-up and a waiting slip go back with the stage',
           async () => {
             const { recordId } = await w.order('R1', [
               { description: 'belt', qty: '2', item: w.item },
             ]);
-            await press('custom_repair_order', recordId);
+            await press(recordId);
             assert.deepEqual(
               (await slips(recordId)).map((s) => s.state),
               ['ready'],
             );
             assert.equal(
               await undo('custom_repair_order', recordId, UNDO_USED),
-              'Undone: 2 records are called off.',
+              'Undone: 3 records are called off.',
             );
             assert.equal(await stage('custom_repair_order', recordId), 'open');
             assert.deepEqual(
               (await slips(recordId)).map((s) => s.state),
               ['discarded'],
             );
-            await press('custom_repair_order', recordId);
+            await press(recordId);
             assert.deepEqual(
               (await slips(recordId)).map((s) => s.state),
               ['discarded', 'ready'],
@@ -299,6 +363,92 @@ test('with a slip, and with a draft bill', (t) =>
             assert.equal(
               await stage('custom_repair_order', recordId),
               'parts_used',
+            );
+          },
+        );
+        await t.test(
+          'a check that another press made still stops it',
+          async () => {
+            const { recordId } = await w.order('R2', [
+              { description: 'belt', qty: '1', item: w.item },
+            ]);
+            await press(recordId);
+            const [slip] = await slips(recordId);
+            const [follow] = await linked('follow_up', 'job', recordId);
+            const [check] = await linked('check', 'follow_up', follow!);
+            await byHand(SLIP, slip!.id, 'discard');
+            await byHand('check', check!, 'drop');
+            // Another press makes a check again: that one still stands.
+            await w.world.invoke('custom_follow_up_check_generate', {
+              recordId: follow!,
+              expectedRevision: (
+                await w.world.read('custom_follow_up', follow!)
+              ).revision,
+            });
+            assert.match(
+              await undo('custom_repair_order', recordId, UNDO_USED),
+              /none of it is taken back\. Follow up “R2” had a record made from it, is named by Check “R2”/u,
+              'a check that another press made was left behind',
+            );
+            const later = (await linked('check', 'follow_up', follow!)).find(
+              (id) => id !== check,
+            )!;
+            await byHand('check', later, 'drop');
+            assert.match(
+              await undo('custom_repair_order', recordId, UNDO_USED),
+              /had a record made from it|is named by Check/u,
+              'a record of another press, dropped or not, counts',
+            );
+          },
+        );
+        await t.test(
+          'the rest is undone, and the list says what was called off before',
+          async () => {
+            const { recordId } = await w.order('R3', [
+              { description: 'belt', qty: '1', item: w.item },
+            ]);
+            await press(recordId);
+            const [slip] = await slips(recordId);
+            const [follow] = await linked('follow_up', 'job', recordId);
+            const [check] = await linked('check', 'follow_up', follow!);
+            await byHand(SLIP, slip!.id, 'discard');
+            await byHand('check', check!, 'drop');
+            const shown = await run(async (view) =>
+              gateway.previewTaskStep(view, UNDO_USED, {
+                recordId,
+                expectedRevision: (
+                  await w.world.read('custom_repair_order', recordId)
+                ).revision,
+                company: COMPANY,
+              }),
+            );
+            assert.equal(shown?.kind, 'preview', JSON.stringify(shown));
+            assert.equal(
+              JSON.stringify(shown).split('is called off already').length - 1,
+              2,
+            );
+            assert.equal(
+              await undo('custom_repair_order', recordId, UNDO_USED),
+              'Undone: 1 record is called off.',
+            );
+            assert.equal(await stage('custom_repair_order', recordId), 'open');
+            assert.equal(await stage('custom_follow_up', follow!), 'dropped');
+            await press(recordId);
+            const [again] = (await slips(recordId)).filter(
+              (one) => one.state === 'ready',
+            );
+            assert.ok(again, 'the start did not work again');
+            // All of it called off by hand: nothing is left to undo.
+            const now = (await linked('follow_up', 'job', recordId)).find(
+              (id) => id !== follow,
+            )!;
+            const [its] = await linked('check', 'follow_up', now);
+            await byHand(SLIP, again.id, 'discard');
+            await byHand('check', its!, 'drop');
+            await byHand('follow_up', now, 'drop');
+            assert.match(
+              await undo('custom_repair_order', recordId, UNDO_USED),
+              /nothing that “Parts used” made for this record still stands/u,
             );
           },
         );
