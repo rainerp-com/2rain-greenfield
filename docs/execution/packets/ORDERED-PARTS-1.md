@@ -1,6 +1,6 @@
 # ORDERED-PARTS-1 — "Ordered cost" tells the truth when an order is billed in parts
 
-Status: CODE FINAL
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/ORDERED-PARTS-1` from `packet/BATCH-274` 610cd3762. All names and amounts are invented. No question for the owner. No new right, role, ledger role, account, tax rule or migration.
 
@@ -44,7 +44,7 @@ A void bill bills nothing. A bill in another currency is said, not compared. A b
 Nobody. The margin, the linked figures and the planned cost read the posted cost only (`recordOrdered` is read by the record page alone). The assistant tells no ordered figure; its words for drafting this change are corrected.
 
 ## Review
-Round 1 at dfaa06aab: REVISE, two points, both right, both red first with the reviewer's figures. **B1**: a credit for the price made finished work "ordered" again (20.00); now 0.00, with a sentence. **B2**: more than four links on a line withheld the figure from everybody; links are asked in groups of the gateway's four (a bill line with three links to ordered lines in the test). Also taken: each bill's and credit's header is read once.
+Round 1 at dfaa06aab: REVISE, two points, both right, both red first with the reviewer's figures. **B1**: a credit for the price made finished work "ordered" again (20.00); now 0.00, with a sentence. **B2**: more than four links on a line withheld the figure from everybody; links are asked in groups of the gateway's four (a bill line with three links to ordered lines in the test). Also taken: each bill's and credit's header is read once. Round 2 at 543bf84ba: **ACCEPT**, no new defect; only this record changed since.
 
 ## Gates (sandbox, PostgreSQL 16)
 - PostgreSQL, each file on its own, after the review's change: `ordered-parts` 6, `ordered-cost` 5, `ordered-cost-clicks` 1, `batch-271-joined` 2; 0 failed.
@@ -62,10 +62,10 @@ Round 1 at dfaa06aab: REVISE, two points, both right, both red first with the re
 - Not run: the full CI.
 
 ## Filed
-More than 100 credit lines for a record show no figure, only for a sentence's sake. Naming a link again without the four choices takes the quantities off, and the approver reads the new rule only. A renamed stage has its old name on the page. A unit kept as a list of choices cannot be named; `EA` and `ea` are two units.
+Pieces sent back on a credit without a quantity, or in another unit, stay in no figure; the page says that such a credit gives no quantity back. More than 100 credit lines for a record show no figure, only for a sentence's sake. Naming a link again without the four choices takes the quantities off, and the approver reads the new rule only. A renamed stage has its old name on the page. A unit kept as a list of choices cannot be named; `EA` and `ea` are two units.
 
 ## For the joiner
-Surface reader 240 is taken in BATCH-275: use the next free number (`ordered-cost.ts`, `reader-rungs.ts`; `line-host.test.ts` names it). MARKUP-1's `proof2-repair-stock-days.ts` holds the old figure: `110.00, 0.00, 110.00` becomes `110.00, 10.00, 120.00`, and "10.00 less" becomes "The other 10.00 still counts as ordered." The pins and shards are made again, not merged by hand.
+Surface reader 240 is taken in BATCH-275: use the next free number, 243 on 26 December (`ordered-cost.ts`, `reader-rungs.ts`; `line-host.test.ts` names it). MARKUP-1's `proof2-repair-stock-days.ts` holds the old figure: `110.00, 0.00, 110.00` becomes `110.00, 10.00, 120.00`, and "10.00 less" becomes "The other 10.00 still counts as ordered." The pins and shards are made again, not merged by hand.
 
 ## Test it yourself
 1. Give the lines of the outside bill and of the outside credit a Quantity and a Unit, and link the credit's lines to the bill's lines. Customize, "Ordered cost": choose the amount, Open, and the four quantity choices.
