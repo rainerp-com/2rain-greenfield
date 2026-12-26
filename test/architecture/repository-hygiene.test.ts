@@ -336,6 +336,7 @@ const suiteDefinitions = [
       'test/unit/named-approver.test.ts',
       'test/unit/new-change-kind.test.ts',
       'test/unit/new-record-proposal.test.ts',
+      'test/unit/numbers-many.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/one-of-several-fields.test.ts',
       'test/unit/open-item-carry-in.test.ts',

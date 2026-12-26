@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "NUMBERS-MANY-1",
+  "entries": [
+    {
+      "name": "nm-cents-left-over",
+      "claim": "Money: the cents left over are shared out, so the lines add up to what the record gave.",
+      "file": "db/migrations/0353_numbers_many.sql",
+      "original": "f.base+CASE WHEN mod(f.n-1-mod(r.before,f.many)+f.many,f.many)<r.cents THEN 1 ELSE 0 END AS minor",
+      "replacement": "f.base AS minor",
+      "test": {
+        "files": ["test/postgres/numbers-many-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "cents left over go to the first ones",
+          "expected": "3334"
+        }
+      ]
+    },
+    {
+      "name": "nm-entry-counts-once",
+      "claim": "Money: the one entry of several lines counts once in what the record still holds.",
+      "file": "db/migrations/0353_numbers_many.sql",
+      "original": " ORDER BY x.addition_id LIMIT 1) d ON true",
+      "replacement": ") d ON true",
+      "test": {
+        "files": ["test/postgres/numbers-many-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "three today and two later",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "nm-part-is-no-whole",
+      "claim": "Money: taking one unit out gives back its own cents, never the whole entry.",
+      "file": "db/migrations/0353_numbers_many.sql",
+      "original": "AND x.addition_id<>ALL(costs)) THEN\n      whole:=a.entry_id;",
+      "replacement": "AND false) THEN\n      whole:=a.entry_id;",
+      "test": {
+        "files": ["test/postgres/numbers-many-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "one comes out, then the others",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "nm-one-item",
+      "claim": "Stock: every line of a finish is of the item its record makes.",
+      "file": "packages/postgres-provider/src/document-stock-finish.ts",
+      "original": "      (one) => one.itemId !== line.itemId || one.unitId !== line.unitId,",
+      "replacement": "      (one) => one.itemId !== one.itemId || one.unitId !== line.unitId,",
+      "test": {
+        "files": ["test/postgres/numbers-many-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-finish.test.ts",
+          "name": "refused whole, and nothing is booked",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "nm-undo-own-pieces",
+      "claim": "Stock: the undo of one piece archives the record of that piece and no other.",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "    .filter(({ lineId }) => !named.length || named.includes(lineId!))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/numbers-many-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-units.test.ts",
+          "name": "one is taken out, and its record with it",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "nm-back-lines-cut",
+      "claim": "Stock: a document that takes goods back names every one of 200 lines, never the first hundred.",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "      WHERE place <= ${String(DOCGEN_BACK_LINE_CAP + 1)} ORDER BY source, place`,",
+      "replacement": "      WHERE place <= 101 ORDER BY source, place`,",
+      "test": {
+        "files": ["test/postgres/numbers-many-most.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-most.test.ts",
+          "name": "NUMBERS-MANY-1: two hundred in one press",
+          "expected": "99"
+        }
+      ]
+    }
+  ]
+}

@@ -346,8 +346,8 @@
       "name": "du-due-keys-in-step-order",
       "claim": "The follow-up keys of all returns of a list are taken in one order. The mutant takes them in the order of the steps, and two lists over the same two units stop each other.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "        if (asked.length > 1) await host.lockKeys(",
-      "replacement": "        if (asked.length > 9) await host.lockKeys(",
+      "original": "        if (asked.length > 1 && !pieces.size)\n",
+      "replacement": "        if (asked.length > 9 && !pieces.size)\n",
       "test": {
         "files": ["test/postgres/collected-unit-due.test.ts"]
       },

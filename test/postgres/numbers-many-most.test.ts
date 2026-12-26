@@ -1,4 +1,4 @@
-// postgres-suite: postgres-9003 (estimate 300 s)
+// postgres-suite: postgres-731 (estimate 300 s)
 /**
  * NUMBERS-MANY-1: the most one press takes. 200 pieces of 1,000.01 in one
  * press, each cent accounted for; 201 are refused in words. The press and the

@@ -237,8 +237,8 @@
     {
       "name": "bill-price-counted-once",
       "claim": "The lines of one bill count once in what a job made.",
-      "file": "db/migrations/0348_bill_price.sql",
-      "original": " AND d.split<>'bill'\n",
+      "file": "db/migrations/0353_numbers_many.sql",
+      "original": " AND x.split<>'bill' ORDER BY x.addition_id LIMIT 1",
       "replacement": "\n",
       "test": {
         "files": ["test/postgres/bill-price-finish.test.ts"]
@@ -259,7 +259,7 @@
     {
       "name": "bill-price-own-goods",
       "claim": "The difference of goods a job made itself is no cost of making them.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0353_numbers_many.sql",
       "original": "AND h.item_id=ANY(made) AND (g->>'entity',g->>'record')=(entity,record::text)",
       "replacement": "AND false",
       "test": {
@@ -400,7 +400,7 @@
     {
       "name": "bill-price-own-goods-each-shop",
       "claim": "Goods a job makes itself are left out on the shop that gave them, once.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0353_numbers_many.sql",
       "original": "\n            AND coalesce(g->'dimensions','[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')),0)",
       "replacement": "),0)",
       "test": {

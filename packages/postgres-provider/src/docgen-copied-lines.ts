@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
-  DOCGEN_LINE_CAP,
+  DOCGEN_BACK_LINE_CAP,
   docgenLineNumberFieldId,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
@@ -157,7 +157,7 @@ export async function copiedLines(
       number ?? 'NULL',
     );
   const parent = identifier(relation.relationColumn.physicalName);
-  // A cap plus one of each, so a source over the cap is named, not cut.
+  // The largest cap plus one of each, so a source over its cap is named, not cut.
   const { rows } = await client.query<{
     source: string;
     values: (string | null)[];
@@ -172,7 +172,7 @@ export async function copiedLines(
           AND ${identifier(entity.legalEntity.column)}=$4
           AND archived_at IS NULL
           ${needed && have ? `AND COALESCE(${needed},0) > COALESCE(${have},0)` : ''}) l
-      WHERE place <= ${String(DOCGEN_LINE_CAP + 1)} ORDER BY source, place`,
+      WHERE place <= ${String(DOCGEN_BACK_LINE_CAP + 1)} ORDER BY source, place`,
     [...scope, [...sourceIds], company],
   );
   const bySource = new Map<string, (string | null)[][]>();

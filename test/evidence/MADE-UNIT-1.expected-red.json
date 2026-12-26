@@ -23,8 +23,8 @@
       "name": "mu-kind-gone-unsaid",
       "claim": "A finish whose record is of a kind the application no longer has is not undone (silent harm: with the kind back, a unit stands without its stock).",
       "file": "packages/postgres-provider/src/opened-records.ts",
-      "original": "  return { pieces: [], gone: rowCount !== 0 };\n",
-      "replacement": "  return { pieces: [], gone: rowCount === null };\n",
+      "original": "  return rowCount\n    ? { pieces: [], gone: true }",
+      "replacement": "  return rowCount === null\n    ? { pieces: [], gone: true }",
       "test": {
         "files": ["test/postgres/made-unit-gone.test.ts"]
       },
