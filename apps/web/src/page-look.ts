@@ -470,10 +470,9 @@ function declaredRowButtons(
           ]
         : [],
     ),
-    // A link to another record, and a task on this record's own rows, need
-    // the page they stand on.
+    // A link to another record is followed on the page that names it.
     ...(page.composition?.actions ?? []).flatMap((action) =>
-      action.navigate || action.datasetId || action.rows
+      action.navigate || action.datasetId
         ? []
         : [
             {

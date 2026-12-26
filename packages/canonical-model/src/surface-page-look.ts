@@ -17,11 +17,15 @@ export interface PageTable extends PagePart {
     readonly names: boolean;
   })[];
 }
+export interface PageButton extends PagePart {
+  /** It opens a task of the record, so it can stand on a row or a form. */
+  readonly opens: boolean;
+}
 export interface PageParts {
   readonly fields: readonly PagePart[];
   readonly sections: readonly PagePart[];
   readonly tables: readonly PageTable[];
-  readonly buttons: readonly PagePart[];
+  readonly buttons: readonly PageButton[];
 }
 interface PageSource {
   readonly fields?: readonly Row[];
@@ -46,6 +50,7 @@ interface CompositionLike {
     actionId: string;
     label: string;
     datasetId?: string;
+    navigate?: unknown;
     steps?: readonly { operation: unknown }[];
   }[];
 }
@@ -150,16 +155,24 @@ export function pageParts(def: PageSource, surface: Row): PageParts {
       ...popups.map((popup) => ({
         id: popup.actionId,
         label: popup.label.text,
+        opens: true,
       })),
       ...actions.map((action) => ({
         id: action.actionId,
         label: action.label,
+        // A link to another record is followed on the page that names it.
+        opens: !action.navigate,
       })),
       ...moves.map((operation) => ({
         id: String(operation.operationId),
         label: String(operation.label ?? moveName(operation.operationId)),
+        opens: false,
       })),
-      ...PAGE_BUTTONS.map((id) => ({ id, label: PAGE_BUTTON_LABELS[id] })),
+      ...PAGE_BUTTONS.map((id) => ({
+        id,
+        label: PAGE_BUTTON_LABELS[id],
+        opens: false,
+      })),
     ],
   };
 }

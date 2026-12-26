@@ -460,8 +460,14 @@ export function compilePresentation(
         );
       bound[rule.ruleId] = bindToneCondition(operands, rule.ruleId, rule.when);
     });
-  checkButtons(revision, placements, subject, check);
   const parts = pageParts(def, surface);
+  checkButtons(
+    revision,
+    placements,
+    new Set(parts.buttons.flatMap((one) => (one.opens ? [one.id] : []))),
+    subject,
+    check,
+  );
   const sized = new Set<string>();
   for (const entry of revision.sizing) {
     const key = sizingKey(entry);
@@ -581,6 +587,8 @@ function checkButtons(
     menus = [],
   }: Pick<SurfacePresentationRevision, 'buttons' | 'menus'>,
   placements: ReadonlySet<string>,
+  /** The buttons that open a task, wherever they are pressed. */
+  opening: ReadonlySet<string>,
   subject: string,
   check: (id: string, work: () => void) => void,
 ) {
@@ -636,7 +644,7 @@ function checkButtons(
           'The button is in a drop-down this page does not have',
         );
       const opens = place?.at === 'field' && place.opens === true;
-      if ((opens || look.onForm) && !look.buttonId.includes(':action.'))
+      if ((opens || look.onForm) && !opening.has(look.buttonId))
         throw new PresentationProblem(
           look.buttonId,
           'Only a button that opens a pop-up can be behind a field or on the form',
@@ -654,7 +662,7 @@ function checkButtons(
       if (
         place?.at === 'rows' &&
         look.buttonId !== 'edit' &&
-        !look.buttonId.includes(':action.')
+        !opening.has(look.buttonId)
       )
         throw new PresentationProblem(
           look.buttonId,

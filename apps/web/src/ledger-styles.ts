@@ -1483,8 +1483,9 @@ td .button-menu,.placed-buttons .button-menu{display:inline-block;vertical-align
 :is(td,.placed-buttons,.command-bar) .button-menu .action-overflow__menu :is(button,a){width:100%;justify-content:flex-start}
 td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-top:4px;gap:6px;padding:6px}
 .field-opens form{margin:0}
-.field-opens :is(button,a){height:auto;min-height:32px;padding:4px 10px;white-space:normal;text-align:start}
-.field-opens__does{margin-inline-start:8px;color:var(--muted);font-size:var(--t-caption)}
+.field-opens :is(button,a){display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;height:auto;min-height:32px;max-width:100%;padding:5px 10px;white-space:normal;text-align:start}
+.field-opens__value{white-space:nowrap}
+.field-opens__does{display:inline-flex;align-items:center;gap:4px;color:var(--accent-text);font-size:var(--t-caption);font-weight:500}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */

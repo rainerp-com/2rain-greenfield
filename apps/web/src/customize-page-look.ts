@@ -197,7 +197,6 @@ function pageSizes(target: PresentationTarget, source: string): string {
       `Press ${one.label} to open it`,
     ]),
   ];
-  const opensPopup = (buttonId: string) => buttonId.includes(':action.');
   const placeNow = (look: ButtonLook | undefined) => {
     const place = look?.place;
     return !place
@@ -231,7 +230,7 @@ ${page.tables.map((table, at) => tableSizes(target, table, at)).join('')}
     .map((one, at) => {
       const look = looks.get(one.id);
       const n = String(at);
-      return `<tr><th scope="row">${h(one.label)}</th><td>${select(`purpose${n}`, `What ${one.label} is for`, [['', 'As it is'], ...BUTTON_PURPOSES.map((value): Choice => [value, PURPOSE_WORDS[value]])], look?.purpose, true)}</td><td>${select(`icon${n}`, `Picture of ${one.label}`, [['', 'None'], ...BUTTON_ICONS.map((value): Choice => [value, ICON_WORDS[value]])], look?.icon, true)}</td><td>${select(`place${n}`, `Where ${one.label} stands`, [...places, ...(opensPopup(one.id) ? popupPlaces : one.id === 'edit' ? popupPlaces.slice(0, 3) : [])], placeNow(look), true)}</td><td>${opensPopup(one.id) ? `<label><input type="checkbox" name="form${n}" value="yes"${look?.onForm ? ' checked' : ''}><span class="sr-only"> ${h(one.label)} in the form’s “…” menu</span></label>` : '<span class="muted">—</span>'}</td></tr>`;
+      return `<tr><th scope="row">${h(one.label)}</th><td>${select(`purpose${n}`, `What ${one.label} is for`, [['', 'As it is'], ...BUTTON_PURPOSES.map((value): Choice => [value, PURPOSE_WORDS[value]])], look?.purpose, true)}</td><td>${select(`icon${n}`, `Picture of ${one.label}`, [['', 'None'], ...BUTTON_ICONS.map((value): Choice => [value, ICON_WORDS[value]])], look?.icon, true)}</td><td>${select(`place${n}`, `Where ${one.label} stands`, [...places, ...(one.opens ? popupPlaces : one.id === 'edit' ? popupPlaces.slice(0, 3) : [])], placeNow(look), true)}</td><td>${one.opens ? `<label><input type="checkbox" name="form${n}" value="yes"${look?.onForm ? ' checked' : ''}><span class="sr-only"> ${h(one.label)} in the form’s “…” menu</span></label>` : '<span class="muted">—</span>'}</td></tr>`;
     })
     .join('')}</tbody></table></div></details>
 <details${menus.length ? ' open' : ''}><summary>Drop-downs</summary><p>Several buttons under one name, when they do not all fit. Name one here, then put buttons in it above. One without buttons goes away.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Drop-down</th><th scope="col">Name</th><th scope="col">What it is for</th><th scope="col">Picture</th><th scope="col">Where it stands</th></tr></thead><tbody>${menuSlots
