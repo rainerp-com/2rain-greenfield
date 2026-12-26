@@ -33,7 +33,7 @@ function* inputs(alphabet: readonly string[], count: number, seed: number) {
 test('tags are dropped exactly as the old expression dropped them', () => {
   const alphabet = ['<', '>', '<b>', '</td>', 'a', ' ', '"', '&amp;', 'é'];
   for (const html of inputs(alphabet, 20_000, 3))
-    assert.equal(withoutTags(html), html.replace(/<[^>]+>/gu, ''), html);
+    assert.equal(withoutTags(html), html.split(/<[^>]+>/u).join(''), html);
 });
 
 test('escaped text reads back as written, decoded once', () => {
@@ -119,7 +119,7 @@ test('a page reads without its styles and scripts, decoded once', () => {
       '<style >p{}</STYLE ><p>A&amp;quot;B</p><SCRIPT type="x">no()</script >' +
         '<stylesheet>kept</stylesheet>\n  <b>&#39;C&#39;</b>',
     ),
-    ' A&quot;B kept \'C\' ',
+    " A&quot;B kept 'C' ",
   );
 });
 

@@ -22,6 +22,7 @@ import {
   type Json,
 } from './monthly-books-designs.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { pageText } from './visible-text.js';
 
 export * from './monthly-books-designs.js';
 
@@ -54,14 +55,6 @@ export interface Page {
   /** What the first form of the page would send now. */
   readonly fields: Readonly<Record<string, string>>;
 }
-const plain = (html: string) =>
-  html
-    .replace(/<(?:style|script)[\s\S]*?<\/(?:style|script)>/gu, ' ')
-    .replace(/<[^>]+>/gu, ' ')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replace(/\s+/gu, ' ');
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
 function fieldsOf(html: string): Record<string, string> {
@@ -240,7 +233,7 @@ async function worldOf(
     return {
       status: response.status,
       html: main,
-      text: plain(main),
+      text: pageText(main),
       fields: fieldsOf(main),
     };
   };

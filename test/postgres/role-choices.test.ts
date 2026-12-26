@@ -23,6 +23,7 @@ import {
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { pageText } from '../helpers/visible-text.js';
 
 const ns = 'northstar.app';
 const CUSTOMER = '71000000-0000-4000-8000-000000000001';
@@ -271,10 +272,7 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           record: CUSTOMER,
         });
         assert.equal(record.status, 200);
-        const words = record.html
-          .replace(/<(style|script)\b[\s\S]*?<\/\1\b[^>]*>/giu, '')
-          .replace(/<[^>]+>/gu, ' ')
-          .replace(/\s+/gu, ' ');
+        const words = pageText(record.html);
         assert.ok(
           record.html.includes(summary),
           `the record page: ${words.slice(0, 1500)}`,
