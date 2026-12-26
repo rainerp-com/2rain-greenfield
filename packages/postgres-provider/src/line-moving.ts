@@ -9,6 +9,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
+
 export interface LineMoving {
   readonly entityId: string;
   readonly recordId: string;
@@ -16,6 +18,8 @@ export interface LineMoving {
   readonly relationId: string;
   readonly from: string;
   readonly to: string;
+  /** On the way back: what is held for the line, as it was before. */
+  readonly holds?: LineHoldsBefore | undefined;
   /** With the last line: all of them. What a line's parts are for is asked
    * only then, when the lines that name each other are together again. */
   readonly all:

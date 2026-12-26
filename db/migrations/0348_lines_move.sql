@@ -3,8 +3,8 @@
 --
 -- 1. lines_move_facts: what stands on lines, and on the records they belong to, in the engines that keep
 --    it in tables of their own: a clock that runs or ran, a bill or a draft of one, charges by a price
---    rule, a signature or a customer's answer, an approval that waits, a booking, goods in custody, and
---    quantities another record counted. It answers with a kind and a count, never with an amount, a
+--    rule, a signature or a customer's answer, an approval that waits, a booking, goods in custody,
+--    quantities another record counted, and what a button made from them. It answers with a kind and a count, never with an amount, a
 --    name or a person: who may read more reads it through the reads that decide that. Which kinds stop
 --    a move and which go along is the caller's to say (lines-moved.ts).
 -- 2. lines_moved_last: the last move or taken-back move of one button on one record, from the change
@@ -19,7 +19,9 @@
 --    closed for a signed-in owner until their own review.
 --    staff-review-kinds.ts holds the same.
 -- The new functions only read, in the trusted tenant and environment and the company the server names.
--- No table, right, role or grant to a person.
+-- No table, right, role or grant to a person; one index, to find what was made from a line.
+CREATE INDEX docgen_raised_records_line ON platform.docgen_raised_records
+  (tenant_id, environment_id, source_line_id) WHERE released_at IS NULL AND source_line_id IS NOT NULL;
 CREATE FUNCTION platform.lines_move_facts(company uuid, entities text[], records uuid[])
 RETURNS TABLE (record uuid, what text, many bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -28,6 +30,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     OR cardinality(entities) IS DISTINCT FROM cardinality(records) OR cardinality(records) > 2000
     THEN RAISE EXCEPTION 'linesMove.unbound'; END IF;
   RETURN QUERY WITH asked AS MATERIALIZED (SELECT DISTINCT a.entity, a.id FROM unnest(entities, records) a(entity, id)),
+  raised AS (
+    SELECT a.id, 'made' AS what, d.target_entity_id, d.target_record_id FROM asked a JOIN platform.docgen_raised_records d
+        ON (d.tenant_id, d.environment_id, d.legal_entity_id, d.source_line_id) = (t, e, company, a.id) AND d.released_at IS NULL
+    UNION ALL SELECT a.id, 'raised', d.target_entity_id, d.target_record_id FROM asked a JOIN platform.docgen_raised_records d
+        ON (d.tenant_id, d.environment_id, d.legal_entity_id, d.source_record_id) = (t, e, company, a.id) AND d.released_at IS NULL),
   found(id, what) AS (
     SELECT a.id, CASE WHEN h.ended_at IS NULL THEN 'running' ELSE 'clocked' END FROM asked a JOIN platform.time_entry_heads h
         ON (h.tenant_id, h.environment_id, h.entity_id, h.record_id, h.company_id) = (t, e, a.entity, a.id, company) AND h.state <> 'void'
@@ -37,6 +44,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     UNION ALL SELECT a.id, 'billed' FROM asked a JOIN platform.open_item_supplied_lines s
         ON (s.tenant_id, s.environment_id, s.legal_entity_id) = (t, e, company) AND s.released_at IS NULL
        AND s.sources @> jsonb_build_array(jsonb_build_object('entityId', a.entity, 'recordId', a.id::text))
+    -- A bill's own line that a button drafted: its claim names that bill for good (0082).
+    UNION ALL SELECT a.id, 'billed' FROM asked a JOIN platform.open_item_supplied_lines s
+        ON (s.tenant_id, s.environment_id, s.legal_entity_id, s.line_id) = (t, e, company, a.id) AND s.released_at IS NULL
     UNION ALL SELECT a.id, 'billed' FROM asked a JOIN platform.billing_charge_sets c
         ON (c.tenant_id, c.environment_id, c.legal_entity_id, c.service_entity, c.service_record) = (t, e, company, a.entity, a.id)
     UNION ALL SELECT a.id, 'billed' FROM asked a JOIN platform.billing_service_coverage c
@@ -66,7 +76,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     UNION ALL SELECT a.id, 'counted' FROM asked a JOIN platform.progress_allocations m
         ON (m.tenant_id, m.environment_id, m.company_id) = (t, e, company) AND a.id IN (m.source_line_id, m.target_line_id)
     UNION ALL SELECT a.id, 'posted' FROM asked a JOIN platform.ledger_entries l
-        ON (l.tenant_id, l.environment_id, l.company_id, l.record_id) = (t, e, company, a.id))
+        ON (l.tenant_id, l.environment_id, l.company_id, l.record_id) = (t, e, company, a.id)
+    -- What a button made from the line, while it stands: the once-store (0160) knows the line by its record
+    -- too, so on another record the same button would make it again. And what was made from a record itself.
+    UNION ALL SELECT r.id, r.what FROM raised r
+      JOIN (SELECT x.target_entity_id AS made_type, north_star_internal.docgen_raised_over(x.target_entity_id, array_agg(DISTINCT x.target_record_id)) AS ended
+              FROM raised x GROUP BY x.target_entity_id) o ON o.made_type = r.target_entity_id
+     WHERE NOT r.target_record_id = ANY (o.ended))
   SELECT f.id, f.what, count(*) FROM found f GROUP BY f.id, f.what ORDER BY f.id, f.what; END $$;
 REVOKE ALL ON FUNCTION platform.lines_move_facts(uuid,text[],uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.lines_move_facts(uuid,text[],uuid[]) TO north_star_runtime;

@@ -202,6 +202,34 @@ test('what is held goes with a line, and what was booked stays', (t) =>
         );
         assert.deepEqual(await plans(one.id), ['43.50', '29.00']);
         assert.deepEqual(await plans(other.id), ['0.00', '14.50']);
+        // Into a new one and back, from the page of either of the two.
+        for (const [name, from] of [
+          ['K-3', 'old'],
+          ['K-4', 'new'],
+        ] as const) {
+          const again = await two(name);
+          await m.move(again.id, {
+            lines: [again.tasks[1]!],
+            into: 'new',
+            name: `${name} new`,
+          });
+          assert.deepEqual(await plans(again.id), ['43.50', '29.00']);
+          const made = (await m.named(`${name} new`))!;
+          const before = await plans(made);
+          assert.match(
+            await m.move(from === 'old' ? again.id : made, {
+              lines: [],
+              into: 'back',
+            }),
+            /^Moved: 1 line /u,
+          );
+          assert.deepEqual(
+            await plans(again.id),
+            ['43.50', '29.00', '43.50'],
+            'the plan kept last is not of the lines that stand there',
+          );
+          assert.deepEqual(await plans(made), before);
+        }
       },
     );
   }));

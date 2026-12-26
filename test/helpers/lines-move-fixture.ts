@@ -237,6 +237,74 @@ const amounts: readonly Json[] = [
     },
   },
 ];
+export const PURCHASE = 'purchase';
+export const COST = 'job_cost';
+export const BUY = id('operation', `${WO}_${PURCHASE}_generate`);
+export const NUMBERS = id('sequence', DELIVERY);
+/**
+ * What can stand on a record itself, and what a button makes of each of its
+ * lines: a Purchase for every task, a Job cost that names its work order, time
+ * on the work order, and a delivery that is numbered.
+ */
+export const linesStandRelease = () => {
+  const more: readonly Json[] = [
+    type('Purchase', [number('Cost', 2)]),
+    link(PURCHASE, 'Work order', WO),
+    life(
+      PURCHASE,
+      [{ label: 'Open' }, { label: 'Called off' }],
+      [
+        {
+          label: 'Call off',
+          from: 'Open',
+          to: 'Called off',
+          cancels: true,
+        },
+      ],
+    ),
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Buy for each task',
+      source: entity(WO),
+      target: {
+        kind: 'create',
+        entity: entity(PURCHASE),
+        backLink: id('relation', `${PURCHASE}_${WO}`),
+        header: [
+          {
+            from: id('field', `${TASK}_task`),
+            to: id('field', `${PURCHASE}_name`),
+          },
+          {
+            from: id('field', `${TASK}_cost`),
+            to: id('field', `${PURCHASE}_cost`),
+          },
+        ],
+        perLine: { relation: id('relation', `${TASK}_parent`) },
+        repeat: 'once',
+      },
+    },
+    type('Job cost', [number('Amount', 2)]),
+    link(COST, 'Work order', WO),
+    {
+      kind: 'declareNumbering',
+      entity: entity(DELIVERY),
+      label: 'Delivery number',
+      prefix: 'D',
+      start: '0101',
+      earlier: 'inOrder',
+    },
+  ];
+  const drawn = applyFollows([...linesMoveTypes(), ...more]);
+  if (drawn.status !== 'applied') throw new Error(JSON.stringify(drawn));
+  return linesMoveRelease([
+    ...more,
+    ...(draftTimeEntries(drawn.authored as never, {
+      entityId: entity(WO),
+    }) as unknown as Json[]),
+  ]);
+};
 export const linesMadeRelease = () =>
   followsRelease([
     ...linesMoveTypes(true),

@@ -1620,6 +1620,15 @@ export interface TakeBackHost {
   /** Runs the undo's own operation, whose receipt names `plan` as done. */
   record<T>(plan: PressUndoPlan, run: () => Promise<T>): Promise<T>;
 }
+/** LINES-MOVE-1: the holds a line had before it was moved, each with its reason
+ * then, and those that the move itself added. */
+export interface LineHoldsBefore {
+  readonly before: readonly {
+    readonly id: string;
+    readonly reason: string | null;
+  }[];
+  readonly added: readonly string[];
+}
 /**
  * LINES-MOVE-1: what moving chosen lines would do now: a refusal in words, or
  * the new record to make, and the edit of each line that takes it there.
@@ -1650,6 +1659,8 @@ export interface LineMovePlan {
     readonly from: string;
     /** Null: the record that is made. */
     readonly to: string | null;
+    /** On the way back: what is held for the line, as it was before. */
+    readonly holds?: LineHoldsBefore | undefined;
     /** What the edit is given, whole. */
     readonly input: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
@@ -5026,6 +5037,7 @@ export class SemanticOperationGateway {
                 ...lines,
               ],
               moves: lines,
+              ...(before.create && { opens: entityId }),
               named: [],
               steps: [],
               entries: [],

@@ -15197,12 +15197,13 @@ async function moveLine(
     from: move.from,
     to: move.to,
   });
-  await holdsFollowLine(
+  const freed = await holdsFollowLine(
     client,
     storage,
+    request.view.projections.operation.payload,
     request.context,
     company,
-    input.recordId,
+    { entityId: entity.entityId, recordId: input.recordId },
     move,
   );
   // Where the new record holds what its lines need, it holds for this one too,
@@ -15215,6 +15216,11 @@ async function moveLine(
     input.recordId,
     request.context,
     company,
+  );
+  // What the way back let go is held for the next in line.
+  await passOn(
+    { client, target: storage, view: request.view, scope: request.context },
+    { company, freed, by: { lineId: input.recordId } },
   );
 }
 

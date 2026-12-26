@@ -288,7 +288,7 @@ async function linesOf(
 /** Live records outside the press that name one of its records: by a link, or,
  * for the program's own documents, by the stored id. `made`: all that the press
  * made, with its lines, called off since or not. */
-async function namedBy(
+export async function namedBy(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   pressed: string,

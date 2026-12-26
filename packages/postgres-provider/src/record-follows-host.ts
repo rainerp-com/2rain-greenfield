@@ -567,6 +567,8 @@ export async function lockFollows(
     readonly made?: readonly FollowRecord[] | undefined;
     /** LOST-UNIT-2: whose turn a list that takes back a press needs. */
     readonly customers: readonly string[];
+    /** LINES-MOVE-1: the type of a record the press makes for its lines. */
+    readonly opens?: string | undefined;
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before the company; what it returns is taken
@@ -615,6 +617,7 @@ export async function lockFollows(
       view,
       steps.map((step) => ({ ...step, company })),
       dueAgainOf(view.projections.surface.payload),
+      press.opens,
     );
     const creates = operations.find((op) => op.operationId === operationId);
     const ownSeries =

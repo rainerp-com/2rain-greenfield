@@ -11,7 +11,7 @@ import { creditRule, letThroughParts } from '../helpers/credit-limit-design.js';
 import { withCreditLimit } from '../helpers/credit-limit-world.js';
 import { moveChange } from '../helpers/lines-move-change.js';
 import { linesMover } from '../helpers/lines-mover.js';
-import { NS, ORDER } from '../helpers/taken-billing-fixture.js';
+import { BILL, NS, ORDER } from '../helpers/taken-billing-fixture.js';
 
 test('both records are asked, the limit and the bills too', (t) =>
   withCreditLimit(
@@ -97,6 +97,36 @@ test('both records are asked, the limit and the bills too', (t) =>
         );
       });
       await t.test(
+        '800.00 of work, 300.00 of it to a second draft bill: no',
+        async () => {
+          const customer = await w.buyer(null);
+          const sold = await w.draft('I-1', customer, ['500', '300']);
+          assert.equal(await w.move(sold.id), 'accepted');
+          await w.ship(sold.id);
+          const { documentId } = await w.press(sold.id);
+          const second = await w.world.create(
+            BILL,
+            { name: 'I-2', currency: 'CAD', document_date: w.today },
+            { customer },
+          );
+          const bills = linesMover(
+            w.runtime,
+            `${NS}operation.${BILL}_move_${BILL.replace('custom_', '')}_lines_generate`,
+            (id) => w.revision(BILL, id),
+          );
+          const [, smaller] = await w.billLines(documentId!);
+          assert.match(
+            await bills.move(documentId!, {
+              lines: [smaller!.id],
+              into: second.recordId,
+            }),
+            /it is on a bill or a draft of one\. Nothing was moved\./u,
+            'a drafted line went to a second bill, to be billed twice',
+          );
+          await w.issue(documentId!, '800');
+        },
+      );
+      await t.test(
         'on a draft of a bill, billed, or into a billed order: no',
         async () => {
           const customer = await w.buyer(null);
@@ -136,6 +166,12 @@ test('both records are asked, the limit and the bills too', (t) =>
           authored,
           `${NS}entity.${ORDER}`,
           `${NS}relation.${ORDER}_lines_parent`,
+        ),
+      (authored: unknown) =>
+        moveChange(
+          authored,
+          `${NS}entity.${BILL}`,
+          `${NS}relation.${BILL}_lines_parent`,
         ),
     ],
   ));

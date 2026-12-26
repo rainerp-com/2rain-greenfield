@@ -291,6 +291,7 @@ function docgenExecutor(
             relationId: deed.relationId,
             from: deed.from,
             to: deed.to,
+            holds: deed.holds,
             all,
           },
           run,
@@ -390,8 +391,15 @@ function docgenExecutor(
             await withModuleRuntimeRole(client, () =>
               client.query<{ company: string }>(
                 `SELECT ${identifier(source.legalEntity!.column)}::text AS company FROM ${fulfillmentTable(source)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-                [r.context.tenantId, r.context.environmentId, recordId],
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND (archived_at IS NULL OR $4::boolean)`,
+                [
+                  r.context.tenantId,
+                  r.context.environmentId,
+                  recordId,
+                  // LINES-MOVE-1: taken back from the page of the record that
+                  // the move made, which this very press has just archived.
+                  moved.getStore()?.plan.retire?.recordId === recordId,
+                ],
               ),
             )
           ).rows[0]?.company,

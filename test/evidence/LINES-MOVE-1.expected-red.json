@@ -79,8 +79,8 @@
       "name": "move-hold-follows",
       "claim": "Stock: what is held for a line goes with it; the sum of both records stays.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "SET ${cols.record} = $6, revision",
-      "replacement": "SET ${cols.record} = coalesce($5, $6), revision",
+      "original": "SET ${cols.record} = $6, ${cols.reason}",
+      "replacement": "SET ${cols.record} = coalesce($5, $6), ${cols.reason}",
       "test": {
         "files": ["test/postgres/lines-move-stock.test.ts"]
       },
@@ -213,6 +213,118 @@
           "file": "test/postgres/lines-move-people.test.ts",
           "name": "a second move, or a changed line: no way back",
           "expected": "a line that was changed since was moved back"
+        }
+      ]
+    },
+    {
+      "name": "move-drafted-bill-line",
+      "claim": "Money: a line that a button drafted on a bill stays on that bill, so it is billed once.",
+      "file": "db/migrations/0348_lines_move.sql",
+      "original": "s.legal_entity_id, s.line_id) = (t, e, company, a.id)",
+      "replacement": "s.legal_entity_id, s.line_id) = (t, e, company, NULL::uuid)",
+      "test": {
+        "files": ["test/postgres/lines-move-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-credit.test.ts",
+          "name": "800.00 of work, 300.00 of it to a second draft bill: no",
+          "expected": "a drafted line went to a second bill, to be billed twice"
+        }
+      ]
+    },
+    {
+      "name": "move-made-from-line",
+      "claim": "Money and stock: a line from which a record was made stays, so it is not made again.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "  made: 'a record was made from it',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lines-move-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-stands.test.ts",
+          "name": "bought once for each task: 326.50 before and after",
+          "expected": "a task that was bought for went where it is bought again"
+        }
+      ]
+    },
+    {
+      "name": "move-draft-does-not-hold",
+      "claim": "Stock: a hold that comes into a record that does not hold makes it hold for no other line.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "!stands && placedByMove({ reason }) ? SAVED : reason",
+      "replacement": "!stands && placedByMove({ reason }) ? reason : reason",
+      "test": {
+        "files": ["test/postgres/lines-move-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-holds.test.ts",
+          "name": "4 held go into a new draft: 4 held, not 10, and it can be edited",
+          "expected": "a draft began to hold for every line that is saved in it"
+        }
+      ]
+    },
+    {
+      "name": "move-back-lets-go",
+      "claim": "Stock: what a move itself held is let go when it is taken back.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "holds?.added.includes(hold.id) &&",
+      "replacement": "holds?.added.includes('') &&",
+      "test": {
+        "files": ["test/postgres/lines-move-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-holds.test.ts",
+          "name": "from a quote and back: 0 held and 3 free, 3 and 0, 0 and 3",
+          "expected": "a quote went on holding what the move had held"
+        }
+      ]
+    },
+    {
+      "name": "move-back-same-customer",
+      "claim": "Money and stock: a move is taken back only while both records are still of one customer, currency and place.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "      here !== (other.source.values[id] ?? null) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lines-move-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-stands.test.ts",
+          "name": "given to another customer since: no way back",
+          "expected": "lines of one customer went back to an order of another"
+        }
+      ]
+    },
+    {
+      "name": "move-agreed-price",
+      "claim": "Money: while a price is agreed for all of a record, no line goes from it and none comes in.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "  if (why || !price) return why;",
+      "replacement": "  if (why || price || !price) return why;",
+      "test": {
+        "files": ["test/postgres/lines-move-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-price.test.ts",
+          "name": "a line it covers does not go",
+          "expected": "a line under an agreed price went where it is billed beside it"
+        },
+        {
+          "file": "test/postgres/lines-move-price.test.ts",
+          "name": "nor does the line that carries the price",
+          "expected": "an agreed price left the lines it covers"
+        },
+        {
+          "file": "test/postgres/lines-move-price.test.ts",
+          "name": "nor does one come in, to be covered",
+          "expected": "a line came in under an agreed price, to be billed never"
         }
       ]
     }

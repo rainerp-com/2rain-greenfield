@@ -33,6 +33,7 @@ import type {
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
+  type LineHoldsBefore,
   type LineMoveOffer,
   type LineMovePlan,
   type RegisteredCapabilityOperationExecutionRequest,
@@ -44,6 +45,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { agreedPriceOf } from './billed-stands.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { sourceStateFieldId } from './docgen-bill.js';
 import { inputValue } from './docgen-capability-executor.js';
@@ -63,14 +65,16 @@ import {
   freeAt,
   heldForLines,
   holdColumns,
+  holdsForLinesOf,
   holdsForSavedLines,
   slipLinesOf,
   stockOfLines,
+  type HeldForLine,
 } from './line-stock-hold.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { orderedForBounds } from './ordered-for-facts.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
-import { readsOf } from './press-taken-back.js';
+import { namedBy, readsOf } from './press-taken-back.js';
 import { factCatalogs } from './record-facts.js';
 import { keepCostPlan } from './record-move-after.js';
 import {
@@ -79,6 +83,7 @@ import {
   UNOPENABLE_RECORD,
 } from './record-labels.js';
 import { withRecordWrite } from './record-writer-transaction.js';
+import { generationsOf } from './step-locks.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -87,6 +92,9 @@ type Context = Parameters<typeof withRecordWrite>[1];
 /** Lines of a record this page offers, and records they can go to. */
 const LINES_SHOWN = 500;
 const RECORDS_SHOWN = 200;
+/** Lines one read of what stands on them takes (`lines_move_facts`: 2,000). */
+const FACTS_READ = 1000;
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 
 const STALE =
   'Something changed since you read this. Look at it again; nothing was moved.';
@@ -158,6 +166,8 @@ type Fact =
   | 'stock'
   | 'counted'
   | 'posted'
+  | 'made'
+  | 'raised'
   | 'taken'
   | 'waiting'
   | 'ordered'
@@ -177,6 +187,8 @@ interface Kept extends MovedLines {
     readonly revision: number;
     readonly was: string | null;
     readonly facts: string;
+    /** Absent: nothing was held for it, before or after. */
+    readonly holds?: LineHoldsBefore | undefined;
   }[];
 }
 
@@ -209,6 +221,20 @@ const operationOf = (
       op.effect.kind === kind &&
       op.effect.entity.targetId === entityId,
   ) as RegisteredRecordOperationDefinition | undefined;
+
+/** The stage field of a type; a bill's is moved by Issue and Void alone. */
+const stageFieldOf = (
+  view: RequestRuntimeView,
+  entityId: string,
+): string | undefined => {
+  const catalog = view.projections.operation.payload;
+  return (
+    sourceStateFieldId(catalog, entityId) ??
+    invoiceTypesOf(catalog, entityId).find(
+      ({ item }) => item.entityId === entityId,
+    )?.item.stateFieldId
+  );
+};
 
 /** The stored column of a field or a link of a type. */
 function columnOf(
@@ -289,10 +315,7 @@ async function readHeaders(
 ): Promise<ReadonlyMap<string, Header>> {
   const { storage, generation } = asked;
   const entity = entityOf(storage, generation.sourceEntityId);
-  const stage = sourceStateFieldId(
-    view.projections.operation.payload,
-    entity.entityId,
-  );
+  const stage = stageFieldOf(view, entity.entityId);
   const state =
     entity.columns.find((c) => c.canonicalFieldId === stage)?.physicalName ??
     entity.derivedStateFields.find((d) => d.fieldId === stage)?.physicalName;
@@ -362,10 +385,7 @@ async function openRecords(
       `AND h.${column}::text ${customers.has(id) ? '=' : 'IS NOT DISTINCT FROM'} $${String(values.length)}::text`,
     ];
   });
-  const stage = sourceStateFieldId(
-    view.projections.operation.payload,
-    entity.entityId,
-  );
+  const stage = stageFieldOf(view, entity.entityId);
   const state = entity.derivedStateFields.find(
     (d) => d.fieldId === stage,
   )?.physicalName;
@@ -433,22 +453,22 @@ async function readFacts(
     own.set(what, (own.get(what) ?? 0) + many);
     facts.set(id, own);
   };
-  const { rows } = await client.query<{
-    record: string;
-    what: Fact;
-    many: string;
-  }>(
-    'SELECT record::text AS record, what, many::text AS many FROM platform.lines_move_facts($1,$2::text[],$3::uuid[])',
-    [
-      source.company,
-      [
-        ...lines.map((l) => l.table.entity.entityId),
-        ...records.map(() => generation.sourceEntityId),
-      ],
-      [...lines.map((l) => l.id), ...records],
-    ],
-  );
-  for (const row of rows) add(row.record, row.what, Number(row.many));
+  const all = [
+    ...lines.map((l) => [l.table.entity.entityId, l.id] as const),
+    ...records.map((id) => [generation.sourceEntityId, id] as const),
+  ];
+  for (let from = 0; from < all.length; from += FACTS_READ) {
+    const some = all.slice(from, from + FACTS_READ);
+    const { rows } = await client.query<{
+      record: string;
+      what: Fact;
+      many: string;
+    }>(
+      'SELECT record::text AS record, what, many::text AS many FROM platform.lines_move_facts($1,$2::text[],$3::uuid[])',
+      [source.company, some.map(([type]) => type), some.map(([, id]) => id)],
+    );
+    for (const row of rows) add(row.record, row.what, Number(row.many));
+  }
   const catalog = view.projections.operation.payload;
   const own = new Set(lines.map((l) => l.table.entity.entityId));
   for (const { operationId, binding } of frozenLineStockBindings(catalog)) {
@@ -595,6 +615,7 @@ const STAYS: Partial<Record<Fact, string>> = {
   stock: 'stock moved for it',
   counted: 'part of it was received or delivered already',
   posted: 'it is in the books',
+  made: 'a record was made from it',
 };
 /** A line that is not moved at all now, nor what it belongs to. */
 const STOPS: Partial<Record<Fact, string>> = {
@@ -676,6 +697,13 @@ async function tellable(
     if (what === 'taken' || what === 'waiting' || what === 'stock')
       return [slips.get(entityId) ?? entityId];
     if (what === 'delivered') return [orders.get(entityId) ?? entityId];
+    if (what === 'made')
+      return generationsOf(view).flatMap(({ target }) =>
+        target.kind === 'create' &&
+        target.perLine?.relationId === line.table.relationId
+          ? [target.entityId]
+          : [],
+      );
     if (what === 'running')
       return clocksRead(entityId, factCatalogs(view)).map((r) => r.queryId);
     return null;
@@ -754,10 +782,22 @@ async function look(asked: Asked, at: At, others: readonly string[]) {
             lines.map((l) => l.id),
           ),
         )
-      : new Map<string, readonly { readonly quantity: string }[]>();
+      : new Map<string, readonly HeldForLine[]>();
+    const agreed = new Map<string, { entityId: string; name: string }>();
+    for (const { id } of [source, ...(other ? [other] : [])]) {
+      const price = await withModuleRuntimeRole(client, () =>
+        agreedPriceOf(
+          { client, storage, view, company: source.company },
+          { entityId: generation.sourceEntityId, recordId: id },
+          null,
+        ),
+      );
+      if (price) agreed.set(id, price);
+    }
     return {
       ...read,
       tables,
+      agreed,
       other: other ?? null,
       facts,
       held,
@@ -892,10 +932,12 @@ function typedTitle({ generation }: Asked, view: RequestRuntimeView) {
 
 /** Why the last move cannot be taken back from this record; null: it can. */
 function backProblem(
-  { generation }: Asked,
+  asked: Asked,
+  view: RequestRuntimeView,
   seen: Look,
   other: Look | null,
 ): string | null {
+  const { generation } = asked;
   const { kept } = seen;
   if (!kept || kept.back)
     return 'There is no move of this record to take back.';
@@ -906,6 +948,21 @@ function backProblem(
   const gate = generation.gateStateIds;
   if (gate && [seen, other].some((x) => !gate.includes(x.source.state ?? '')))
     return 'One of the two records has moved on since.';
+  // As when the lines went: never to another customer, currency or place.
+  const customers = customersOf(asked);
+  for (const id of agreeing(asked, view)) {
+    if (!Object.hasOwn(seen.source.values, id)) continue;
+    const here = seen.source.values[id] ?? null;
+    if (
+      here !== (other.source.values[id] ?? null) ||
+      (here === null && customers.has(id))
+    )
+      return 'One of the two records has moved on since.';
+  }
+  for (const one of [seen, other]) {
+    const many = tooMany(one);
+    if (many) return many;
+  }
   const to = kept.side === 'from' ? other : seen;
   for (const line of kept.lines) {
     const now = to.lines.find((l) => l.id === line.id);
@@ -918,10 +975,53 @@ function backProblem(
   return null;
 }
 
+/** Lines that were not all read are never moved: some would be left behind. */
+const tooMany = (seen: Look): string | null => {
+  const table = seen.tables.find(
+    (one) => seen.lines.filter((l) => l.table === one).length > LINES_SHOWN,
+  );
+  return table
+    ? `A record has more than ${String(LINES_SHOWN)} lines of ${table.label}, too many for this page.`
+    : null;
+};
+
 /** Nothing but the moved lines came into the record that was made for them. */
 const onlyForThem = (kept: Kept, to: Look): boolean =>
   to.lines.every((l) => kept.lines.some((one) => one.id === l.id)) &&
   to.source.revision === kept.toRevision;
+
+/** Whether something stands on that record itself: time, a booking, a bill, what
+ * was made from it, or a live record or line that names it, a cost too. What is
+ * held for the moved lines goes back with them. */
+async function standsOnIt(
+  { ctx, storage, generation }: Asked,
+  { context }: At,
+  kept: Kept,
+  to: Look,
+): Promise<boolean> {
+  if (to.facts.get(to.source.id)?.size) return true;
+  const holds = holdColumns(storage)?.binding.reservation.entityId;
+  const named = await withRecordWrite(ctx.pool, context, (client) =>
+    withModuleRuntimeRole(client, () =>
+      namedBy(
+        client,
+        storage,
+        NOBODY,
+        [
+          {
+            entityId: generation.sourceEntityId,
+            recordId: to.source.id,
+            lineOf: null,
+          },
+        ],
+        kept.lines.map(({ id }) => id),
+      ),
+    ),
+  );
+  return named.some(
+    ({ holding }) => !('entityId' in holding) || holding.entityId !== holds,
+  );
+}
 
 const signed = (facts: Facts, id: string): string | null =>
   first(facts, id, {
@@ -930,6 +1030,29 @@ const signed = (facts: Facts, id: string): string | null =>
     approval: 'it waits for an approval',
     billed: BILLED,
   });
+
+/** Why no line of this record goes or comes now: what stands on the record, or
+ * a price agreed for all of it. Its lines are covered by that price, so a line
+ * that left would be billed beside it, and one that came in never. */
+async function still(
+  { ctx }: Asked,
+  view: RequestRuntimeView,
+  seen: Look,
+  id: string,
+): Promise<string | null> {
+  const why = signed(seen.facts, id);
+  const price = seen.agreed.get(id);
+  if (why || !price) return why;
+  const readable = await readableRecordTypes(
+    view,
+    ctx.queryGateway,
+    seen.source.company,
+    [price.entityId],
+  );
+  return readable.has(price.entityId)
+    ? `the agreed price “${price.name}” stands for all of it`
+    : UNTOLD;
+}
 
 /** What the page offers before anything is chosen. */
 export async function offerLineMove(
@@ -949,13 +1072,11 @@ export async function offerLineMove(
     return {
       refusal: `${generation.label} is not available in this record's current state.`,
     };
-  const own = signed(facts, source.id);
+  const own = await still(asked, view, seen, source.id);
   if (own) return { refusal: `The lines of this record stay: ${own}.` };
   const main = seen.lines.filter((l) => l.table === tables[0]);
-  if (main.length > LINES_SHOWN)
-    return {
-      refusal: `This record has more than ${String(LINES_SHOWN)} lines, too many for this page.`,
-    };
+  const many = tooMany(seen);
+  if (many) return { refusal: many };
   const names = await lineNames(asked, view, source.company, main);
   if ([...names.values()].includes(null)) return { refusal: UNSEEN };
   const { stops } = judged(
@@ -973,6 +1094,7 @@ export async function offerLineMove(
     seen.kept && !seen.kept.back && labels.has(seen.kept.other)
       ? backProblem(
           asked,
+          view,
           seen,
           await look(asked, { ...at, recordId: seen.kept.other }, []),
         ) === null
@@ -1113,6 +1235,8 @@ async function planMove(
       `${label} is not available in this record's current state.`,
     );
   if (!ticked.length) return none('tick at least one line.');
+  const many = tooMany(seen);
+  if (many) return none(`${many} Nothing was moved.`);
   const main = tables[0];
   const picked = new Set(ticked);
   // In the order they stand in, so they keep it where they go.
@@ -1143,7 +1267,7 @@ async function planMove(
       'that record is not open for these lines. It has to be in the same company, with the same customer and currency and whatever else both must have alike, and in a stage in which its lines can change. Nothing was moved.',
     );
   for (const one of [source, ...(other ? [other] : [])]) {
-    const why = signed(facts, one.id);
+    const why = await still(asked, view, seen, one.id);
     if (why)
       return none(
         `the lines of ${labels.get(one.id) ?? 'this record'} stay as they are: ${why}. Nothing was moved.`,
@@ -1306,6 +1430,15 @@ async function planMove(
         revision: l.revision + 1,
         was: l.number,
         facts: factsText(facts, l.id),
+        ...(held.get(l.id)?.length && {
+          holds: {
+            before: held.get(l.id)!.map(({ recordId: id, reason }) => ({
+              id,
+              reason,
+            })),
+            added: [],
+          },
+        }),
       })),
     },
   };
@@ -1317,6 +1450,7 @@ const deedOf = (
   from: string,
   to: string | null,
   number: string | undefined,
+  holds?: LineHoldsBefore,
 ): LineMovePlan['deeds'][number] => ({
   operationId: update.operationId,
   entityId: line.table.entity.entityId,
@@ -1325,6 +1459,7 @@ const deedOf = (
   relationId: line.table.relationId,
   from,
   to,
+  ...(holds && { holds }),
   input: {
     recordId: line.id,
     expectedRevision: line.revision,
@@ -1536,7 +1671,7 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
     kept && !kept.back
       ? await look(asked, { ...at, recordId: kept.other }, [])
       : null;
-  const why = backProblem(asked, seen, beside);
+  const why = backProblem(asked, view, seen, beside);
   if (why || !kept || !beside) return none(why ?? '');
   const labels = await namesOf(asked, view, source.company, [
     source.id,
@@ -1549,7 +1684,7 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
   // The page of the other record has tables of its own look; the same ones.
   const { stops } = judged(lines, to.facts, to.tables[0], () => true);
   for (const one of [from, to]) {
-    const held = signed(one.facts, one.source.id);
+    const held = await still(asked, view, one, one.source.id);
     if (held) return none(`${labels.get(one.source.id)!}: ${held}.`);
   }
   if (stops.size)
@@ -1567,7 +1702,7 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
       line.table.entity.entityId,
       'updateRecordEffect',
     )!;
-    const { was } = kept.lines[index]!;
+    const { was, holds } = kept.lines[index]!;
     const table = tables.find((t) => t.relationId === line.table.relationId)!;
     let number: string | undefined;
     if (was !== null && !taken.has(`${line.table.relationId} ${was}`))
@@ -1576,13 +1711,25 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
       number = next.get(table)!.toString();
       next.set(table, next.get(table)! + 1n);
     }
-    deeds.push(deedOf(line, update, to.source.id, from.source.id, number));
+    deeds.push(
+      deedOf(line, update, to.source.id, from.source.id, number, holds),
+    );
   }
+  const untouched = kept.made && onlyForThem(kept, to);
   const archive =
-    kept.made && onlyForThem(kept, to)
+    untouched && !(await standsOnIt(asked, at, kept, to))
       ? operationOf(view, generation.sourceEntityId, 'archiveRecordEffect')
       : undefined;
   const main = lines.filter((l) => l.table === to.tables[0]);
+  const letGo = await letGoWithBack(asked, at, kept, from, to, lines);
+  const freed = (line: Line): string =>
+    lines
+      .filter((l) => (l === line || l.by === line.id) && letGo.has(l.id))
+      .map(
+        (l) =>
+          `, and ${letGo.get(l.id)!} held for ${l === line ? 'it' : names.get(l.id)!} since the move is let go`,
+      )
+      .join('');
   return {
     refusal: null,
     company: source.company,
@@ -1607,14 +1754,14 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
     ]),
     rows: main.map((l) => [
       names.get(l.id)!,
-      `back to ${labels.get(from.source.id)!}`,
+      `back to ${labels.get(from.source.id)!}${freed(l)}`,
       'nothing',
     ]),
     summary: `Confirm takes the last move back: ${main.length === 1 ? '1 line goes' : `${String(main.length)} lines go`} from ${labels.get(to.source.id)!} back to ${labels.get(from.source.id)!}, with what went along. Nothing has happened with them since.${
       archive
         ? ` ${labels.get(to.source.id)!}, which was made for them, is archived.`
         : kept.made
-          ? ` ${labels.get(to.source.id)!}, which was made for them, was changed since and stays.`
+          ? ` ${labels.get(to.source.id)!}, which was made for them, ${untouched ? 'has something of its own now' : 'was changed since'} and stays.`
           : ''
     }`,
     otherName: labels.get(kept.other)!,
@@ -1626,6 +1773,47 @@ async function planBack(asked: Asked, at: At): Promise<Told | null> {
       lines: [],
     },
   };
+}
+
+/** How much is let go for each line on the way back: what the move itself added
+ * to its holds, where the record it goes back to does not hold for its lines
+ * (`holdsFollowLine`). */
+async function letGoWithBack(
+  asked: Asked,
+  { view, context }: At,
+  kept: Kept,
+  from: Look,
+  to: Look,
+  lines: readonly Line[],
+): Promise<ReadonlyMap<string, string>> {
+  const { ctx, storage } = asked;
+  const added = new Set(kept.lines.flatMap((l) => l.holds?.added ?? []));
+  const found = new Map<string, string>();
+  if (!added.size) return found;
+  const told = await readsHolds(asked, view, from.source.company);
+  for (const line of lines) {
+    const its = (to.held.get(line.id) ?? []).filter((one) =>
+      added.has(one.recordId),
+    );
+    if (
+      its.length &&
+      !(await withRecordWrite(ctx.pool, context, (client) =>
+        withModuleRuntimeRole(client, () =>
+          holdsForLinesOf(
+            client,
+            storage,
+            view.projections.operation.payload,
+            line.table.entity.entityId,
+            context,
+            from.source.company,
+            from.source.id,
+          ),
+        ),
+      ))
+    )
+      found.set(line.id, told ? quantity(its) : 'what was');
+  }
+  return found;
 }
 
 /** The Task's review: every line, what goes with it and what stays. */
@@ -1756,17 +1944,43 @@ export async function recordLineMove(
       );
       // What each still plans is kept anew, beside its first plan, where the
       // stage it stands in keeps one.
-      for (const id of [recordId, ...(plan.retire ? [] : [to])])
-        await keepCostPlan(client, {
-          view,
-          entityId: source.entityId,
-          recordId: id,
-        });
+      for (const id of [recordId, to])
+        if (id !== plan.retire?.recordId)
+          await keepCostPlan(client, {
+            view,
+            entityId: source.entityId,
+            recordId: id,
+          });
       const revision = (id: string) =>
         Number(rows.find((row) => row.id === id)?.revision ?? 1);
       // A move back leaves this record where it stands: the lines came to it,
       // or went from it, as the plan's deeds say.
       const left = plan.deeds[0]!.from === recordId;
+      const now =
+        !plan.kept.back && holdColumns(storage)
+          ? await withModuleRuntimeRole(client, () =>
+              heldForLines(
+                client,
+                storage,
+                r.context,
+                company,
+                plan.kept!.lines.map((l) => l.id),
+              ),
+            )
+          : new Map<string, readonly HeldForLine[]>();
+      // What the move itself added: held now, and not before.
+      const kept = {
+        ...plan.kept,
+        lines: plan.kept.lines.map((line) => {
+          const before = line.holds?.before ?? [];
+          const added = (now.get(line.id) ?? []).flatMap((one) =>
+            before.some((had) => had.id === one.recordId) ? [] : [one.recordId],
+          );
+          return before.length || added.length
+            ? { ...line, holds: { before, added } }
+            : line;
+        }),
+      };
       const change = (id: string, side: 'from' | 'to', other: string) => ({
         changeDocumentId: randomUUID(),
         recordId: id,
@@ -1780,7 +1994,7 @@ export async function recordLineMove(
             newState: {
               state: 'VALUE' as const,
               value: JSON.stringify({
-                ...plan.kept!,
+                ...kept,
                 side,
                 other,
                 toRevision: revision(to),
