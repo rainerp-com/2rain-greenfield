@@ -1,4 +1,57 @@
 Verdict: REVISE
+6c980d24b15299629abb9106dbd63a79947c3514
+
+# PICK-LIST-1, Round 2
+Read: the difference from 397b9bacc, by reading only; I ran no test. B1 is repaired and so are the build-ins. One of them (a chosen lot goes first, my own point 2) brought in a new wrong figure. A reread of that one change is enough; nothing else needs another round.
+
+## Blocking
+### B2. A chosen lot that is past its date, or gone, is served first
+Where: `packages/canonical-model/src/pick-sheet.ts` 65-73; `pick-sheet-read.ts`, where `usable` leaves the expired lots out and `chosenLots` does not.
+
+PAINT: lot OLD 3, whose date ended yesterday; lot NEW 4. Job 1 (older) needs 4. Job 2 needs 3, and its slip, prepared two days ago, names 3 of OLD. Free is 7 - 3 expired = 4.
+
+| | The list now says | Right, and what 397b9bacc said |
+|---|---|---|
+| Job 1 | takes 1 of 4 (1 of NEW) | takes 4 (4 of NEW) |
+| Job 2 | takes 3 (3 of OLD, chosen) | takes 0 of 3 |
+
+The good stock is set aside for a line that names expired goods. The picker is sent to the expired lot without a word, and the older job is called short with 4 good ones on the shelf. The same happens when the named lot is no longer there because somebody else took it. Take still refuses the expired lot, so no stock is posted wrongly; the list is wrong.
+
+Cure:
+1. Put a line first only for as much of the named lot as is usable there: the smaller of the named quantity and what `shelf.lots` has left of that number, before it is given to others.
+2. Hand the named numbers to `onHand` as `asked`, so that a lot beyond the first 100 is known too. Compare `total` with the listed rows only, not with the asked ones.
+3. Say at the lot "expired" or "not here any more", in place of "chosen" alone.
+4. One unit test with the figures above, one with the lot gone.
+
+## B1 and the build-ins of round 1
+| Point | Now |
+|---|---|
+| B1 unit without a place | **done**: on every shop's list under "No place known", with name, hire and reason; "Nothing is to be taken" no longer appears then |
+| B1 reader without the right, or who may not open the unit | **done**: "Chosen, you may not see which", without name, type or place; its place is not even read |
+| B1 two links to a place | **done**: the owner chooses the link; until then, and when that link leaves the design, "No place known" with the reason. A link of another type is refused |
+| "ea" and "EA" | **done**: counted together, Take's warning stays |
+| Stage without Take | **done**: said at the line and on the choice page |
+| Over 60 hires | **done**: pages of 50; every hire of these days, and up to 500 of other days, the rest counted in words. The database asks both rights and the company for each record |
+| One moment | **done**: the whole page reads in one snapshot; a press does not |
+| Older lists | the one-type list uses the same read; what it left out in silence it now shows under "No place named" |
+| 0345 | one more column, bounded; same questions to owner, company and closed word. The snapshot file agrees |
+
+Lines without a place now also stand on every shop's list, as ruled.
+
+## Tests
+- **Now there:** unit without a place (by shop and for all), two links, 71 hires on one day, no right to one unit and to the whole type; a hold for the younger line; an expired lot; 500 lines with 50 items followed by lot; a second company with its own choice, order and stock; a person of the other company only.
+- **Controls:** three new ones (stranger, hidden unit, unit without a place), each fails for its own reason by reading. The moved one of SHOP-STOCK-1 still breaks what it names.
+- **Still owed:** the two unit tests of B2; the gates on the final head with counts, `pick-sheet-booked` among them. The record's counts are of the head before, and unit, compiler, integration and agent stand as "running".
+
+## Filed
+- The record is behind the code: it says 4 controls (there are 7), at most 60 records with booked units, and a second company that is only a row.
+- Units the owner leaves off the list are not mentioned on it.
+- The choice between two links is tested at the gateway, not clicked. No test shows the single snapshot.
+- From round 1, unchanged: the type's name in a refusal, a new stage not on the list until ticked, a lot named by a slip outside the list.
+
+---
+
+Round 1 verdict: REVISE
 397b9bacc222d50b6bc3407e9ee7d8bb82a7eb99
 
 # PICK-LIST-1, Round 1
