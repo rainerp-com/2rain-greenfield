@@ -1,45 +1,46 @@
-Verdict: REVISE
-68398ba1bc709116c43dab890c2081d0b21cee6b
+Verdict: ACCEPT
+5e62e9bdf6ec39e562cd4604fe49059dde6be429
 
-Design read of `docs/execution/packets/RHYTHM-CUSTOMER-1.md`, with migration 0327, `billing-rhythm.ts`, `withRhythm` and `reviewService` on the branch. By reading only: nothing was run. One finding blocks. The rest are rulings: build them, no question goes back. Prices are 90.00 a day, 330.00 a week, 840.00 for 28 days.
-
-## The core stands
-- One reader in `reviewService`, the order and words of CUSTOMER-TERMS-1, off without `bindings.rhythm`. General: hire, storage, service contracts. No new right.
-- The rhythm says only WHEN, and time is one running total. I worked the table out by hand: each row is 2,010.00, no day twice and none left out, also at the change on 10 July.
-- A fee that repeats and a meter refused in words: accepted, their amount hangs on the period.
-- No new lock: accepted. The reader only reads, and a draft is made again at the next press.
+Code review against base 2d55460ef. By reading and by hand calculation; no repository test was run by the reviewer.
 
 ## Blocking
 
-**B1. A customer billed ahead under a rule in arrears never gets unused time back.**
-The rule bills each 28 days in arrears and has the field "Billed ahead" (your own test plan `followingPlan('days28', { ahead: true })`). Cedar says 28 days, ahead.
-- 1 June: 840.00 is issued for 1 to 28 June.
-- 11 June: it is back after 10 days, which cost 330.00 + 3 x 90.00 = 600.00. So 240.00 must go back.
-What happens: the review rates with the answered plan and finds 240.00 too much. Everything around it asks the DECLARED plan with `hasBillingUnusedTimeCredit`, which is false for this rule:
-- `billing-generate.ts` `givesBack`: Generate refuses ("more than the record now owes; that needs a credit") and does not count credits the button made;
-- `unused-time-plan.ts`, twice (the choice of the rule, and the loop over the group): the button finds no price rule and drafts nothing;
-- also `unusedTimeInvoices` in `document-generation.ts`, `charge-so-far.ts` (`priceForDates`), and the compiler's check that the rule has that button.
-The design lists Generate and the charge so far as "(words)" and does not name the others. The brief asks for "whether it is billed ahead"; the table has no row for it.
-Ruling:
-- Whether time CAN be given back is asked of the declared rule, with your `mayGiveTimeBack`, in every place above. Do not switch them to the answered plan: a hire billed ahead and then changed to arrears would lose its 240.00 the same way.
-- What was billed ahead stays owed back after any change of rhythm, until it is settled.
-- Put these rows in the design, and test them on PostgreSQL through the real Generate, Issue and credit button:
-| Case | Bills and credits |
-|---|---|
-| 28 days ahead, back after 10 days | 840.00, credit 240.00 |
-| ahead, changed on 5 June to "when it is done", back after 10 days | 840.00, credit 240.00 |
-| ahead, changed on 10 June to monthly in arrears, back 1 August | 840.00, 180.00 (29 and 30 June), 990.00 |
-| ahead, changed on 10 June to monthly ahead, back 1 August | 840.00, 180.00 at once, 990.00 on 1 July |
-| arrears, 840.00 issued on 29 June, changed on 10 July to monthly ahead, back 1 August | 840.00, then 1,170.00 at once, on one line or two |
+None.
 
-## Rulings to build
-1. **The company's "or as soon as the 28-day price is reached".** `withRhythm` replaces the whole schedule, so it is lost also for a customer who says the same 28 days: Cedar's 840.00 then comes on 29 June, not about 17 June. Ruling: an answer in days that equals the company's number, not ahead, IS the company's rule and keeps it. Amounts stay 840.00, 840.00, 330.00. Another number of days, a month, "when it is done" and "ahead" are the customer's own agreement and replace it. The form and the approver say in one sentence that such an answer can bill later than each 28 days. Test the date.
-2. **Say which plan each question reads.** Declared: identity, prices, digest, `otherFormLines`, the line's `reached` mark, give-back. Answered: only when time is due, and whether ahead. If `otherFormLines` ever got the answered plan, a hire billed 840.00 on 17 June and then set to monthly would refuse for ever ("priced it another way") and 1,170.00 would never be billed. Your unit test goes around Generate, so add one through it: 840.00 (17 June), then monthly: 180.00, 990.00.
-3. **No "Billed ahead" field on the form, but the rule bills ahead.** An answer "monthly" turns its time into arrears now, and nobody can say otherwise. Ruling: where that field is not asked, the answer keeps the company's timing. Where it is asked, empty means not ahead, and the form says so.
-4. **"Agreed" is the FIRST confirmation of the booking that stands**, as your SQL does; the text says "last". An exchange of the unit moves nothing. Correct the sentence.
-5. **No booking: the day the record was made.** Made on 1 May, customer changed on 20 May, work begins 1 June: the old answer counts. Accepted; the page says whose answer it is, and a person can type another on the record.
-6. **Two customers merged.** Birch (monthly) merged into Cedar (28 days) changes Birch's running hires. No day is billed twice. Ruling: the merge review says that running hires follow the customer that stays; nothing is copied.
-7. **Several units on one order, shares, prepared bills and the daily run:** one test that two units of one order, one with its own answer, give the right bills on one press. A draft made before a change is made again, not added to.
+## Checked
+
+- **Design read B1 is cured.** Whether time can be given back is asked of the declared rule (`mayGiveTimeBack`) in all six places: Generate, the credit plan (twice), the list of unused time, the charge so far, the compiler. The rows are tested on PostgreSQL. Rulings 1 to 5 and 7 are built; 6 needs nothing, because a merge is refused while something runs.
+- **Figures, worked out again at 90/330/840, all as in the record.** 61 days 2,010.00 (840 + 840 + 330). Monthly 1,020 + 990. 28 days then monthly 840, 180, 990. Then "done" 840, 1,170. Monthly then 28 days 1,020, 660, 330. The 28-day price is reached after 16 days (660 + 180), so 17 June. Ahead, back after 10 days: 840, credit 240. 3 days ahead, back on the second day: 270, credit 90. Through the 15th: 750, 930, 330.
+- **Never twice, nothing skipped.** Time stays one running total with one identity from the start of the hire; a rhythm only sets when the difference is billed. After a void the exact missing amount comes back. A change on the record or its order makes old drafts stale. The new database function only reads.
+- **Agreed moment.** A change of dates, of length or of the unit updates the same booking row (`changeInterval`, `swap`), and the first confirmation is read, so a running hire keeps its customer's old answer.
+- **Two people at once.** No lock is added; a change typed during a press is caught by the record revision.
+- **Rollback.** Identity, prices and digests come from the declared rule, so bills that stand still fit it.
+- **Page, list, several units, Generate and daily run** use the same review.
+- **Migration.** `staff_member_closed_part` and `staff_part_waits` are their last text (0325) plus the new rows only. Closed in the worker and in SQL. No table, role or grant on a table.
+- **Company B.** Only the pins of the shared assistant guide move; its own targets are unchanged.
 
 ## Filed
-- Migration 0327 is also taken by CREDIT-FREES-1; whoever joins second renumbers.
+
+1. **For the owner: "Billed ahead" can change the total when the hand-over was late.** Time billed ahead counts from the agreed start (rule of CREDIT-AHEAD-1, already tested); time billed afterwards counts from the hand-over. Agreed 1 June, out 5 June, back 11 June: 330.00 billed afterwards, 600.00 ahead. So typing "ahead" adds 270.00 on such a hire, while the form says "no price changes". The amount follows an accepted rule and the choice is opt-in, so it does not block. Add one sentence to `rhythmSentences` where "Billed ahead" is offered.
+2. **For the owner: a customer's own answer can bill later than each 28 days** (by the month, more than 28 days, "when it is done"). This is ruling 1 of the design; form and approver say it.
+3. The refusal about two answers names the record and its fields also to a person without the right to read them. No value is shown.
+4. No test: billed ahead, then back to the company's own 28 days with "price reached", then returned. By reading the credit is right (240.00).
+5. After a change from ahead to the company's rule, one extra press can be needed to close an empty period before the next early bill.
+
+## What batch 275 must watch
+
+- **Migration 0327 is taken twice** (CREDIT-FREES-1 at c394369f6). Renumber whichever joins second, with its schema snapshot, its own two SQL controls and the 15 older controls that name `0327_billing_rhythm.sql`, and the count of classified migrations. CREDIT-FREES-1 does not restate the two sign-in functions; if another packet does, start from the last text.
+- **Reader 240 is taken twice** (PRICE-DAYS-1 at 57ba35287). Give each its own number.
+- Text conflicts with PRICE-DAYS-1: package.json, canonical-model `billing.ts` and `reader-rungs.ts`, `billing-generate.ts`, the run matrix, company-rule pins, reachability producers, the line-host test. With CREDIT-FREES-1: ci.yml, the PROOF-2 list, the expected-red live target test.
+- In `lineFence` keep both: `reached` and percentages from the declared plan, and `startedDays`. `otherFormLines` always gets the declared rule.
+- The words about a calendar month must stay silent where the month closes on another day.
+- Make the company-rule pins anew after the join, never by hand.
+- **Both month rules fit together by reading.** One joined test should prove it: 930.00 a month by the calendar, 11 June to 1 August, 1,550.00 in all. Every 28 days 860.00, 690.00; through the 15th 155.00, 915.00, 480.00; by the month 620.00, 930.00.
+- One joined test with CREDIT-FREES-1: a bill credited whole and freed, then billed under another rhythm, comes to the same total.
+
+## Runs wanted
+
+- PostgreSQL: billing-rhythm, -ahead, -units, several-units-bills and -joined, the credit-ahead files, bill-at-cap, prepared-bills, merge-running-time, staff-finished-goods-closed; after the join also price-days and the two credit-frees files.
+- Unit: billing-rhythm, billing-rhythm-forms, credit-ahead-customize, staff-review-kinds, company-rule.
+- The seven controls and the repaired older ones; `check:schema`; repository-hygiene as a user who is not root.
+- One click-through in a browser: type a rhythm on a customer and on a hire, then press Generate charges.
