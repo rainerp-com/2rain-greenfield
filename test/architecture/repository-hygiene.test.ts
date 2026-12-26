@@ -356,6 +356,7 @@ const suiteDefinitions = [
       'test/unit/party-definition.test.ts',
       'test/unit/pause-rent-amounts.test.ts',
       'test/unit/pause-rent-customize.test.ts',
+      'test/unit/pick-sheet.test.ts',
       'test/unit/plan-dates.test.ts',
       'test/unit/posted-freeze.test.ts',
       'test/unit/postgres-failure-log.test.ts',

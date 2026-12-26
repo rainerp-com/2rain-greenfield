@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 300 s)
+// postgres-suite: postgres-654 (estimate 300 s)
 /**
  * PICK-LIST-1, clicked in a real browser by the owner of a firm that hires out
  * and repairs: the choice is made once, from Customize; Monday's list has the

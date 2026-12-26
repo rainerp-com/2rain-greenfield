@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 260 s)
+// postgres-suite: postgres-653 (estimate 260 s)
 /**
  * PICK-LIST-1 on PostgreSQL: one list for the day over the kinds of record a
  * company chose. A distributor's orders and its kits to build; by place and
@@ -249,6 +249,25 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             await openDailyStock(pool, scope, ['pickList']);
             const open = await choosePicks(base, ent('repair_order'), STAGES);
             assert.equal(open.status, 403, 'not the owner yet');
+            // The database says so itself, whatever page was asked.
+            assert.match(
+              (await w.app.runtime.entry.run(MANAGER, (view) =>
+                pickSheetRead(
+                  runtimePool,
+                  w.app.runtime.queryGateway,
+                ).setSource(
+                  view,
+                  COMPANY,
+                  {
+                    entityId: ent('repair_order'),
+                    stages: STAGES.stages,
+                    dayField: STAGES.by,
+                  },
+                  true,
+                ),
+              )) ?? 'changed',
+              /^Only the owner can change this/u,
+            );
             const owner = await managerIsOwner(w, pool, scope);
             await switchStockTracking(pool, scope, owner, COMPANY);
             assert.equal(
@@ -585,10 +604,18 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               `SELECT DISTINCT company_id::text AS company FROM platform.pick_list_sources`,
             );
             assert.deepEqual(rows, [{ company: COMPANY }]);
+            // FIXTURE: a second company that added the list and chose nothing.
+            const beside = randomUUID();
+            await pool.query(
+              `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,turned_on,principal_id)
+               SELECT tenant_id,environment_id,$1,part,true,principal_id
+                 FROM platform.stock_part_switches WHERE part='pickList' LIMIT 1`,
+              [beside],
+            );
             const other = await w.app.runtime.entry.run(MANAGER, (view) =>
               pickSheetRead(runtimePool, w.app.runtime.queryGateway).sources(
                 view,
-                randomUUID(),
+                beside,
               ),
             );
             assert.deepEqual(other, []);

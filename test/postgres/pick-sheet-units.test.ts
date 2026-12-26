@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 240 s)
+// postgres-suite: postgres-655 (estimate 240 s)
 /**
  * PICK-LIST-1 on PostgreSQL: a box of twelve. One order is entered in boxes and
  * keeps its line in pieces, another keeps the box on its line; both count in

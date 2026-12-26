@@ -281,11 +281,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
-    '<button type="submit">': 10,
+    // PICK-LIST-1: Show for the days and place of the list.
+    '<button type="submit">': 11,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
-    '<button type="submit" class="primary-action">': 1,
-    '<button type="submit" class="secondary-action">': 2,
+    // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
+    '<button type="submit" class="primary-action">': 2,
+    '<button type="submit" class="secondary-action">': 3,
   },
   'apps/web/src/surface-runtime.ts': {
     // MOVE-IN-1: Read, Confirm and Change of "Open bills at the start day", its

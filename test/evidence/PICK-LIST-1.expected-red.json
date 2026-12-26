@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "PICK-LIST-1",
+  "entries": [
+    {
+      "name": "pl1-choice-by-a-colleague",
+      "claim": "Only the owner says what a company's list is made of; the database asks. The mutant lets a colleague.",
+      "file": "db/migrations/0345_pick_list_sources.sql",
+      "original": "  IF NOT platform.stock_tracking_owner() THEN RAISE EXCEPTION 'stockLot.ownerOnly'; END IF;",
+      "replacement": "  -- not asked",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "nobody but the owner chooses, and only once the list is added",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pl1-choice-of-another-company",
+      "claim": "What one company chose is no other company's list. The mutant reads every company's choice.",
+      "file": "db/migrations/0345_pick_list_sources.sql",
+      "original": "      WHERE (x.tenant_id,x.environment_id,x.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)",
+      "replacement": "      WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "the choice is one company’s: the other has no list and no choice",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pl1-own-records-as-all",
+      "claim": "Who may open only their own records reads no list, for a part would look like all. The mutant shows it.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "        if (await own(queryId))",
+      "replacement": "        if (false as boolean)",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "who may not see all of it reads a sentence and no list",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pl1-stock-without-the-right",
+      "claim": "Who may not see reservations or balances reads no figure of stock. The mutant shows the list.",
+      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
+      "original": "      if (!(await may(queryId)) || (await own(queryId))) return NO_STOCK;",
+      "replacement": "      if (await own(queryId)) return NO_STOCK;",
+      "test": {
+        "files": ["test/postgres/pick-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pick-sheet.test.ts",
+          "name": "who may not see all of it reads a sentence and no list",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

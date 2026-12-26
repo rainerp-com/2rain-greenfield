@@ -1555,6 +1555,12 @@
     },
     {
       "schema": "platform",
+      "table": "pick_list_sources",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_lot_rules",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
