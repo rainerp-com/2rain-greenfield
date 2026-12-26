@@ -1440,13 +1440,15 @@ const buttonConditions = (
   new Map(
     (
       (
-        view.projections.surface.payload as {
-          documentGenerations?: readonly {
-            operationId: string;
-            gateWhen?: RecordCondition;
-          }[];
-        }
-      ).documentGenerations ?? []
+        view.projections.surface?.payload as
+          | {
+              documentGenerations?: readonly {
+                operationId: string;
+                gateWhen?: RecordCondition;
+              }[];
+            }
+          | undefined
+      )?.documentGenerations ?? []
     ).flatMap((one) =>
       one.gateWhen ? [[one.operationId, one.gateWhen] as const] : [],
     ),
