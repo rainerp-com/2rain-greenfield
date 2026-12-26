@@ -1,7 +1,7 @@
 // postgres-suite: postgres-728 (estimate 300 s)
 /**
- * BATCH-277: the ready-made company with every step taken, and the new choices
- * of the batch beside it, saved through Customize one after the other. An order
+ * BATCH-277: the ready-made company with every step taken at its start, and
+ * the new choices of the batch saved through Customize one after the other. An order
  * takes its site from the customer and its price from the list, its page opens,
  * and the last choice goes back while the orders stay. Test data only.
  */
@@ -42,7 +42,7 @@ test(
   (t) =>
     withProofWorld(
       'batch-277-starter',
-      [...wholeStarter(), ...NEW_CHOICES],
+      NEW_CHOICES,
       async (w) => {
         /** A record that every company shares. */
         const shared = async (type: string, values: Json, links: Json = {}) => {
@@ -199,5 +199,6 @@ test(
           },
         );
       },
+      wholeStarter(),
     ),
 );
