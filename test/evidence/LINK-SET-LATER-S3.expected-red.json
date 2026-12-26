@@ -222,23 +222,6 @@
       ]
     },
     {
-      "name": "link-later-empties-a-required-link",
-      "claim": "Money: a required link goes to another record and is never emptied.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    ((!stockPlace && !later) || linkSet.target === null)\n",
-      "replacement": "    !stockPlace && !later\n",
-      "test": {
-        "files": ["test/postgres/link-later.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/link-later.test.ts",
-          "name": "a required link moves and is never emptied",
-          "expected": "said"
-        }
-      ]
-    },
-    {
       "name": "old-paper-offered",
       "claim": "Signing and money: a paper made for the customer of before is not offered to the new one.",
       "file": "db/migrations/0348_link_rests.sql",

@@ -48,6 +48,12 @@ Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: m
 ## Lock order
 As ADR-0094 point 9; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Whoever issues, bills, raises, books, signs or ships holds the record before it reads the customer or a price.
 
+## Controls (`test/evidence/LINK-SET-LATER-S3.expected-red.json`), 14, each red for its declared reason and restored
+Money: `link-later-ignores-what-stands`, `-forgets-held-money`, `-forgets-who-names-it`, `-limit-forgotten`, `-limit-line-by-line`; `raise-beside-` and `hold-beside-a-change-of-customer`. Bookings: `link-later-forgets-use`. Permissions: `link-later-by-another-door`, `-yes-to-something-else`, `-seal-tells`. Signing: `link-later-moves-what-a-button-made`, `old-paper-offered`, `old-paper-opened`. Another company's record is held by the controls of slice 1. Older ones whose text moved, same claims: `lsl-c5-required`, `pla-told-to-a-role`, `start-costs-the-save`.
+
+## Gates
+GATES
+
 ## Test it yourself (5 minutes)
 1. Customize, Orders, "May be changed later": Customer and Salesperson, yes. Publish.
 2. Open an order of Maple Farm: 12 pieces at 8.50, 102.00. "Change customer", search Oak Hill.
