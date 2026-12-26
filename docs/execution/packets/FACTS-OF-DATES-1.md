@@ -1,6 +1,6 @@
 # FACTS-OF-DATES-1 — months, weeks and days between two dates in any worked-out field, and a condition on a link
 
-Status: BUILDING (code written; gates running)
+Status: CODE FINAL, waits for its one review
 CI tier: pending full
 Lane 2026-12-26, `packet/FACTS-OF-DATES-1` from `packet/BATCH-276` f40dd0efc. Batch 279. No new role, permission, account, tax rule or dependency. No question for the owner. Migrations 0348 and 0349 and the reader rungs (operation 256, 257; query 256) are provisional.
 
@@ -37,10 +37,19 @@ Its "stopped" and "collected" change where a hire's time ends. Here the end is r
 4. "When a button is there" on Quotes · Make work: only while “For” is “Customer” and “Customer” is filled in. Open a quote with nothing chosen: no button.
 
 ## Tests and controls
-TESTS_AND_CONTROLS
+- New: `facts-of-dates-count`, `facts-of-dates-design`, `when-then-design` (unit); `facts-of-dates`, `when-then`, `when-then-rule` (PostgreSQL). Two trades each: a generator hire and a workshop's visits for the dates; quotes for a customer or for ourselves, a workshop's visits for a job, and a hire's company rule for the links.
+- Controls, all seven red and restored: `fod-started-day` (money), `fod-bookings-right`, `fod-links-closed-in-sign-in`, `fod-condition-waits` (permissions), `fod-other-company` (company separation), `fod-still-out` (bookings), `fod-button-asks-again` (money and stock).
+- Older controls: 22 of the sign-in point at 0349, the one last text. Four repaired because their text moved: `ext-link-loses-currency`, `mt-open-in-worker`, `x7-absent-withheld`, `x7-mixed-type-refused`. Run red and restored: these four and 12 of the 22. The other 10 have PostgreSQL tests and were only validated: `clock-fix-credit-waits-in-sql`, `su-closed-in-sql`, `batch-268-price-kind-open-in-sql`, `aba-closed-database`, `link-days-closed-in-sql`, `rc-closed-in-sql`, `sg275-ready-list-open-in-sql`, `role-choices-wait-in-sql`, `b272-income-months-open-in-sql`, `prepaid-open-in-sql`. None deleted.
+- Pins that changed on purpose: the words a design without the part reads (`company-rule-pins.json`; its release is the same byte for byte), the reader rungs, the closed parts, the block pairs "rule and button" and "booking and calculation" (silent before, now together).
 
 ## Gates
-GATES
+- Types, ESLint and Prettier on every touched file, `regen-shared --check`, `expected-red validate`: clean.
+- Unit: all 525 files, 7,254 tests. They ran over several of the last commits; what a later commit touched ran again after it.
+- Compiler and integration: 51 of 51 files; the speed budget alone on an idle machine, 1.3 s and 0.8 s of 5 s.
+- Architecture: 44 of 47 files whole. Five tests cannot pass in this sandbox: `dependency-boundaries` 17, 18 and 19 and `repository-hygiene` 9 (a real Docker), and `test-lock-observability` 8 (a user who is not root).
+- PostgreSQL: 24 files, 186 tests: the three new ones and 21 neighbours (validation, guarded moves, links set later, company rules, buttons that raise and bill, totals of time and of what was made, linked reads, import, formulas, sign-in). The three new ones again on the last code.
+- Database snapshot: right for 349 migrations on a `C.utf8` cluster; this sandbox's own en_US puts six `attest_booking_approval` rows elsewhere, as in batch 276.
+- Not run: the other PostgreSQL files, the browser specs, the production build, language coverage (it reads the evidence of a full run; the decision file is there).
 
 ## Filed
 - `test/helpers/expected-red.mjs` accepts no single entry, so a long manifest starts again from its first one.
