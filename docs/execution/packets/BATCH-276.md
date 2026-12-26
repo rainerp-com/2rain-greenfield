@@ -2,7 +2,7 @@
 
 Status: BUILDING (all seventeen pieces joined; the gates are running)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `e46a474a8` (BUILT). Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green). Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -26,7 +26,7 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | LOST-UNIT-2 | `b7f5b1c13` | 0347, operations 254 and 255 | “Report lost” ends the rental, takes the unit out of stock at cost and bills it in one yes, also for one unit of several. One more yes takes all of it back. |
 
 ## Where they meet
-1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0346 (MOVE-IN-BOOKS-1's `placeChanges`; the ruling's `eachAccount` in 0345). The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
+1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0347 (LOST-UNIT-2's parts; `placeChanges` came with 0346, the ruling's `eachAccount` with 0345). The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
 2. **“Bill it again?” (CREDIT-FREES-1) is asked of our own bills alone.** CREDIT-LINE-ACCOUNT-1 gives suppliers a credit line by line; its Issue does not ask and sets nothing free (`open-item-capability-executor.ts`, `billedByUs`). Test: a supplier's bill credited whole in `credit-line-accounts`.
 3. **`ledger_mark_copied`:** 0338 renames and wraps 0331's text, so the proofs of SHOP-RESULT-2 and STOCK-SPEED-1 stay whole. A later piece must not state it again in full.
 4. **PROOF-3 turned over:** more than 55 record types (APP-SIZE-1); shares onto a bill of two accounts, and 30.00 and 15.00 credited off 4000 and 4500 (CREDIT-LINE-ACCOUNT-1). JOB-GAPS-276 leaves its refusals as they are.
@@ -62,7 +62,10 @@ No, for all seventeen. Each new refusal needs the piece's own new choice; APP-SI
 0335 to 0347; operation readers 246 to 255, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 673 of their own.
 
 ## Older controls
-95 controls in money, stock, bookings and rights only name a later file now, because their function is stated again: `BATCH-276-older-controls.md`, for the orchestrator to run on GitHub.
+95 controls in money, stock, bookings and rights only name a later file now, because their function is stated again: `BATCH-276-older-controls.md`, run by the orchestrator on GitHub, with 18 more that got a new text and the 144 new ones.
+
+## Filed by the second join read (ACCEPT at `eaf393fb8`), for LOST-SAYS-1
+The lock order of a list of steps with followers; the place of a lost unit is refused with a reason that is not the real one.
 
 ## Gates on the joined tree (still running; counts as they end)
 - Types; production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries): green.
