@@ -77,11 +77,6 @@
           "file": "test/postgres/fee-with-time-units.test.ts",
           "name": "the dates of the order are over and its units are still out: nothing is billed for the fee alone",
           "expected": "Nothing new to charge"
-        },
-        {
-          "file": "test/postgres/fee-with-time-units.test.ts",
-          "name": "FEE-AT-28-1: a fee of the order with the first unit billed, a fee of a unit with its own",
-          "expected": "2 subtests failed"
         }
       ]
     },
@@ -99,11 +94,6 @@
           "file": "test/postgres/fee-with-time-units.test.ts",
           "name": "the hand-over of the unit it was billed with taken back: the fee leaves the draft too, and comes with the next unit",
           "expected": "the fee stands alone on a draft whose time was taken off"
-        },
-        {
-          "file": "test/postgres/fee-with-time-units.test.ts",
-          "name": "FEE-AT-28-1: a fee of the order with the first unit billed, a fee of a unit with its own",
-          "expected": "1 subtest failed"
         }
       ]
     },
