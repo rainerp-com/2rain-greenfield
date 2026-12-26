@@ -82,6 +82,19 @@ const base = apply(
     ),
   ),
 );
+type Said = {
+  patches: { creditsLines?: { eachAccount?: true } }[];
+};
+const refusal = (authored: Json, change: unknown) => {
+  const result = applyCustomizationPatches(
+    authored,
+    [recorded(change)],
+    undefined,
+    true,
+  );
+  assert.notEqual(result.status, 'applied', 'it was applied');
+  return JSON.stringify(result);
+};
 const intent = {
   target: ns + 'entity.custom_customer_bill',
   applicationLabel: 'Use bill credit',
@@ -438,6 +451,15 @@ test('CREDIT-LINE-ACCOUNT-1: lines that choose their account are credited line b
         creditRole: CREDIT_INVOICE_LINES,
       }),
     );
+    // BATCH-276: said in the change itself, by which the real sign-in holds it back.
+    const unsaid = structuredClone(patch) as unknown as Said;
+    const opens = unsaid.patches.find((one) => one.creditsLines)!.creditsLines!;
+    assert.equal(opens.eachAccount, true, 'the change does not say it');
+    delete opens.eachAccount;
+    assert.match(
+      refusal(app, unsaid),
+      /Say that each line lowers the account it was billed to/u,
+    );
     const credited = apply(app, patch);
     assert.ok(
       matchesLinkedDocument(
@@ -472,6 +494,14 @@ test('CREDIT-LINE-ACCOUNT-1: lines that choose their account are credited line b
       /Each line of “?Less”? lowers the account that the .* line it takes back was billed to/u,
     );
   }
+});
+
+test('BATCH-276: a credit on one account may not say that each line has its own', () => {
+  const said = structuredClone(change()) as unknown as Said;
+  const opens = said.patches.find((one) => one.creditsLines)!.creditsLines!;
+  assert.equal(opens.eachAccount, undefined);
+  opens.eachAccount = true;
+  assert.match(refusal(base, said), /lines that all went to one account/u);
 });
 
 test('CREDIT-LINE-ACCOUNT-1: a refusal about a supplier’s bill speaks of a bill and a supplier', () => {

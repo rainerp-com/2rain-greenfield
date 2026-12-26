@@ -178,6 +178,28 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     true,
     'the list of what is ready to bill is taken',
   );
+  // BATCH-276: a credit that lowers the account each of its lines was billed
+  // to; line by line on one account it goes on as before.
+  for (const [eachAccount, held] of [
+    [{ eachAccount: true }, true],
+    [{}, false],
+  ] as const)
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'declareOpenItem',
+              creditsLines: { invoice: 'i', line: 'l', ...eachAccount },
+            },
+          ],
+        },
+        ...all,
+      ),
+      held,
+      'a credit on the accounts of its lines',
+    );
   for (const choice of ['corrections', 'dates', 'asks'])
     assert.equal(
       waits(

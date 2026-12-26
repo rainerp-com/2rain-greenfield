@@ -480,6 +480,7 @@ import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   ONE_ACCOUNT_FOR_ALL,
+  ONE_ACCOUNT_LOWERED,
   OWNER_BUILT_BESIDE_BOX,
   ONE_PERSON_ONE_STEP_WORDS,
   SHARED_NAMES_LABEL,
@@ -735,6 +736,8 @@ export interface StaffReceiptTarget {
   readonly goods?: true;
   /** CREDIT-LINE-ACCOUNT-1: each of its lines chooses its account. */
   readonly choosesAccount?: true;
+  /** BATCH-276: why a credit of it line by line is not open here. */
+  readonly lineCreditClosed?: string;
   /** A credit of its lines gives their sales tax back. */
   readonly taxed?: true;
   readonly target: string;
@@ -4319,7 +4322,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
             (invoiceTarget.choosesAccount
-              ? `<p>${escapeHtml(ONE_ACCOUNT_FOR_ALL)}</p>`
+              ? `<p>${escapeHtml(invoiceTarget.lineCreditClosed ? ONE_ACCOUNT_LOWERED : ONE_ACCOUNT_FOR_ALL)}</p>`
               : '') +
             '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
           : '';
@@ -5109,7 +5112,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             // One choice for both sides, named for both.
             .filter(
               (choice, at, all) =>
-                all.findIndex(({ role }) => role === choice.role) === at,
+                all.findIndex(({ role }) => role === choice.role) === at &&
+                (choice.role !== CREDIT_INVOICE_LINES ||
+                  creditable.some((one) => !one.lineCreditClosed)),
             )
             .map(
               (choice) =>
@@ -5123,8 +5128,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .filter((choice) => choice.choosesAccount)
             .map(
               (choice) =>
-                `<p><strong>${escapeHtml(choice.label)}</strong>: ${escapeHtml(ONE_ACCOUNT_FOR_ALL)}</p>`,
+                `<p><strong>${escapeHtml(choice.label)}</strong>: ${escapeHtml(choice.lineCreditClosed ? ONE_ACCOUNT_LOWERED : ONE_ACCOUNT_FOR_ALL)}</p>`,
             )
+            .join('') +
+          creditable
+            .flatMap(({ lineCreditClosed }) => lineCreditClosed ?? [])
+            .map((why) => `<p>${escapeHtml(why)}</p>`)
             .join('') +
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')
@@ -5433,9 +5442,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : payable
                     ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
                     : receipt
-                      ? receipt.creditRole !== undefined
-                        ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
-                        : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                      ? receipt.creditRole === CREDIT_INVOICE_LINES &&
+                        invoiceTarget?.lineCreditClosed
+                        ? `<p role="alert">${escapeHtml(invoiceTarget.lineCreditClosed)}</p>`
+                        : receipt.creditRole !== undefined
+                          ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
+                          : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
                       : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document

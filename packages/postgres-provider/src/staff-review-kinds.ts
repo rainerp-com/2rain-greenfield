@@ -268,6 +268,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     addDerivedValue: ['kind=made'],
+    // BATCH-276: a credit that lowers the account each of its lines was billed
+    // to: a supplier's bill, or an invoice whose lines choose their account.
+    declareOpenItem: ['eachAccount'],
   },
 });
 
@@ -359,7 +362,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * booked hours that change, a hand-over put right, a rule that prepares its own
  * drafts, a price on a line, a rhythm a customer or a record says, a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
- * days, the list of what is ready to bill (SMALL-GAPS-275). No name opens them
+ * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
+ * the account each of its lines was billed to (BATCH-276). No name opens them
  * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
@@ -396,6 +400,8 @@ const onNoForm = (change: unknown): boolean => {
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         (one.kind === 'declareOpenItemPosting' &&
           (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||
+        // BATCH-276: a credit line by line on accounts its lines chose.
+        (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         (one.kind === 'declareCustomerLink' &&
           Number(

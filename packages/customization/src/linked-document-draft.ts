@@ -1448,6 +1448,8 @@ export function openDocument(
     readonly from: string;
     /** BILL-TAKEN-1: its lines also say how much of the line comes back. */
     readonly quantity: boolean;
+    /** CREDIT-LINE-ACCOUNT-1: a supplier's, or one whose lines choose. */
+    readonly eachAccount: boolean;
   },
   /** SUPPLIER-CREDIT-1: the return and its lines a supplier credit is for. */
   goods?: { readonly entity: string; readonly lines: string },
@@ -1583,6 +1585,7 @@ export function openDocument(
             supplier ? 'lines_bill_line' : 'lines_invoice_line',
           ),
           ...(credited.quantity && { quantity: field('lines_quantity') }),
+          ...(credited.eachAccount && { eachAccount: true as const }),
         },
       }),
       ...(goods && {
@@ -1644,8 +1647,9 @@ export const LINE_CREDIT_LEFT_OUT =
   'Line by line, a credit takes back chosen lines of one invoice or bill, never more than was billed, and each lowers the account its own line was billed to. It is not possible where lines name a job, bill goods that arrived or are spread over months. Credit such a document against one account instead, where it is offered.';
 
 /** CREDIT-LINE-ACCOUNT-1: said where one account is chosen for many. */
-export const ONE_ACCOUNT_FOR_ALL =
-  'Its lines choose their account, and this credit lowers only the one chosen here, whatever its lines were billed to. To lower the account of each line, choose “line by line”.';
+export const ONE_ACCOUNT_LOWERED =
+  'Its lines choose their account, and this credit lowers only the one chosen here, whatever its lines were billed to.';
+export const ONE_ACCOUNT_FOR_ALL = `${ONE_ACCOUNT_LOWERED} To lower the account of each line, choose “line by line”.`;
 
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
@@ -1859,6 +1863,7 @@ export function draftSettlement(
               from: lineTableEntityId(entity),
               // What a supplier billed is not claimed by quantity.
               quantity: receipt.creditQuantity !== false && !outgoing,
+              eachAccount: outgoing || target.lineCredit!.chosen === true,
             }
           : undefined,
         goods,

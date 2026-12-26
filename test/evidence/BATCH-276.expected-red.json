@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BATCH-276",
+  "entries": [
+    {
+      "name": "b276-credit-accounts-wait",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "Permissions: in the real sign-in no name opens a credit that lowers the account each of its lines was billed to (a supplier's bill, or an invoice whose lines choose their account).",
+      "original": "        (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a credit on the accounts of its lines"
+        }
+      ]
+    }
+  ]
+}

@@ -183,6 +183,8 @@ test('finished goods are refused in words until the installer opens them by name
         // BATCH-272: income over months.
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'periods' },
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'endDate' },
+        // BATCH-276: a credit on the accounts its lines were billed to.
+        { kind: 'declareOpenItem', creditsLines: { eachAccount: true } },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);
