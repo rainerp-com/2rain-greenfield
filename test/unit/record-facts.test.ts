@@ -20,6 +20,7 @@ import {
   moveConditionProblem,
   RECORD_FACT_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
+import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
 import { partsReads } from '../../packages/canonical-model/src/record-fact.js';
 import {
   mutualWaitProblem,
@@ -52,8 +53,10 @@ import {
 } from '../helpers/record-facts-setup.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { composeReturnedUnit } from '../helpers/returned-unit-setup.js';
+import { hireSteps } from '../helpers/line-own-stages.js';
 import {
   companyInitial,
+  composeSteps,
   entity,
   link,
   normalized,
@@ -129,6 +132,35 @@ test('the five older facts compile to the bytes they had before the table', () =
     '4af3996952bcb3a28831f01928e30c74be55b3c798b55ffb4bf25806e4831933',
     'an old design compiles to other bytes',
   );
+});
+
+test('lines with stages of their own are asked for those, as before a condition could look through a line', () => {
+  for (const hireHasStages of [true, false]) {
+    const { authored } = composeSteps(hireSteps(hireHasStages));
+    // Taken from 2d55460ef, before PARTS-BY-SECTION-1.
+    assert.deepEqual(
+      compiledOf(authored).flatMap((one) => one.c),
+      [
+        {
+          kind: 'linkedHereIn',
+          relationId: relation('custom_hires_lines_machine'),
+          sourceEntityId: entity('custom_hires_lines'),
+          sourceStateFieldId: `${NS}:derived_state_field.machine.custom_hires_lines`,
+          stateIds: [`${NS}:state.custom_hires_lines_back`],
+          whenNone: 'allow',
+          readQueryId: `${NS}:query.custom_hires_lines_get`,
+          otherwise: 'refuse',
+        },
+      ],
+      'an approved condition on the stage of a line compiles to other bytes',
+    );
+    assert.ok(
+      !postingOperationReaderFloors(authored).includes(
+        LINE_COST_OPERATION_READER,
+      ),
+      'an old design asks for a newer reader',
+    );
+  }
 });
 
 test('a release carries both new facts whole, on its own reader rung', () => {

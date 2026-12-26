@@ -43,6 +43,36 @@ export const BillAgainArguments = z.strictObject({
   reason: oneLine(VOID_REASON_MAXIMUM),
 });
 
+/**
+ * CREDIT-FREES-1: a credit that takes back all of a billed line asks the same
+ * question at its Issue. "bill" sets the mark a void sets, on exactly the lines
+ * the person was shown (`dueLines`). A review always names what it saw credited
+ * whole, also nothing, so a part that became the whole in between is refused.
+ * Without `dueLines` it is a step of another press or an older client: the
+ * lines stay billed, as with every credit before.
+ */
+export const CreditAgainArguments = z.union([
+  z.strictObject({
+    again: z.literal('notBilled').optional(),
+    dueLines: z.array(z.uuid()).max(1000).optional(),
+  }),
+  z.strictObject({
+    again: z.literal('bill'),
+    dueLines: z.array(z.uuid()).min(1).max(1000),
+  }),
+]);
+
+/** One credit that set lines of a bill free, as its page tells it. */
+export interface CreditFreed {
+  readonly by: string | null;
+  readonly on: string;
+  /** Its bill, and the lines of it. */
+  readonly itemId: string;
+  readonly lineIds: readonly string[];
+  /** The credit was voided, so they are billed as they were. */
+  readonly takenBack: boolean;
+}
+
 export interface BillAgainBinding {
   readonly voidOperationId: string;
   readonly entityId: string;
@@ -87,6 +117,12 @@ export const VOID_ON_ITS_PAGE =
 export const VOID_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
   'openItem.voidInput':
     'Say in one line why this is voided, in plain text without hidden characters, and whether the work on it is billed again. Nothing was voided.',
+  'openItem.creditDueChanged':
+    'What this credit takes back whole changed since you read it, so nothing was issued. Open the credit and press Issue again: it shows what would be billed again now.',
+  'openItem.creditVoidCrossed':
+    'Somebody billed the work of this credit again at the same moment. Nothing was voided. Open the credit again to see how it stands.',
+  'openItem.creditVoidBilledAgain':
+    'The work this credit set free was billed again since, so it would be billed twice. Void that bill first; while it is still a draft, remove the draft. After that this credit can be voided. Nothing was voided.',
   'openItem.voidNothingDue':
     'Nothing on this document would be billed again by itself, so there is nothing to leave out. Void it with a reason only. Nothing was voided.',
   'openItem.billAgainNone':

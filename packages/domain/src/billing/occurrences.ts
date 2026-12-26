@@ -2,7 +2,12 @@ import type {
   BillingPeriod,
   BillingSchedule,
 } from '../../../canonical-model/src/billing.js';
-import { type BillingCalendar, hourMs, monthShift } from './calendar.js';
+import {
+  type BillingCalendar,
+  hourMs,
+  monthShift,
+  monthStart,
+} from './calendar.js';
 import { periodDays } from './cover.js';
 
 export interface Occurrence {
@@ -12,13 +17,59 @@ export interface Occurrence {
   fullEnd: number;
   closed: boolean;
 }
-export function pricingWindows(
+/** What a time price is priced in, when it is not one continuous window. */
+export type PricingWindow = Exclude<BillingPeriod, 'hour'> | 'calendarMonth';
+export interface PricedWindow extends Occurrence {
+  /** Its first charged day, and the first after it, from the start. */
+  readonly day: number;
+  readonly next: number;
+  readonly monthDays: number;
+  /** PRICE-DAYS-1: the civil midnights of a calendar month. Its days are those
+   * that begin between them, counted from the first charged moment of each
+   * unit (`daysOf` in `quote.ts`); `day` and `next` are not read. */
+  readonly month?: { readonly from: number; readonly to: number };
+}
+/** The calendar months of a service: the first opens with it, every other at
+ * midnight, wherever its days begin, so a corrected start moves none of them. */
+function calendarMonths(
   calendar: BillingCalendar,
-  period: Exclude<BillingPeriod, 'hour'>,
   through: number,
   serviceEnd: number | null,
-) {
-  const result = [];
+): PricedWindow[] {
+  const result: PricedWindow[] = [];
+  for (let i = 0, start = calendar.start; start < through; i++) {
+    const from = monthStart(calendar.wallAnchor, i),
+      to = monthStart(calendar.wallAnchor, i + 1);
+    const fullEnd = calendar.resolve(to),
+      end = Math.min(fullEnd, through);
+    if (i > 121)
+      throw new Error('Billing service exceeds the calendar horizon');
+    if (fullEnd <= start) throw new Error('Empty pricing window');
+    result.push({
+      day: 0,
+      next: 0,
+      start,
+      // An allowance for a month is for all of it.
+      fullStart: calendar.resolve(from),
+      end,
+      fullEnd,
+      closed: end === fullEnd || end === serviceEnd,
+      monthDays: Math.round((to - from) / (24 * hourMs)),
+      month: { from, to },
+    });
+    start = fullEnd;
+  }
+  return result;
+}
+export function pricingWindows(
+  calendar: BillingCalendar,
+  period: PricingWindow,
+  through: number,
+  serviceEnd: number | null,
+): PricedWindow[] {
+  if (period === 'calendarMonth')
+    return calendarMonths(calendar, through, serviceEnd);
+  const result: PricedWindow[] = [];
   let day = 0;
   for (let i = 0; calendar.day(day) < through; i++) {
     const next =
@@ -51,7 +102,7 @@ export function continuousWindow(
   calendar: BillingCalendar,
   through: number,
   serviceEnd: number | null,
-): ReturnType<typeof pricingWindows> {
+): PricedWindow[] {
   const start = calendar.start;
   if (start >= through) return [];
   let next = 1;
@@ -89,22 +140,35 @@ export function occurrences(
         ]
       : [];
   let wall = calendar.wallAnchor;
+  const closingDay =
+    schedule.kind === 'calendarMonth' ? schedule.closingDay : undefined;
   if (schedule.kind === 'calendarMonth') {
     const date = new Date(wall);
     date.setUTCDate(1);
     date.setUTCHours(0, schedule.boundaryMinutes, 0, 0);
     wall = date.valueOf();
     if (calendar.resolve(wall) > start) wall = monthShift(wall, -1);
+    // The period that holds the start may have begun a month earlier.
+    if (closingDay !== undefined && closesAfter(wall, closingDay) > start)
+      wall = monthShift(wall, -1);
+  }
+  /** The moment after the last day billed in a month, which its first moment
+   * names; a shorter month ends with its own last day. */
+  function closesAfter(first: number, day: number) {
+    const days = (monthShift(first, 1) - first) / (24 * hourMs);
+    return calendar.resolve(first + Math.min(day, days) * 24 * hourMs);
   }
   const boundary = (i: number) =>
     schedule.kind === 'fixedDays'
       ? calendar.day(i * schedule.days)
-      : calendar.resolve(
-          monthShift(
-            wall,
-            i * (schedule.kind === 'anniversary' ? schedule.months : 1),
-          ),
-        );
+      : closingDay !== undefined
+        ? closesAfter(monthShift(wall, i), closingDay)
+        : calendar.resolve(
+            monthShift(
+              wall,
+              i * (schedule.kind === 'anniversary' ? schedule.months : 1),
+            ),
+          );
   const out: Occurrence[] = [];
   for (let i = 0, fullStart = boundary(0); fullStart < through; i++) {
     if (i >= 3660 || through - start > 3660 * 24 * hourMs)

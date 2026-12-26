@@ -5,7 +5,8 @@ import {
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
   type AuthoredBillingPlan,
-  hasBillingUnusedTimeCredit,
+  mayGiveTimeBack,
+  rhythmProblem,
 } from '../../canonical-model/src/billing.js';
 import {
   isOpenItemIssue,
@@ -30,6 +31,7 @@ import {
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
 import { pricedByResolves } from '../../canonical-model/src/billing-priced-by.js';
+import { rhythmResolves } from '../../canonical-model/src/billing-rhythm-resolves.js';
 import {
   pausesUnseenBy,
   recordsPauses,
@@ -270,6 +272,15 @@ export function billingBindingProblem(
       !(source && pricedByResolves(def, p, source.sourceEntity.targetId))
     )
       return 'BILLING_PRICED_BY_UNRESOLVED';
+    if (b.rhythm) {
+      const problem = source
+        ? (rhythmProblem(p) ??
+          (rhythmResolves(def, p, source.sourceEntity.targetId)
+            ? null
+            : 'the records and fields it asks are not those of the billed record and its customer'))
+        : 'it has no billed record';
+      if (problem) return `BILLING_RHYTHM_UNRESOLVED: ${problem}`;
+    }
     if (
       owners.has(b.quoteQueryId) ||
       publishers.has(b.publishOperationId) ||
@@ -313,7 +324,7 @@ export function billingBindingProblem(
     // CREDIT-AHEAD-1: money is promised back only where a button of the same
     // record can draft it, so no approved rule promises what nobody can give.
     if (
-      hasBillingUnusedTimeCredit(p) &&
+      mayGiveTimeBack(p) &&
       !documentGenerationsOf(def).some(
         (g) =>
           g.target.kind === 'unusedTime' &&

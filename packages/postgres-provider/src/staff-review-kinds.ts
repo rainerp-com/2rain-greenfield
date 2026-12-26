@@ -211,15 +211,41 @@ export const STAFF_PARTS_CLOSED: Readonly<
     extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
-    declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
+    // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
+    declareDocumentGeneration: [
+      'perLinked',
+      'share',
+      'kind=unusedTime',
+      'mark',
+      'moments',
+      // SMALL-GAPS-275: what is still to bill of many records, on one list.
+      'kind=ready',
+    ],
+    // SMALL-GAPS-275: a number that an action gives.
+    declareNumbering: ['onMoves'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
     // PRICE-KIND-1: prices that differ by what is billed.
-    addRatePlanVersion: ['prepared', 'pricedBy', 'gaps', 'within'],
+    // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says.
+    addRatePlanVersion: [
+      'prepared',
+      'pricedBy',
+      'gaps',
+      'within',
+      'rhythm',
+      'closingDay',
+    ],
     // SEVERAL-UNITS-1: lines billed together with their record.
-    bindRatePlan: ['pricedBy', 'gaps', 'within'],
+    bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
-    guardMove: ['kind=creditLimit'],
+    // SMALL-GAPS-275: and what the linked records are.
+    // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
+    guardMove: [
+      'kind=creditLimit',
+      'kind=linkedActive',
+      'kind=linksAgree',
+      'throughLines',
+    ],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
     addReportRevision: ['kind=chart'],
     addMeasureRevision: ['kind=chart'],
@@ -319,9 +345,10 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
- * drafts, a price on a line, a bill's cost or an invoice's income spread over
- * months, a customer link that stays open for days. No name opens them inside a
- * set.
+ * drafts, a price on a line, a rhythm a customer or a record says, a bill's cost
+ * or an invoice's income spread over months, a customer link that stays open for
+ * days, the list of what is ready to bill (SMALL-GAPS-275). No name opens them
+ * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -330,16 +357,23 @@ const onNoForm = (change: unknown): boolean => {
     patches.some(
       (one: { kind?: unknown }) =>
         (one.kind === 'declareDocumentGeneration' &&
-          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(
-            (part) => carries(one, part),
-          )) ||
+          [
+            'perLinked',
+            'share',
+            'mark',
+            'moments',
+            'kind=unusedTime',
+            'kind=correctedTime',
+            'kind=ready',
+          ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
             carries(one, part),
           )) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
-          carries(one, 'within')) ||
+          (carries(one, 'within') || carries(one, 'rhythm'))) ||
+        (one.kind === 'addRatePlanVersion' && carries(one, 'closingDay')) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         (one.kind === 'declareOpenItemPosting' &&
           (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||

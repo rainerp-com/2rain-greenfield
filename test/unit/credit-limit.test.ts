@@ -310,6 +310,11 @@ test('a limit empties what stands at 0 only where it was not in force, and a req
 test('it is closed for a signed-in owner until its own review', () => {
   assert.deepEqual(STAFF_PARTS_CLOSED.untilOwnReview.guardMove, [
     'kind=creditLimit',
+    // SMALL-GAPS-275
+    'kind=linkedActive',
+    'kind=linksAgree',
+    // PARTS-BY-SECTION-1: a condition that looks through a line.
+    'throughLines',
   ]);
 });
 

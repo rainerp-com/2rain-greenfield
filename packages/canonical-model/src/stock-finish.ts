@@ -12,6 +12,8 @@ export interface FinishAccount {
   readonly held?: string;
   /** Cents that go into stock from it, or back to it. */
   readonly share: string;
+  /** SHOP-RESULT-2: the shop, department or place it was booked for. */
+  readonly for?: string;
 }
 
 /** An entry that names the record and is no cost of what it makes. */
@@ -132,7 +134,7 @@ export function finishSentence(
         ]
       : []),
     ...(plan.other.length ? [finishOther(plan.other)] : []),
-    `Debit inventory ${money(plan.amount)}; credit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}`).join(', ')}, on ${words.record}.`,
+    `Debit inventory ${money(plan.amount)}; credit ${plan.accounts.map((a) => `${a.label} (${a.code}) ${money(a.share)}${a.for === undefined ? '' : ` of ${a.for}`}`).join(', ')}, on ${words.record}.`,
     FINISH_HOURS,
   ].join(' ');
 }

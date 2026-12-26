@@ -201,7 +201,10 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     // the same way; in the books that review is what the adjustment books.
     const books =
       draft.kind === 'adjustment'
-        ? await this.#previewed(request, this.#adjusted(draft))
+        ? await this.#previewed(
+            request,
+            this.#adjusted(draft, request.recordId),
+          )
         : null;
     const figures = books?.kind === 'preview' ? books : null;
     return {
@@ -588,6 +591,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       company: count.legalEntityId,
       effect: count.kind === 'initial' ? 'count' : 'correction',
       entityId: this.#count!.count.entityId,
+      recordId: count.recordId,
       effectiveAt: null,
       countedAt: count.countedAt,
       reversal: count.kind === 'reversal',
@@ -604,8 +608,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     };
   }
 
-  #adjusted(draft: HydratedAdjustmentDraft): DifferenceDocument {
+  #adjusted(
+    draft: HydratedAdjustmentDraft,
+    recordId?: string,
+  ): DifferenceDocument {
     return {
+      ...(recordId !== undefined && { recordId }),
       company: draft.legalEntityId,
       effect: 'adjustment',
       entityId: this.#binding.transaction.entityId,
@@ -698,7 +706,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         };
       }
       revision = draft.currentRevision;
-      document = this.#adjusted(draft);
+      document = this.#adjusted(draft, request.recordId);
     } else return null;
     if (
       document.company !== request.company ||

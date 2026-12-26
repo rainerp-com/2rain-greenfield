@@ -44,6 +44,17 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the setRelationEffect of this link (S1); any other effect naming a relation is refused at compile',
   },
+  // PARTS-BY-SECTION-1: whose cost the parts of a line are. Where a line stood
+  // from which day is kept, so a change counts from its own day on (0334).
+  'operations[].lineStock.host.costFor.relation': {
+    class: 'emit',
+    reason:
+      'read from the stored line, and its earlier places are kept (line-cost-for.ts)',
+  },
+  'surfaces[].composition.children[].columns[].field': {
+    class: 'emit',
+    reason: 'a column of a table that shows the link; read on every page',
+  },
   // X14 customer links: a grant re-resolves the record's contact on every use
   // (0116 contact_live_grant), and decide re-checks the record revision
   // (0127 contact_decide). A person confirms; the open-link count is shown.
@@ -127,6 +138,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason:
       'the lines of an issued paper are booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
+  'ledgerDimensions[].goodsLinks[]': {
+    class: 'emit',
+    reason:
+      'read once when goods are taken and kept with the taking; a later change counts for the next one (SHOP-RESULT-2, 0330 stock_marks_fixed)',
   },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',

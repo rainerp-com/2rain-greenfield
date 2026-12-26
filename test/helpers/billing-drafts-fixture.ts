@@ -183,6 +183,7 @@ const agreementPatches = (
   handBuilt = false,
   atEnd = false,
   meter = false,
+  terms: BillingDraftsOptions['terms'] = {},
 ) => [
   ...roleBindingPatches.filter(
     (patch) =>
@@ -196,6 +197,10 @@ const agreementPatches = (
       ...(waiver ? waiverPlan : weeklyPlan),
       ...(possession && { serviceUnit: POSSESSION_UNIT }),
       ...(atEnd && { schedule: { kind: 'onServiceEnd' } }),
+      ...terms.plan,
+      ...(terms.time && {
+        components: [{ ...weeklyPlan.components[0], ...terms.time }],
+      }),
     },
   },
   ...(possession ? [equipmentType] : []),
@@ -256,6 +261,9 @@ export interface BillingDraftsOptions {
   readonly chargeColumn?: boolean;
   /** RUNNING-CHARGE-2: the time plan bills once, when the service ends. */
   readonly atEnd?: boolean;
+  /** PRICE-DAYS-1: other terms of the weekly plan and of its time, compiled
+   * into the release as one recorded earlier is: no change is saved. */
+  readonly terms?: { readonly plan?: object; readonly time?: object };
   /**
    * BILLING-BINDINGS 1b: every member through Customize. The agreement books
    * an Equipment unit on a role made by declareBookingSlot (tracked unless
@@ -554,6 +562,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       options.possession?.handBuilt ?? false,
       options.atEnd ?? false,
       options.possession?.meter ?? false,
+      options.terms,
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.taxRules && { taxRules: true }),

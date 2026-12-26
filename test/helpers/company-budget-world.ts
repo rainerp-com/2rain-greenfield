@@ -12,7 +12,13 @@ import { withOrderEntryFixture } from './order-entry-fixture.js';
 
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
 export type Actor = 'buyer' | 'manager';
-export type Line = readonly [string, 'D' | 'C', number];
+/** Account code, side, whole cents and, for one kind, what the line names. */
+export type Line = readonly [
+  string,
+  'D' | 'C',
+  number,
+  { dimensionId: string; entityId: string; recordId: string }?,
+];
 const ACCOUNTS = [
   ['1000', 'cash'],
   ['4000', 'revenue'],
@@ -152,10 +158,11 @@ async function worldOf(f: Fixture, client: PoolClient) {
           f.scope,
           JSON.stringify({ civil: day }),
           JSON.stringify(
-            lines.map(([code, side, amount]) => ({
+            lines.map(([code, side, amount, mark]) => ({
               accountId: account[code],
               side,
               amount,
+              ...(mark && { dimensions: [mark] }),
             })),
           ),
           { operationReceiptId: randomUUID(), entryOrdinal: 1 },

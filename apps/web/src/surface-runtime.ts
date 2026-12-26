@@ -1,4 +1,5 @@
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -261,6 +262,7 @@ import {
   VOID_REASON_FIELD,
   voidAnswerWords,
   type ItemVoidsGateway,
+  type VoidDue,
 } from './void-asks.js';
 import {
   BILL_AGAIN_LABEL,
@@ -369,6 +371,7 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
+import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
   addNumbering,
@@ -489,6 +492,8 @@ import {
   pressRefusal,
   isDue,
   readReadyPage,
+  readyName,
+  type ReadyPart,
   READY_TO_BILL,
   leftOver,
   REST,
@@ -652,6 +657,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   CashAccountChoiceNeeded,
+  CreditAgainChoiceNeeded,
   SpreadEndChoiceNeeded,
   type CashAccountChoice,
   type SpreadCost,
@@ -705,6 +711,7 @@ import {
   budgetPasteBody,
   type BudgetPasteState,
   giveNumbersBody,
+  lineMoveBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -733,6 +740,7 @@ import {
   type SurfaceRelationPickerState,
   formFieldLabels,
   renderStillToCome,
+  creditFreedPanel,
   heldAbovePanel,
   letGoPanel,
   voidDueHtml,
@@ -1631,6 +1639,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
+  readonly lineCostMoves?: LineMovePageGateway;
   /** NUMBER-OWN-1: numbers for records from before their type had them. */
   readonly recordNumbers?: GiveNumbersPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -3123,7 +3133,13 @@ async function renderSurfaceRuntimeWithDataInContext(
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
         // A line is billed with its record, on that record's list.
-        billsAlone(view, gateways.chargesSoFar, binding.query.sourceEntityId)
+        (billsAlone(
+          view,
+          gateways.chargesSoFar,
+          binding.query.sourceEntityId,
+        ) ||
+          readyButtonsOf(view, gateways, binding.query.sourceEntityId).length >
+            0)
       )
         data = {
           ...data,
@@ -5994,6 +6010,11 @@ async function itemVoidPanels(
       .heldAbove(view, company, record)
       .then(heldAbovePanel)
       .catch(() => heldAbovePanel(undefined));
+  if (own?.item.credits)
+    html += await read
+      .freed(view, company, record.recordId)
+      .then(creditFreedPanel)
+      .catch(() => '');
   const letGo = await read.letGo(view, company, record).catch(() => undefined);
   return (
     html +
@@ -6882,6 +6903,7 @@ export async function readListTotals({
   readonly text: (record: SemanticRecordDto, field: string) => string;
 }): Promise<ListTotals> {
   const rows = new Map<string, Record<string, string | { missing: string }>>();
+  const figures = new Map<string, SemanticRecordDto['values']>();
   for (const listed of records) {
     let record: SemanticRecordDto | undefined;
     let why = 'This total cannot be shown now.';
@@ -6909,6 +6931,17 @@ export async function readListTotals({
       listed.recordId,
       Object.fromEntries(fields.map((field) => [field, cell(field)])),
     );
+    // A figure that is kept from this person or not whole judges nothing.
+    figures.set(
+      listed.recordId,
+      Object.fromEntries(
+        fields.flatMap((field) =>
+          typeof cell(field) === 'string'
+            ? [[field, record!.values[field]!] as const]
+            : [],
+        ),
+      ),
+    );
   }
   const hidden = fields.filter(
     (field) =>
@@ -6918,7 +6951,7 @@ export async function readListTotals({
         return typeof cell === 'object' && cell.missing === NAME_NOT_SHOWN;
       }),
   );
-  return { hidden: new Set(hidden), rows };
+  return { hidden: new Set(hidden), rows, figures };
 }
 
 const readyPath = (
@@ -6938,6 +6971,74 @@ const readyTable = (heads: readonly string[], rows: readonly string[]) =>
 /** A cell with its column's name, which a phone shows beside the value. */
 const readyCell = (label: string, html: string) =>
   `<td data-label="${label}">${html}</td>`;
+
+/** SMALL-GAPS-275: said in place of a part whose amounts are not this person's. */
+export const NO_PRICES =
+  'This list shows prices and invoices, and you may not see both. Ask an owner of the business.';
+/** What is done and still to bill, by each button that bills it. */
+export function renderReadyLines(
+  label: string,
+  parts: readonly ReadyPart[],
+  title: string | undefined,
+  links: {
+    readonly record: (recordId: string) => string;
+    /** One part from a place on, or from its first record. */
+    readonly at: (part: number, after: string | null) => string;
+    readonly list: string;
+    readonly day: (zone: string, instant: string) => string;
+  },
+): string {
+  const heads = [
+    'Record',
+    'Customer',
+    'Still to bill, before tax',
+    'Done since',
+  ];
+  const part = ({ label: button, read }: ReadyPart, index: number) => {
+    if (read.status === 'withheld')
+      return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
+    const rows = read.rows.map(({ record, customer, since, amount }) => {
+      return `<tr>${[
+        readyCell(
+          heads[0]!,
+          `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
+        ),
+        readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
+        readyCell(
+          heads[2]!,
+          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
+        ),
+        readyCell(
+          heads[3]!,
+          escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
+        ),
+      ].join('')}</tr>`;
+    });
+    const looked = rows.length
+      ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
+      : `${
+          read.next || read.unread
+            ? 'Nothing this page looked at is known to be left to bill.'
+            : read.later
+              ? 'Nothing further on is left to bill.'
+              : 'Nothing that is done is left to bill.'
+        }${read.later ? ' There may be some on earlier pages.' : ''}`;
+    const more = [
+      ...(read.later
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, null))}">Look from the first one again</a>`,
+          ]
+        : []),
+      ...(read.next
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, read.next))}">Look at the next ones</a>`,
+          ]
+        : []),
+    ].join(' ');
+    return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${looked}${read.unread ? ` ${String(read.unread)} more ${read.unread === 1 ? 'is' : 'are'} done, but what is left to bill cannot be told to you here.` : ''}</p>${rows.length ? readyTable(heads, rows) : ''}${more ? `<p>${more}</p>` : ''}</section>`;
+  };
+  return `<header class="surface-heading"><div><h1>Ready to bill: ${escapeHtml(label)}</h1></div></header>${parts.map(part).join('')}<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`;
+}
 
 export function renderReadyPage(
   label: string,
@@ -7212,6 +7313,92 @@ async function linksToSend(
   };
 }
 
+/** SMALL-GAPS-275: the buttons whose owner said what is ready to bill. */
+const readyButtonsOf = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  entityId: string,
+) =>
+  gateways.unbilledLines?.ready
+    ? billButtonsOf(view, entityId).filter((b) => b.readyStateIds?.length)
+    : [];
+
+/** What is done and not billed in full, for a type a button bills. */
+async function readyLines(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { selected, surfaces, navigation }: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+): Promise<SurfaceRuntimeResponse> {
+  const entityId = binding.query.sourceEntityId;
+  const buttons = readyButtonsOf(view, gateways, entityId);
+  const companies = legalEntitySelectionForSurface(binding, url);
+  if (
+    !buttons.length ||
+    companies.length !== 1 ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = { view, legalEntitySelection: [companies[0]!] };
+  // Each button's part stands at its own place in its own records.
+  const places = buttons.map((_, part) =>
+    url.searchParams.get(`after${String(part)}`),
+  );
+  const parts: ReadyPart[] = [];
+  for (const [part, button] of buttons.entries())
+    parts.push({
+      operationId: button.operationId,
+      label: button.label,
+      read: await gateways.unbilledLines!.ready!(
+        view,
+        companies[0]!,
+        button,
+        places[part] ?? null,
+      ),
+    });
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  const list = surfaceHref(selected, undefined, false, context);
+  return {
+    statusCode: parts.every(({ read }) => read.status === 'withheld')
+      ? 403
+      : 200,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      renderReadyLines(
+        selected.label,
+        parts,
+        selected.list?.columns.find((column) => column.role === 'title')?.field,
+        {
+          record: (recordId) =>
+            detail ? surfaceHref(detail, recordId, false, context) : list,
+          at: (part, after) =>
+            `${readyPath(view, selected, companies, 1)}${places
+              .map((place, n) => {
+                const from = n === part ? after : place;
+                return from
+                  ? `&after${String(n)}=${encodeURIComponent(from)}`
+                  : '';
+              })
+              .join('')}`,
+          list,
+          day: (zone, instant) => reading(zone, true)(instant),
+        },
+      ),
+      workspaceContext,
+    ),
+  };
+}
+
 async function readyToBill(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -7224,7 +7411,14 @@ async function readyToBill(
   const { selected, surfaces, navigation } = selection;
   const route = await readyRoute(view, gateways, selection, binding, url);
   if (!route)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    return readyLines(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+    );
   const shell = (body: string, statusCode = 200) => ({
     statusCode,
     html: shellDocument(
@@ -11961,7 +12155,21 @@ async function submitSurfaceRuntimeIntentInContext(
           submission[CASH_ACCOUNT_FIELD] || undefined,
           true,
           submission[SPREAD_END_FIELD] || undefined,
+          creditAgainOf(submission) ?? 'ask',
         );
+      // CREDIT-FREES-1: the lines that become due, as the void shows them.
+      const dueLines = (
+        review.input.arguments as { readonly dueLines?: readonly string[] }
+      ).dueLines;
+      const freed = dueLines?.length
+        ? await dueOfCredit(
+            view,
+            gateways,
+            operation.operationId,
+            company ?? '',
+            dueLines,
+          )
+        : null;
       const credit = await creditUse(
         view,
         gateways,
@@ -11994,6 +12202,10 @@ async function submitSurfaceRuntimeIntentInContext(
           ...(submission[SPREAD_END_FIELD]
             ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
             : {}),
+          // And the answer about what a credit takes back whole.
+          ...(creditAgainOf(submission)
+            ? { [VOID_AGAIN_FIELD]: creditAgainOf(submission)! }
+            : {}),
         },
         grant,
         requestUrl,
@@ -12007,8 +12219,32 @@ async function submitSurfaceRuntimeIntentInContext(
         ]
           .filter(Boolean)
           .join(' ') || undefined,
+        freed ? voidDueHtml(freed) : '',
       );
     } catch (error) {
+      // CREDIT-FREES-1: the question a void asks too, before any yes.
+      if (error instanceof CreditAgainChoiceNeeded)
+        return renderVoidQuestion(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          voidQuestionHtml({
+            due: await dueOfCredit(
+              view,
+              gateways,
+              operation.operationId,
+              company ?? '',
+              error.lineIds,
+              error.invoiceId,
+            ),
+            reason: '',
+            again: null,
+            problem: null,
+            credit: { earlier: error.earlier },
+          }),
+          'Nothing is issued yet.',
+        );
       // MONEY-TO-BANK-1: several cash accounts could take this. The person
       // picks one; the review then names it before anything is posted.
       if (error instanceof CashAccountChoiceNeeded)
@@ -14970,6 +15206,36 @@ function operationInput(
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
           : {}),
       };
+}
+
+/** CREDIT-FREES-1: the posted answer at a credit; null: not answered yet. */
+const creditAgainOf = (submission: SurfaceRuntimeSubmission) => {
+  const said = submission[VOID_AGAIN_FIELD];
+  return said === 'bill' || said === 'notBilled' ? said : null;
+};
+
+/** CREDIT-FREES-1: these lines of the invoice a credit names, with their words
+ * and amounts, under the person's own right to read them. */
+async function dueOfCredit(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  operationId: string,
+  company: string,
+  lineIds: readonly string[],
+  invoiceId?: string,
+): Promise<VoidDue> {
+  const unread = { status: 'notShown' as const };
+  const own = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const binding = own && 'openItem' in own ? own.openItem : undefined;
+  const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
+  if (!credits || !gateways.itemVoids) return unread;
+  const due = await gateways.itemVoids
+    .due(view, credits.invoice.entityId, company, invoiceId ?? null, lineIds)
+    .catch(() => unread);
+  // Never "nothing": the question is asked all the same.
+  return due.status === 'none' ? unread : due;
 }
 
 /** MONEY-ASKS-1: the posted answer of a void, or null: not answered yet. */
@@ -18636,6 +18902,7 @@ function renderVoidQuestion(
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
   question: string,
+  nothing = 'Nothing is voided yet.',
 ): SurfaceRuntimeResponse {
   const at = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(`${at.pathname}${at.search}`);
@@ -18656,7 +18923,7 @@ function renderVoidQuestion(
     .join('');
   const label = escapeHtml(operation.label);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>Nothing is voided yet.</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -19868,6 +20135,64 @@ async function mergeChoices(
           .slice(0, 120),
       };
     });
+}
+
+/** PARTS-BY-SECTION-1: `?moveLine=<line>&type=<type>`, and its confirmation. */
+export async function renderLineMove(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'lineCostMoves' | 'queryGateway' | 'taxSettings'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readLineMoveAsk(url);
+  const moves = gateways.lineCostMoves;
+  if (!ask || !moves || (submission && !ask.to))
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const answer = submission
+    ? await moves.confirm(view as never, {
+        ...ask,
+        token: submission.lineMoveToken ?? '',
+        digest: submission.lineMoveDigest ?? '',
+        requestKey: submission.lineMoveKey ?? '',
+      })
+    : await moves.preview(view as never, ask);
+  const { title, html } = lineMoveBody(
+    ask,
+    answer,
+    mergeRecordLink(
+      view,
+      selection.surfaces,
+      answer.kind === 'refused' ? null : answer.company,
+    ),
+    randomUUID(),
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel record-merge">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode:
+      answer.kind !== 'refused'
+        ? 200
+        : answer.reason === 'notFound' || answer.reason === 'unavailable'
+          ? 404
+          : answer.reason === 'notAllowed'
+            ? 403
+            : 409,
+  });
 }
 
 /** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */

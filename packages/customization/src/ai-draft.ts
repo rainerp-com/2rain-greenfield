@@ -774,6 +774,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.wordedButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
+    // SMALL-GAPS-275: the stages in which a record is ready to bill.
+    ...(targets.readyButtons?.length
+      ? [
+          'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
+          ...targets.readyButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
     ...(targets.timeBilling?.length
       ? [

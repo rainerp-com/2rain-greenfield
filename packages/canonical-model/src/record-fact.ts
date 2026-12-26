@@ -3,6 +3,11 @@ import type {
   MoveConditionDefinition,
 } from './move-condition.js';
 
+import {
+  agreeingLinksOf,
+  oneLinksOf,
+  type OneLink,
+} from './linked-record-facts.js';
 import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
@@ -58,6 +63,8 @@ const getOf = (revision: unknown, entityId: string) =>
     },
     entityId,
   ) as Json | undefined;
+
+export const recordGetOf = getOf;
 
 /** A yes/no field or a choice of a line table, with the choice's answers. */
 export interface LineAnswers {
@@ -259,16 +266,37 @@ export interface LinkedHere {
   readonly stateFieldId: string;
   readonly states: readonly { readonly id: string; readonly label: string }[];
   readonly readQueryId: string;
+  /** PARTS-BY-SECTION-1: it is a line of that type that links here; the stage
+   * is the one of the record the line stands on. */
+  readonly throughLines?: LinkedThroughLines;
 }
-/** Lines of the record are not among them: `linesIn` looks at those. */
+export interface LinkedThroughLines {
+  readonly lineEntityId: string;
+  /** From the line to its record. */
+  readonly parentRelationId: string;
+}
+/**
+ * Lines of the record itself are not among them: `linesIn` looks at those.
+ *
+ * What links here is asked for its own stage; a line without stages of its own
+ * for the stage of the record it stands on, and the condition says so
+ * (`throughLines`). `through` reads a condition by what it says and never by
+ * what the design has now, so one that was approved keeps its meaning and its
+ * bytes when the lines get stages later.
+ */
 export function linkedHereOf(
   revision: unknown,
   entityId: string,
+  through?: boolean,
 ): LinkedHere[] {
   const owned = (of: string) => {
     const entity = rows(revision, 'entities').find((e) => e.entityId === of);
     return active(entity) && entity.companyOwnership === 'entityOwned';
   };
+  const machineOf = (of: string) =>
+    rows(revision, 'stateMachines').find(
+      (m) => active(m) && target(m.entity) === of,
+    );
   if (!owned(entityId)) return [];
   return rows(revision, 'relations').flatMap((r) => {
     if (
@@ -278,17 +306,35 @@ export function linkedHereOf(
       target(r.targetEntity) !== entityId
     )
       return [];
-    const sourceEntityId = target(r.sourceEntity);
-    const machine = rows(revision, 'stateMachines').find(
-      (m) => active(m) && target(m.entity) === sourceEntityId,
-    );
+    const from = target(r.sourceEntity);
+    const parent =
+      (through ?? !machineOf(from))
+        ? rows(revision, 'relations').find(
+            (p) =>
+              active(p) &&
+              p.ownership === 'parentScopedChild' &&
+              target(p.sourceEntity) === from,
+          )
+        : undefined;
+    if (through && !parent) return [];
+    const sourceEntityId = parent ? target(parent.targetEntity) : from;
+    if (parent && sourceEntityId === entityId) return [];
+    const machine = machineOf(sourceEntityId);
     const get = getOf(revision, sourceEntityId);
     return machine && get && owned(sourceEntityId)
       ? [
           {
             relationId: String(r.relationId),
             sourceEntityId,
-            label: labelOf(revision, sourceEntityId),
+            label: parent
+              ? `${labelOf(revision, sourceEntityId)} with a line of ${labelOf(revision, from)}`
+              : labelOf(revision, sourceEntityId),
+            ...(parent && {
+              throughLines: {
+                lineEntityId: from,
+                parentRelationId: String(parent.relationId),
+              },
+            }),
             stateFieldId: stateFieldIdOf(machine),
             states: rows(machine, 'states').map((s) => ({
               id: String(s.stateId),
@@ -299,6 +345,29 @@ export function linkedHereOf(
         ]
       : [];
   });
+}
+/** What a condition of the design looks at. */
+export const linkedHereBy = (
+  revision: unknown,
+  entityId: string,
+  condition: {
+    readonly relationId: string;
+    readonly throughLines?: true | undefined;
+  },
+): LinkedHere | undefined =>
+  linkedHereOf(revision, entityId, condition.throughLines === true).find(
+    (one) => one.relationId === condition.relationId,
+  );
+/** PARTS-BY-SECTION-1: an action waits for records by the link of their lines;
+ * an older runtime would look for that link on the record itself. */
+export function waitsThroughLines(revision: unknown): boolean {
+  return rows(revision, 'stateMachines').some((machine) =>
+    rows(machine, 'transitions').some((t) =>
+      rows(t, 'conditions').some(
+        (c) => c.kind === 'linkedHereIn' && c.throughLines === true,
+      ),
+    ),
+  );
 }
 const labelOf = (revision: unknown, entityId: string) =>
   String(
@@ -508,6 +577,57 @@ export const clocksRead = (
     .slice(0, 1)
     .map((q) => ({ of: String(q.queryId), queryId: String(q.queryId) }));
 
+const linkedNameOf = (link: OneLink) => ({
+  relationId: link.relationId,
+  entityId: link.targetEntityId,
+  words: link.words,
+  ...(link.nameFieldId ? { nameFieldId: link.nameFieldId } : {}),
+  readQueryId: link.readQueryId,
+});
+/** The link, and the line of its record with what each answer is called. */
+function activeLink(
+  revision: unknown,
+  entityId: string,
+  c: Declared<'linkedActive'>,
+) {
+  const link = oneLinksOf(revision, entityId).find(
+    (l) => l.relationId === c.relationId,
+  );
+  if (!link || !c.line) return link ? { link } : null;
+  const table = link.lines.find((t) => t.relationId === c.line!.relationId);
+  const answers = c.line.answers.flatMap(({ fieldId, value }) => {
+    const choice = table?.choices.find((one) => one.fieldId === fieldId);
+    const option = choice?.options.find((one) => one.id === value);
+    return option
+      ? [{ fieldId, value, words: `${choice!.label} is ${option.label}` }]
+      : [];
+  });
+  return table &&
+    answers.length === c.line.answers.length &&
+    new Set(answers.map((one) => one.fieldId)).size === answers.length
+    ? {
+        link,
+        line: {
+          relationId: table.relationId,
+          entityId: table.lineEntityId,
+          label: table.label,
+          answers,
+        },
+      }
+    : null;
+}
+const agreedLinks = (
+  revision: unknown,
+  entityId: string,
+  c: Declared<'linksAgree'>,
+) =>
+  agreeingLinksOf(revision, entityId).find(
+    (one) =>
+      one.through.relationId === c.relationId &&
+      one.theirs.relationId === c.theirRelationId &&
+      one.own.relationId === c.ownRelationId,
+  );
+
 export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   /** The record this one links to is in one of these stages. */
   linkedIn: {
@@ -694,23 +814,21 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   /** Every record that links to this one is in one of these stages. */
   linkedHereIn: {
     problem: (revision, entityId, condition) => {
-      const from = linkedHereOf(revision, entityId).find(
-        (one) => one.relationId === condition.relationId,
-      );
+      const from = linkedHereBy(revision, entityId, condition);
       return from &&
+        !(from.throughLines && condition.stays) &&
         condition.stateIds.every((id) => from.states.some((s) => s.id === id))
         ? null
         : 'a condition on what links here names the link of a record type with states that the same company owns and people can read, and states of that type';
     },
     compile: (revision, entityId, c) => {
-      const from = linkedHereOf(revision, entityId).find(
-        (one) => one.relationId === c.relationId,
-      );
+      const from = linkedHereBy(revision, entityId, c);
       return from
         ? {
             kind: c.kind,
             relationId: c.relationId,
             sourceEntityId: from.sourceEntityId,
+            ...(from.throughLines && { throughLines: from.throughLines }),
             sourceStateFieldId: from.stateFieldId,
             stateIds: [...c.stateIds],
             ...(c.whenNone ? { whenNone: c.whenNone } : {}),
@@ -773,6 +891,53 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     // That it is empty is said to whoever may make the move, and no text.
     reads: () => [],
+  },
+  /** SMALL-GAPS-275: the record this one links to is still active. */
+  linkedActive: {
+    problem: (revision, entityId, c) =>
+      activeLink(revision, entityId, c)
+        ? null
+        : 'a condition on a linked record names a link of the record to one record of a type people can read, and choices of the lines of that type',
+    compile: (revision, entityId, c) => {
+      const found = activeLink(revision, entityId, c);
+      return found
+        ? {
+            kind: c.kind,
+            link: linkedNameOf(found.link),
+            ...(found.line ? { line: found.line } : {}),
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.link.entityId, queryId: c.link.readQueryId }],
+  },
+  /** SMALL-GAPS-275: two links lead to the same record. */
+  linksAgree: {
+    problem: (revision, entityId, c) =>
+      c.saves && c.otherwise !== 'refuse'
+        ? 'only an action that is refused can ask the same at every save'
+        : agreedLinks(revision, entityId, c)
+          ? null
+          : 'a comparison of two links names a link of the record, a link of the record it leads to, and another link of the record itself to the same record type',
+    compile: (revision, entityId, c) => {
+      const links = agreedLinks(revision, entityId, c);
+      return links
+        ? {
+            kind: c.kind,
+            entityId,
+            through: linkedNameOf(links.through),
+            theirs: linkedNameOf(links.theirs),
+            own: linkedNameOf(links.own),
+            ...(c.saves ? { saves: c.saves } : {}),
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) =>
+      [c.through, c.own].map((link) => ({
+        of: link.entityId,
+        queryId: link.readQueryId,
+      })),
   },
   /** The customer stays within the credit limit. */
   creditLimit: {

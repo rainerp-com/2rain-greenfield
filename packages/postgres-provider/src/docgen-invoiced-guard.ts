@@ -192,6 +192,13 @@ export const standsOnInvoice = async (
   recordId: string,
 ): Promise<boolean> =>
   (await invoicedLines(client, entityId, recordId)).length > 0;
+/** MARKUP-1: whether one of them is issued. */
+export const standsOnIssued = async (
+  client: PoolClient,
+  entityId: string,
+  recordId: string,
+): Promise<boolean> =>
+  (await invoicedLines(client, entityId, recordId)).some((row) => row.issued);
 
 export async function requireNotInvoiced(
   client: PoolClient,

@@ -19,10 +19,39 @@ interface Segment {
   end: Fraction;
   dayLength: Fraction;
 }
+/** How many days the time is, each measured by its own length. */
+export function daysIn(segments: readonly Segment[]) {
+  let days = zero,
+    from = zero;
+  for (const { end, dayLength } of segments) {
+    days = days.plus(end.minus(from).over(dayLength));
+    from = end;
+  }
+  return days;
+}
+/** PRICE-DAYS-1: the time in whole started days, as a day price counts it: the
+ * last day that has begun is added to its end. A day of 23 or 25 hours is one
+ * day, because each segment is measured in days of its own length. */
+function startedDays(segments: readonly Segment[]): readonly Segment[] {
+  const last = segments.at(-1);
+  if (!last) return segments;
+  const days = daysIn(segments);
+  const rest = days.ceil().minus(days);
+  return rest.n
+    ? [
+        ...segments.slice(0, -1),
+        { ...last, end: last.end.plus(rest.times(last.dayLength)) },
+      ]
+    : segments;
+}
 export interface CoverBlock {
   period: BillingPeriod;
   covered: Fraction;
   price: Fraction;
+  /** How long it is: its days, or one hour. */
+  size: Fraction;
+  /** Whether a part of it would be charged by its share, not whole. */
+  shared: boolean;
 }
 export interface Budget {
   remaining: number;
@@ -159,6 +188,23 @@ function prorates(
   return shortest && component.partialTime === 'prorateShortestTail';
 }
 
+/** The part of a block that is charged: whole, the time used, or by
+ * PRICE-DAYS-1 its started days. A price per hour beside it keeps the time in
+ * hours, so there the days of this block are the ones that have begun in it.
+ * `covered` is what an allowance earns: a share by started days as charged. */
+function chargedPart(
+  component: TimeComponent,
+  period: BillingPeriod,
+  shortest: boolean,
+  used: Fraction,
+  size: Fraction,
+) {
+  if (!prorates(component, period, shortest))
+    return { part: one, covered: used, shared: false };
+  const part = component.partialBy ? used.times(size).ceil().over(size) : used;
+  return { part, covered: part, shared: true };
+}
+
 /** The size of a block of `period` that begins at a cursor, in its measure. */
 function sizeOf(period: BillingPeriod, monthDays: MonthDays) {
   if (period === 'month' && typeof monthDays !== 'number')
@@ -195,12 +241,18 @@ function offersOf(
  * combination rule. Every rule returns the blocks it charged, in timeline
  * order, so per-billed-period allowances read the same shape. */
 export function priceCover(
-  segments: readonly Segment[],
+  used: readonly Segment[],
   monthDays: MonthDays,
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
   budget: Budget,
 ): { price: Fraction; blocks: CoverBlock[] } {
+  // PRICE-DAYS-1: 8 days and 12 hours are 9 days before any price is chosen,
+  // so they cost what 9 days cost whichever way the prices add up.
+  const segments =
+    component.partialBy && component.rates.hour === undefined
+      ? startedDays(used)
+      : used;
   switch (component.combination?.rule) {
     case 'ladder':
       return ladderCover(segments, monthDays, component, values, budget);
@@ -242,17 +294,24 @@ function fill(
   while (pos.compare(end) < 0) {
     if (--budget.remaining < 0)
       throw new Error('Billing cover state limit exceeded');
-    const next = advance(segments, pos, offer.period, offer.size(pos));
+    const size = offer.size(pos);
+    const next = advance(segments, pos, offer.period, size);
     const whole = next.fraction.compare(one) === 0;
     if (!whole && !tail) break;
-    const charged =
-      !whole && prorates(component, offer.period, shortest)
-        ? offer.rate.times(next.fraction)
-        : offer.rate;
+    const { part, covered, shared } = chargedPart(
+      component,
+      offer.period,
+      shortest,
+      next.fraction,
+      size,
+    );
+    const charged = offer.rate.times(part);
     blocks.push({
       period: offer.period,
-      covered: next.fraction,
+      covered,
       price: charged,
+      size,
+      shared,
     });
     price = price.plus(charged);
     pos = next.pos;
@@ -286,17 +345,19 @@ function ladderCover(
     if (last || head.pos.compare(end) === 0) return head;
     const rest = tier(i + 1, head.pos);
     if (capped && rest.price.compare(offer.rate) > 0) {
-      const next = advance(
-        segments,
-        head.pos,
-        offer.period,
-        offer.size(head.pos),
-      );
+      const size = offer.size(head.pos);
+      const next = advance(segments, head.pos, offer.period, size);
       return {
         price: head.price.plus(offer.rate),
         blocks: [
           ...head.blocks,
-          { period: offer.period, covered: next.fraction, price: offer.rate },
+          {
+            period: offer.period,
+            covered: next.fraction,
+            price: offer.rate,
+            size,
+            shared: false,
+          },
         ],
       };
     }
@@ -366,10 +427,16 @@ export function bestCover(
       throw new Error('Billing cover state limit exceeded');
     let best: Path | undefined;
     for (const offer of offers) {
-      const next = advance(segments, pos, offer.period, offer.size(pos));
-      const price = prorates(component, offer.period, offer === offers.at(-1))
-        ? offer.rate.times(next.fraction)
-        : offer.rate;
+      const size = offer.size(pos);
+      const next = advance(segments, pos, offer.period, size);
+      const { part, covered, shared } = chargedPart(
+        component,
+        offer.period,
+        offer === offers.at(-1),
+        next.fraction,
+        size,
+      );
+      const price = offer.rate.times(part);
       const tail = solve(next.pos);
       const counts = [...tail.counts];
       counts[offer.i] = counts[offer.i]! + 1;
@@ -377,7 +444,7 @@ export function bestCover(
         price: price.plus(tail.price),
         count: tail.count + 1,
         counts,
-        block: { period: offer.period, covered: next.fraction, price },
+        block: { period: offer.period, covered, price, size, shared },
         tail,
       };
       if (!best || prefer(path, best)) best = path;
@@ -478,15 +545,16 @@ export function continuousCover(
       for (const offer of offers) {
         if (offer.period === 'hour' && at.counts[offer.i]! >= hourMost)
           continue;
-        const next = advance(
-          segments,
-          at.pos,
+        const size = offer.size(at.pos);
+        const next = advance(segments, at.pos, offer.period, size);
+        const { part, covered, shared } = chargedPart(
+          component,
           offer.period,
-          offer.size(at.pos),
+          offer === offers.at(-1),
+          next.fraction,
+          size,
         );
-        const price = prorates(component, offer.period, offer === offers.at(-1))
-          ? offer.rate.times(next.fraction)
-          : offer.rate;
+        const price = offer.rate.times(part);
         const total = at.price.plus(price);
         onWay?.(next.pos, total);
         const finishes = next.pos.compare(end) === 0;
@@ -515,7 +583,7 @@ export function continuousCover(
           price: total,
           count: at.count + 1,
           counts,
-          block: { period: offer.period, covered: next.fraction, price },
+          block: { period: offer.period, covered, price, size, shared },
           from: at,
         };
         if (ahead && order(ahead, reach) <= 0) continue;

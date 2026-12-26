@@ -203,6 +203,20 @@ export async function checkStaffPostingReview(
       if (await again.count()) await again.check();
       offered = await visit(action, await controls(question));
       assert.equal(offered.status, 200, type + ' void answer refused');
+    } else {
+      // CREDIT-FREES-1: a credit of all of a billed line asks whether it is
+      // billed again. These cases leave it billed, as before the question.
+      await page.setContent(offered.html);
+      const question = page.locator('main[data-void-question] form');
+      if (await question.count()) {
+        assert.equal(
+          await page.locator('input[name="confirmationGrant"]').count(),
+          0,
+        );
+        await question.locator('input[value="notBilled"]').check();
+        offered = await visit(action, await controls(question));
+        assert.equal(offered.status, 200, type + ' answer refused');
+      }
     }
     await page.setContent(offered.html);
     const preview = page.locator('main[data-confirmation-step="preview"]');

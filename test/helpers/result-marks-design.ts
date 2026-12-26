@@ -18,7 +18,7 @@ import {
  * serves a department of an office or the depot of a hire firm. No database: a
  * unit test may use it (`result-marks-world.ts` starts one).
  */
-const NS = 'northstar.app:';
+export const NS = 'northstar.app:';
 export const SHOP = `${NS}entity.custom_shop`;
 export const JOURNAL = `${NS}entity.bookkeeping_draft`;
 export const POST_JOURNAL = `${NS}operation.bookkeeping_draft_post`;

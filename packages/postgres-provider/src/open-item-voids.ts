@@ -8,6 +8,7 @@ import {
   BILL_AGAIN_CAPABILITY,
   BillAgainArguments,
   isLetGo,
+  type CreditFreed,
   type LetGo,
   type VoidSaid,
 } from '../../canonical-model/src/open-item-void.js';
@@ -135,8 +136,18 @@ export interface OpenItemVoids {
     view: RequestRuntimeView,
     entityId: string,
     company: string,
-    recordId: string,
+    /** Null: the document that `only` stands on. */
+    recordId: string | null,
+    /** CREDIT-FREES-1: only these lines, which a credit takes back whole. */
+    only?: readonly string[],
   ) => Promise<VoidDue>;
+  /** CREDIT-FREES-1: which lines this credit, already read by this person,
+   * said are billed again; null when it said nothing of the kind. */
+  readonly freed: (
+    view: RequestRuntimeView,
+    company: string,
+    creditId: string,
+  ) => Promise<CreditFreed | null>;
   /** What was held above what its record billed, when it was held. */
   readonly heldAbove: (
     view: RequestRuntimeView,
@@ -213,7 +224,35 @@ export function openItemVoids(
     said,
     heldAbove: (view, company, hold) =>
       heldAboveWorth(pool, queries, view, company, hold),
-    async due(view, entityId, company, recordId) {
+    async freed(view, company, creditId) {
+      const { rows } = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{
+            item_id: string;
+            line_id: string;
+            recorded_by: string | null;
+            recorded_on: string;
+            taken_back: boolean;
+          }>(
+            `SELECT item_id::text, line_id::text, recorded_by, recorded_on, taken_back
+               FROM platform.open_item_freed_of($1::uuid[],$2::uuid[]) WHERE credit_id = $3`,
+            [[company], [creditId], creditId],
+          ),
+      );
+      const [first] = rows;
+      return first
+        ? {
+            by: first.recorded_by,
+            on: first.recorded_on,
+            itemId: first.item_id,
+            lineIds: rows.map((row) => row.line_id),
+            takenBack: rows.every((row) => row.taken_back),
+          }
+        : null;
+    },
+    async due(view, entityId, company, asked, only) {
       const type = voidOf(catalogOf(view), entityId);
       // Only a customer's invoice has work that is billed again.
       if (!type?.again || !type.item.lines) return { status: 'none' };
@@ -222,14 +261,20 @@ export function openItemVoids(
         pool,
         trustedContextForRequestRuntimeView(view),
         (client) =>
-          client.query<{ id: string }>(
-            `SELECT line_id::text AS id FROM platform.open_item_supplied_of($1)
+          client.query<{ id: string; item: string }>(
+            `SELECT line_id::text AS id, item_id::text AS item FROM platform.open_item_supplied_state(
+                CASE WHEN $1::uuid IS NULL THEN $3::uuid[]
+                  ELSE ARRAY(SELECT line_id FROM platform.open_item_supplied_of($1)) END)
               WHERE issued AND NOT released AND legal_entity_id = $2`,
-            [recordId, company],
+            [asked, company, only ?? []],
           ),
       );
-      if (!rows.length) return { status: 'none' };
-      const made = new Set(rows.map((row) => row.id));
+      const recordId = asked ?? rows[0]?.item;
+      if (!rows.length || !recordId) return { status: 'none' };
+      const made = new Set(
+        rows.flatMap(({ id }) => (!only || only.includes(id) ? [id] : [])),
+      );
+      if (only && made.size !== only.length) return { status: 'notShown' };
       try {
         const record = await readRecord(queries, view, company, {
           entityId,
@@ -254,7 +299,7 @@ export function openItemVoids(
         return {
           status: 'ready',
           currency,
-          byHand: lines.length - mine.length,
+          byHand: only ? 0 : lines.length - mine.length,
           lines: mine.map((line) => {
             const words = text
               .map((fieldId) => line.values[fieldId])

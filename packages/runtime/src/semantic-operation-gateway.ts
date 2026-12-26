@@ -1,5 +1,6 @@
+import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
-import { ownerDatesInput } from './booking-dates.js';
+import { datedOwner, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import {
@@ -1366,6 +1367,9 @@ export interface IssueReviewRequest {
   readonly cashAccount?: string;
   /** PREPAID-SPREAD-1: the bill whose remaining months are booked now. */
   readonly endsRecord?: string;
+  /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
+   * "ask" is a page that can put the question. */
+  readonly creditAgain?: CreditAgainAnswer;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -2077,6 +2081,25 @@ export class CashAccountChoiceNeeded extends Error {
     readonly choices: readonly CashAccountChoice[],
   ) {
     super(reason);
+  }
+}
+
+export type CreditAgainAnswer = VoidAgain | 'ask';
+/**
+ * CREDIT-FREES-1: the credit takes back all of these billed lines, so a person
+ * says whether they are billed again. Only thrown to a page that asks.
+ */
+export class CreditAgainChoiceNeeded extends Error {
+  override readonly name = 'CreditAgainChoiceNeeded';
+  readonly code = 'P0001' as const;
+  constructor(
+    readonly invoiceEntityId: string,
+    readonly invoiceId: string,
+    readonly lineIds: readonly string[],
+    /** What earlier credits took of them, in words; empty for nothing. */
+    readonly earlier: string,
+  ) {
+    super('openItem.creditAgainOpen');
   }
 }
 
@@ -3051,6 +3074,7 @@ export class SemanticOperationGateway {
     /** STEPS-2: false inside a confirmed list, whose own yes covers it. */
     rendered = true,
     endsRecord?: string,
+    creditAgain?: CreditAgainAnswer,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3115,6 +3139,7 @@ export class SemanticOperationGateway {
         : {}),
       ...(cashAccount !== undefined && { cashAccount }),
       ...(endsRecord !== undefined && { endsRecord }),
+      ...(creditAgain !== undefined && { creditAgain }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
@@ -3619,20 +3644,22 @@ export class SemanticOperationGateway {
     );
     if (!update) throw new NoSuchRegisteredOperationError('update', view);
     const input = ownerDatesInput(values, recordId, expectedRevision);
-    const edited = await this.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: update.operationId,
-        input,
-        idempotencyKey,
-        confirmationGrant:
-          update.confirmation === 'humanRequired'
-            ? this.mediation.issueOrdinaryGrant(view, update.operationId, input)
-            : null,
-      },
-      this.mediation.issueInvocation(view, channel, company),
-    );
+    const request = {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId: update.operationId,
+      input,
+      idempotencyKey,
+      confirmationGrant:
+        update.confirmation === 'humanRequired'
+          ? this.mediation.issueOrdinaryGrant(view, update.operationId, input)
+          : null,
+    };
+    const invocation = this.mediation.issueInvocation(view, channel, company);
+    // RECORD-FOLLOWS-2: what follows the record is done by the change of dates
+    // itself, which is the press; this edit is only a part of it.
+    const edited = this.#followedBy(view, change).length
+      ? await this.#invokeAlone(view, request, invocation, update)
+      : await this.invoke(view, request, invocation);
     if (edited.outcome !== 'succeeded')
       throw new SemanticOperationExecutionFailedError();
   }
@@ -3939,12 +3966,13 @@ export class SemanticOperationGateway {
       const target = generationTarget(view, operationId);
       return target ? [target] : [];
     };
+    const dated = datedOwner(view, definition);
     return entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
         : 'lineFill' in definition && definition.lineFill
           ? [definition.lineFill.targetEntity]
-          : made(definition.operationId)),
+          : [...made(definition.operationId), ...(dated ? [dated] : [])]),
       ...(definition.opens ? [definition.opens.entityId] : []),
       ...this.#linkedOpenings(view, definition).map(
         ({ opens }) => opens.entityId,
@@ -4010,10 +4038,14 @@ export class SemanticOperationGateway {
       const entityId =
         'entity' in definition.effect
           ? definition.effect.entity.targetId
-          : (fills?.targetEntity ?? postedType(definition));
+          : (fills?.targetEntity ??
+            postedType(definition) ??
+            datedOwner(view, definition));
       const change: FollowChange | undefined = fills
         ? { kind: 'lines' }
-        : followChange(definition);
+        : datedOwner(view, definition)
+          ? { kind: 'values' }
+          : followChange(definition);
       if (entityId)
         records.push({ entityId, recordId, ...(change ? { change } : {}) });
     }
@@ -7713,7 +7745,7 @@ export function assertPinnedOperationDefinition(
     }
   }
   if (hasInputContract) {
-    assertOperationInputContract(value.inputContract);
+    assertOperationInputContract(value.inputContract, value.effect.kind);
     if (value.effect.kind === 'transitionStateEffect') {
       const approval = value.effect.approval;
       const ids = (
@@ -7755,7 +7787,7 @@ export function assertPinnedOperationDefinition(
       throw invalid(
         'Only a released scalar Create may declare provisional import results',
       );
-    assertOperationInputContract(input);
+    assertOperationInputContract(input, effectKind);
     if (
       JSON.stringify(value.importProvisional) !==
       JSON.stringify(scalarCreateProvisional(input.assignedFields))
@@ -7967,6 +7999,7 @@ function parseRelationInputEntries(
 
 function assertOperationInputContract(
   value: unknown,
+  effectKind: unknown,
 ): asserts value is RegisteredOperationInputContract {
   const invalid = (message: string): MalformedPinnedOperationCatalogError =>
     new MalformedPinnedOperationCatalogError(message);
@@ -8025,8 +8058,14 @@ function assertOperationInputContract(
         (Object.hasOwn(entry, 'scope') &&
           entry.scope !== 'tenant' &&
           entry.scope !== 'legalEntity') ||
-        // Without a system input the runtime would not know the company.
-        (entry.scope === 'legalEntity' && !hasSystemInput) ||
+        // Without a system input the runtime would not know the company; a move
+        // reads the one of its record (SMALL-GAPS-275).
+        (entry.scope === 'legalEntity' &&
+          !hasSystemInput &&
+          effectKind !== 'transitionStateEffect') ||
+        (effectKind === 'transitionStateEffect' &&
+          (!Object.hasOwn(entry, 'scope') ||
+            Object.hasOwn(entry, 'earlier'))) ||
         (Object.hasOwn(entry, 'earlier') &&
           (entry.earlier !== 'inOrder' || !Object.hasOwn(entry, 'scope'))) ||
         typeof entry.fieldId !== 'string' ||

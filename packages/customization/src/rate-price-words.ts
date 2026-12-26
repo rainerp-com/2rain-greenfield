@@ -7,6 +7,10 @@ import {
   type AuthoredBillingPlan,
   type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
+import {
+  daysWithin,
+  type Span,
+} from '../../canonical-model/src/billing-cover.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   BillingRoleBindingsSchema,
@@ -135,6 +139,151 @@ export interface RatedTime {
 interface Cover {
   readonly blocks: readonly PricedBlock[];
   readonly cents: string;
+}
+
+/** PRICE-DAYS-1: started days and what they cost (`timeShares` of a quote). */
+export interface RatedShare {
+  readonly from: string;
+  readonly to: string;
+  readonly days: number;
+  readonly quantity: string;
+  readonly blocks: readonly {
+    readonly period: TimePriceUnit;
+    readonly rate: string;
+    readonly days: number;
+    readonly of: number;
+    readonly whole?: true;
+  }[];
+  readonly begins: readonly [string, string];
+  readonly cents: string;
+  readonly since?: string;
+  readonly least?: string;
+}
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+const monthDay = (date: string) =>
+  `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]!} ${String(Number(date.slice(8)))}`;
+/** "June 11 to 30", "June 11 to July 9", "June 30". */
+const datesWords = (from: string, to: string) =>
+  from === to
+    ? monthDay(from)
+    : `${monthDay(from)} to ${from.slice(0, 7) === to.slice(0, 7) ? String(Number(to.slice(8))) : monthDay(to)}`;
+/** "June 11 to 30: 20 of 30 days of 930.00 = 620.00". */
+function shareWords(share: RatedShare): string {
+  const { blocks, cents, quantity, since, least } = share;
+  const parts = blocks.reduce<
+    { count: number; block: (typeof blocks)[number] }[]
+  >((all, block) => {
+    const last = all.at(-1);
+    if (
+      last?.block.period === block.period &&
+      last.block.whole === block.whole &&
+      (block.whole ||
+        (last.block.days === block.days && last.block.of === block.of))
+    )
+      last.count += 1;
+    else all.push({ count: 1, block });
+    return all;
+  }, []);
+  // One month of the calendar is always told by its days, a whole one too.
+  const calendar =
+    blocks.length === 1 && blocks[0]!.period === 'month' && !blocks[0]!.whole;
+  const sum = parts
+    .map(({ count, block: { period, days, of, rate, whole } }) => {
+      const price = plainAmount(rate);
+      return whole || (!calendar && days === of)
+        ? `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${price}`
+        : `${String(days)} of ${String(of)} days of ${price}`;
+    })
+    .join(' + ');
+  const each = /^1(?:\.0*)?$/u.test(quantity)
+    ? ''
+    : ` x ${quantity.replace(/\.0*$/u, '')}`;
+  const amount = centsWords(BigInt(cents));
+  const lead = `${datesWords(share.from, share.to)}: `;
+  const said = since
+    ? `${String(share.days)} day${share.days === 1 ? '' : 's'}, with a new price from ${monthDay(since)} on = ${amount}`
+    : `${calendar ? '' : `${String(share.days)} day${share.days === 1 ? '' : 's'}: `}${each && parts.length > 1 ? `(${sum})` : sum}${each} = ${amount}`;
+  return `${lead}${said}${least ? `, at least ${centsWords(BigInt(least))} in all` : ''}`;
+}
+/**
+ * PRICE-DAYS-1: what a time charge that counts started days is for. The months
+ * whose own days the live lines cover are left out, when those lines hold what
+ * these months cost and what is left is one stretch; otherwise all of it is
+ * told and what is billed already is said beside it. The sum alone does not say
+ * which: two months can cost the same, and one of them can be voided.
+ */
+export function shareChargeWords(
+  shares: readonly RatedShare[],
+  billed: {
+    readonly before: string;
+    readonly now: string;
+    readonly planned?: string;
+    /** The days of the lines that hold what was billed before. */
+    readonly live: readonly Span[];
+  },
+  lead = '',
+  limit = BILLING_LINE_WORDS_LIMIT,
+): string | null {
+  const before = BigInt(billed.before),
+    planned = BigInt(billed.planned ?? '0');
+  // A day is billed with the bill that holds its beginning.
+  const isBilled = ({ begins: [first, last] }: RatedShare) =>
+    daysWithin([[Date.parse(first), Date.parse(last) + 1]], billed.live);
+  const open = shares.filter((share) => !isBilled(share));
+  const from = shares.indexOf(open[0]!);
+  const ownDays =
+    before > 0n &&
+    open.length > 0 &&
+    open.every((share, k) => share === shares[from + k]) &&
+    // The least amount is for all of the time, and is said of the last month.
+    (open.at(-1) === shares.at(-1) || !shares.at(-1)!.least) &&
+    shares.reduce(
+      (sum, share) => (open.includes(share) ? sum : sum + BigInt(share.cents)),
+      0n,
+    ) === before;
+  const told = ownDays ? open : shares;
+  const held = before - planned;
+  const after =
+    before !== 0n && !ownDays
+      ? ` ${[
+          ...(held > 0n ? [`${centsWords(held)} is billed already`] : []),
+          ...(planned > 0n
+            ? [`${centsWords(planned)} will be on the bills before this one`]
+            : []),
+        ].join(' and ')}.`
+      : '';
+  const add = (rows: readonly RatedShare[]) =>
+    centsWords(rows.reduce((all, row) => all + BigInt(row.cents), 0n));
+  for (let last = told.length; last > 0; last--) {
+    const earlier = told.slice(0, told.length - last);
+    const words =
+      (lead && `${lead} `) +
+      [
+        ...(earlier.length
+          ? [
+              `${datesWords(earlier[0]!.from, earlier.at(-1)!.to)}: ${add(earlier)}`,
+            ]
+          : []),
+        ...told.slice(told.length - last).map(shareWords),
+      ].join('; ') +
+      '.' +
+      after;
+    if (words.length <= limit) return words;
+  }
+  return lead || null;
 }
 
 const grouped = (whole: string) => whole.replace(/\B(?=(?:\d{3})+$)/gu, ',');

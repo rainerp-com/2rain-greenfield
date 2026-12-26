@@ -227,7 +227,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   // changing, its item, how many are out, and the record's own slip.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'LINE_STOCK_PARTS_OUT'
+    (code === 'LINE_STOCK_PARTS_OUT' ||
+      // PARTS-BY-SECTION-1: names the line and two kinds of record, no figure.
+      code === 'LINE_COST_OTHER_RECORD')
   )
     return message;
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.

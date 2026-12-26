@@ -8,22 +8,32 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
-import { OWN_NUMBERING_OPERATION_READER } from '../../packages/canonical-model/src/field-numbering.js';
+import {
+  MOVE_NUMBERING_OPERATION_READER,
+  OWN_NUMBERING_OPERATION_READER,
+} from '../../packages/canonical-model/src/field-numbering.js';
 import {
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
+import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import {
   HELD_PRICE_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
-import { RECORD_FOLLOWER_OPERATION_READER } from '../../packages/canonical-model/src/record-follower.js';
+import {
+  RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
+} from '../../packages/canonical-model/src/record-follower.js';
+import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
+import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+  BILLING_STARTED_DAYS_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
@@ -53,13 +63,18 @@ import {
   bindLineTotals,
   parseCompiledRollups,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
+  DOCGEN_READY_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
 import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
-import { STARTING_VALUE_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  MARKED_UP_OPERATION_READER,
+  STARTING_VALUE_OPERATION_READER,
+} from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
 import {
   OPERATION_READER_RUNGS,
@@ -298,6 +313,21 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    RECORDS_APART_OPERATION_READER,
+    // RHYTHM-CUSTOMER-1.
+    BILLING_RHYTHM_SURFACE_READER,
+    // SHOP-RESULT-2, in the family of operations.
+    GOODS_MARK_OPERATION_READER,
+    // PRICE-DAYS-1, in the family of pages.
+    BILLING_STARTED_DAYS_SURFACE_READER,
+    // MARKUP-1, in the family of operations.
+    MARKED_UP_OPERATION_READER,
+    // SMALL-GAPS-275: one in the family of pages, two of operations.
+    DOCGEN_READY_SURFACE_READER,
+    LINKED_RECORD_OPERATION_READER,
+    MOVE_NUMBERING_OPERATION_READER,
+    // PARTS-BY-SECTION-1.
+    LINE_COST_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

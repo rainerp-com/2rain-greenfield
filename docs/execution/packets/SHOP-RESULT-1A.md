@@ -17,7 +17,9 @@ Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: mone
 | Invoice, bill, plain credit note | `open_item_post_saved_facts`, `open_item_post_counter_plan` 0188 | derived: line, else paper |
 | Credit that names invoice lines | the same | copied: the set the invoice's entry holds for that line |
 | Months, early end, undo of a month | 0319: `ledger_recognition_lines`, `_hold_records`, `_credit_record`, `_plan`, `open_item_post_scheduled_plan`, `platform.open_item_post`, `ledger_apply_recognition_run` | copied from the schedule |
-| Bill that clears goods, credit for goods sent back, stock, assets, bank, posting rules, two companies, opening | none | none: later slices |
+| Later cost of goods, finished goods | none | copied from the bill's line (corrected by SHOP-RESULT-2: here `ledger_mark_copied` did not know these two writers and asked again; 0330 repairs it) |
+| Bill that clears goods, credit for goods sent back, other stock, assets, bank, posting rules, two companies, opening | none | none: later slices |
+| A journal that repeats | none | left out, and the person is told (`leftOut`) |
 | The writer | `ledger_write_entry`, `ledger_mark_copied` 0319 | asks only what is chosen |
 
 - **Derived** is worked out by the database (`ledger_mark_derived`): the saved paper being issued names it by a link its type declares. The company and the record are checked, not the poster's right, not an archive, and nothing is locked. A chosen mark takes `FOR KEY SHARE NOWAIT`; a job keeps its lock. The kernel note has the sentence of R6.

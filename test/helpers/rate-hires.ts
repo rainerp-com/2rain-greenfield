@@ -608,8 +608,8 @@ async function openHires(
         };
       };
       const issue = async () => (await issuing())();
-      const voidInvoice = async () => {
-        const id = await invoice();
+      const voidInvoice = async (on?: string) => {
+        const id = on ?? (await invoice());
         const done = await world.invoke('custom_hire_invoice_action_void', {
           recordId: id,
           expectedRevision: (await world.read('custom_hire_invoice', id))

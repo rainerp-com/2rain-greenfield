@@ -36,6 +36,8 @@ export function startsAsNote(
   fieldId: string,
 ): string | undefined {
   const rule = rulesOf(view).get(fieldId);
+  if (rule && rule.relationId === undefined)
+    return `Leave it empty and it is filled in when you save, from “${rule.names.source}”. It then stays, also when “${rule.names.source}” is changed later or follows another link: empty it and save to have it worked out again.`;
   return (
     rule &&
     `Leave it empty and it is filled in when you save, from “${rule.names.source}”. What you type stays, unless it is the same amount: then another link replaces it.`

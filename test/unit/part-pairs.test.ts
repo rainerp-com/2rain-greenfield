@@ -2,7 +2,7 @@
  * PAIRS-1: which parts of Customize refuse to work together. The list of parts
  * is complete, every pair has its answer in both orders, and each sentence an
  * owner is refused with is still the one that is said. The pairs that work are
- * tried in `part-pairs-1..6`; docs/execution/packets/PAIRS-1-list.md explains
+ * tried in `part-pairs-1..10`; docs/execution/packets/PAIRS-1-list.md explains
  * the refusals.
  */
 import assert from 'node:assert/strict';

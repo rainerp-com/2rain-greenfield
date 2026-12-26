@@ -65,7 +65,11 @@ function composedAsDrafted(steps: readonly Step[]) {
       name: step.name,
       draft: (authored: Json) => {
         const draft = step.draft(authored);
-        drafts.push(draft as CustomizationPatch);
+        // A second button for the same document names its IDs where a design is
+        // compiled; saved, the service gives them, and refuses them from a form.
+        const asSent = { ...(draft as Json) };
+        delete asSent.ids;
+        drafts.push(asSent as unknown as CustomizationPatch);
         return draft;
       },
     })),
@@ -127,23 +131,29 @@ export async function openProofWorld(
         if (['addValidation', 'guardMove'].includes(patch.kind)) {
           await flush();
           await saveOne([patch]);
-        } else
-          together.push(
-            ...(patch.kind === 'changeSet' ? patch.patches : [patch]),
-          );
+        } else {
+          const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+          // One change takes at most 100 members; the next one takes the rest.
+          if (together.length + members.length > 100) await flush();
+          together.push(...members);
+        }
       }
       await flush();
     };
-    /** More changes, drafted on what is live. */
-    const ship = async (more: readonly Step[]) => {
-      const before = steps.length;
-      steps = [...steps, ...more];
+    /** More changes, drafted on what is live; `instead` of the last one, which
+     * is rolled back first. */
+    const ship = async (more: readonly Step[], instead?: 'instead') => {
+      const kept = instead ? steps.slice(0, -1) : steps;
+      const before = kept.length;
+      steps = [...kept, ...more];
       made = composedAsDrafted(steps);
       // The clock is no table of a release, so it is put away meanwhile.
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
+      if (instead)
+        assert.equal((await opened.service.rollback()).status, 'rolledBack');
       await save(made.drafts.slice(before));
       await startClock(rows[0]!.instant);
     };

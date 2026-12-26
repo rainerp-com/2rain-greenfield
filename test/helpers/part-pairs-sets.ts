@@ -123,7 +123,7 @@ export function answeredOrders(data: typeof RATCHET): ReadonlySet<string> {
   return answered;
 }
 
-export const FILES = 6;
+export const FILES = 10;
 /** What test file `file` (from 1) of the six tries. */
 export const share = <T>(all: readonly T[], file: number): readonly T[] =>
   all.filter((_, index) => index % FILES === file - 1);

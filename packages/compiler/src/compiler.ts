@@ -238,6 +238,7 @@ import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
+import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
@@ -1267,6 +1268,26 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // SMALL-GAPS-275: every way an action is made gives its number.
+  const numberProblem = moveNumberingProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (numberProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.fields.numbering',
+            numberProblem.subject,
+          ),
+          rule: numberProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // JOB-RIGHT-1: what a record type keeps is something the writer can decide.
   const keptProblem = keptRecordsProblem(
     packageRevision,
@@ -1288,7 +1309,9 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // READ-SCOPE-1: nothing in the application shows what a role is kept from.
-  const roleReadProblem = roleReadsProblem(packageRevision);
+  // Every recorded design compiles here: what is asked only of a change that is
+  // being saved is asked where it is applied (MARKUP-1, BATCH-275).
+  const roleReadProblem = roleReadsProblem(packageRevision, 'recorded');
   if (roleReadProblem)
     return failure(
       [

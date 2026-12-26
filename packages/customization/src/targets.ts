@@ -110,6 +110,7 @@ import {
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
+import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
 import {
   lineBillingTargets,
   shareBillingTargets,
@@ -328,6 +329,8 @@ export interface CustomizationTargets {
   readonly shareBilling?: readonly LineBillingTarget[];
   /** INVOICE-WORDS-1: live buttons whose lines can say what is billed. */
   readonly wordedButtons?: readonly WordedButton[];
+  /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
+  readonly readyButtons?: readonly ReadyButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
@@ -2324,6 +2327,7 @@ function formOffers(definition: unknown): {
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
   wordedButtons?: readonly WordedButton[];
+  readyButtons?: readonly ReadyButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   taxRules?: readonly TaxRulesTarget[];
@@ -2407,6 +2411,11 @@ function formOffers(definition: unknown): {
     () => shareBillingTargets(definition),
     [],
   );
+  const readied = safe(
+    'what is ready to bill',
+    () => readyButtons(definition),
+    [],
+  );
   const worded = safe(
     'words of billing buttons',
     () => wordedButtons(definition),
@@ -2474,6 +2483,7 @@ function formOffers(definition: unknown): {
     ...(lineBilling.length ? { lineBilling } : {}),
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
+    ...(readied.length ? { readyButtons: readied } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(madeTotals.length ? { madeTotals } : {}),
     ...(collect.length ? { collect } : {}),

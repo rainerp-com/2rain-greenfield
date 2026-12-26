@@ -65,7 +65,12 @@ const table = z.object({
   label: z.string(),
   columns: z.array(z.string()),
   rows: z.array(
-    z.object({ cells: z.array(z.string()), drill: drill.exactOptional() }),
+    z.object({
+      cells: z.array(z.string()),
+      drill: drill.exactOptional(),
+      /** Where more than one cell of a row opens what is behind it. */
+      drills: z.array(drill).exactOptional(),
+    }),
   ),
 });
 export const RecordInquirySchema = z.object({
@@ -81,5 +86,16 @@ export const RecordInquirySchema = z.object({
   notes: z.array(z.string()),
   tables: z.array(table),
   next: z.string().nullable(),
+  /** SHOP-RESULT-1B: other ways to look at the same inquiry. */
+  links: z
+    .array(
+      z.object({
+        label: z.string(),
+        parameters: z.record(z.string(), z.string()),
+      }),
+    )
+    .exactOptional(),
+  /** What the form carries along unseen when it is run again. */
+  keep: z.record(z.string(), z.string()).exactOptional(),
 });
 export type RecordInquiry = z.infer<typeof RecordInquirySchema>;
