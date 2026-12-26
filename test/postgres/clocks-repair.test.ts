@@ -6,8 +6,11 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { DAY, releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
 import {
@@ -21,9 +24,11 @@ import {
   JOB_LINES,
   TASK,
   TASK_PARENT,
+  VISIT,
 } from '../helpers/line-host-fixture.js';
+import { GET_SCOPE } from '../helpers/time-totals-fixture.js';
 import { nameFor } from '../helpers/time-correctors.js';
-import { memberships, outcome } from '../helpers/time-clock-world.js';
+import { headers, memberships, outcome } from '../helpers/time-clock-world.js';
 
 let shared: Promise<ClocksWorld> | undefined;
 const world = () =>
@@ -229,12 +234,14 @@ test('one moment for a whole page: a later read of the same snapshot counts the 
   await w.clock(at('2031-05-12', '08:00'));
   await w.clockIn(w.ana, TASK, line);
   await w.clock(at('2031-05-12', '08:30'));
-  const seen = await w.world.runtime.readSnapshot(async () => {
-    const list = (await c.read('manager', TASK, line)).shown;
-    await w.clock(at('2031-05-12', '09:00'));
-    const total = (await c.read('manager', JOB, job)).shown;
-    return [list[field(TASK, 'actual_hours')], total[JOB_LINES]];
-  });
+  const seen = await w.run('manager', (view) =>
+    w.world.runtime.readSnapshot(async () => {
+      const list = (await c.readIn(view, TASK, line)).shown;
+      await w.clock(at('2031-05-12', '09:00'));
+      const total = (await c.readIn(view, JOB, job)).shown;
+      return [list[field(TASK, 'actual_hours')], total[JOB_LINES]];
+    }),
+  );
   assert.deepEqual(seen, ['0.50', '0.50'], 'a list and its total disagree');
   assert.equal((await c.read('manager', JOB, job)).shown[JOB_LINES], '1.00');
   await c.stop(w.ana, true, true);
@@ -324,4 +331,142 @@ test('corrected time moves both clocks where they began or ended together, else 
     [w.tenant, own.entry_id],
   );
   assert.equal(told[0]!.n, 2);
+});
+
+test('an action that clocks the person in on the task it names starts their day too', async () => {
+  const c = await world();
+  const { w } = c;
+  const job = await w.record(JOB, 'Tuesday round');
+  const line = await task(c, job, 'Paint the frame');
+  await w.clock(at('2031-05-14', '08:00'));
+  const visit = randomUUID();
+  const made = await w.world.invoke(`${VISIT}_create`, {
+    recordId: visit,
+    legalEntityId: COMPANY,
+    values: { [field(VISIT, 'name')]: 'Tuesday' },
+    relations: { [`${NS}:relation.${VISIT}_task`]: line },
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  const { operationGateway, operationMediation } = w.world.runtime;
+  const operationId = `${NS}:operation.${VISIT}_action_go`;
+  const reviewed = await w.run('manager', (view) =>
+    operationGateway.prepareMoveReview(
+      view,
+      operationMediation.issueInvocation(view, 'UI'),
+      operationId,
+      visit,
+      COMPANY,
+    ),
+  );
+  assert.ok(reviewed.grant, JSON.stringify(reviewed.review));
+  assert.equal(
+    (await c.days(w.ana, '2031-05-14')).length,
+    0,
+    'reading the review started a day',
+  );
+  const done = await w.run('manager', (view) =>
+    operationGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input: reviewed.input ?? null,
+        idempotencyKey: randomUUID(),
+        confirmationGrant: reviewed.grant ?? null,
+      },
+      operationMediation.issueInvocation(view, 'UI'),
+    ),
+  );
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  assert.deepEqual(await c.days(w.ana, '2031-05-14'), [
+    ['2031-05-14 08:00', null],
+  ]);
+  await w.clock(at('2031-05-14', '09:00'));
+  await c.stop(w.ana, true, true);
+});
+
+test('by the pages: she says what she does on the job, the page counts the clock, and End the day asks', async () => {
+  const c = await world();
+  const { w } = c;
+  const job = await w.record(JOB, 'On the page');
+  await w.clock(at('2031-05-15', '08:00'));
+  const server = createSurfaceRuntimeServer(w.world.runtime.entry, {
+    queryGateway: w.world.runtime.queryGateway,
+    operationGateway: w.world.runtime.operationGateway,
+    operationMediation: w.world.runtime.operationMediation,
+    timeClock: w.world.runtime.timeClock,
+  } as never);
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  let cookie = '';
+  const get = async (path: string) => {
+    const response = await fetch(new URL(path, origin), {
+      headers: { ...headers('manager').headers, cookie },
+    });
+    cookie = '';
+    const html = await response.text();
+    assert.equal(response.status, 200, html.slice(0, 600));
+    return html;
+  };
+  /** Presses a form of the page as a browser does. */
+  const press = async (form: string, typed: Record<string, string> = {}) => {
+    const hidden = [
+      ...form.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/gu),
+    ].map(([, name, value]) => [name!, value!.replaceAll('&amp;', '&')]);
+    const response = await fetch(
+      new URL(/action="([^"]+)"/u.exec(form)![1]!, origin),
+      {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          ...headers('manager').headers,
+          origin,
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ ...Object.fromEntries(hidden), ...typed }),
+      },
+    );
+    cookie = response.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    return response;
+  };
+  const formOf = (html: string, mark: RegExp) =>
+    [...html.matchAll(/<form.*?<\/form>/gsu)]
+      .map(([form]) => form)
+      .find((form) => mark.test(form)) ?? assert.fail(`no form ${mark.source}`);
+  const at0 = new URL('/', origin);
+  at0.searchParams.set('surface', `${NS}:surface.${JOB}_detail`);
+  at0.searchParams.set('record', job);
+  at0.searchParams.set(GET_SCOPE(JOB), COMPANY);
+  const page = `${at0.pathname}${at0.search}`;
+  try {
+    const named = formOf(await get(page), /data-clock-named/u);
+    assert.match(named, /without a price/u);
+    const refused = await press(named, { text: ' ' });
+    assert.equal(refused.status, 422);
+    assert.match(await refused.text(), /Say in a few words what you do/u);
+    const pressed = await press(named, { text: 'Free the bolt' });
+    assert.equal(pressed.status, 303, await pressed.text());
+    await w.clock(at('2031-05-15', '08:30'));
+    const shown = await get(page);
+    assert.match(shown, /Clocked in · Free the bolt/u);
+    assert.match(shown, /Your day · Ana Ruiz 2031-05-15/u);
+    assert.match(
+      shown,
+      /0\.50 · With a clock still running \(0\.50 so far\)\. What is billed, paid or booked counts 0\.00\./u,
+    );
+    const end = (html: string) => formOf(html, />End the day/u);
+    assert.equal((await press(end(shown))).status, 303);
+    const asked = await get(page);
+    assert.match(asked, /still has a clock running on a job/u);
+    assert.match(end(asked), /End the day and the clock on Free the bolt/u);
+    assert.equal((await press(end(asked))).status, 303);
+    const after = await get(page);
+    assert.doesNotMatch(after, /data-time-clock-entry/u);
+    assert.doesNotMatch(after, /still running/u);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

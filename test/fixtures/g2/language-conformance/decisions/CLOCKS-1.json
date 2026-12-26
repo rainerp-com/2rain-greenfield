@@ -1,0 +1,12 @@
+{
+  "packet": "CLOCKS-1",
+  "rationale": {
+    "unobserved": "The timeClock binding gained startsWithJob and jobAtEnd (the day that starts with the first clock on a job, and what End the day does with a job's clock) and named (work a person names while clocking in). declare-clock-start-customize (unit) compiles, refuses and takes them off to the same operations; clocks-repair and clocks-fabrication (PostgreSQL) run both answers of jobAtEnd, for lines and for linked records. The shipped application declares none."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].timeClock.jobAtEnd",
+    "authoredLanguage:$.operations[].timeClock.jobAtEnd.$presence",
+    "authoredLanguage:$.operations[].timeClock.named.$presence",
+    "authoredLanguage:$.operations[].timeClock.startsWithJob.$presence"
+  ]
+}

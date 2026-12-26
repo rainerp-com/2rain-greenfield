@@ -256,7 +256,7 @@ export function timeClockSentence(
       );
     // CLOCKS-1: the day beside the clock on a job.
     case 'timeClock.jobRunning':
-      return `${name} still ${context.name ? 'has' : 'have'} a clock running on a job, so the day was not ended. End both with the button at the top of the page, or clock out there first.`;
+      return `${name} still ${context.name ? 'has' : 'have'} a clock running on a job, so the day was not ended. Clock out there first, or press End the day at the top of the page: it asks, and ends both with your yes.`;
     case 'timeClock.dayLeftOpen':
       return `The day of ${name} still runs from before, longer than this business allows. Forgotten? End it at the top of the page first, then clock in. Somebody who may correct time puts its end right.`;
     case 'timeClock.dayStarted':

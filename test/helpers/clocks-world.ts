@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { withRunningClocks } from '../../packages/canonical-model/src/time-totals.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import { timeWorld, type Person, type TimeWorld } from './time-clock-world.js';
 import { GET, GET_SCOPE } from './time-totals-fixture.js';
@@ -33,6 +34,23 @@ export async function clocksWorld(name: string, release: unknown) {
   } finally {
     client.release();
   }
+  const readIn = async (
+    view: RequestRuntimeView,
+    local: string,
+    recordId: string,
+  ) => {
+    const result = await w.world.runtime.queryGateway.invoke(view, {
+      schemaVersion: 'northstar.semantic-query-request/v1',
+      queryId: GET(local),
+      arguments: { recordId, [GET_SCOPE(local)]: COMPANY },
+    } as never);
+    const record = result.records[0]!;
+    return {
+      record,
+      ended: record.values as Record<string, unknown>,
+      shown: withRunningClocks(record).values as Record<string, unknown>,
+    };
+  };
   const entryRows = async (who: Person) =>
     (
       await w.admin.query<{
@@ -76,19 +94,9 @@ export async function clocksWorld(name: string, release: unknown) {
     },
     /** A record as the pages show it, and what has ended. */
     read: (actor: DemoActor, local: string, recordId: string) =>
-      w.run(actor, async (view) => {
-        const result = await w.world.runtime.queryGateway.invoke(view, {
-          schemaVersion: 'northstar.semantic-query-request/v1',
-          queryId: GET(local),
-          arguments: { recordId, [GET_SCOPE(local)]: COMPANY },
-        } as never);
-        const record = result.records[0]!;
-        return {
-          record,
-          ended: record.values as Record<string, unknown>,
-          shown: withRunningClocks(record).values as Record<string, unknown>,
-        };
-      }),
+      w.run(actor, (view) => readIn(view, local, recordId)),
+    /** The same inside a request of the caller's. */
+    readIn,
     /** Names work on a record while clocking in. */
     name: (
       who: Person,
