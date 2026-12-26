@@ -78,7 +78,8 @@
       "original": "north_star_internal.ledger_dimension_join(s->'costObject', s->'dimensions'), (s->>'accountId')::uuid\n",
       "replacement": "north_star_internal.ledger_dimension_join(s->'costObject', s->'dimensions'), (SELECT x.account_id FROM platform.ledger_accounts x WHERE (x.company_id,x.kind_role_id)=(d.company_id,s->>'roleId') ORDER BY x.account_code LIMIT 1)\n",
       "test": {
-        "files": ["test/postgres/line-accounts.test.ts"]
+        "files": ["test/postgres/line-accounts.test.ts"],
+        "namePattern": "months: each share goes to the account its line said"
       },
       "kills": [
         {
