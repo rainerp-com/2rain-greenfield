@@ -60,8 +60,8 @@
       "name": "job-chosen-is-still-asked",
       "claim": "Only a mark the ledger itself proves to be copied is not asked again; one a person chose on an invoice line is refused when its record is archived.",
       "file": "db/migrations/0326_goods_marks.sql",
-      "original": "              AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND d.members @> jsonb_build_array(member))))\n    ELSE false END",
-      "replacement": "              AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND d.members @> jsonb_build_array(member))))\n    ELSE true END",
+      "original": "    WHEN kind = 'posting' AND provenance->>'reasonCode' = 'openItem.issue' THEN\n      EXISTS (",
+      "replacement": "    WHEN kind = 'posting' AND provenance->>'reasonCode' = 'openItem.issue' THEN\n      true OR EXISTS (",
       "test": {
         "files": ["test/postgres/open-item-line-cost-object.test.ts"]
       },

@@ -11,8 +11,9 @@
 --    marks of that one. A release, a part back and a later cost read the row and never
 --    ask the place again, wherever it belongs by then.
 -- 2. COPIED, NOT ASKED AGAIN. A cost that moves on says what it is taken from; the
---    proof finds each mark on those lines or goods. Neither the poster's right nor an
---    archive is asked, and nothing is held.
+--    proof finds each mark on those lines or goods, and that of a supplier credit's
+--    price difference on the goods that went back. Neither the poster's right nor an
+--    archive nor the live release is asked, and nothing is held.
 -- 3. An undo carries the marks of what it undoes: a count's and a supplier credit's
 --    did not.
 -- No role, permission, account kind, grant or table. Two columns.
@@ -139,43 +140,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
               ON (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id) = (d.tenant_id, d.environment_id, d.company_id, d.set_id)
             WHERE (d.tenant_id, d.environment_id, d.company_id) = (q.tenant_id, q.environment_id, q.company_id)
               AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND d.members @> jsonb_build_array(member))))
+    -- The price difference of a supplier's credit: the mark stands on goods that went back after their bill. The claim made
+    -- for this very entry binds each line with its mark; the live release may no longer know the kind.
+    WHEN kind = 'posting' AND provenance->>'reasonCode' = 'openItem.issue' THEN
+      EXISTS (SELECT FROM platform.supplier_credit_claims q WHERE (q.tenant_id, q.environment_id, q.company_id, q.entity_id, q.record_id,
+            q.reason_code, q.claimed_xact) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company,
+            provenance->>'sourceTypeId', (provenance->>'recordId')::uuid, 'credit.issue', pg_current_xact_id()))
+        AND EXISTS (SELECT FROM platform.stock_return_credits_due d JOIN platform.stock_accounting_obligations b
+            ON (b.tenant_id, b.environment_id, b.company_id, b.transaction_id) = (d.tenant_id, d.environment_id, d.company_id, d.transaction_id)
+          WHERE (d.tenant_id, d.environment_id, d.company_id) = (north_star_internal.trusted_tenant_id(),
+              north_star_internal.trusted_environment_id(), company) AND b.marks->d.movement_id::text @> jsonb_build_array(member))
     ELSE false END $$;
-
--- 0325 whole, plus the price difference of a supplier's credit.
-CREATE OR REPLACE FUNCTION north_star_internal.ledger_mark_derived(released uuid, company uuid, kind text, provenance jsonb, member jsonb) RETURNS boolean
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  item jsonb; storage jsonb; saved jsonb; own jsonb; billed uuid; paper uuid := (provenance->>'recordId')::uuid; BEGIN
-  IF kind IS DISTINCT FROM 'posting' OR provenance->>'reasonCode' IS DISTINCT FROM 'openItem.issue' THEN RETURN false; END IF;
-  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
-  -- A supplier's credit for goods sent back: the difference takes the mark those goods came in with.
-  IF EXISTS (SELECT FROM platform.supplier_credit_claims q WHERE (q.tenant_id, q.environment_id, q.company_id, q.entity_id, q.record_id, q.reason_code) =
-      (t, e, company, provenance->>'sourceTypeId', paper, 'credit.issue')) THEN
-    SELECT o#>'{openItem,item}' INTO item FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
-        'northstar.compiler:projection-family.operation-catalog')->'operations') o WHERE o->>'lifecycle' = 'active'
-      AND o#>>'{openItem,item,entityId}' = provenance->>'sourceTypeId' AND o#>'{openItem,item,returned}' IS NOT NULL LIMIT 1;
-    RETURN item IS NOT NULL AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.open_item_post_facts(
-        jsonb_build_object('item', item), storage, paper, company)#>'{returnedGoods,lines}') g
-      WHERE north_star_internal.stock_mark(company, (g->>'movementId')::uuid) @> jsonb_build_array(member)); END IF;
-  SELECT i INTO item FROM (SELECT coalesce(o#>'{openItem,issue,item}', o#>'{openItem,item}') AS i
-      FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
-        'northstar.compiler:projection-family.operation-catalog')->'operations') o WHERE o->>'lifecycle' = 'active') x
-    WHERE i->>'entityId' = provenance->>'sourceTypeId' AND i#>>'{posting,id}' = provenance->>'ruleId'
-      AND coalesce(i#>'{posting,counterRole,dimensionLinks}', i#>'{credits,invoice,dimensionLinks}') IS NOT NULL LIMIT 1;
-  IF item IS NULL THEN RETURN false; END IF;
-  IF item#>'{posting,counterRole,dimensionLinks}' IS NOT NULL THEN
-    saved := north_star_internal.open_item_saved_marks(item#>'{posting,counterRole,dimensionLinks}', storage, item->>'entityId',
-      item->'lines', company, paper);
-    RETURN saved->'paper' @> jsonb_build_array(member)
-      OR EXISTS (SELECT FROM jsonb_each(saved->'lines') l WHERE l.value @> jsonb_build_array(member)); END IF;
-  own := north_star_internal.open_item_credit_names(storage, item->>'entityId');
-  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
-    own#>>ARRAY['at', item#>>'{credits,invoiceRelationId}'], own->>'table') INTO billed USING t, e, paper, company;
-  RETURN EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets s
-      ON (s.tenant_id, s.environment_id, s.company_id, s.set_id) = (l.tenant_id, l.environment_id, l.company_id, l.dimension_set_id)
-    WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company,
-        north_star_internal.open_item_issue_entry(company, item#>>'{credits,invoice,entityId}', billed))
-      AND s.members @> jsonb_build_array(member)); END $$;
 
 -- 0202 whole, plus the marks of each movement on its line of cost.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_books_write(r uuid,c uuid,tx uuid,cur text,instant timestamptz,

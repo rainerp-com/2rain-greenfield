@@ -41,7 +41,6 @@ const EARLIER = [
   before('0288_stock_finish', inner + 'stock_finish_plan'),
   before('0317_supplier_tax', inner + 'open_item_post_credit_plan'),
   before('0325_result_marks', inner + 'ledger_mark_copied', 'false END $$;'),
-  before('0325_result_marks', inner + 'ledger_mark_derived'),
 ];
 
 /** The same question under the functions of today and, in the same database,

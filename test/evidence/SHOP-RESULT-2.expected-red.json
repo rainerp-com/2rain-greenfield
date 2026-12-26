@@ -187,6 +187,23 @@
       ]
     },
     {
+      "name": "goods-credit-copied",
+      "claim": "The price difference of a supplier's credit has a copied mark: after the owner rolled the kind back the credit is still posted, for the shop its goods came in for.",
+      "file": "db/migrations/0326_goods_marks.sql",
+      "original": " AND b.marks->d.movement_id::text @> jsonb_build_array(member))",
+      "replacement": " AND false)",
+      "test": {
+        "files": ["test/postgres/goods-marks-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-marks-credit.test.ts",
+          "name": "the owner rolled the kind back: goods of North are credited, and undone",
+          "expected": "ledger\\.dimensionKind"
+        }
+      ]
+    },
+    {
       "name": "goods-later-cost-follows",
       "claim": "A cost that arrives later counts, for goods already gone, on the shop that took them.",
       "file": "db/migrations/0326_goods_marks.sql",
