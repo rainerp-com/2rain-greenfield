@@ -146,7 +146,8 @@ export function applyStartingValue(
       );
   }
   const second = patch.otherwise === undefined ? null : pair(patch.otherwise);
-  const third = patch.otherwiseNext === undefined ? null : pair(patch.otherwiseNext);
+  const third =
+    patch.otherwiseNext === undefined ? null : pair(patch.otherwiseNext);
   const otherwise = third ?? second;
   const next = third && second ? [second] : [];
   if ([second, third].some((one) => one?.relationId === THIS_RECORD))
@@ -200,6 +201,7 @@ export function applyStartingValue(
     ...(patch.percent === undefined ? {} : { percent: patch.percent }),
     ...(atLeast ? { atLeastFieldId: atLeast.fieldId } : {}),
     basisFieldId: basis,
+    ...(patch.suggest ? { suggest: true as const } : {}),
     ...(kept === null ? {} : { referenceValueFieldId: kept }),
     names: {
       source: from.name,

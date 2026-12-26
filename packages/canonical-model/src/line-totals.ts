@@ -3768,6 +3768,8 @@ export function bindLineTotals(
       own && !start.suggest ? linkIsMoreThanAName(v6, fieldId) : null;
     if (more)
       return moreThanAName(`${label}, which starts as ${names.source}`, more);
+    if (start.suggest && !own)
+      return `${label} is no link, and only a link is suggested on the form.`;
     const worked =
       target && start.referenceValueFieldId === undefined
         ? fieldIsWorkedWith(v6, fieldId)
@@ -3923,7 +3925,8 @@ export function bindLineTotals(
         label: name,
         classification: 'internal' as const,
       };
-      for (const shown of [target, basis, kept]) {
+      // What is only suggested is read by who fills in the form.
+      for (const shown of start.suggest ? [] : [target, basis, kept]) {
         if (!shown) continue;
         const problem =
           exposureRefusal(entityId, shown, at, last) ??
@@ -3938,7 +3941,7 @@ export function bindLineTotals(
         if (problem) return problem;
       }
       // Every read of the record states its links.
-      if (own) {
+      if (own && !start.suggest) {
         const reader = { fieldId, label, classification: 'internal' as const };
         const problem =
           exposureRefusal(entityId, reader, at, last, true) ??

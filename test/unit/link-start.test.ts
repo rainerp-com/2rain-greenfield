@@ -274,11 +274,36 @@ test('a link that is more than a name is closed, and says why', () => {
     },
   ];
   const offer = offerOf(design, LEAD)!;
-  assert.deepEqual(offer.sources, []);
-  assert.equal(offer.closed, 'it decides whose records a role sees');
+  assert.equal(offer.onlySuggested, 'it decides whose records a role sees');
   assert.match(
     startingValueKind.builder.offerLabel!(offer),
-    /^Lead of Jobs: does not start by itself, because it decides whose/u,
+    /^Lead of Jobs: only suggested on the form, because it decides whose/u,
+  );
+  // The form drafts it as a suggestion, and only so it is taken.
+  const drafted = changeKindFormInput(startingValueKind, offer, {
+    from: leadRule.from,
+  });
+  assert.equal(drafted.suggest, 'yes');
+  const [rule] = rulesOf(authored(drafted), JOBS);
+  assert.equal(rule!.suggest, true);
+  const kept = structuredClone(authored(drafted)) as Json;
+  kept.dueRules = [{ aboutRelationId: LEAD }];
+  assert.equal(
+    startedLinkProblem(kept, () => 'Lead'),
+    null,
+  );
+  const text = startingValueChangeSentences(
+    normal(authored()) as unknown as Json,
+    normal(authored(drafted)) as unknown as Json,
+  ).join('\n');
+  assert.match(
+    text,
+    /the form of a new record suggests “Salesperson of Customer”/u,
+  );
+  assert.match(text, /Nothing is filled in without a person/u);
+  assert.match(
+    refused({ ...fromSite('terms'), suggest: 'yes' }),
+    /only a link is suggested on the form/u,
   );
 });
 

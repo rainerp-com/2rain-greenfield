@@ -3,7 +3,12 @@ import {
   type TaxReasons,
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
-import { leaveEmptyBox, startsAsNote } from './starting-value-words.js';
+import {
+  leaveEmptyBox,
+  startsAsNote,
+  suggestedFrom,
+  SUGGESTION_SEEN,
+} from './starting-value-words.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -1011,6 +1016,8 @@ interface SurfaceValidationRefusal {
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
     /** LINK-START-1: what was ticked "leave empty". */
     readonly leftEmpty?: readonly string[];
+    /** LINK-START-1: links chosen for the person, each with where it is from. */
+    readonly suggested?: Readonly<Record<string, string>>;
   };
 }
 
@@ -8167,14 +8174,25 @@ function renderRelationPicker(
     )
     .join('');
   // LINK-START-1: a blank one is filled in; "none" is a box of its own.
-  const note = startsAsNote(context.view, picker.relationId);
+  const suggested =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation.suggested?.[picker.relationId]
+      : undefined;
+  const note =
+    suggested === undefined
+      ? startsAsNote(context.view, picker.relationId)
+      : suggestedFrom(suggested);
+  const seen =
+    suggested === undefined
+      ? ''
+      : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
   const starts = note
     ? `<p class="form-field__hint" data-starts-as>${escapeHtml(note)}</p>${leaveEmptyBox(
         context.view,
         picker.relationId,
         label,
         { checked: wasLeftEmpty(context, picker.relationId) },
-      )}`
+      )}${seen}`
     : '';
   return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}</div>`;
 }

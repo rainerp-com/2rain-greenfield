@@ -277,6 +277,15 @@ export const mayBeLeftEmpty = (
     )
     .map(({ fieldId }) => fieldId);
 
+/** The links the form suggests and nothing fills in. */
+export const suggestedStarts = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly CompiledStartingValue[] =>
+  (
+    startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[]
+  ).filter(({ suggest }) => suggest === true);
+
 export const START_PLACES_OPERATION_READER = 246;
 export function declaresStartPlaces(definition: unknown): boolean {
   const rules = (definition as { resolvedValues?: unknown } | null)

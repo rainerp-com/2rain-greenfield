@@ -48,6 +48,8 @@ export const StartingValuePatch = z.strictObject({
     .string()
     .regex(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?$/u)
     .optional(),
+  /** Only a link: the form suggests it and a person saves it. */
+  suggest: z.literal('yes').optional(),
   remove: z.literal('yes').optional(),
 });
 
@@ -80,7 +82,7 @@ export const startingValueKind = defineChangeKind({
   drafter: {
     input: StartingValuePatch,
     guidance:
-      'Use declareStartingValue when a field should be filled in from the linked record but a person may change it ("a new job starts at the customer’s hourly price", "the delivery charge starts as the one of the site", "the selling price is the cost plus our mark-up"). The value is looked up when the record is saved with the field empty and then stays: a later change of the linked record changes no saved record. Use addDerivedValue instead when nobody may type over it. It is not for amounts alone: a link ("a contract gets the salesperson of its customer"), a choice, a line of text, an address, a date with a time and a currency start the same way. `from` is a listed source of the field; one with two links is one link further on ("the salesperson of the customer of the job"). `otherwise` or `otherwiseAmount` says what it is when the linked record has none (the company’s own price); `otherwiseNext` is asked where `otherwise` has none either ("from the customer, otherwise from the site, otherwise from the shop"). A field listed with "closed" is given by a person: say why instead of drafting it. For a mark-up by bands, first add a record type with an optional money field for the upper limit and a decimal field for the percentage; it is then listed under markUps, and `atLeast` may name the list price on the same linked record. The company fills the bands in as records; leave the limit of the last one empty. For one mark-up without a table give `percent` ("plus 25 percent": "25"; "10 percent less": "-10"). When the cost stands on the record or line itself (what outside work, travel or freight costs there), use the listed source that begins with "this": it needs `percent` or `markUp`; one percentage counts for every line of the list, so work with another mark-up gets a line table of its own with its own rule and its own bill button, or a table by cost; and when the cost is changed later the price stays and the page says what it would be. Two fields that show what was looked up and where it came from are added by itself. Naming the same field again changes the rule; `remove: "yes"` takes it off and keeps all values. Publishing adds no permissions and changes no record.',
+      'Use declareStartingValue when a field should be filled in from the linked record but a person may change it ("a new job starts at the customer’s hourly price", "the delivery charge starts as the one of the site", "the selling price is the cost plus our mark-up"). The value is looked up when the record is saved with the field empty and then stays: a later change of the linked record changes no saved record. Use addDerivedValue instead when nobody may type over it. It is not for amounts alone: a link ("a contract gets the salesperson of its customer"), a choice, a line of text, an address, a date with a time and a currency start the same way. `from` is a listed source of the field; one with two links is one link further on ("the salesperson of the customer of the job"). `otherwise` or `otherwiseAmount` says what it is when the linked record has none (the company’s own price); `otherwiseNext` is asked where `otherwise` has none either ("from the customer, otherwise from the site, otherwise from the shop"). A field listed with "closed" is given by a person: say why instead of drafting it. A link listed with "onlySuggested" decides something, for the reason given there: draft it with `suggest: "yes"`, and say that the form then suggests it and a person saves it. For a mark-up by bands, first add a record type with an optional money field for the upper limit and a decimal field for the percentage; it is then listed under markUps, and `atLeast` may name the list price on the same linked record. The company fills the bands in as records; leave the limit of the last one empty. For one mark-up without a table give `percent` ("plus 25 percent": "25"; "10 percent less": "-10"). When the cost stands on the record or line itself (what outside work, travel or freight costs there), use the listed source that begins with "this": it needs `percent` or `markUp`; one percentage counts for every line of the list, so work with another mark-up gets a line table of its own with its own rule and its own bill button, or a table by cost; and when the cost is changed later the price stays and the page says what it would be. Two fields that show what was looked up and where it came from are added by itself. Naming the same field again changes the rule; `remove: "yes"` takes it off and keeps all values. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareStartingValue',
@@ -163,6 +165,15 @@ export const startingValueKind = defineChangeKind({
         maxLength: 19,
       },
       {
+        name: 'suggest',
+        label: 'Only suggest it on the form, for a person to save',
+        control: 'select',
+        options: (offer) =>
+          /:relation\./u.test(offered(offer).fieldId)
+            ? [{ value: 'yes', label: 'Yes, nothing is filled in by itself' }]
+            : [],
+      },
+      {
         name: 'remove',
         label: 'Take the rule off instead (all values stay)',
         control: 'select',
@@ -172,9 +183,13 @@ export const startingValueKind = defineChangeKind({
     offerInput: (offer) => ({
       entity: offered(offer).entityId,
       fieldId: offered(offer).fieldId,
+      // The only way such a link can start.
+      ...(offered(offer).onlySuggested ? { suggest: 'yes' } : {}),
     }),
     offerLabel: (offer) => {
-      const { label, now, closed } = offered(offer);
+      const { label, now, closed, onlySuggested } = offered(offer);
+      if (onlySuggested)
+        return `${label}${now ? ` (now: ${now})` : ''}: only suggested on the form, because ${onlySuggested}`;
       if (closed)
         return `${label}: does not start by itself, because ${closed}`;
       return now ? `${label} (now: ${now})` : label;

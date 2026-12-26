@@ -3,6 +3,8 @@ import {
   LEAVE_EMPTY,
   leaveEmptyBox,
   mayLeaveEmpty,
+  SUGGESTED_FIRST,
+  suggestedFrom,
   startsAsNotes,
 } from './starting-value-words.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
@@ -132,6 +134,8 @@ type DraftRow = {
   enteredValues?: Set<string>;
   /** LINK-START-1: ticked "leave empty" on a new row. */
   leftEmpty?: Set<string>;
+  /** LINK-START-1: links the form suggested, each with where it is from. */
+  suggested?: Map<string, string>;
 };
 type SaveStep = {
   label: string;
@@ -2056,6 +2060,56 @@ async function editorResponse(
         );
     return found;
   };
+  /** LINK-START-1: puts a suggestion in each link left blank on a new row, once.
+   * A line that reads its record waits until that record is there. */
+  const suggestLinks = async (): Promise<boolean> => {
+    let any = false;
+    for (const [draft, fields, surfaceId] of [
+      [
+        buffer.header,
+        definition.headerRelations ?? [],
+        definition.headerFormSurfaceId,
+      ] as const,
+      ...buffer.lines
+        .filter((line) => !line.removed)
+        .map(
+          (line) =>
+            [line, lineRelationFields, definition.lineFormSurfaceId] as const,
+        ),
+    ]) {
+      if (draft.record || !fields.length) continue;
+      const chosen = Object.fromEntries(
+        fields.flatMap(({ fieldId }) => {
+          const value = draft.values[fieldId];
+          return typeof value === 'string' && value ? [[fieldId, value]] : [];
+        }),
+      );
+      const { operationId } = operationFor(
+        view,
+        surfaceFor(surfaces, surfaceId),
+        'create',
+      );
+      for (const one of await gateways.operationGateway.suggestLinks(
+        view,
+        operationId,
+        chosen,
+        scope,
+      )) {
+        const field = fields.find(({ fieldId }) => fieldId === one.relationId);
+        if (
+          !field ||
+          draft.leftEmpty?.has(one.relationId) ||
+          draft.suggested?.has(one.relationId) ||
+          !(await readSelectable(field, one.recordId, draft).catch(() => null))
+        )
+          continue;
+        draft.values[one.relationId] = one.recordId;
+        (draft.suggested ??= new Map()).set(one.relationId, one.from);
+        any = true;
+      }
+    }
+    return any;
+  };
   const invalidTarget = () => {
     buffer.notice = warning({ code: 'OPERATION_INPUT_INVALID' });
     statusCode = 422;
@@ -3287,6 +3341,10 @@ async function editorResponse(
                   .join('')}</ul></div>`;
                 buffer.focus = found[0]!.control;
                 statusCode = 422;
+              } else if (await suggestLinks()) {
+                // Shown before it is saved: the person saves it, or another.
+                buffer.notice = `<div role="alert" class="draft-note" data-suggested-first><p>${h(SUGGESTED_FIRST)}</p></div>`;
+                statusCode = 422;
               } else {
                 if (beyond) gateways.orderedFor?.agree(beyond);
                 const pending = plan(view, surfaces, buffer, dated);
@@ -3693,7 +3751,10 @@ async function editorResponse(
     ) => {
       if (draft.record || !mayLeaveEmpty(view, field.fieldId)) return '';
       const name = `${LEAVE_EMPTY}${draft.id}:${field.fieldId}`;
-      return `<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+      const from = draft.values[field.fieldId]
+        ? draft.suggested?.get(field.fieldId)
+        : undefined;
+      return `${from ? ` <strong data-suggested>${h(suggestedFrom(from))}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
         view,
         field.fieldId,
         field.label,

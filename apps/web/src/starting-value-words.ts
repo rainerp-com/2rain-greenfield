@@ -42,6 +42,8 @@ export function startsAsNote(
     const from = rule.places
       .map(({ name }) => `“${name}”`)
       .join(', otherwise ');
+    if (rule.suggest)
+      return `Leave it blank and one is suggested when you save, from ${from}. Nothing is saved before you have seen it.`;
     const last =
       rule.otherwise?.kind === 'fixed'
         ? `, otherwise ${rule.otherwise.value}`
@@ -79,6 +81,15 @@ export function startsAsNotes(
     })
     .join('');
 }
+
+/** Before the ID of a link whose suggestion the person has seen. */
+export const SUGGESTION_SEEN = 'suggested:';
+/** Under a link that is already chosen for the person. */
+export const suggestedFrom = (from: string): string =>
+  `Suggested from “${from}”. Save to keep it, or choose another one.`;
+/** Above the form: why nothing was saved yet. */
+export const SUGGESTED_FIRST =
+  'Nothing was saved yet. What you left blank has a suggestion: look at it, change it if it is not right, and save again.';
 
 /** Before the ID of a field or link a person leaves empty on purpose. */
 export const LEAVE_EMPTY = 'leaveEmpty:';

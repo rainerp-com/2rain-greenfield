@@ -41,6 +41,8 @@ export interface StartingValueOffer {
   readonly markUps: readonly StartingValueChoice[];
   /** Why nothing is offered: it is given by a person. */
   readonly closed?: string;
+  /** Why the link is only suggested on the form, never filled in by itself. */
+  readonly onlySuggested?: string;
   /** Whether it holds an amount, so a set amount or a lowest value fits. */
   readonly amount: boolean;
   /** Its record names the currency, so no set amount fits. */
@@ -366,10 +368,10 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
           entityId,
           fieldId,
           label: `${nameOfLink(fieldId)} of ${String(entities.get(entityId)!.label)}`,
-          sources: closed ? [] : sources,
+          sources,
           markUps: [],
           amount: false,
-          ...(closed ? { closed } : {}),
+          ...(closed ? { onlySuggested: closed } : {}),
           ...(rule ? { now: startsAs(rule) } : {}),
         },
       ];
@@ -564,6 +566,14 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     if (old && JSON.stringify(old) === JSON.stringify(rule)) continue;
     const field = nameOf(to, fieldId);
     const type = label(to, 'entities', rule.entityId);
+    if (rule.suggest) {
+      lines.push(
+        `“${field}” on ${type}: the form of a new record suggests ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is already chosen there and marked as a suggestion, and the person who saves the record saves it as their own choice, or chooses another one or none.`,
+        `  Nothing is filled in without a person: a button, a step, an import and the assistant leave it empty and say so. The form reads only what that person may read. It gives nobody a right.`,
+        `  “${label(to, 'fields', rule.basisFieldId)}” shows that a person chose it; only the system writes it.${old ? ` ${staysHidden(from, old)}` : ''}`,
+      );
+      continue;
+    }
     if (startsByPlaces(rule)) {
       const several =
         rule.next !== undefined || rule.otherwise?.kind === 'linked';

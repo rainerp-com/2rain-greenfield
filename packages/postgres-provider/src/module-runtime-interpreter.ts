@@ -19,6 +19,7 @@ import {
   pricedValues,
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
+  suggestedStarts,
   startingEvidence,
   startingValueFields,
   startingValues,
@@ -569,6 +570,7 @@ import type {
   SemanticOperationExecutionRequest,
   OwnedRecordsRequest,
   SemanticOperationExecutor,
+  SuggestedLink,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
   SemanticOperationResultEnvelope,
@@ -2101,6 +2103,62 @@ export class PostgresModuleRuntimeInterpreter
     };
     return (client, queryId, company) =>
       this.#decideOnWrite(client, context, () => decide(queryId, company));
+  }
+
+  /** LINK-START-1: read in the places the owner named, by this person's own
+   * right, in the company of the new record. Nothing is written. */
+  async suggestLinks({
+    definition,
+    relations,
+    company,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['suggestLinks']>
+  >[0]): Promise<readonly SuggestedLink[]> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const entity = requiredEntity(
+          storage,
+          definition.effect.entity.targetId,
+        );
+        const contract = definition.inputContract?.systemInput;
+        const input: MutationInput = {
+          recordId: randomUUID(),
+          expectedRevision: null,
+          patch: {},
+          relations,
+          systemInput:
+            contract && company !== null ? { contract, value: company } : null,
+        };
+        const reads = this.#startReads(request);
+        return withModuleRuntimeRole(client, async () => {
+          const found: SuggestedLink[] = [];
+          for (const rule of suggestedStarts(definition.inputContract)) {
+            if (relations[rule.fieldId]) continue;
+            const { value, basis } = await readPlaces(
+              client,
+              storage,
+              entity,
+              rule,
+              input,
+              relations,
+              0,
+              reads,
+            );
+            if (typeof value === 'string' && basis !== null)
+              found.push({
+                relationId: rule.fieldId,
+                recordId: value,
+                from: basis,
+              });
+          }
+          return found;
+        });
+      },
+    );
   }
 
   async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
