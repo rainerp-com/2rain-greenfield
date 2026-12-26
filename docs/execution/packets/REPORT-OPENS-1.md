@@ -29,6 +29,11 @@ Branch `packet/REPORT-OPENS-1` from `packet/BATCH-277` 6d97a5271. Critical: mone
 - **Leaving void papers out is not closed in the real sign-in.** Reports are open there today; closing it would shut every report of money or leave it wrong. It shows less, never more.
 - "By what it had out" goes one step beyond the brief ("a link of that record"): the hires of TASKS-RENTAL book their machine and have no link to it, so the finding stayed otherwise.
 
+## Older tests that say something else now, and why
+- `report-company-access`, `report-analysis`: a refusal is a sentence with the field's name (the ID stays in `subject`, by which an upgrade finds the field).
+- `report-pivot`: a choice with more options than columns can show was offered and then refused; it is no longer offered.
+- `company-rule-pins.json`: two of five, the assistant's shared tool schema and the guidance of its report kind. Customer B's offers, prompt and design text are the same.
+
 ## Filed
 - A bar of a chart opens nothing itself; the table beside it has the same figures.
 - Groups of linked records stand in the order of their IDs, not their names, as before.
@@ -39,7 +44,7 @@ Branch `packet/REPORT-OPENS-1` from `packet/BATCH-277` 6d97a5271. Critical: mone
 ONE-SHOP-ROLE-1 and FACTS-OF-DATES-1 also take 0353 and reader 261, and `surface-runtime.ts`. `staff_member_closed_part` is stated whole here: the joiner keeps the rows of all.
 
 ## Controls (`test/evidence/REPORT-OPENS-1.expected-red.json`, 10)
-@@CONTROLS@@
+All red and restored in the lane: `ro1-void-left-out`, `ro1-new-money-leaves-void-out`, `ro1-records-of-the-figure`, `ro1-several-is-of-none` (money); `ro1-raised-own-company`, `ro1-booked-own-company` (company); `ro1-bookings-right`, `ro1-records-own-right`, `ro1-closed-in-the-worker`, `ro1-closed-in-the-database` (permissions). Older ones that follow their text: 14 rows of `staff_member_closed_part` into 0353 (one of them run: `chart-closed-in-the-database`), and run red as well `chart-closed-in-the-worker`, `reports-s2-link-grant`, `reports-s2-minor-unit-average`.
 
 ## Gates (Node 22, PostgreSQL 16 en_US.utf8)
 @@GATES@@
