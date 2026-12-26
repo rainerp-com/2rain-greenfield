@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "150.00 agreed for 214.00 of work is 150.00",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\+ actual - expected"
         }
       ]
     },
@@ -118,7 +118,7 @@
         {
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "an extra on top: 150.00 and 32.00",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\+ actual - expected"
         }
       ]
     },
