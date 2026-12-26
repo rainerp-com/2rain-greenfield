@@ -243,6 +243,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SMALL-GAPS-275: and what the linked records are.
     // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
     // JOB-GAPS-276: what an action needs on the record.
+    // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
     guardMove: [
       'kind=creditLimit',
       'kind=linkedActive',
@@ -251,6 +252,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=hasLine',
       'kind=numberGiven',
       'kind=filesGiven',
+      'nobodyHas',
+      'stockLeaves',
     ],
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],

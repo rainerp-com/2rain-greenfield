@@ -252,6 +252,7 @@ export const reachabilityProducers = [
     'test/unit/batch-275-older-price.test.ts',
     'test/unit/charge-page.test.ts',
     'test/unit/app-size-replay.test.ts',
+    'test/unit/sell-home.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',

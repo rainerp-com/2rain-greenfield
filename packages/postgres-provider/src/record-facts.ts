@@ -23,11 +23,12 @@ import {
 import { showsText } from '../../canonical-model/src/given-text.js';
 import { clockedOn } from '../../canonical-model/src/has-now-words.js';
 import { LineStockBinding } from '../../canonical-model/src/line-stock.js';
+import { zoned } from '../../runtime/src/refusal-sentences.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
 import { clocksToStop, whereClocked } from './record-finish.js';
-import { unitNow } from './record-holds.js';
+import { asRuntime as withRuntimeLogin, unitNow } from './record-holds.js';
 import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
@@ -42,10 +43,29 @@ export interface BookedBy {
   /** The hours as entered, in the business calendar. */
   readonly start: string;
   readonly end: string;
+  /** No business calendar is known here, so an hour not typed is in UTC. */
+  readonly utc?: true;
   /** The same hours as instants. */
   readonly from: string;
   readonly until: string;
 }
+/** The business calendar's zone; the role a record is written in may not ask. */
+const calendarZone = async (
+  client: PoolClient,
+  company: string | null,
+  releaseId: string,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<string | null> => {
+  // SELL-HOME-1: a thing every company shares has none; the business's own zone.
+  if (company === null) return (await hasNow(client, releaseId, record)).zone;
+  const { rows } = await withRuntimeLogin(client, () =>
+    client.query<{ zone: string }>(
+      'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+      [company],
+    ),
+  );
+  return rows[0]?.zone ?? null;
+};
 export async function bookingsOfRecord(
   client: PoolClient,
   releaseId: string,
@@ -76,18 +96,53 @@ export async function bookingsOfRecord(
   if (booked.every((one) => one.start && one.end)) return booked;
   // Handed over at once ("now"): no hour was typed, so its own instant is
   // stated in the same business calendar.
-  const { rows: calendars } = await client.query<{ zone: string }>(
-    'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
-    [company],
-  );
+  const zone = await calendarZone(client, company, releaseId, {
+    entityId,
+    recordId,
+  });
   const wall = (instant: string) =>
     new Date(instant)
-      .toLocaleString('sv-SE', { timeZone: calendars[0]?.zone ?? 'UTC' })
+      .toLocaleString('sv-SE', { timeZone: zone ?? 'UTC' })
       .replace(' ', 'T');
   return booked.map((one) => ({
     ...one,
+    ...(zone === null && !(one.start && one.end) ? { utc: true as const } : {}),
     start: one.start ?? wall(one.from),
     end: one.end ?? wall(one.until),
+  }));
+}
+
+/** SELL-HOME-1: the times the booking engine has it out of service, now or
+ * still to come (migration 0341), in the business calendar. */
+export async function outagesOfRecord(
+  client: PoolClient,
+  given: FactSubject,
+): Promise<readonly { readonly start: string; readonly end: string }[]> {
+  const { rows } = await client.query<{
+    found: readonly { from: string; until: string }[];
+  }>(
+    `SELECT north_star_internal.booking_move_open($1,$2,$3,'northstar.none:field.none',
+              'northstar.none:state.none',false,$4,$5,'{}')->'outages' AS found`,
+    [
+      given.releaseId,
+      given.entityId,
+      given.recordId,
+      given.principalId,
+      given.company,
+    ],
+  );
+  const { found } = rows[0]!;
+  if (!found.length) return [];
+  const zone = await calendarZone(
+    client,
+    given.company,
+    given.releaseId,
+    given,
+  );
+  const utc = zone === null ? ' UTC' : '';
+  return found.map(({ from, until }) => ({
+    start: zoned(from, zone) + utc,
+    end: zoned(until, zone) + utc,
   }));
 }
 
@@ -141,6 +196,8 @@ export interface FactSubject {
   /** STEPS-1: the time blocks in which the move's own list stops the pressing
    * person's clock on this record (`ownClockOuts`). */
   readonly stops?: ReadonlySet<string>;
+  /** SELL-HOME-1: the record whose own step makes this move. */
+  readonly pressing?: { readonly entityId: string; readonly recordId: string };
 }
 export interface Asked<C> {
   readonly client: PoolClient;
@@ -409,7 +466,12 @@ const clocksFact: Answer<'clocksStopped'> = async ({
 };
 
 /** BOOKING-EDGES-1: the bookings that wait, each named by its own read. */
-const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
+const bookedFact: Answer<'notBooked'> = async ({
+  client,
+  given,
+  condition,
+  names,
+}) => {
   const booked = await bookingsOfRecord(
     client,
     given.releaseId,
@@ -418,7 +480,31 @@ const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
     given.principalId,
     given.company,
   );
-  if (!booked.length) return null;
+  // SELL-HOME-1: whatever else has it, such as a check that took it by a step.
+  // A booking that handed it over is told by the booking itself.
+  const now = condition.nobodyHas
+    ? await hasNow(client, given.releaseId, given)
+    : null;
+  const holders = new Map(
+    (now?.who ?? [])
+      .filter(
+        ({ source, holder }) =>
+          // A running clock has a person; who and when is not told here.
+          source !== 'clock' &&
+          // What the pressing record has by its own step is what lets it go;
+          // the hold is written before the move. Its booking still counts.
+          !(
+            source !== 'booking' &&
+            holder.entityId === given.pressing?.entityId &&
+            holder.recordId === given.pressing.recordId
+          ) &&
+          !booked.some(
+            (one) => one.recordId === holder.recordId && one.state === 'inUse',
+          ),
+      )
+      .map((one) => [one.holder.recordId, one]),
+  );
+  if (!booked.length && !holders.size) return null;
   const waiting: WaitingBooking[] = [];
   const seen: FactValue['records'][number][] = [];
   for (const one of booked) {
@@ -428,18 +514,41 @@ const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
       by: title ? `${names.type(one.entityId)} ${title}` : null,
       state: one.state,
       start: one.start.replace('T', ' ').slice(0, 16),
-      end: one.end.replace('T', ' ').slice(0, 16),
+      end: one.end.replace('T', ' ').slice(0, 16) + (one.utc ? ' UTC' : ''),
     });
   }
-  const sentence = MOVE_CONDITION_SENTENCES.booked(given.subject, waiting);
+  const having: string[] = [];
+  for (const { holder, since } of holders.values()) {
+    const title = await names.title(holder.entityId, holder.recordId);
+    if (!title) continue;
+    seen.push({ recordId: holder.recordId, title, stateId: null });
+    having.push(
+      MOVE_CONDITION_SENTENCES.hasIt(
+        `${names.type(holder.entityId)} ${title}`,
+        `${zoned(since, now!.zone)}${now!.zone ? '' : ' UTC'}`,
+      ),
+    );
+  }
+  const told = waiting.filter((one) => one.by !== null);
+  const sentence = condition.nobodyHas
+    ? MOVE_CONDITION_SENTENCES.notFree(
+        given.subject,
+        [...having, ...told.map(MOVE_CONDITION_SENTENCES.bookedIt)],
+        having.length < holders.size || told.length < waiting.length,
+      )
+    : MOVE_CONDITION_SENTENCES.booked(given.subject, waiting);
   if (!seen.length) return hidden(sentence);
   // Bookings of several types have no one type to name.
-  const types = new Set(booked.map((one) => one.entityId));
-  const all = seen.length === booked.length;
+  const types = new Set([
+    ...booked.map((one) => one.entityId),
+    ...[...holders.values()].map(({ holder }) => holder.entityId),
+  ]);
+  const many = booked.length + holders.size;
+  const all = seen.length === many;
   return tells(
     sentence,
-    all && types.size === 1 ? booked[0]!.entityId : null,
-    all ? booked.length : null,
+    all && types.size === 1 ? [...types][0]! : null,
+    all ? many : null,
     seen,
   );
 };

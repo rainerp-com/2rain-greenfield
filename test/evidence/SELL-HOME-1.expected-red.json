@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "packet": "SELL-HOME-1",
+  "entries": [
+    {
+      "name": "sh-only-bookings-asked",
+      "claim": "A thing a check or a repair took by a step is not sold or written off: were only the bookings read, it would leave without a word.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "  const now = condition.nobodyHas\n    ? await",
+      "replacement": "  const now = condition.nobodyHas && booked.length\n    ? await",
+      "test": {
+        "files": ["test/postgres/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sell-home.test.ts",
+          "name": "in a check, and in repair: each with its reason",
+          "expected": "is not free"
+        },
+        {
+          "file": "test/postgres/sell-home.test.ts",
+          "name": "what the pressing record has by a step is let go, its own booking never",
+          "expected": "One named has it since"
+        }
+      ]
+    },
+    {
+      "name": "sh-own-booking-let-go",
+      "claim": "Only what the pressing record itself has by its own step is let go; whatever anything else has still refuses.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "          !booked.some(",
+      "replacement": "          given.pressing === undefined &&\n          !booked.some(",
+      "test": {
+        "files": ["test/postgres/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sell-home.test.ts",
+          "name": "what the pressing record has by a step is let go, its own booking never",
+          "expected": "One named has it since"
+        }
+      ]
+    },
+    {
+      "name": "sh-hidden-booking-dated",
+      "claim": "Who may not read a booking is told neither its record nor its day.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "  const told = waiting.filter((one) => one.by !== null);",
+      "replacement": "  const told = waiting;",
+      "test": {
+        "files": ["test/postgres/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sell-home.test.ts",
+          "name": "who may not read the hire is not told of it",
+          "expected": "is not shown to you"
+        }
+      ]
+    },
+    {
+      "name": "sh-older-program",
+      "claim": "A program that does not know the rule refuses the release instead of letting the thing go.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresNobodyHas(revision)) declared.push(NOBODY_HAS_OPERATION_READER);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sell-home.test.ts",
+          "name": "the rule stands on every action into the stage and raises the reader; the older rule keeps its bytes",
+          "expected": "ERR_ASSERTION|expression evaluated"
+        }
+      ]
+    },
+    {
+      "name": "sh-warning-replaces-refusal",
+      "claim": "A wider rule that only warns never takes the place of one that refuses.",
+      "file": "packages/customization/src/guard-move.ts",
+      "original": "        (condition.otherwise === 'refuse' || one.otherwise === 'warn'),",
+      "replacement": "        condition.nobodyHas,",
+      "test": {
+        "files": ["test/unit/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sell-home.test.ts",
+          "name": "the wider rule takes the place of the older one, and never makes a refusal a warning",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "sh-open-in-worker",
+      "claim": "The rule stays closed for a signed-in owner until its own review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      'nobodyHas',\n      'stockLeaves',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sell-home.test.ts",
+          "name": "closed in the real sign-in, in the worker and in the database",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "sh-open-in-database",
+      "claim": "The same in the database.",
+      "file": "db/migrations/0341_sell_home.sql",
+      "original": "      ('guardMove','$.**.nobodyHas'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sell-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sell-home.test.ts",
+          "name": "closed in the real sign-in, in the worker and in the database",
+          "expected": "nobodyHas"
+        }
+      ]
+    },
+    {
+      "name": "sh-other-company-named",
+      "claim": "What another company has a shared thing for is never named to a person of this one, before the yes and at the press; the older rule's warning the same.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const inCompany = named\n      ? approvalCompanyPredicate(of, company, values)\n      : '';\n",
+      "replacement": "    const inCompany = '';\n",
+      "test": {
+        "files": ["test/postgres/sell-home-shared.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sell-home-shared.test.ts",
+          "name": "what another company has it for is named to nobody here",
+          "expected": "a trip of the other company was named"
+        }
+      ]
+    }
+  ]
+}

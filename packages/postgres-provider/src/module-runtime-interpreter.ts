@@ -52,6 +52,7 @@ import {
 } from './record-follows-host.js';
 import type { FollowHost } from '../../runtime/src/record-follows-press.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
@@ -461,6 +462,7 @@ import {
   type KeptRecord,
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
 import { linksBrought, linksDiffering } from './linked-record-facts.js';
@@ -476,7 +478,12 @@ import {
   newLineCostFor,
 } from './line-cost-for.js';
 import { ownClockOuts } from './record-finish.js';
-import { asRuntime, factCatalogs, type FactSubject } from './record-facts.js';
+import {
+  asRuntime,
+  factCatalogs,
+  outagesOfRecord,
+  type FactSubject,
+} from './record-facts.js';
 import {
   creditLimitAnswer,
   figuresSeen,
@@ -522,6 +529,11 @@ const appliedChangeHeaders = new WeakMap<object, string>();
 const movedCompanies = new WeakMap<object, string | null>();
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
+/** SELL-HOME-1: of a linked step's own request, the record that is pressed. */
+const pressedOn = new WeakMap<
+  object,
+  { readonly entityId: string; readonly recordId: string }
+>();
 
 /** X30 (X6): the stable refusals of a change that needs an approval. */
 const CHANGE_APPROVAL_CODES = Object.freeze({
@@ -2724,7 +2736,7 @@ export class PostgresModuleRuntimeInterpreter
           () => this.#grantedReads(view, permissions, company, null, new Set()),
         );
         return withModuleRuntimeRole(client, async () => {
-          const names = recordNames(client, storage, reads, readable);
+          const names = recordNames(client, storage, reads, readable, company);
           const words: string[] = [];
           for (const { entityId, recordId } of ones) {
             const title = await names.title(entityId, recordId);
@@ -2941,9 +2953,11 @@ export class PostgresModuleRuntimeInterpreter
               ),
           );
         };
-        const looked: { definition: MoveDefinition; recordId: string }[] = [
-          { definition: request.definition, recordId: request.recordId },
-        ];
+        const looked: {
+          definition: MoveDefinition;
+          recordId: string;
+          pressing?: FactSubject['pressing'];
+        }[] = [{ definition: request.definition, recordId: request.recordId }];
         for (const target of request.linkedMoveTargets) {
           const step = steps.find((one) => one.stepId === target.stepId);
           const linked = step
@@ -2984,13 +2998,17 @@ export class PostgresModuleRuntimeInterpreter
             looked.push({
               definition: moved.definition,
               recordId: linked.target!,
+              pressing: {
+                entityId: own.entity.targetId,
+                recordId: request.recordId,
+              },
             });
         }
         const warnings: string[] = [];
         const operations = parsePinnedOperationCatalog(
           request.view.projections.operation.payload,
         );
-        for (const { definition: declared, recordId } of looked) {
+        for (const { definition: declared, recordId, pressing } of looked) {
           const definition = saysWhoWaits(operations, declared);
           // BILLED-STANDS-1: what is billed, or not billed yet, where the
           // design does not say that this move closes it or takes it back.
@@ -3039,7 +3057,10 @@ export class PostgresModuleRuntimeInterpreter
           const conditions = conditionsOf(definition, 'warn').filter(
             (condition) => condition.kind !== 'creditLimit',
           );
-          if (!conditions.length && !credit.length) continue;
+          const beside = stockBesideMove(operations, definition.effect);
+          const asks = asksNobodyHas(definition);
+          if (!conditions.length && !credit.length && !beside && !asks)
+            continue;
           const granted = await readable(namingReads(request.view, definition));
           // CREDIT-LIMIT-2: the three figures and the limit stand on the review
           // before the yes, also of a record that stays within it.
@@ -3059,6 +3080,37 @@ export class PostgresModuleRuntimeInterpreter
               )
             ).flatMap(({ sentence }) => sentence ?? []),
           );
+          // SELL-HOME-1: a time out of service, and that its stock stays.
+          if (beside || asks) {
+            const said = await withModuleRuntimeRole(client, async () => {
+              const { given, names } = await conditionSubject(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                granted,
+              );
+              const out = asks ? await outagesOfRecord(client, given) : [];
+              const note = await stockBesideNote(
+                client,
+                storage,
+                operations,
+                definition,
+                given,
+                given.subject,
+                names,
+              );
+              return [
+                ...(out.length
+                  ? [MOVE_CONDITION_SENTENCES.outOfService(given.subject, out)]
+                  : []),
+                ...(note ? [note] : []),
+              ];
+            });
+            warnings.push(...said);
+          }
           if (!conditions.length) continue;
           warnings.push(
             ...(await withModuleRuntimeRole(client, () =>
@@ -3071,6 +3123,7 @@ export class PostgresModuleRuntimeInterpreter
                 request.company,
                 conditions,
                 granted,
+                pressing,
               ),
             )),
           );
@@ -3101,6 +3154,7 @@ export class PostgresModuleRuntimeInterpreter
               request.recordId,
               reads,
               await readable(reads),
+              request.company,
             )),
           );
         }
@@ -5439,6 +5493,16 @@ export class PostgresModuleRuntimeInterpreter
       readBackDefinition: target.readBackDefinition,
       view: parent.view,
     });
+    const pressed = parent.definition.effect;
+    const { recordId: pressedId } = parent.input as { recordId?: unknown };
+    if (
+      pressed.kind === 'transitionStateEffect' &&
+      typeof pressedId === 'string'
+    )
+      pressedOn.set(request, {
+        entityId: pressed.entity.targetId,
+        recordId: pressedId,
+      });
     let parsed = parseMutationInput(
       request.definition,
       request.input,
@@ -10648,6 +10712,7 @@ async function prepareMutationOnClient(
           storage,
           reads,
           authorizedValidationReads,
+          company,
         );
         const answer = await creditLimitAnswer(
           {
@@ -14102,7 +14167,7 @@ async function requireStays(
   differing: Awaited<ReturnType<typeof linksDiffering>> | null = [],
 ): Promise<void> {
   const operations = parsePinnedOperationCatalog(catalog);
-  const names = recordNames(client, storage, new Map(), new Set());
+  const names = recordNames(client, storage, new Map(), new Set(), null);
   const sentence =
     (await notWhileFinished(
       client,
@@ -14838,7 +14903,14 @@ async function transitionRecordState(
     input.recordId,
     typeof stored === 'string' ? stored : null,
   );
-  await requireNotHeld(client, storage, entity, request, input.recordId);
+  await requireNotHeld(
+    client,
+    storage,
+    entity,
+    request,
+    input.recordId,
+    typeof stored === 'string' ? stored : null,
+  );
   if (entity.legalEntity) {
     // ADR-0073 A1 (O1): name this move with the company the row was written in.
     const company = (result.rows[0] as { company?: unknown } | undefined)
@@ -14890,6 +14962,13 @@ const conditionsOf = (
       ).filter((condition) => condition.otherwise === otherwise)
     : [];
 
+/** SELL-HOME-1: this move waits until nothing has its record. */
+const asksNobodyHas = (definition: MoveDefinition): boolean =>
+  [
+    ...conditionsOf(definition, 'refuse'),
+    ...conditionsOf(definition, 'warn'),
+  ].some((one) => one.kind === 'notBooked' && one.nobodyHas === true);
+
 /** HIRE-RIGHT-1: a move into a status that lets later bookings stand warns of
  * them, as if the owner had asked for it on the action. */
 const saysWhoWaits = (
@@ -14924,6 +15003,19 @@ function namingReads(
   );
   for (const link of linksThatHold(catalog, definition.effect))
     reads.set(link.entityId, link.readQueryId);
+  // SELL-HOME-1: who may have it, and its stock, also for the way back.
+  const beside = stockBesideMove(catalog, definition.effect);
+  if (beside || asksNobodyHas(definition)) {
+    const { targetId } = (
+      definition.effect as { readonly entity: { readonly targetId: string } }
+    ).entity;
+    for (const read of recordFactReads(
+      { kind: 'notBooked', nobodyHas: true, otherwise: 'warn' },
+      targetId,
+      factCatalogs(view),
+    ))
+      reads.set(read.of, read.queryId);
+  }
   if (definition.effect.kind !== 'transitionStateEffect') return reads;
   const entityId = definition.effect.entity.targetId;
   for (const condition of [
@@ -14943,6 +15035,9 @@ function recordNames(
   storage: StorageTargetPayloadV1,
   reads: ReadonlyMap<string, string>,
   readable: ReadonlySet<string>,
+  /** The company `readable` was decided in; another company's record has no
+   * name here, as row security knows only the tenant (SELL-HOME-1). */
+  company: string | null,
 ): ConditionNames & {
   readonly own: (entityId: string, recordId: string) => Promise<string>;
 } {
@@ -14950,12 +15045,17 @@ function recordNames(
   const own = async (entityId: string, recordId: string, queryId?: string) => {
     const of = requiredEntity(storage, entityId);
     const column = labels && listTitleColumn(labels, of, queryId);
-    if (!column) return '';
+    const named = queryId !== undefined;
+    if (!column || (named && of.legalEntity && company === null)) return '';
+    const values: unknown[] = [recordId];
+    const inCompany = named
+      ? approvalCompanyPredicate(of, company, values)
+      : '';
     const { rows } = await client.query<{ title: string | null }>(
       `SELECT ${quoted(column.physicalName)}::text AS title
          FROM north_star_module.${quoted(of.physicalTableName)}
-        WHERE ${quoted(of.recordIdentity.column)} = $1`,
-      [recordId],
+        WHERE ${quoted(of.recordIdentity.column)} = $1${inCompany}`,
+      values,
     );
     return rows[0]?.title?.trim() ?? '';
   };
@@ -15070,6 +15170,7 @@ async function unmetConditionsOf(
   company: string | null,
   conditions: readonly CompiledMoveCondition[],
   readable: ReadonlySet<string>,
+  pressing?: FactSubject['pressing'],
 ): Promise<readonly string[]> {
   if (definition.effect.kind !== 'transitionStateEffect') return [];
   const { given, names } = await conditionSubject(
@@ -15081,7 +15182,13 @@ async function unmetConditionsOf(
     company,
     readable,
   );
-  return unmetConditions(client, storage, given, conditions, names);
+  return unmetConditions(
+    client,
+    storage,
+    pressing ? { ...given, pressing } : given,
+    conditions,
+    names,
+  );
 }
 
 /** What the conditions of a move are asked of, and how records are named. */
@@ -15102,6 +15209,7 @@ async function conditionSubject(
     storage,
     namingReads(view, definition),
     readable,
+    company,
   );
   return {
     names,
@@ -15168,6 +15276,7 @@ async function requireConditionsMet(
     company,
     conditions,
     holderReads.get(request) ?? new Set(),
+    pressedOn.get(request),
   );
   if (fact)
     throw failure(
@@ -15191,6 +15300,7 @@ async function requireNotHeld(
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   recordId: string,
+  company: string | null,
 ): Promise<void> {
   const { view, definition } = request;
   const links = linksThatHold(
@@ -15210,6 +15320,7 @@ async function requireNotHeld(
     storage,
     namingReads(view, definition),
     holderReads.get(request) ?? new Set(),
+    company,
   );
   const subject =
     (await names.own(entity.entityId, recordId)) || names.type(entity.entityId);
@@ -15259,6 +15370,7 @@ async function leftWhere(
   recordId: string,
   reads: ReadonlyMap<string, string>,
   granted: ReadonlySet<string>,
+  company: string | null,
 ): Promise<readonly string[]> {
   const entity = requiredEntity(storage, link.entityId);
   const column = storage.relations.find(
@@ -15301,7 +15413,7 @@ async function leftWhere(
   const { holders } = await readHolds(client, releaseId, [link], at.id, null);
   if (!holders.some((one) => one.recordId === recordId)) return [];
   return withModuleRuntimeRole(client, async () => {
-    const names = recordNames(client, storage, reads, granted);
+    const names = recordNames(client, storage, reads, granted, company);
     const title = await names.title(link.heldEntityId, at.id);
     return [
       MOVE_CONDITION_SENTENCES.left(
@@ -15325,6 +15437,7 @@ async function openingAhead(
     readonly view: SemanticOperationExecutionRequest['view'];
     readonly definition: MoveDefinition;
     readonly recordId: string;
+    readonly company: string | null;
   },
   readable: (
     names: ReadonlyMap<string, string>,
@@ -15354,7 +15467,13 @@ async function openingAhead(
     const granted = await readable(reads);
     sentences.push(
       await withModuleRuntimeRole(client, async () => {
-        const names = recordNames(client, storage, reads, granted);
+        const names = recordNames(
+          client,
+          storage,
+          reads,
+          granted,
+          request.company,
+        );
         return MOVE_CONDITION_SENTENCES.openAlready(
           names.type(opens.entityId),
           await names.title(opens.entityId, already),
@@ -15379,7 +15498,13 @@ async function openingAhead(
     const granted = await readable(reads);
     sentences.push(
       await withModuleRuntimeRole(client, async () => {
-        const names = recordNames(client, storage, reads, granted);
+        const names = recordNames(
+          client,
+          storage,
+          reads,
+          granted,
+          request.company,
+        );
         const type = names.type(one.heldEntityId);
         const title = await names.title(one.heldEntityId, one.heldId);
         const say = one.passes

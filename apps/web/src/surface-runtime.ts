@@ -20731,7 +20731,10 @@ async function openAccountsCompanies(
 export async function recordApprovalWarnings(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
-  gateway: Pick<SemanticOperationGateway, 'previewMoveWarnings'>,
+  gateway: Pick<
+    SemanticOperationGateway,
+    'previewMoveWarnings' | 'previewMoveStop'
+  >,
 ): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
   for (const request of requests) {
@@ -20741,12 +20744,26 @@ export async function recordApprovalWarnings(
       request.status !== 'PENDING'
     )
       continue;
-    const said = await gateway
-      .previewMoveWarnings(
-        view,
-        request.operationId,
-        request.recordId,
-        request.companyId,
+    const asked = [
+      view,
+      request.operationId,
+      request.recordId,
+      request.companyId,
+    ] as const;
+    // SELL-HOME-1: what a yes could not bring about is said in its place.
+    const said = await (
+      request.companyId
+        ? gateway.previewMoveStop(
+            view,
+            request.operationId,
+            request.recordId,
+            request.companyId,
+            'nobodyHas',
+          )
+        : Promise.resolve(null)
+    )
+      .then(async (stop) =>
+        stop ? [stop] : gateway.previewMoveWarnings(...asked),
       )
       .catch(() => [
         'What the business wants looked at before this could not be read just now.',

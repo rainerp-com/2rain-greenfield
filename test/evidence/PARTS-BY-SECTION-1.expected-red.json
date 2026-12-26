@@ -280,7 +280,7 @@
     {
       "name": "pbs-through-line-closed",
       "claim": "A condition that looks through a line stays closed in the real sign-in until its own review (a permission).",
-      "file": "db/migrations/0340_press_undo.sql",
+      "file": "db/migrations/0341_sell_home.sql",
       "original": "      ('guardMove','$.**.throughLines')\n",
       "replacement": "      ('guardMove','$.**.throughLines_')\n",
       "test": {

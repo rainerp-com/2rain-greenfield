@@ -55,6 +55,7 @@ import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
+  NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
 import { LINE_FILL_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/line-fill.js';
 import {
@@ -347,6 +348,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
+    // SELL-HOME-1.
+    NOBODY_HAS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

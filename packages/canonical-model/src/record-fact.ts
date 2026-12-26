@@ -49,6 +49,31 @@ export const isBookedType = (revision: unknown, entityId: string): boolean =>
     );
   });
 
+/** SELL-HOME-1: where a record of a type that is also stock names its item and
+ * its place (`documentStock/v6`), or null for a type that is no stock. */
+export const stockOfType = (
+  operations: readonly unknown[],
+  entityId: string,
+): { readonly item: string; readonly location: string } | null => {
+  for (const operation of operations as readonly Json[]) {
+    const block = operation.documentPosting as
+      | {
+          readonly effect?: string;
+          readonly header?: { readonly entity?: string };
+          readonly roles?: { readonly item: string; readonly location: string };
+        }
+      | undefined;
+    if (
+      active(operation) &&
+      block?.effect === 'transfer' &&
+      block.header?.entity === entityId &&
+      block.roles
+    )
+      return block.roles;
+  }
+  return null;
+};
+
 export const stateFieldIdOf = (machine: Json) =>
   String(
     (machine.stateField as Json | undefined)?.fieldId ??
@@ -582,6 +607,35 @@ const compiledGet = (
   return get ? [{ of: entityId, queryId: String(get.queryId) }] : [];
 };
 
+/** SELL-HOME-1: the gets of the record types that may have one of these. */
+const holderReads = (entityId: string, catalogs: FactCatalogs): FactRead[] =>
+  (catalogs.operations as readonly Json[]).flatMap((operation) => {
+    if (!active(operation)) return [];
+    // The compiled action: its own steps and those of a company rule, joined.
+    const effect = operation.effect as {
+      readonly entity?: unknown;
+      readonly linkedSteps?: readonly {
+        readonly operationKind?: string;
+        readonly targetEntityId: string;
+      }[];
+    };
+    const opens = operation.opens as { readonly entityId: string } | undefined;
+    return [
+      ...(effect.linkedSteps?.some(
+        (step) =>
+          step.operationKind === 'move' && step.targetEntityId === entityId,
+      )
+        ? [
+            {
+              of: target(effect.entity),
+              queryId: String(operation.readBackQueryId),
+            },
+          ]
+        : []),
+      ...(opens ? compiledGet(catalogs, opens.entityId) : []),
+    ];
+  });
+
 /**
  * What "line 2 (SKU) has 3 not taken" is read from: the line that asks, the
  * slips and returns that settle it, and the item it names. A read the release
@@ -727,14 +781,16 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   },
   /** No booking of this record is held, confirmed or in use. */
   notBooked: {
-    problem: (revision, entityId) =>
-      isBookedType(revision, entityId)
-        ? null
-        : 'only a record type that is booked can be booked',
+    problem: (revision, entityId, condition) =>
+      !isBookedType(revision, entityId)
+        ? 'only a record type that is booked can be booked'
+        : condition.stockLeaves && !condition.nobodyHas
+          ? 'how the stock leaves is said only beside "nothing has it"'
+          : null,
     compile: (_revision, _entityId, c) => ({ ...c }),
     // Each booking's own record type decides whether its record is named.
-    reads: (_c, entityId, { operations }) =>
-      (operations as readonly Json[]).flatMap((operation) => {
+    reads: (c, entityId, catalogs) => [
+      ...(catalogs.operations as readonly Json[]).flatMap((operation) => {
         const b = operation.booking as
           | {
               ownerEntity?: string;
@@ -753,6 +809,16 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
             ]
           : [];
       }),
+      // SELL-HOME-1: every type whose action moves it by a step, or that an
+      // action opens with a link to it: each may have it.
+      ...(c.nobodyHas ? holderReads(entityId, catalogs) : []),
+      // The item and the place of its stock.
+      ...(c.nobodyHas && stockOfType(catalogs.operations, entityId)
+        ? ['item', 'location'].flatMap((type) =>
+            compiledGet(catalogs, `${entityId.split(':')[0]!}:entity.${type}`),
+          )
+        : []),
+    ],
   },
   /** Every line, or every marked line, has one of these answers. */
   linesIn: {

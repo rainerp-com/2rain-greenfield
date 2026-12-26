@@ -319,6 +319,9 @@ test('it is closed for a signed-in owner until its own review', () => {
     'kind=hasLine',
     'kind=numberGiven',
     'kind=filesGiven',
+    // SELL-HOME-1: what may be sold or written off.
+    'nobodyHas',
+    'stockLeaves',
   ]);
 });
 
