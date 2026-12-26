@@ -23,20 +23,62 @@ import { capValue } from './cover.js';
 export { selectTable, type ListAssignment };
 
 export const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
-export function compileRatePlan(input: unknown) {
+
+/**
+ * CHARGE-FAST-1: plans that can never change again, each with what was worked
+ * out of it. A page of charges rates one plan for every record, several times
+ * each; its compilation and its fingerprint depend on nothing but the plan.
+ * Only a plan frozen through and through is kept, by itself and not by its ID:
+ * another release's plan is another object.
+ */
+const settled = new WeakMap<
+  object,
+  { compiled?: CompiledRatePlan; pricing?: string }
+>();
+interface CompiledRatePlan {
+  readonly plan: BillingPlan;
+  readonly digest: string;
+}
+function freezeAll(value: unknown): void {
+  if (typeof value !== 'object' || value === null) return;
+  Object.freeze(value);
+  Object.values(value).forEach(freezeAll);
+}
+export function settledPlan<T extends object>(plan: T): T {
+  if (!settled.has(plan)) {
+    freezeAll(plan);
+    settled.set(plan, {});
+  }
+  return plan;
+}
+const settledOf = (plan: unknown) =>
+  typeof plan === 'object' && plan !== null ? settled.get(plan) : undefined;
+const pricingDigest = (plan: BillingPlan): string => {
+  const known = settledOf(plan);
+  if (!known) return digest(billingPricingPlan(plan));
+  return (known.pricing ??= digest(billingPricingPlan(plan)));
+};
+
+export function compileRatePlan(input: unknown): CompiledRatePlan {
+  const known = settledOf(input);
+  if (!known) return compile(input);
+  if (!known.compiled) {
+    const { plan, digest } = compile(input);
+    known.compiled = { plan: settledPlan(plan), digest };
+  }
+  return known.compiled;
+}
+function compile(input: unknown): CompiledRatePlan {
   const p = normalizeBillingPlan(BillingPlanSchema.parse(input));
   p.slots.sort((a, b) => (a.id < b.id ? -1 : 1));
   p.components.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { plan: p, digest: digest(billingPricingPlan(p)) };
+  return { plan: p, digest: pricingDigest(p) };
 }
 // Validate the whole immutable price version before it can be selected. A
 // caller publishing new prices can append this value without editing its predecessor.
 export function publishRateTable(plan: BillingPlan, input: unknown) {
   const t = BillingRateTableSchema.parse(input);
-  if (
-    t.planDigest !== digest(billingPricingPlan(plan)) ||
-    t.currency !== plan.currency
-  )
+  if (t.planDigest !== pricingDigest(plan) || t.currency !== plan.currency)
     throw new Error('Rate table plan version or currency mismatch');
   if (t.effectiveEnd && instant(t.effectiveEnd) <= instant(t.effectiveFrom))
     throw new Error('Empty rate validity');
