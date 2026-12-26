@@ -17,6 +17,7 @@ import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
+import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
 import {
   CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
@@ -360,6 +361,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    // CLOCKS-1.
+    CLOCK_START_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
