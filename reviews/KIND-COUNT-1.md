@@ -1,4 +1,49 @@
 Verdict: REVISE
+953b04e6542f296f5699cb4ca5cf3136dcd8ced4
+
+Reread of the difference from 903b1dc09, by git reads only; no test and no database was run. The figures of the solver were worked with a copy of `booking_kind_fill` and of the per-day sum written out in Python; the rest by hand from the text. Lines without a file are of `db/migrations/0345_kind_count.sql`. (a88cbd055, the two controls whose expected text was still open, only touches the evidence file.)
+
+B1, B3 and B4 of the first review are built as ruled, with one hole left in B1 and one in B2. Both cures are small; the next read is of that difference only.
+
+## Blocking
+
+**R1. An answer that could not be proved books one too many under "stop" (446, 404, 512).** The ruling and the comment at 434 say: not proved, then the days decide. The code asks the days only when the solver has already proved that something is missing: `CONTINUE WHEN p.missing=0;` stands before `booking_kind_days_shorter`, and an unproved corner with a proved minimum of 0 leaves there.
+- One shop, 8 pumps, "stop". By name: P-7 and P-8 for 11-14 June; P-1 from 13 June, P-2 from 14, P-3 from 15, P-4 from 16, P-5 from 17, P-6 from 18 June. By kind, 1 each, all from 8 June: Elm to 9 June, and six customers to 12, 13, 14, 15, 16 and 17 June. All seven are served.
+- One more asks for 1, 8-12 June. On 11 June 7 are asked for and P-1 to P-6 are there: 6. It must be refused.
+- What happens: the first pass serves 7 of 8. Seven different patterns stand at 8 June, so only each alone and all together are weighed: 8 asked, 8 things (P-7 and P-8 still suit Elm), minimum 0. The search stops at 6000 steps. `missing` 0, `sure` false, line 446 goes on, `worse` false: the hold is made. Confirm lets it through too (512 gives a row without a claim), the page says 1 is free, and the list only says that more may be missing.
+- With 7 pumps the search still ends in time and refuses; with 10 the proof takes about 340,000 steps. Above 240 pairs (345) there is no search at all, so 20 orders over 13 patterns of pumps are enough. It is rare: in 1,653 made-up requests that were one too many, one passed (14 pumps). But it is the one thing "stop" promises.
+- Cure, one place: in `booking_kind_corners`, where `sure` is false, `missing` is the greater of `bound` and the largest day sum of the corner (asked, less things free at that moment, at every begin of an ask and of a gap). Then hold, confirm, page and short list all say it. Or at least `CONTINUE WHEN p.missing=0 AND p.sure` at 446, and the same question at 512 and in `booking_kind_answer`.
+- Red test: the figures above in `kind-count-corners` (the 1,500 random cases have at most 5 things and never reach an unproved answer), and once through hold, confirm and page.
+
+**R2. A number that an order has reserved still counts as free, and its shipment can be refused (B2; 178-180, 1250, 1323-1325).** A thing whose own number is reserved is only put last in the row. It is left out only if pieces run short, and a number that has been taken from its own reservation is put back as if it had been free.
+- *Promised twice.* P-1, P-2, P-3 are machines with their number; a fourth piece of the same item, S-9, lies at the same depot and is no machine. Birk asks for 3 by kind, "stop". An order reserves P-2 by its number: 4 pieces less 1 reserved is 3, P-2 is third, 3 is not more than 3: nothing changes and the reservation is made. The page still counts P-2, Birk can pick it, and only 2 of his 3 can go out. Without the fourth piece the same press is refused, as it should be.
+- *And then stuck.* The shipment of that reserved P-2: `pieces` is rightly 0, but `numbers` still holds P-2, so "before" counts 3 and "after" 2: `stock.askedByKind`. The buyer was promised it and cannot have it.
+- *Stuck without a fourth piece.* P-1 to P-3, Birk 2 by kind, P-2 reserved for a buyer by number (allowed, 2 are left). P-3 is reported lost: Birk is short by 1, and named. Now P-2 is shipped from its reservation: before = P-1 and P-2 (P-3 stands last), after = P-1; refused under "stop". The same story without numbers goes through. The ruling was: the same with and without numbers.
+- Cure: (a) a thing whose own number is reserved is out, not last: `by_number AND promised` goes to the ones without a piece and leaves the row that is numbered against `pieces` (which already has the reserved piece taken off). (b) `booking_kind_moved` leaves out of `numbers` those whose reservation this transaction used or let go.
+- Red tests: the three stories with numbers in `kind-count-apart`, the third also without. A control for (a): stock and bookings.
+
+## Checked and right
+- **B1.** Corners join only requests that one thing could serve both: North 2 with 1 lost names Birk 1; South shows 3 and books 3; picks, confirmations and hand-overs there go through. 10 pumps, 2 and 7 asked, 4 in service on 11 June: 1 missing, proved. 400 panels, one by name, 300 and 100 asked: 0 missing, proved. Two chains of 150: two corners, no limit any more. The first pass, the minimum and the counted search are each right when `sure`; the search counts how many of alike things, never which.
+- **B2.** Sale, slip, write-off and reservation of P-2 or of one unnamed piece, 3 asked, 3 there: refused with and without numbers. A mixed slip asks for its other pieces.
+- **B3.** Cedar into 1-3 July: totals of that corner 0 before, 1 after: refused by kind and by name, made and named under "warn". Cedar 10-19 June, already short: goes through. 5-7 July: goes through. A pick takes one from the asked and one from the free on the same days: never worse.
+- **B4.** Every sale and reservation takes the row of the kind whether or not something is asked, after the stock locks, for at most 700 ms, which is less than the time to the deadlock check. A hold holds the same row, so one waits and reads the other's result, or is told to try again. Two items of one kind: the same. NO KEY UPDATE does not stand in the way of new bookings' references.
+- **Build-ins.** Two picked, two bills of 270.00, a second run adds nothing, the third line that was only asked for is not billed. "Stop asking" keeps stages, dates and giving back; a new asking is refused in words. The number said after a press is left out where it is unknown or not for this person. Speed is in the record.
+
+## Filed (no round)
+- With 20 and more things that all have different bookings the answer is often not proved; after R1 the days decide, and the short list says "too many different bookings" often. A better first pass (tightest ask first) would help.
+- After "stop asking", "Change how many" can still raise a number that was asked for earlier.
+- `booking_kind_moved` takes off the whole used part of a partly used reservation, earlier slips included (1253): 5 reserved, 2 used before, then 1 of it and 2 free pieces on one slip asks for none. No page makes a mixed slip today.
+- A hand-over that already waits for the item when a sale comes to the kind may be the one PostgreSQL ends (its second is over first). Nothing wrong is written; the stock posting goes again by itself.
+- Record: B3 still says an unproved answer is refused, the locks still say FOR SHARE NOWAIT, "14 controls" is now 18, and GATES_NOTE and RERUN_NOTE are open.
+
+## Tests owed
+R1 in the corners file and through the doors; R2, three stories; the reruns of the moved controls and the gates with their counts.
+
+---
+
+# First code review, at 903b1dc09
+
+Verdict: REVISE
 903b1dc09a86c914ddb9e33ea7d9e6959b9bfe30
 
 Code review of KIND-COUNT-1 against cbb12a54e, after the design read of 216458081. Read by `git show`, `git grep` and `git diff` only; nothing was run, every figure is worked by hand from the text. Numbers of lines without a file are of `db/migrations/0345_kind_count.sql`.
