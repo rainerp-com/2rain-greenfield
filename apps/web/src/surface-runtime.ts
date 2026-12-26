@@ -4,6 +4,14 @@ import {
   SUGGESTED_FIRST,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
+import {
+  passingWords,
+  refusedPassing,
+} from '../../../packages/runtime/src/step-actions.js';
+import {
+  companyDayWords,
+  companyMomentWords,
+} from '../../../packages/runtime/src/company-time.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
@@ -684,9 +692,11 @@ import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
 import { setFieldNames, stepActionLine } from './step-actions.js';
 import {
+  linkedMeanwhileWords,
   meanwhileWords,
   recordMovedOn,
   rolesWords,
+  type ChangedSince,
   type PressToldGateway,
 } from './press-told.js';
 import {
@@ -3955,6 +3965,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               signatures,
               target,
               gateways.contactStaffOrigin,
+              (await gateways.pressTold?.zoneOf(view, company)) ?? null,
             );
         }
         data = {
@@ -11153,7 +11164,7 @@ async function chargeSoFarPanel(
         (charge.reasons?.length
           ? `<p>How the part not yet billed is worked out:</p><ul>${charge.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>`
           : '') +
-        `<p class="muted">As of ${escapeHtml(charge.asOf.slice(0, 16).replace('T', ' '))} UTC. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${escapeHtml(dueNote(charge).replace(/^(?=.)/u, ' '))}</p>`;
+        `<p class="muted">As of ${escapeHtml(companyMomentWords(charge.asOf, (await gateways.pressTold?.zoneOf(view, company)) ?? null))}. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${escapeHtml(dueNote(charge).replace(/^(?=.)/u, ' '))}</p>`;
   return `<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2>${body}</section>`;
 }
 
@@ -12540,12 +12551,81 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 409,
           html: plainRefusalPage(
             `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
-            meanwhileWords(since),
+            meanwhileWords(since, await movedNames(since)),
             backHere(requestUrl),
             reference,
           ),
         }
       : null;
+  };
+  /** LOST-SAYS-1: the records a press moved, by name, that this person may
+   * open. */
+  const movedNames = async (since: ChangedSince) =>
+    (
+      await Promise.all(
+        (since.moved ?? []).map(async ({ entityId, recordId, stage }) => ({
+          name: await linkedName(entityId, recordId),
+          stage,
+        })),
+      )
+    ).flatMap(({ name, stage }) => (name ? [{ name, stage }] : []));
+  const linkedName = (entityId: string, recordId: string) =>
+    recordDisplayName(
+      view,
+      selection.surfaces,
+      gateways,
+      entityId,
+      recordId,
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? '',
+    ).catch(() => null);
+  /** LOST-SAYS-1: a list that was refused because a record it acts on moved on
+   * since the person read it: who did what there. Null: nothing is known, or
+   * it is not for this person; then today's words stand. */
+  const linkedMeanwhile = async (steps: unknown): Promise<string | null> => {
+    const company =
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? null;
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const own = catalog.find(
+      ({ operationId }) => operationId === operation.operationId,
+    )?.effect;
+    for (const told of ReviewedLinkedSteps.safeParse(steps).data ?? []) {
+      const step =
+        own?.kind === 'transitionStateEffect'
+          ? own.linkedSteps?.find(({ stepId }) => stepId === told.stepId)
+          : undefined;
+      if (
+        !step?.relationId ||
+        !('targetRecordId' in told) ||
+        !('targetRevision' in told) ||
+        typeof told.targetRevision !== 'number'
+      )
+        continue;
+      const { targetEntityId: entityId } = step;
+      const since = await gateways.pressTold
+        ?.changedSince(
+          view,
+          company,
+          { entityId, recordId: told.targetRecordId },
+          step.operationId,
+          told.targetRevision,
+        )
+        .catch(() => null);
+      const name = since && (await linkedName(entityId, told.targetRecordId));
+      if (name)
+        return linkedMeanwhileWords(
+          since,
+          `${resourceLabel(view, entityId)} ${name}`,
+        );
+    }
+    return null;
   };
   /** A review that could not be drawn: why. That access is denied is said for a
    * missing right alone. */
@@ -13135,6 +13215,8 @@ async function submitSurfaceRuntimeIntentInContext(
       ownMove?.kind === 'transitionStateEffect'
         ? (ownMove.linkedSteps ?? [])
         : [];
+    const zone =
+      (await gateways.pressTold?.zoneOf(view, company ?? null)) ?? null;
     // STEPS-1 (c): the drafts of the engine actions, read in the rehearsal.
     const drafts = stepDraftPages(
       view,
@@ -13300,6 +13382,7 @@ async function submitSurfaceRuntimeIntentInContext(
               : {}),
             ...(stock ? { stock } : {}),
             ...(kept ? { kept } : {}),
+            zone,
             unitRole:
               typeof resource === 'string'
                 ? targetLabel(resource)
@@ -13567,6 +13650,7 @@ async function submitSurfaceRuntimeIntentInContext(
                 }
               : {}),
             kind: kind ?? 'makeRecord',
+            zone,
             step: step?.label ?? 'A step',
             target: own
               ? `this ${typeLabel.toLowerCase()}`
@@ -14189,16 +14273,31 @@ async function submitSurfaceRuntimeIntentInContext(
     // LINKED-STEP S1: the move and its step rolled back together; the page
     // reviews again and says why (a stale review mints a fresh key).
     const stepRefusal = linked ? linkedStepRefusalReason(error) : null;
+    // LOST-SAYS-1: the record itself moved on: that is told before what became
+    // of a record it is linked to.
+    if (
+      stepRefusal &&
+      ['stale', 'wrongState'].includes(stepRefusal) &&
+      !linkedStepRefusalMessage(error)
+    ) {
+      const own = await changedMeanwhile(input.expectedRevision);
+      if (own) return own;
+    }
     if (stepRefusal)
       return showMoveReview(
         stepRefusal === 'stale'
           ? (linkedStepRefusalMessage(error) ??
+              (await linkedMeanwhile(input.linkedSteps)) ??
               'Something changed since you checked; check and confirm again.')
           : stepRefusal === 'tryAgain'
-            ? 'Something changed while you confirmed; try again.'
+            ? (passingWords(refusedPassing(error)) ??
+              (await linkedMeanwhile(input.linkedSteps)) ??
+              'Something changed while you confirmed; try again.')
             : stepRefusal === 'rule'
               ? (linkedStepRefusalMessage(error) ?? undefined)
-              : undefined,
+              : stepRefusal === 'wrongState'
+                ? ((await linkedMeanwhile(input.linkedSteps)) ?? undefined)
+                : undefined,
         moveArgumentsOf(input),
         linkedStepEngineRefusal(error),
         statedIn(input.linkedSteps),
@@ -20431,6 +20530,8 @@ export async function renderTaxSettings(
       screens,
       companies: await openAccountsCompanies(view, gateways.queryGateway),
       today: (company) => sendingToday(view, gateways, company),
+      zone: async (company) =>
+        (await gateways.pressTold?.zoneOf(view, company)) ?? null,
       customers: (types, search, company, archived) =>
         findTaxCustomers(
           view,
@@ -22131,6 +22232,8 @@ export async function renderDailyStock(
     url,
     {
       gateway: gateways.dailyStock,
+      zoneOf: async (company) =>
+        (await gateways.pressTold?.zoneOf(view, company)) ?? null,
       companies: (await openAccountsCompanies(view, gateways.queryGateway)).map(
         ({ recordId, label }) => ({ id: recordId, name: label }),
       ),
@@ -23951,17 +24054,22 @@ export async function linkedStepRunsSection(
   entityId: string,
   recordId: string,
   company: string,
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'queryGateway' | 'operationGateway' | 'pressTold'
+  >,
 ): Promise<string> {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
+  const zone = (await gateways.pressTold?.zoneOf(view, company)) ?? null;
   const undone = await takenBackSection(
     view,
     catalog,
     entityId,
     recordId,
     gateways,
+    zone,
   );
   const steps = new Map<string, string>();
   for (const op of catalog)
@@ -24035,6 +24143,7 @@ export async function linkedStepRunsSection(
           move && 'label' in move && typeof move.label === 'string'
             ? move.label
             : 'moved',
+          zone,
         ),
       );
     }
@@ -24054,6 +24163,7 @@ async function takenBackSection(
   entityId: string,
   recordId: string,
   gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+  zone: string | null,
 ): Promise<string> {
   const steps = catalog.flatMap((op) =>
     op.effect.kind === 'transitionStateEffect' &&
@@ -24076,7 +24186,7 @@ async function takenBackSection(
       ))
         if (run.takenBackAt)
           undone.push(
-            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${run.takenBackAt.slice(0, 16).replace('T', ' ')} UTC: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
+            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${companyMomentWords(run.takenBackAt, zone)}: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
           );
     return undone.length
       ? `<section class="panel" data-linked-step-taken-back>${undone.map((line) => `<p role="note">${escapeHtml(line)}</p>`).join('')}</section>`
@@ -24619,8 +24729,6 @@ async function bookingSetTask(
   };
 }
 
-const utcMinute = (at: string) => at.slice(0, 16).replace('T', ' ') + ' UTC';
-
 /** X14: the Record's signature slots in plain language. */
 /**
  * X14: the Record's buttons for one customer link. A sign link's new
@@ -24670,6 +24778,8 @@ export function renderSignaturesSection(
   signatures: RecordSignatures,
   target: { surfaceId: string; recordId: string; companyId: string },
   staffOrigin: string | undefined,
+  /** LOST-SAYS-1: the zone of the company's calendar. */
+  zone: string | null = null,
 ): string {
   const slots = signatures.lines.map((line) => {
     const items: string[] = [];
@@ -24691,19 +24801,19 @@ export function renderSignaturesSection(
     for (const o of line.outcomes) {
       if (o.kind === 'voided') {
         items.push(
-          `Voided by ${o.displayName} on ${o.occurredAt.slice(0, 10)}: ${o.reason ?? ''}`,
+          `Voided by ${o.displayName} on ${companyDayWords(o.occurredAt, zone)}: ${o.reason ?? ''}`,
         );
         continue;
       }
       if (o.kind === 'declined') {
         items.push(
-          `Declined v${o.pointerRevision} by ${o.displayName}, ${utcMinute(o.occurredAt)}`,
+          `Declined v${o.pointerRevision} by ${o.displayName}, ${companyMomentWords(o.occurredAt, zone)}`,
         );
         continue;
       }
       let text =
         o.seal === 'sealed'
-          ? `Signed v${o.pointerRevision} by ${o.displayName}, ${utcMinute(o.occurredAt)}, receipt R-${o.outcomeId.replaceAll('-', '').slice(0, 8)}`
+          ? `Signed v${o.pointerRevision} by ${o.displayName}, ${companyMomentWords(o.occurredAt, zone)}, receipt R-${o.outcomeId.replaceAll('-', '').slice(0, 8)}`
           : o.seal === 'pending'
             ? `Signed v${o.pointerRevision}, seal pending`
             : `Signed v${o.pointerRevision} — the receipt cannot be verified`;

@@ -2099,13 +2099,20 @@ export async function executeBill(
             ),
           );
         // What this press would have noted is lost with it: say it here.
-        refuseWith(
-          ...notes,
-          ofRecord(
-            `Nothing new to bill on ${recordName}.`,
-            'Nothing new to bill on this record.',
-          ),
-        );
+        try {
+          refuseWith(
+            ...notes,
+            ofRecord(
+              `Nothing new to bill on ${recordName}.`,
+              'Nothing new to bill on this record.',
+            ),
+          );
+        } catch (error) {
+          // LOST-SAYS-1: a list that goes on without it says why: they stand on
+          // a draft already.
+          const [onDraft] = [...candidates.keys()].sort();
+          throw onDraft ? Object.assign(error as Error, { onDraft }) : error;
+        }
       }
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).

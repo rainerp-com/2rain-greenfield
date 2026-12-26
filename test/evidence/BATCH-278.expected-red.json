@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "packet": "BATCH-278",
+  "entries": [
+    {
+      "name": "b278-diaries-one-by-one",
+      "claim": "Bookings: a list on two things of one kind takes both and the kind by key in one statement, so a hand-over of the other one beside it is not ended.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  if (things.length)\n    await client.query('SELECT platform.lock_records_allocations($1,$2)', [\n      things.map(({ entityId }) => entityId),\n      things.map(({ recordId }) => recordId),\n    ]);\n",
+      "replacement": "  for (const thing of things)\n    await client.query('SELECT platform.lock_records_allocations($1,$2)', [\n      [thing.entityId],\n      [thing.recordId],\n    ]);\n",
+      "test": {
+        "files": ["test/postgres/batch-278-list-diaries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-278-list-diaries.test.ts",
+          "name": "a list without followers",
+          "expected": "booking\\.tryAgain"
+        },
+        {
+          "file": "test/postgres/batch-278-list-diaries.test.ts",
+          "name": "a list with followers",
+          "expected": "booking\\.tryAgain"
+        }
+      ]
+    },
+    {
+      "name": "b278-make-holds-its-source-first",
+      "claim": "Bookings and stock: a button that makes a record takes the company before the record it makes it from, as a list does, so neither is ended beside the other.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          await lockCompany(company);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-278-list-makes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-278-list-makes.test.ts",
+          "name": "a list and a button that makes a record from the same order, at once",
+          "expected": "1 !== 0"
+        }
+      ]
+    }
+  ]
+}

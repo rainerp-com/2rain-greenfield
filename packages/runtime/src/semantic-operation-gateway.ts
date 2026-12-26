@@ -195,6 +195,8 @@ import { documentEmailOperations } from './document-email-operations.js';
 import { billAgainOperations } from './bill-again-operations.js';
 import { documentSendOperations } from './document-send-operations.js';
 import { carryFault } from './operation-fault.js';
+import { stepName } from './step-names.js';
+import type { PassingCause } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -226,6 +228,10 @@ import {
   attemptIdOf,
   figuresDigest,
   isPassingFault,
+  notesAbout,
+  notesFor,
+  refusedPassing,
+  withTakenBack,
   type IssuedInvoice,
   issuedParts,
   issuedPartsMoved,
@@ -928,6 +934,8 @@ export interface SemanticOperationExecutor {
     context: TrustedRequestContext,
     attemptId: string,
     work: () => Promise<T>,
+    /** LOST-SAYS-1: as long as a confirmation may take. */
+    patient?: boolean,
   ): Promise<T>;
   /**
    * STEPS-2 (a): locks everything the list touches, in the order the action
@@ -999,6 +1007,15 @@ export interface SemanticOperationExecutor {
     /** The moment the person read (`PressStepAnswer.moment`). */
     readonly moment?: string;
   }): Promise<PressStepAnswer | null>;
+  /** LOST-SAYS-1: what this very press did when it was carried out before;
+   * null when it was not. */
+  carriedOut?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly steps: readonly CompiledLinkedStep[];
+    readonly recordId: string;
+    readonly press: { readonly key: string; readonly operationId: string };
+  }): Promise<(PressCarriedOut & { readonly company: string | null }) | null>;
   /** LOST-UNIT-1B: all that the last press of an action did and that stands. */
   takeBackPlan?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1124,6 +1141,14 @@ export interface OperationReview {
    * issues it. A list tells the date among its own facts instead: the approver
    * may not be allowed to read who said it, and the total did not change. */
   readonly dueWords?: string;
+  /** LOST-SAYS-1: a cell that this very action writes on each line of the
+   * record, by the line's ID: the tax code that the company's rules give it. */
+  readonly lineCells?: LineCells;
+}
+/** One field of the lines of a record, with its value on each. */
+export interface LineCells {
+  readonly fieldId: string;
+  readonly values: Readonly<Record<string, string>>;
 }
 
 export function requiresIssueReview(
@@ -1284,6 +1309,8 @@ export interface LinkedStepReviewLine {
   readonly engineCode?: string;
   /** The stock engine's own sentence, when the review ran the step. */
   readonly message?: string;
+  /** LOST-SAYS-1: of `tryAgain`: what ended it, where nothing changed. */
+  readonly passing?: PassingCause;
 }
 
 /**
@@ -1326,13 +1353,19 @@ export interface LinkedMoveReviewLine {
   readonly currentStateId?: string | null;
   /** STEPS-1: the rule's own sentence, when the review ran the move. */
   readonly message?: string;
+  readonly passing?: PassingCause;
 }
 
 /** STEPS-1 (c): called inside the rehearsal, while the draft is there to read. */
 /** Its lines, when it drew any: an approver of what is posted reads them too. */
-export type DescribeStepDraft = (
+export type DescribeStepDraft = ((
   draft: StepDraft,
-) => Promise<StepDraftLines | undefined>;
+) => Promise<StepDraftLines | undefined>) & {
+  /** LOST-SAYS-1: the list is run once more: what was drawn so far is gone. */
+  readonly restart?: () => void;
+  /** LOST-SAYS-1: what a later step writes on lines that were drawn empty. */
+  readonly fill?: (cells: LineCells) => void;
+};
 
 /**
  * STEPS-1 (c): one engine action's review line. `run`: its own checks let it,
@@ -1365,6 +1398,14 @@ export interface LinkedActionReviewLine {
   /** LOST-UNIT-2: every action that was to be done here, of an undo that a
    * part refused. */
   readonly needs?: readonly string[];
+  readonly passing?: PassingCause;
+  /** LOST-SAYS-1: it finds nothing to do, and the action goes on without it. */
+  readonly nothing?: true;
+  /** Its lines stand already on a draft: one this list posts (`here`), or one
+   * that it leaves as it is (`apart`). */
+  readonly onDraft?: 'here' | 'apart';
+  /** What it adds goes onto a draft that stood before this action. */
+  readonly joins?: true;
 }
 
 /** STEPS-1 (c): a draft an action step made, read while the list runs. */
@@ -1379,12 +1420,26 @@ export interface StepDraft {
   readonly before?: true;
   /** LOST-UNIT-1B: there was nothing for it to do, and the action goes on. */
   readonly nothing?: true;
+  /** LOST-SAYS-1: the draft its lines stand on already, when that is why. */
+  readonly onDraft?: string;
+  /** LOST-SAYS-1: the record it added to was there before this action. */
+  readonly joins?: true;
   /** STEPS-2: the company of the one record made, and its day there. */
   readonly company?: string;
   readonly day?: string | null;
 }
 
 /** LOST-UNIT-1B: the input of a step, and what the person reads of it. */
+/** LOST-SAYS-1: what a press did that was carried out before. */
+export interface PressCarriedOut {
+  /** The steps that did something, in their order, with what each said. */
+  readonly done: readonly {
+    readonly stepId: string;
+    readonly result: ImmutableJsonValue;
+  }[];
+  /** When and by which action it was taken back since, in words. */
+  readonly takenBack?: string;
+}
 export interface PressStepAnswer {
   readonly input: Record<string, ImmutableJsonValue>;
   /** Of what the person read; the yes binds it. */
@@ -1428,6 +1483,8 @@ export interface TakeBackPlan {
     readonly unit: { readonly entityId: string; readonly recordId: string };
     readonly arguments: Readonly<Record<string, ImmutableJsonValue>>;
   };
+  /** LOST-SAYS-1: which records stay as that press left them, in words. */
+  readonly stays?: readonly string[];
 }
 
 /** COMPANY-RULES-1: a record that a rule's step made once, and that stands. */
@@ -5619,6 +5676,8 @@ export class SemanticOperationGateway {
       figures?: StepFigures,
       moment?: string,
     ) => Promise<void>,
+    /** LOST-SAYS-1: a review that ran out of time once. */
+    patient = false,
   ): Promise<SemanticOperationResultEnvelope> {
     const executor = this.executor;
     const together = rehearse
@@ -5634,6 +5693,7 @@ export class SemanticOperationGateway {
     const context = trustedContextForRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
     const steps = actionSteps(definition.effect.linkedSteps);
+    const nameOf = (step: CompiledLinkedStep) => stepName(view, step);
     // Bound by the reviewed token, which the action's own door verifies first.
     const reviewed = ReviewedLinkedSteps.safeParse(
       isRecord(request.input) ? request.input.linkedSteps : undefined,
@@ -5715,7 +5775,7 @@ export class SemanticOperationGateway {
               if (figures && steps.some(({ addLine }) => addLine))
                 refuseUnknownCost(step, figures);
               done.push({
-                label: operation.label ?? 'A step',
+                label: nameOf(step),
                 result: made?.capabilityResult,
               });
               if (!made || !draft) return;
@@ -5725,7 +5785,7 @@ export class SemanticOperationGateway {
                   'stale',
                   step,
                   new StepOutcomeChanged(
-                    operation.label ?? 'A step',
+                    nameOf(step),
                     figures,
                     issuedPartsMoved(told.parts, figures),
                   ),
@@ -5845,6 +5905,10 @@ export class SemanticOperationGateway {
                   ...([...drafts.values()].some(({ before }) => before)
                     ? { before: true }
                     : {}),
+                  ...(typeof (error as { onDraft?: unknown }).onDraft ===
+                  'string'
+                    ? { onDraft: (error as { onDraft: string }).onDraft }
+                    : {}),
                 };
                 drafts.set(step.stepId, nothing);
                 if (rehearse) await rehearse(step, NOTHING_DONE, nothing);
@@ -5898,10 +5962,10 @@ export class SemanticOperationGateway {
               throw new StepActionRefusal(
                 'stale',
                 step,
-                new StepOutcomeChanged(operation.label ?? 'A step'),
+                new StepOutcomeChanged(nameOf(step)),
               );
             done.push({
-              label: operation.label ?? 'A step',
+              label: nameOf(step),
               result: made.capabilityResult,
             });
           };
@@ -5918,25 +5982,46 @@ export class SemanticOperationGateway {
               request,
               reviewed.data,
             );
-            for (const step of first)
-              if (opened === 'new') await run(step);
-              else
-                done.push({
-                  label:
-                    catalog.find((op) => op.operationId === step.operationId)
-                      ?.label ?? 'A step',
-                  result: undefined,
-                });
+            for (const step of first) if (opened === 'new') await run(step);
           }
           const result = await this.#invokeOne(view, request, invocation);
           if (result.outcome !== 'succeeded')
             throw new SemanticOperationExecutionFailedError();
+          // LOST-SAYS-1: sent again, it does nothing: what it did is told as it
+          // was told then, from its own receipts.
+          const before = rehearse
+            ? null
+            : await this.#saidBefore(view, context, {
+                operationId: definition.operationId,
+                key: request.idempotencyKey,
+                recordId: isRecord(request.input)
+                  ? String(request.input.recordId)
+                  : '',
+                steps,
+              });
+          if (before)
+            return Object.freeze({
+              ...result,
+              capabilityResult: withTakenBack(
+                joinedStepNotes(
+                  result.capabilityResult,
+                  before.done.map(({ stepId, result: said }) => ({
+                    label: nameOf(
+                      steps.find((step) => step.stepId === stepId)!,
+                    ),
+                    result: said,
+                  })),
+                ),
+                before.takenBack,
+              ),
+            });
           for (const step of steps) if (!first.includes(step)) await run(step);
           return Object.freeze({
             ...result,
             capabilityResult: joinedStepNotes(result.capabilityResult, done),
           });
         },
+        ...(rehearse && patient ? [true] : []),
       );
     } catch (error) {
       const failure =
@@ -5963,6 +6048,41 @@ export class SemanticOperationGateway {
       );
       throw typedOperationFailure(failure);
     }
+  }
+
+  /** LOST-SAYS-1: the steps of a press that was carried out before, each with
+   * what it said, as this person may read it now. */
+  async #saidBefore(
+    view: IssuedRequestRuntimeView,
+    context: TrustedRequestContext,
+    press: {
+      readonly operationId: string;
+      readonly key: string;
+      readonly recordId: string;
+      readonly steps: readonly CompiledLinkedStep[];
+    },
+  ): Promise<PressCarriedOut | null> {
+    const found = await this.executor?.carriedOut?.({
+      view,
+      context,
+      steps: press.steps,
+      recordId: press.recordId,
+      press: { key: press.key, operationId: press.operationId },
+    });
+    if (!found) return null;
+    const { company } = found;
+    const readable = new Set<string>();
+    const about = found.done.flatMap(({ result }) => notesAbout(result));
+    for (const type of new Set(about))
+      if (company && (await this.#mayReadType(view, type, company)))
+        readable.add(type);
+    return {
+      ...found,
+      done: found.done.map(({ stepId, result }) => ({
+        stepId,
+        result: notesFor(result, readable),
+      })),
+    };
   }
 
   /**
@@ -6025,6 +6145,7 @@ export class SemanticOperationGateway {
             columns: review.columns,
             rows: review.rows,
             day: maker.day ?? null,
+            ...(review.lineCells ? { lineCells: review.lineCells } : {}),
             ...(step.tells
               ? {
                   issued: withDueDate(
@@ -6302,6 +6423,7 @@ export class SemanticOperationGateway {
         recordId: line.recordId,
         expectedRevision: line.expectedRevision,
       });
+    notes.push(...(plan.stays ?? []));
     return {
       draft: {
         stepId: step.stepId,
@@ -6711,9 +6833,13 @@ export class SemanticOperationGateway {
     const posts = new Map<string, StepFigures>();
     const lines = new Map<string, StepDraftLines>();
     const moments = new Map<string, string>();
+    const standing = new Map<
+      string,
+      Pick<LinkedActionReviewLine, 'nothing' | 'onDraft' | 'joins'>
+    >();
     const { linkedSteps, ...told } = review;
-    try {
-      await this.#invokeActionList(
+    const rehearse = (patient: boolean) =>
+      this.#invokeActionList(
         view,
         definition,
         {
@@ -6731,7 +6857,21 @@ export class SemanticOperationGateway {
         invocation,
         async (step, result, draft, figures, moment) => {
           shown.set(step.stepId, draft.digest);
+          standing.set(step.stepId, {
+            ...(result === NOTHING_DONE || draft.nothing
+              ? { nothing: true as const }
+              : {}),
+            ...(draft.onDraft
+              ? {
+                  onDraft: draft.recordIds.includes(draft.onDraft)
+                    ? ('here' as const)
+                    : ('apart' as const),
+                }
+              : {}),
+            ...(draft.joins ? { joins: true as const } : {}),
+          });
           if (moment) moments.set(step.stepId, moment);
+          if (figures?.lineCells) describe?.fill?.(figures.lineCells);
           // STEPS-2 (c): the lines its draft was made with go with its figures.
           const drafted = step.madeBy ? lines.get(step.madeBy) : undefined;
           if (figures)
@@ -6750,8 +6890,20 @@ export class SemanticOperationGateway {
           const told = await describe?.(draft);
           if (told) lines.set(step.stepId, told);
         },
+        patient,
       );
+    try {
+      // LOST-SAYS-1: a review writes nothing, so one that a time limit or a
+      // lock ended is run once more by itself, with a confirmation's patience.
+      await rehearse(false).catch((error: unknown) => {
+        if (refusedPassing(error) === null) throw error;
+        for (const read of [shown, notes, posts, lines, moments, standing])
+          read.clear();
+        describe?.restart?.();
+        return rehearse(true);
+      });
     } catch (error) {
+      const passing = refusedPassing(error);
       const refused = linkedStepFailureDetails(error);
       const at = refused?.linkedStepId;
       const outcome = (refused?.linkedStepReason ??
@@ -6780,6 +6932,7 @@ export class SemanticOperationGateway {
                 ...(line.stock && typeof message === 'string'
                   ? { message }
                   : {}),
+                ...(passing ? { passing } : {}),
               }
             : line;
         }),
@@ -6791,6 +6944,7 @@ export class SemanticOperationGateway {
                 ...line,
                 outcome,
                 ...(typeof message === 'string' ? { message } : {}),
+                ...(passing ? { passing } : {}),
               }
             : line;
         }),
@@ -6803,6 +6957,7 @@ export class SemanticOperationGateway {
                 ...(error instanceof StepActionRefusal && error.needs
                   ? { needs: error.needs }
                   : {}),
+                ...(passing ? { passing } : {}),
               }
             : line,
         ),
@@ -6812,6 +6967,7 @@ export class SemanticOperationGateway {
       ...told,
       actionLines: (review.actionLines ?? []).map((line) => ({
         ...line,
+        ...standing.get(line.stepId),
         ...(notes.has(line.stepId) ? { notes: notes.get(line.stepId)! } : {}),
         ...(posts.has(line.stepId) ? { figures: posts.get(line.stepId)! } : {}),
       })),

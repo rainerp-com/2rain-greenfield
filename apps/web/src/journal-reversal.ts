@@ -1,3 +1,4 @@
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -8,8 +9,10 @@ import type { RequestRuntimeView } from '../../../packages/runtime/src/request-r
  * could not be posted, and the month of that day cannot be closed.
  */
 interface Refused {
-  /** The try the system made, UTC; null when the time is not known. */
+  /** The try the system made; null when the time is not known. */
   readonly at: string | null;
+  /** LOST-SAYS-1: the zone of the journal's company. */
+  readonly zone?: string | null;
   readonly why: string;
 }
 export type JournalReversalPanel =
@@ -77,8 +80,8 @@ export interface JournalReversalsGateway {
   }>;
 }
 
-const refusedWords = ({ at, why }: Refused) =>
-  `The system tried to post it${at ? ` on ${at.slice(0, 10)} at ${at.slice(11, 16)} UTC` : ''} and could not. ${why}`;
+const refusedWords = ({ at, why, zone }: Refused) =>
+  `The system tried to post it${at ? ` on ${companyMomentWords(at, zone ?? null)}` : ''} and could not. ${why}`;
 
 /** What the journal's page says; `press` only once the day has come. */
 export function journalReversalWords(reversal: JournalReversalPanel): {

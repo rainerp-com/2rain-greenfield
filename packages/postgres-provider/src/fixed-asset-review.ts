@@ -1,3 +1,5 @@
+import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import type { Pool } from 'pg';
 import {
   FIXED_ASSET_CAPABILITY_IDS,
@@ -186,12 +188,14 @@ export function shownRun(month: string, rows: readonly RunRow[]): string {
 export function shownUnfinished(
   month: string,
   runs: readonly UnfinishedRun[] | null | undefined,
+  /** LOST-SAYS-1: the zone of the company's calendar. */
+  zone: string | null = null,
 ): string | null {
   if (!runs || runs.length === 0) return null;
   return runs
     .map(
       (run) =>
-        `A run of ${month} confirmed ${run.confirmedAt} by ${run.byViewer ? 'you' : 'another person'} left ${String(run.count)} asset${run.count === 1 ? '' : 's'} not posted (${run.assetNumbers.map((n) => (n === null ? 'unnumbered' : `#${String(n)}`)).join(', ')}); confirming this review posts them.`,
+        `A run of ${month} confirmed ${companyMomentWords(run.confirmedAt.replace(/^(\S+) (\S+) UTC$/u, '$1T$2Z'), zone)} by ${run.byViewer ? 'you' : 'another person'} left ${String(run.count)} asset${run.count === 1 ? '' : 's'} not posted (${run.assetNumbers.map((n) => (n === null ? 'unnumbered' : `#${String(n)}`)).join(', ')}); confirming this review posts them.`,
     )
     .join(' ');
 }
@@ -335,6 +339,12 @@ export function fixedAssetTaskInputReview(pool: Pool) {
           const unfinished = shownUnfinished(
             String(result.month),
             result.unfinished as UnfinishedRun[] | undefined,
+            await withTrustedRequestTransaction(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              async (client) =>
+                (await companyAccountHorizon(client, company)).zone,
+            ),
           );
           show(
             'digest',
