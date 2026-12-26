@@ -1,5 +1,35 @@
-Verdict: REVISE
-e97b716d54b0ccc93a308da413b2f5e015489d8c
+Verdict: ACCEPT
+c4f09d7fa39109fa3ff702e96cfeea5ab4fc1be7
+
+# Second read: the answer to B1 (git show, diff, grep and log only; no test was run by me)
+
+Read: `git diff e97b716d5 c4f09d7fa`, both joins, the text of 0242, 0254 and 0259 that the cure reads. No blocking point.
+
+## B1 is cured in the code
+`db/migrations/0327_move_in_books.sql`, `unit_place_counts`: a unit that is out is still left out at the place it is kept at, and is now counted as one unit at the place its hand-over moved it to. That is the place `booking_stock_held` gives, the same place its piece stands at.
+
+1. **Counted once.** `booking_stock_booked` gives one row for a unit. The first part leaves out exactly the units that are out there, the new part adds exactly those. With a number, a way out that a way back has closed gives nothing, so an exchange or a time correction adds no second row.
+2. **Every way of being out.** The kernel knows one: a booking in use with a stored hand-over that no way back has closed. Hired, on a job and at a repairer are the same to it; no trade is named. A hand-over from before the role moved stock left its piece in the yard, is not "out" here, and still counts at the yard. Right.
+3. **The two functions agree.** `unit_place_rests` and `unit_place_moved` both read `unit_place_counts`, for the unit's own place and for the other one. The case of B1 by hand: one unit out at the van and one kept there, one piece at the van. Hand-over of the second is refused; its place may be put right to where its piece went; a unit may not be put on the piece of the one that is out; the return goes through.
+4. **Lots, serials, no number.** With a number, the one the hand-over stored is compared, which is the number on the moved piece, also if the unit was renamed since. Without a number, all units of the item count. A serial that is out was already refused as out.
+5. **Two people at once.** Keys and their order are unchanged. The count is still asked again under the stock keys of the hand-over, and the new part reads in that same statement.
+6. **Another company.** The company goes into both functions as before; argument order checked against their headers (tenant, environment, release, company).
+7. **Red without the cure.** By reading, yes: without the new part the van case, the "out there" case and the lot case each lose a refusal. `mib-place-out-piece` declares exactly these three. I found no note that this control was run; it is among the open gates.
+8. **The joins of the two sessions.** 79cfe1398 and d164f2119 had no conflict and add nothing of their own. The files of each side all stand in the result. c4f09d7fa changes no file. Besides the cure: `place-change.ts` in the seam list, `paper` moved unchanged into `test/helpers/proof3-paper.ts`, the classified count 2291, the snapshot of the one function.
+
+## Filed (no round)
+- The filed points of the first read below stand.
+- The record still has its places for filed points, controls and gates open; fill them at the join.
+
+## Run and keep at the join
+- On the last commit: `kept-at-change`, `transfer-in-books`, `hire-corrections`, `unit-stock-custody`. The last two were green only before the cure, and both hand over. Controls: `mib-place-out-piece`, `mib-place-stock-there`, `mib-hand-over-moved` first.
+- **BATCH-275**: it has taken 0327 to 0333 and operation rungs 240 to 244. Renumber, and state the two closed-part functions again from its 0332 text plus `placeChanges`. Keep `#transferred` and `#adjusted(draft, recordId)`. `proof3-paper.ts` also cures its architecture red about proof3-refusals.
+- **LOST-UNIT-2**: `unit_place_counts` must also leave out units that `booking_unit_lost` names, with a test: a lost unit has no piece, so counting it at its place refuses honest hand-overs there. Keep both keys in `#lockListStock` and `losses` in `STAFF_PARTS_CLOSED`. It states `booking_stock_booked` again; the new part must read that text.
+- **EXCHANGE-ASKS-1**: `asks`, and both sides of the proof3 helpers. **LOT-EXPIRY-1**: numbers and generated lists only.
+
+---
+
+# Earlier text: first code review, Verdict REVISE at e97b716d54b0ccc93a308da413b2f5e015489d8c
 
 # Code review (git show, diff, grep and log only; no test was run)
 
