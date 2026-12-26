@@ -11,7 +11,9 @@ import { BOOKING_KIND_OPERATION_READER } from '../../packages/canonical-model/sr
 import { bookingDeclarationProblem } from '../../packages/canonical-model/src/booking.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
+  draftSlotDates,
   draftSlotKind,
+  slotDatesTargets,
   slotKindSentence,
   slotKindTargets,
 } from '../../packages/customization/src/index.js';
@@ -22,9 +24,10 @@ import {
   JIG_SLOT,
   JIG_STEPS,
   KIND_STEPS,
+  NO_MORE_BY_KIND,
   askByKind,
 } from '../helpers/kind-count-steps.js';
-import { entity, type Json } from '../helpers/proof-names.js';
+import { entity, N, type Json } from '../helpers/proof-names.js';
 import {
   KIND,
   NO_STOCK_STEPS,
@@ -123,15 +126,7 @@ test('stop or warn is asked, never chosen for the company', () => {
 
 test('taken off again, nothing new is asked for and what was asked is still served', () => {
   const steps = KIND_STEPS('stop');
-  const off: Step = {
-    name: 'No more by kind',
-    draft: (authored) =>
-      draftSlotKind(slotKindTargets(authored), {
-        action: 'stopByKind',
-        slotId: SLOT,
-      }),
-  };
-  const authored = accepted([...steps, off]);
+  const authored = accepted([...steps, NO_MORE_BY_KIND]);
   assert.deepEqual(bookings(authored, `${SLOT}_kind`).sort(), [
     'cancel',
     'changeCount',
@@ -140,7 +135,7 @@ test('taken off again, nothing new is asked for and what was asked is still serv
     'confirm',
   ]);
   assert.equal(slotKindTargets(authored)[0]!.byKind, undefined);
-  accepted([...steps, off, askByKind('warn')]);
+  accepted([...steps, NO_MORE_BY_KIND, askByKind('warn')]);
 });
 
 test('a kind that keeps its own picks still has no stock', () => {
@@ -182,5 +177,54 @@ test('the compiler refuses a pick that names another role or another day', () =>
     choose((b) => {
       delete b.names;
     }),
+  );
+});
+
+test('the asking follows its role, whatever changes there later', () => {
+  const [ask] = KIND_STEPS('stop').slice(-1);
+  // The stages are limited, and the dates may be changed, after the asking.
+  const late = accepted([
+    ...BEFORE_KINDS.filter((s) => s.name !== 'Only an agreed unit books'),
+    ask!,
+    ...BEFORE_KINDS.filter((s) => s.name === 'Only an agreed unit books'),
+    {
+      name: 'The dates of a booking can be changed',
+      draft: (authored) =>
+        draftSlotDates(slotDatesTargets(authored), {
+          action: 'allowDates',
+          slotId: SLOT,
+        }),
+    },
+  ]);
+  const op = (authored: Json, verb: string, slot: string) =>
+    (authored.operations as Json[]).find(
+      (o) =>
+        (o.booking as Json | undefined)?.operation === verb &&
+        (o.booking as Json).slotId === slot,
+    )!;
+  for (const verb of ['hold', 'confirm', 'changeInterval'])
+    assert.deepEqual(
+      op(late, verb, `${SLOT}_kind`).precondition,
+      op(late, verb, SLOT).precondition,
+      verb,
+    );
+  assert.equal(
+    (op(late, 'hold', `${SLOT}_kind`).booking as Json).releaseOutsideStates,
+    true,
+  );
+  const page = (late.surfaces as Json[]).find(
+    (s) => s.surfaceId === `${N}surface.${UNIT}_detail`,
+  )!;
+  const labels = (
+    (page.composition as Json).actions as { label: string }[]
+  ).map((a) => a.label);
+  assert.equal(labels.filter((l) => / by kind$/u.test(l)).length, 5);
+  // Written apart by hand, the release is refused.
+  const apart = structuredClone(late);
+  delete (op(apart, 'hold', `${SLOT}_kind`).booking as Json)
+    .releaseOutsideStates;
+  assert.match(
+    String(bookingDeclarationProblem(normalized(apart) as never)),
+    /_kind/u,
   );
 });

@@ -1,3 +1,4 @@
+import { followsRole } from '../../../packages/canonical-model/src/booking-kind.js';
 import type { OwnStart } from './own-record-words.js';
 import {
   heldForRelationId,
@@ -922,7 +923,9 @@ function bindSurfaceData(
       (value.booking?.bindingVersion === 'booking.exactSet/v1' ||
         ((value.booking?.bindingVersion === 'booking.commitment/v1' ||
           value.booking?.bindingVersion === 'booking.fulfilment/v1') &&
-          value.booking.kind === 'unit'))
+          (value.booking.kind === 'unit' ||
+            // KIND-COUNT-1: what is asked for by kind, the same.
+            followsRole(view.projections.operation.payload, value.booking))))
     )
       continue;
     // The KNOWN LIMIT comment that stood here is deleted rather than moved:

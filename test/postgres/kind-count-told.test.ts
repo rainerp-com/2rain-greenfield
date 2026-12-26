@@ -46,6 +46,9 @@ test('told, not stopped', { timeout: 900_000 }, (t) =>
         );
         await w.clock('2027-06-01T09:05');
         assert.equal(await cedar.asks.hold('2'), 'succeeded');
+        // The press itself says it too; one that fits says that nothing is.
+        assert.equal(cedar.asks.answer()?.missingOfKind, 1);
+        assert.equal(birk.asks.answer()?.missingOfKind, 0);
         assert.equal(await cedar.asks.confirm(), 'succeeded');
         // Birk asked first and is served; Cedar has one of two.
         const short = await y.short();

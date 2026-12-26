@@ -19,9 +19,15 @@ import {
   draftResourceEligibility,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
-import { entity, field, N, type Json } from './proof-names.js';
-import { KIND, PUMP, SLOT, UNIT_STEPS } from './several-units-steps.js';
-import { recordType, set, type Step } from './three-in-one-setup.js';
+import { entity, field, N, relation, type Json } from './proof-names.js';
+import {
+  KIND,
+  OPEN_STEPS,
+  PUMP,
+  SLOT,
+  UNIT_STEPS,
+} from './several-units-steps.js';
+import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
 export const BY_KIND = `${SLOT}_kind`;
 /** What a machine counts from, where the company says so. */
@@ -49,18 +55,35 @@ const lifecycle: Step = {
     states: [
       { label: 'Ready' },
       { label: 'Down', role: 'attention' },
+      { label: 'Checking', role: 'attention' },
       { label: 'Lost', role: 'blocked' },
     ],
     transitions: [
       { label: 'Break', from: 'Ready', to: 'Down' },
       { label: 'Mend', from: 'Down', to: 'Ready' },
+      { label: 'Check', from: 'Ready', to: 'Checking' },
+      { label: 'Pass', from: 'Checking', to: 'Ready' },
       { label: 'Report lost', from: 'Ready', to: 'Lost' },
       { label: 'Find', from: 'Lost', to: 'Ready' },
     ],
   }),
 };
+export const SERVICE = 'custom_services';
+const services: Step = {
+  name: 'Days on which a machine is in service',
+  draft: () =>
+    set([
+      recordType('Services', [
+        named,
+        { label: 'From', type: 'date', required: true },
+        { label: 'To', type: 'date', required: true },
+      ]),
+      link(entity(SERVICE), 'Machine', entity(PUMP)),
+    ]),
+};
+/** Checking passes by itself: it can be booked for a later day. */
 const blocks: Step = {
-  name: 'A machine that is down or lost is not booked',
+  name: 'A machine that is down, lost, in service or being checked is not booked',
   draft: (authored) => {
     const machine = (authored.stateMachines as Json[]).find(
       (one) => (one.entity as Json).targetId === entity(PUMP),
@@ -71,10 +94,30 @@ const blocks: Step = {
         action: 'declare',
         resourceEntity: entity(PUMP),
         fieldId: lifecycleStateField(String(machine.machineId)),
-        values: ['down', 'lost'].map((state) => `${N}state.${PUMP}_${state}`),
+        values: ['checking', 'down', 'lost'].map(
+          (state) => `${N}state.${PUMP}_${state}`,
+        ),
+        later: [`${N}state.${PUMP}_checking`],
+        plan: {
+          timeOff: {
+            entityId: entity(SERVICE),
+            relationId: relation(`${SERVICE}_machine`),
+            fromFieldId: field(`${SERVICE}_from`),
+            toFieldId: field(`${SERVICE}_to`),
+          },
+        },
       },
     });
   },
+};
+/** From here on nothing more is asked for by kind. */
+export const NO_MORE_BY_KIND: Step = {
+  name: 'No more by kind',
+  draft: (authored) =>
+    draftSlotKind(slotKindTargets(authored), {
+      action: 'stopByKind',
+      slotId: SLOT,
+    }),
 };
 export const askByKind = (short: 'stop' | 'warn', from = true): Step => ({
   name: `A line asks for a machine by kind (${short})`,
@@ -87,17 +130,26 @@ export const askByKind = (short: 'stop' | 'warn', from = true): Step => ({
       ...(from ? { countsFrom: EXPECTED } : {}),
     }),
 });
-/** Everything but the asking: the design before this packet. */
-export const BEFORE_KINDS: readonly Step[] = [
-  ...UNIT_STEPS,
+const machines: readonly Step[] = [
   kindRecords,
   expected,
   lifecycle,
+  services,
   blocks,
 ];
+/** Everything but the asking: the design before this packet. */
+export const BEFORE_KINDS: readonly Step[] = [...UNIT_STEPS, ...machines];
 export const KIND_STEPS = (short: 'stop' | 'warn'): readonly Step[] => [
   ...BEFORE_KINDS,
   askByKind(short),
+];
+
+/** The same on an order without stages, with a price, a sum of its lines and
+ * a hand-over that can be put right. */
+export const PRICED_KIND_STEPS: readonly Step[] = [
+  ...OPEN_STEPS,
+  ...machines,
+  askByKind('stop'),
 ];
 
 /** The other trade: a job takes a jig from the tool store. No stock, no price. */

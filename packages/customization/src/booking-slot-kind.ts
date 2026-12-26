@@ -326,7 +326,7 @@ export function slotKindSentence(t: SlotKindTarget): string {
     day
       ? `One with a ${day} still to come counts only from that day; one without a ${day} counts today.`
       : '',
-    `Whoever may book picks one of them: from then on it is booked by its name, for the same hours, and one less is asked for. When one is lost, sold or down, nothing is cancelled; the bookings that are short are named. Whoever may edit a ${byKind.kindLabel} says which ${t.resourceLabel} belong to it; one that belongs to none is not counted. The stages in which “${t.role}” may be booked, giving it back on leaving them, what must match and where its hours come from hold for the asking too, also when they change later. “See ${byKind.kindLabel} availability” is a new right, given by name only: until you give it to a role, nobody sees how many are free.`,
+    `Whoever may book picks one of them: from then on it is booked by its name, for the same hours, and one less is asked for. When one is lost, sold or down, nothing is cancelled; the bookings that are short are named. Whoever may edit a ${byKind.kindLabel} says which ${t.resourceLabel} belong to it, one at a time: forty of them are added with forty presses. One that belongs to none is not counted; how many those are stands on the list of ${byKind.kindLabel}. The stages in which “${t.role}” may be booked, giving it back on leaving them, what must match and where its hours come from hold for the asking too, also when they change later. “See ${byKind.kindLabel} availability” is a new right, given by name only: until you give it to a role, nobody sees how many are free.`,
   ]
     .filter(Boolean)
     .join(' ');

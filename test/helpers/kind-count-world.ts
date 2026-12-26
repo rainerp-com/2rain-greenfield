@@ -3,8 +3,11 @@
 import assert from 'node:assert/strict';
 
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { randomUUID } from 'node:crypto';
+
 import { COMPANY } from '../agent/agent-world.js';
-import { BY_KIND } from './kind-count-steps.js';
+import { outcome } from './billing-drafts-world.js';
+import { BY_KIND, SERVICE } from './kind-count-steps.js';
 import { at, N, words, type Json, type ProofWorld } from './proof-world.js';
 import { KIND, PUMP, SLOT, UNIT, severalUnits } from './several-units.js';
 import { untilTheyWait } from './two-connections.js';
@@ -14,8 +17,17 @@ const verb = (name: string) => `${UNIT}_pump_kind_${name}`;
 export const FROM = '2027-06-10T09:00';
 export const TO = '2027-06-12T09:00';
 
-export async function kindYard(w: ProofWorld, code = '') {
-  const s = await severalUnits(w, '3', undefined, code);
+export async function kindYard(
+  w: ProofWorld,
+  code = '',
+  /** How many pieces, since when, and whether a line has stages. */
+  {
+    stocked = '3',
+    since,
+    stages = true,
+  }: { stocked?: string; since?: string; stages?: boolean } = {},
+) {
+  const s = await severalUnits(w, stocked, since, code);
   const kind = await w.create(KIND, { name: `Small${code}` });
   const belongs = async (how: 'add' | 'remove', of: string, pump: string) =>
     w.tried(verb(how), {
@@ -58,21 +70,27 @@ export async function kindYard(w: ProofWorld, code = '') {
   /** A line that asks for some of a kind. */
   const asks = (line: string) => {
     let claim: { bookingId: string; revision: number } | undefined;
+    let answer: Json | undefined;
     const now = () => ({
       bookingId: claim!.bookingId,
       bookingRevision: claim!.revision,
     });
     const step = async (name: string, args: Json) => {
-      const said = await w.tried(verb(name), {
-        ...(await w.onRecord(UNIT, line)),
-        arguments: args,
-      });
+      const input = { ...(await w.onRecord(UNIT, line)), arguments: args };
+      const said = await outcome(
+        w.world.invoke(verb(name), input as never).then((done) => {
+          answer = done.capabilityResult as Json;
+          return done;
+        }),
+      );
       claim = (await live(line, BY_KIND)) as typeof claim;
       return said;
     };
     return {
       line,
       claim: () => claim,
+      /** What the last press said beside its yes. */
+      answer: () => answer,
       /** What stands in the database for it. */
       seen: () => live(line, BY_KIND),
       hold: (count: string, from = FROM, to = TO, of = kind) =>
@@ -83,6 +101,10 @@ export async function kindYard(w: ProofWorld, code = '') {
         }),
       confirm: () => step('confirm', now()),
       cancel: () => step('cancel', { ...now(), reason: null }),
+      count: (now_: string) =>
+        step('changecount', { ...now(), quantity: now_, reason: null }),
+      dates: (from: string, to: string) =>
+        step('changeinterval', { ...now(), interval: interval(from, to) }),
       choose: (pump: string, into?: string) =>
         step('choose', {
           ...now(),
@@ -114,7 +136,7 @@ export async function kindYard(w: ProofWorld, code = '') {
   const lineOf = async (customer: string, from = FROM, to = TO) => {
     const order = await s.order(await w.party(customer));
     const unit = await order.unit(from, to);
-    await unit.move('agree');
+    if (stages) await unit.move('agree');
     return { order, unit, asks: asks(unit.line) };
   };
   /** Hand over or Return of what a line has by its name, with its stock. */
@@ -139,6 +161,49 @@ export async function kindYard(w: ProofWorld, code = '') {
       }),
     );
   };
+  /** Pieces of the yard's machines taken out by a slip; 'succeeded' or why not. */
+  const slip = (pieces: string) =>
+    outcome(
+      (async () => {
+        const recordId = randomUUID();
+        const at_ = new Date().toISOString();
+        await w.world.create(
+          'inventory_transaction',
+          {
+            actor_id: 'kind-count',
+            recorded_at: at_,
+            source_id: recordId,
+            source_type: 'inventoryTransaction',
+            state: `${N}option.inventory_transaction_state_draft`,
+            effective_at: at_,
+            reason_code: 'MOVE',
+            reason_narrative: 'Lent out',
+            type: `${N}option.inventory_transaction_type_transfer`,
+          },
+          {},
+          recordId,
+        );
+        await w.world.create(
+          'inventory_transaction_line',
+          {
+            from_location_id: s.depot,
+            to_location_id: s.out,
+            item_id: s.item,
+            line_number: '1',
+            quantity: pieces,
+            unit_id: 'EA',
+          },
+          { transaction: recordId },
+        );
+        return w.world.invoke('inventory_transaction_post', {
+          recordId,
+          expectedRevision: await w.revision('inventory_transaction', recordId),
+        });
+      })(),
+    );
+  /** Days on which one machine is in service. */
+  const service = (pump: string, from: string, to: string) =>
+    w.create(SERVICE, { name: 'Service', from, to }, { machine: pump });
   /** The bookings that are short, as a page reads them. */
   const short = (of?: string) =>
     w.world.runtime.entry.run(manager, (view) =>
@@ -170,6 +235,8 @@ export async function kindYard(w: ProofWorld, code = '') {
   return {
     ...s,
     short,
+    slip,
+    service,
     namePage,
     withoutBookings,
     kind,
@@ -244,6 +311,8 @@ export async function atOnce(
   w: ProofWorld,
   kind: string,
   presses: readonly (() => Promise<string>)[],
+  /** What somebody else does, and is done with, while they wait. */
+  meanwhile?: () => Promise<void>,
 ): Promise<string[]> {
   const holder = await w.pool.connect();
   try {
@@ -256,6 +325,7 @@ export async function atOnce(
     assert.equal(rowCount, 1);
     const said = presses.map((press) => press());
     await untilTheyWait(w.pool, presses.length);
+    await meanwhile?.();
     await holder.query('COMMIT');
     return await Promise.all(said);
   } finally {
