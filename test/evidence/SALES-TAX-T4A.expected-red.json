@@ -9,7 +9,9 @@
       "original": "company, asked_place, lower(btrim(asked_kind)))",
       "replacement": "company, asked_place, x.kind_key)",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -41,7 +43,9 @@
       "original": "company, asked_place, lower(btrim(asked_kind)))",
       "replacement": "company, x.jurisdiction_id, lower(btrim(asked_kind)))",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -63,7 +67,9 @@
       "original": "company, asked_place, lower(btrim(asked_kind)))",
       "replacement": "x.company_id, asked_place, lower(btrim(asked_kind)))",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -80,7 +86,9 @@
       "original": "        AND x.effective_from <= point AND",
       "replacement": "        AND",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -97,7 +105,9 @@
       "original": "      ORDER BY x.version DESC LIMIT 1) r",
       "replacement": "      ORDER BY x.version LIMIT 1) r",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -119,7 +129,9 @@
       "original": "coalesce(north_star_internal.tax_source_places(storage, rules->'sources', one.sources), CASE",
       "replacement": "coalesce(CASE WHEN bill_place IS NULL THEN NULL ELSE ARRAY[bill_place] END, north_star_internal.tax_source_places(storage, rules->'sources', one.sources), CASE",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -136,7 +148,9 @@
       "original": "(SELECT count(DISTINCT lower(p)) FROM unnest(said) p) > 1",
       "replacement": "(SELECT count(DISTINCT lower(p)) FROM unnest(said) p) > 99",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -153,7 +167,9 @@
       "original": "IF before.code <> rule.code THEN problem",
       "replacement": "IF false THEN problem",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -170,7 +186,9 @@
       "original": "one.code IS NOT NULL AND one.reason IS NOT NULL AND one.code IS DISTINCT",
       "replacement": "one.code IS NOT NULL AND one.code IS DISTINCT",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -187,7 +205,9 @@
       "original": "CREATE TRIGGER tax_rules_append_only BEFORE UPDATE OR DELETE OR TRUNCATE",
       "replacement": "CREATE TRIGGER tax_rules_append_only BEFORE TRUNCATE",
       "test": {
-        "files": ["test/postgres/tax-rule-answers.test.ts"]
+        "files": [
+          "test/postgres/tax-rule-answers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -204,7 +224,9 @@
       "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)); END $$;",
       "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e)); END $$;",
       "test": {
-        "files": ["test/postgres/tax-rules-entry.test.ts"]
+        "files": [
+          "test/postgres/tax-rules-entry.test.ts"
+        ]
       },
       "kills": [
         {
@@ -226,7 +248,9 @@
       "original": "jsonb_build_object('newest', max(r.version))",
       "replacement": "jsonb_build_object('newest', 0 * max(r.version))",
       "test": {
-        "files": ["test/postgres/tax-rules-entry.test.ts"]
+        "files": [
+          "test/postgres/tax-rules-entry.test.ts"
+        ]
       },
       "kills": [
         {
@@ -243,7 +267,9 @@
       "original": "= (t, e, proposal->>'code') AND c.active;",
       "replacement": "= (t, e, proposal->>'code');",
       "test": {
-        "files": ["test/postgres/tax-rules-entry.test.ts"]
+        "files": [
+          "test/postgres/tax-rules-entry.test.ts"
+        ]
       },
       "kills": [
         {
@@ -260,7 +286,9 @@
       "original": "if ('defaultValue' in field && field.defaultValue !== undefined)",
       "replacement": "if (false)",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -277,7 +305,9 @@
       "original": ".filter((one) => one.counts && one.effectiveFrom >= from)\n      .map(",
       "replacement": ".filter(() => false)\n      .map(",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -294,7 +324,9 @@
       "original": "  PERFORM pg_advisory_xact_lock(north_star_internal.tax_rule_lock(company));\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/sales-tax-rules.test.ts"]
+        "files": [
+          "test/postgres/sales-tax-rules.test.ts"
+        ]
       },
       "kills": [
         {
@@ -311,7 +343,9 @@
       "original": "    ...taxReasonFieldIds(pkg),\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -328,7 +362,9 @@
       "original": "if (taxReasonFieldIds(def).has(pair.to))",
       "replacement": "if (false)",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -345,7 +381,9 @@
       "original": "if (record(source)) add(source.fieldId);",
       "replacement": "void source;",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -362,7 +400,9 @@
       "original": "        taxReasonFieldIds(model).has(choice.fieldId) ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -379,7 +419,9 @@
       "original": "    return { ...line, taxChoice: found };",
       "replacement": "    return line;",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -396,7 +438,9 @@
       "original": "      dropped.push(say(found));\n      return line;",
       "replacement": "      return line;",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -413,7 +457,9 @@
       "original": "              now.taxReason === null &&\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/sales-tax-rules.test.ts"]
+        "files": [
+          "test/postgres/sales-tax-rules.test.ts"
+        ]
       },
       "kills": [
         {
@@ -430,7 +476,9 @@
       "original": "AND v.effective_from <= point) THEN 'noRate' END)",
       "replacement": "AND v.effective_from <= point) THEN NULL END)",
       "test": {
-        "files": ["test/postgres/sales-tax-rules.test.ts"]
+        "files": [
+          "test/postgres/sales-tax-rules.test.ts"
+        ]
       },
       "kills": [
         {
@@ -447,7 +495,9 @@
       "original": "anew.length + gone.length + (codes?.length ?? 0) > 0;",
       "replacement": "anew.length + gone.length > 0;",
       "test": {
-        "files": ["test/postgres/sales-tax-rules.test.ts"]
+        "files": [
+          "test/postgres/sales-tax-rules.test.ts"
+        ]
       },
       "kills": [
         {
@@ -464,7 +514,9 @@
       "original": "line.replaces?.lineId ?? line.goesOnFrom;",
       "replacement": "line.replaces?.lineId;",
       "test": {
-        "files": ["test/postgres/sales-tax-rules.test.ts"]
+        "files": [
+          "test/postgres/sales-tax-rules.test.ts"
+        ]
       },
       "kills": [
         {
@@ -475,7 +527,7 @@
         {
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a fixed code that a person cleared, with a reason, is not put back when the line is drafted again: 84.00, not 0.00",
-          "expected": "a cleared tax code was put back"
+          "expected": "no form with confirmationGrant"
         }
       ]
     },
@@ -486,7 +538,9 @@
       "original": "line.taxChoice ? line.taxChoice.code : (line.taxCode ?? null)",
       "replacement": "(line.taxChoice?.code ?? line.taxCode ?? null)",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -503,7 +557,9 @@
       "original": "  return was.length === 1 ? was[0]!.lineId : undefined;\n};\n/** EARLY",
       "replacement": "  return was[0]?.lineId;\n};\n/** EARLY",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -520,7 +576,9 @@
       "original": "  lineKindFieldId: 'frozen',\n  lineReasonFieldId: 'frozen',\n  placeFieldId: 'frozen',\n  lineNumberFieldId: 'frozen',",
       "replacement": "  lineKindFieldId: 'free',\n  lineReasonFieldId: 'free',\n  placeFieldId: 'free',\n  lineNumberFieldId: 'free',",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {
@@ -537,7 +595,9 @@
       "original": "t.rules ? [t.rules.placeFieldId] : []",
       "replacement": "t.rules ? [] : []",
       "test": {
-        "files": ["test/unit/tax-rules-form.test.ts"]
+        "files": [
+          "test/unit/tax-rules-form.test.ts"
+        ]
       },
       "kills": [
         {

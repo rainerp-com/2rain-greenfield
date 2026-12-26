@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
-import { chromium } from '@playwright/test';
+import { chromium, type Browser } from '@playwright/test';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   parseCustomizationPatch,
@@ -47,11 +47,16 @@ test(
           port: 0,
           documentDemoScanner: true,
         });
-        const executablePath = '/opt/pw-browsers/chromium';
-        const browser = await chromium.launch(
-          existsSync(executablePath) ? { executablePath } : {},
-        );
+        const installed = [
+          chromium.executablePath(),
+          '/opt/pw-browsers/chromium',
+          '/usr/bin/google-chrome',
+        ].find((path) => existsSync(path));
+        let browser: Browser | undefined;
         try {
+          browser = await chromium.launch(
+            installed ? { executablePath: installed } : {},
+          );
           const page = await browser.newPage({
             viewport: { width: 1280, height: 900 },
           });
@@ -190,7 +195,7 @@ test(
           assert.ok(!without!.includes('Agreed total'), without);
           assert.deepEqual(faults, []);
         } finally {
-          await browser.close();
+          await browser?.close();
           await app.close();
         }
       },
