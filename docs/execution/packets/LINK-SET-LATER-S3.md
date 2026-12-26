@@ -1,6 +1,6 @@
 # LINK-SET-LATER-S3: the customer of a saved order can be changed, and an empty link filled in
 
-Status: BUILDING (code final at f9341e214, both reviews answered; the gates are running)
+Status: BUILDING (ACCEPT at cce70b7be, what was owed is done; the gates are running)
 CI tier: pending full
 Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: money, stock, permissions. Names and amounts are invented. No question for the owner so far; no new role, permission, account or tax rule.
 
@@ -41,20 +41,23 @@ B1 the table. B2 the row "booked": 5 x 90.00 = 450.00 not billed is refused, als
 
 ## Answers to the code review (REVISE at 1a813d5fe) and the notes
 - **C1** what the record counts for is read before the first write; at the end the limit is asked once if the customer is another one or it counts for more, whichever link it was: 102.00 to 108.00 with 105.00 allowed is refused, to 96.00 not.
-- **C2** `progress_allocations`, net of what came back, line by line and measure by measure.
+- **C2** `progress_allocations`, net of what came back, line by line and measure by measure. Owed at the ACCEPT and done: what is given back is stored below zero and added with its own sign, and SQL sums each line and document, so 6 and 6 on one delivery with 6 back are still 6 out, and 12 and 12 back is free; proved with real return documents.
 - **C3** as in "What rests on it" above; exchanges and their records as opened ones, their three own links never.
-- **C4** one function, `linesFollowing`, asks the lines of every link that changed, once for each line. The text of batch 277 replaces it at the join.
+- **C4** one function, `linesFollowing`, asks the lines of every link that changed, once for each line. It stays at the join: the joined save of batch 277 calls it with all links that changed, for its own loop knows prices by customer only.
 - **Build in** hand-typed invoices bill (B2); "send files" links end; LINK-START-1 merged at its accepted head. The review page and the answer of the yes show only what the person's own reads of the record answer with, so no stored words of a field that is kept from them.
 - **What the merges could lose:** (1) an order without a starting rule of its own has its lines priced again: 60.00 to 66.00 by another supplier, `link-later-chain`. (2) `linkedAt` read the old link where another one had moved it; it reads `startedLinks` first now, and such lines are asked again (C4). (3) `fillingWhatMayChange` keeps the stop after a refusal, the "Since then" try and the entry for orders where only lines are priced; found on the way: a line's own decimal had lost its "looked up" field, put back. (4) two equal prices refuse, 60.00 stays with its supplier, same test.
 
 ## Lock order
 As ADR-0094 point 9; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Whoever issues, bills, raises, books, signs or ships holds the record before it reads the customer or a price.
 
-## Controls (`test/evidence/LINK-SET-LATER-S3.expected-red.json`), 18, each red for its declared reason and restored
-Money: `link-later-` + `ignores-what-stands`, `forgets-held-money`, `forgets-who-names-it`, `limit-forgotten` (C1), `limit-line-by-line`, `leaves-the-old-prices` (C4); `raise-` and `hold-beside-a-change-of-customer`. Stock and bookings: `forgets-counted-deliveries` (C2), `forgets-use`. Permissions: `by-another-door`, `yes-to-something-else`, `seal-tells`; `old-files-link-goes-on`. Signing: `asks-by-its-own-uses` (C3), `moves-what-a-button-made`; `old-paper-offered`, `old-paper-opened`. Another company's record is held by the controls of slice 1. Older ones whose text moved, same claims: `lsl-c5-required`, `pla-told-to-a-role`, `start-costs-the-save`.
+## Controls (`test/evidence/LINK-SET-LATER-S3.expected-red.json`), 19, each red for its declared reason and restored
+Money: `link-later-` + `ignores-what-stands`, `forgets-held-money`, `forgets-who-names-it`, `limit-forgotten` (C1), `limit-line-by-line`, `leaves-the-old-prices` (C4); `raise-` and `hold-beside-a-change-of-customer`. Stock and bookings: `forgets-counted-deliveries` and `counts-equal-lines-once` (C2), `forgets-use`. Permissions: `by-another-door`, `yes-to-something-else`, `seal-tells`; `old-files-link-goes-on`. Signing: `asks-by-its-own-uses` (C3), `moves-what-a-button-made`; `old-paper-offered`, `old-paper-opened`. Another company's record is held by the controls of slice 1. Older ones whose text moved, same claims: `lsl-c5-required`, `pla-told-to-a-role`, `start-costs-the-save`.
 
 ## Gates
 GATES
+
+## For the join (batch 278, on top of 277; the review has the reasons)
+`contact_version_allowed` from the text of 0349 plus the one line `NOT platform.contact_paper_ended(v)`, else undisclosed linked names open; the paths of PAPER-NAMES-1 (`documentTemplateRevisions[].layout[]...via[].relationId`, columns and lines too) ruled in `LATER_RULES` as `confirm` with `sent` and `signed`; `LINK_LATER_OPERATION_READER` above every other; nothing between `prepareLinkSet` and the limit at the end; the three lock orders side by side; then the migration's number, five controls that name it, the schema picture and the shards.
 
 ## Test it yourself (5 minutes)
 1. Customize, Orders, "May be changed later": Customer and Salesperson, yes. Publish.

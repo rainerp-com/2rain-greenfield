@@ -274,6 +274,11 @@
           "file": "test/postgres/link-later-stands.test.ts",
           "name": "C2: a delivery typed by hand that counts its lines",
           "expected": "goods that were delivered would be billed to somebody else"
+        },
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "C2: what a document gives back",
+          "expected": "counted"
         }
       ]
     },
@@ -325,6 +330,23 @@
           "file": "test/postgres/link-later-papers.test.ts",
           "name": "another customer, the same contact: his links and papers stop",
           "expected": "a link of the customer before goes on working"
+        }
+      ]
+    },
+    {
+      "name": "link-later-counts-equal-lines-once",
+      "claim": "Money (C2): two lines of one delivery with 6 each are 12; with 6 back, 6 are still out and stay with whom they went to.",
+      "file": "db/migrations/0348_link_rests.sql",
+      "original": "c.target_header_id::text, sum(c.quantity)::text\n",
+      "replacement": "c.target_header_id::text, min(c.quantity)::text\n",
+      "test": {
+        "files": ["test/postgres/link-later-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "C2: what a document gives back",
+          "expected": "6 pieces that are still out would be billed to somebody else"
         }
       ]
     }

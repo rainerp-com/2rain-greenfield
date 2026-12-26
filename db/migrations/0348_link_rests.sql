@@ -67,12 +67,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
    WHERE m.reversal_of_movement_id IS NULL
      AND m.quantity_delta + coalesce((SELECT sum(b.quantity_delta) FROM platform.inventory_movement_facts b
        WHERE (b.tenant_id, b.environment_id, b.company_id, b.reversal_of_movement_id) = (t, e, company, m.movement_id)), 0) <> 0
-  -- What another document counts of its lines, but for what was taken back.
-  UNION ALL SELECT 'counted', c.link_id || ' ' || c.source_line_id, c.target_header_id::text, c.quantity::text
+  -- What another document counts of its lines, but for what was taken back: one sum for each way of
+  -- counting, line and document (a UNION drops equal rows, and 6 and 6 on one delivery are 12). What a
+  -- document gives back is stored below zero (0149).
+  UNION SELECT 'counted', c.link_id || ' ' || c.measure_id || ' ' || c.source_line_id, c.target_header_id::text, sum(c.quantity)::text
     FROM platform.progress_allocations c
    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)
      AND (c.source_line_id = ANY (records) OR c.source_parent_id = ANY (records)) AND c.compensates IS NULL
      AND NOT EXISTS (SELECT FROM platform.progress_allocations b WHERE b.compensates = c.allocation_id)
+   GROUP BY c.link_id, c.measure_id, c.source_line_id, c.target_header_id
   -- The action an approval was used for; the caller knows which stage it leads to.
   UNION SELECT 'agreed', p.transition_id, a.id::text, NULL FROM asked a
     JOIN platform.record_move_approvals p ON (p.tenant_id, p.environment_id, p.record_type, p.record_id) = (t, e, a.kind, a.id)

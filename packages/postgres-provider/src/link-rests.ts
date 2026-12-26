@@ -467,47 +467,49 @@ async function stockOf(
   return { found, slips };
 }
 
-/** One line of another document that counts a line of this record. */
+/** What one document counts of one line of this record, one way of counting:
+ * above zero what it counts, below zero what it gives back (0149). */
 interface Counted {
   readonly link: string;
+  readonly measure: string;
   readonly line: string;
   readonly on: string;
   readonly amount: string;
 }
 /**
  * Of what other documents count, what is not back: 12 delivered and 5 back by
- * a document that gives back leaves 7. Kept line by line and measure by
+ * a document that gives back leaves 7. Summed line by line and measure by
  * measure; named by the documents that count, never by those that give back.
  */
 export function countedFor(
   catalog: ReturnType<typeof parsePinnedOperationCatalog>,
   rows: readonly Counted[],
 ): readonly FoundRest[] {
-  const links = new Map(
+  // A way of counting the design has no more still counts, without a name.
+  const types = new Map(
     catalog.flatMap(({ progress }) =>
       progress && progress.action !== 'floor'
-        ? progress.links.map(({ link }) => [link.id, link] as const)
+        ? progress.links.map(
+            ({ link }) => [link.id, link.targetHeaderType] as const,
+          )
         : [],
     ),
   );
   const net = new Map<string, { left: bigint; on: FoundRest[] }>();
-  for (const { link: id, line, on, amount } of rows) {
-    // A way of counting the design has no more still counted.
-    const link = links.get(id);
-    const key = `${link?.measureId ?? id} ${line}`;
+  for (const { link, measure, line, on, amount } of rows) {
+    const key = `${measure} ${line}`;
     const one = net.get(key) ?? { left: 0n, on: [] };
     net.set(key, one);
     const units = decimalUnits(
       amount.includes('.') ? amount.replace(/\.?0+$/u, '') : amount,
     );
-    if (link?.kind === 'reduce') one.left -= units;
-    else {
-      one.left += units;
+    one.left += units;
+    const entityId = types.get(link);
+    if (units > 0n)
       one.on.push({
         how: 'counted',
-        ...(link && { entityId: link.targetHeaderType, recordId: on }),
+        ...(entityId && { entityId, recordId: on }),
       });
-    }
   }
   return [...net.values()].flatMap(({ left, on }) => (left > 0n ? on : []));
 }
@@ -605,8 +607,14 @@ export async function linkRestsNow(
       continue;
     }
     if (row.what === 'counted') {
-      const [link = '', line = ''] = row.entity!.split(' ');
-      counted.push({ link, line, on: row.record, amount: row.amount! });
+      const [link = '', measure = '', line = ''] = row.entity!.split(' ');
+      counted.push({
+        link,
+        measure,
+        line,
+        on: row.record,
+        amount: row.amount!,
+      });
       continue;
     }
     if (row.what === 'from') {

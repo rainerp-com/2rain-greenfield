@@ -33,9 +33,13 @@ test('the swap of a hire', { timeout: 1_200_000 }, () =>
       assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       const [swap] = await a.swaps(hire.id);
       const said = await pages.look(pages.ask(SWAP, 'customer', swap!.id, oak));
-      assert.equal(reasonOf(said), 'from', JSON.stringify(said));
+      // Its two trips stand as well; the hire it is of is among the reasons.
+      assert.equal(reasonOf(said), 'made made from', JSON.stringify(said));
       assert.ok(said.kind === 'refused');
-      assert.equal(said.rests![0]!.record?.recordId, hire.id);
+      assert.equal(
+        said.rests!.find(({ how }) => how === 'from')?.record?.recordId,
+        hire.id,
+      );
 
       const typed = await w.create(
         SWAP,

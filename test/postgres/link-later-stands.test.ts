@@ -30,11 +30,68 @@ const STANDS: Readonly<Record<string, readonly [string, string]>> = {
   fee: ['billed', 'preview'],
 };
 
+const DELIVERY = 'custom_deliveries';
+const BACK = 'custom_goods_backs';
+/** Goods come back on a document of their own, which gives back what the
+ * deliveries counted. */
+const GOODS_BACK = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Goods backs',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLineTable',
+      entity: `${NS}:entity.${BACK}`,
+      label: 'Lines',
+      fields: [
+        {
+          label: 'Back',
+          type: 'exactDecimal',
+          precision: 29,
+          scale: 9,
+          required: true,
+        },
+        { label: 'Unit', type: 'text', required: true },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.${BACK}_lines`,
+      target: `${NS}:entity.${ORDER}_lines`,
+      label: 'Ordered',
+      required: true,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: `${NS}:entity.${BACK}`,
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'In' }],
+      transitions: [
+        { label: 'Take in', from: 'Draft', to: 'In' },
+        { label: 'Undo', from: 'In', to: 'Draft' },
+      ],
+      progress: {
+        sourceLink: `${NS}:relation.${BACK}_lines_ordered`,
+        quantity: `${NS}:field.${BACK}_lines_back`,
+        unit: `${NS}:field.${BACK}_lines_unit`,
+        apply: 'Take in',
+        undo: 'Undo',
+        cap: { kind: 'reduce', of: `${NS}:entity.${DELIVERY}` },
+      },
+    },
+  ],
+};
+
 test('what stands on an order keeps its customer', async (t) => {
   const { authored, release } = pairsReleaseWith(
     [
       mayChange(ORDER, ['customer']) as CustomizationPatch,
       mayChange(JOB, ['customer', 'worker']) as CustomizationPatch,
+      GOODS_BACK as unknown as CustomizationPatch,
     ],
     ['count.delivered'],
   );
@@ -228,7 +285,6 @@ test('what stands on an order keeps its customer', async (t) => {
           WHERE ${w.relation(`${ORDER}_lines_parent`)}=$1 ORDER BY record_id`,
         [on.order],
       );
-      const DELIVERY = 'custom_deliveries';
       const { recordId: slip } = await w.world.create(
         DELIVERY,
         { name: 'Truck 1' },
@@ -255,6 +311,69 @@ test('what stands on an order keeps its customer', async (t) => {
       assert.equal(reasonOf(await look(on.order)), 'preview');
     },
   );
+
+  await t.test('C2: what a document gives back', async () => {
+    const on = await w.start();
+    // The item and the shelf of its first line.
+    const { rows } = await w.admin.query<{ product: string; shelf: string }>(
+      `SELECT ${w.relation(`${ORDER}_lines_product`)}::text AS product, ${w.relation(`${ORDER}_lines_take_from`)}::text AS shelf
+         FROM ${w.table(`${ORDER}_lines`)} WHERE ${w.relation(`${ORDER}_lines_parent`)}=$1 LIMIT 1`,
+      [on.order],
+    );
+    const { recordId: line } = await w.world.create(
+      `${ORDER}_lines`,
+      {
+        line_number: '3',
+        description: 'Bolts',
+        quantity: '12',
+        unit: 'EA',
+        price: '8.5',
+      },
+      {
+        parent: on.order,
+        product: rows[0]!.product,
+        take_from: rows[0]!.shelf,
+      },
+    );
+    /** A document of these lines, all of the one order line, and its press. */
+    const moved = async (
+      type: string,
+      cell: string,
+      quantities: readonly string[],
+    ) => {
+      const { recordId } = await w.world.create(type, { name: type }, {});
+      for (const [k, quantity] of quantities.entries())
+        await w.world.create(
+          `${type}_lines`,
+          { line_number: String(k + 1), [cell]: quantity, unit: 'EA' },
+          { parent: recordId, ordered: line },
+        );
+      await w.press(
+        type,
+        type === DELIVERY ? 'action_confirm' : 'action_take_in',
+        recordId,
+      );
+      return recordId;
+    };
+    const stands = async () => reasonOf(await look(on.order));
+    // Twice 6 on one delivery are 12, and 6 of them come back.
+    const truck = await moved(DELIVERY, 'delivered', ['6', '6']);
+    assert.equal(await stands(), 'counted');
+    const half = await moved(BACK, 'back', ['6']);
+    const said = await look(on.order);
+    assert.equal(
+      reasonOf(said),
+      'counted',
+      '6 pieces that are still out would be billed to somebody else',
+    );
+    assert.ok(said.kind === 'refused');
+    assert.equal(said.rests![0]!.record?.recordId, truck);
+    // 12 out and 12 back: nothing is left of it.
+    await moved(BACK, 'back', ['6']);
+    assert.equal(await stands(), 'preview', '12 and 12 back is not free');
+    await w.press(BACK, 'action_undo', half);
+    assert.equal(await stands(), 'counted');
+  });
 
   await t.test('what the customer signed', async () => {
     const on = await w.start();
