@@ -192,7 +192,7 @@
       "claim": "Permissions: two looks at the same cannot be told to be the same, so nothing hidden is guessed from the page.",
       "file": "packages/postgres-provider/src/link-change.ts",
       "original": "  const at = String(Date.now());\n",
-      "replacement": "  const at = '1700000000000';\n",
+      "replacement": "  const at = String(Math.floor(Date.now() / 1e6) * 1e6);\n",
       "test": {
         "files": ["test/postgres/link-later-follows.test.ts"]
       },
