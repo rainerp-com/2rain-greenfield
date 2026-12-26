@@ -38,6 +38,8 @@ export interface BuyingOrdersGateway {
     /** Null when the order names no place to deliver to. */
     readonly placeEntityId: string | null;
     readonly priced: boolean;
+    /** PRICE-LIST-ANY-1: the line works its amount out, and rounds it. */
+    readonly amountByLine?: boolean;
     readonly currency: boolean;
     readonly expected: boolean;
     readonly createOperationIds: readonly string[];
@@ -395,20 +397,29 @@ export const ordersToMake = (
   }));
 
 /** The currency total of an order, or null when a line cannot be read. */
-export function orderTotal(order: ReviewedOrder): string | null {
+export function orderTotal(
+  order: ReviewedOrder,
+  byTheLine = false,
+): string | null {
   let cents = 0n;
   for (const { quantity, price } of order.lines) {
     if (!QUANTITY.test(quantity)) return null;
     if (exactUnits(quantity) === 0n) continue;
     if (!PRICE.test(price)) return null;
-    cents += BigInt(orderLineAmount(quantity, price).replace('.', ''));
+    cents += BigInt(
+      orderLineAmount(quantity, price, byTheLine).replace('.', ''),
+    );
   }
   const digits = String(cents).padStart(3, '0');
   return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
 /** The amount of a line as it is typed, or null when it cannot be read. */
-export const typedAmount = (quantity: string, price: string): string | null =>
+export const typedAmount = (
+  quantity: string,
+  price: string,
+  byTheLine = false,
+): string | null =>
   QUANTITY.test(quantity) && PRICE.test(price)
-    ? orderLineAmount(quantity, price)
+    ? orderLineAmount(quantity, price, byTheLine)
     : null;

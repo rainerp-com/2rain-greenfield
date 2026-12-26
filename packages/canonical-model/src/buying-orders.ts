@@ -116,13 +116,18 @@ export function inOwnUnit(
   return units % step === 0n ? exactDecimal(units / BigInt(per)) : null;
 }
 
-/** Quantity times price in cents, rounded once, half to even. */
-export function orderLineAmount(quantity: string, price: string): string {
+/** Quantity times price in cents, rounded once, half to even; `byTheLine`: as
+ * a line that works its amount out itself rounds it, half away from zero. */
+export function orderLineAmount(
+  quantity: string,
+  price: string,
+  byTheLine = false,
+): string {
   const one = 10n ** BigInt(PLACES);
-  const cents = roundHalfEvenRatio(
-    exactUnits(quantity) * exactUnits(price) * 100n,
-    one * one,
-  );
+  const exact = exactUnits(quantity) * exactUnits(price) * 100n;
+  const cents = byTheLine
+    ? (2n * exact + one * one) / (2n * one * one)
+    : roundHalfEvenRatio(exact, one * one);
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 }
 

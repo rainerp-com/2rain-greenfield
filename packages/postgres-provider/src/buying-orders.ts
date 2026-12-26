@@ -463,6 +463,7 @@ export function buyingOrders(
           supplierEntityId: storedTarget(target, shape.supplier),
           placeEntityId: shape.place ? storedTarget(target, shape.place) : null,
           priced: shape.price !== undefined,
+          amountByLine: shape.price !== undefined && shape.amount === undefined,
           currency: shape.currency !== undefined,
           expected: shape.expected !== undefined,
           createOperationIds: [

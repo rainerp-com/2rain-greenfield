@@ -3519,6 +3519,12 @@ export function bindLineTotals(
       type(entityId, prices.unitFieldId) !== 'textFieldType'
     )
       return 'The unit is a text of the same record.';
+    if (
+      !prices.day &&
+      (entities.get(entityId) as { companyOwnership?: string } | undefined)
+        ?.companyOwnership !== 'entityOwned'
+    )
+      return `${String(entities.get(entityId)!.label)} belong to no company, so there is no “today” for them. Choose a date.`;
     // The currency: the one of the money, or for a plain number a named one.
     const money =
       v6.logicalFields?.find((one) => one.fieldId === target.fieldId)

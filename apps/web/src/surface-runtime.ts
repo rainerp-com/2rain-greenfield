@@ -7804,7 +7804,7 @@ function renderReview(
     .map((order) => {
       const { supplier, head, lines } = order;
       const at = `${ORDER_FIELD}${supplier.recordId}`;
-      const total = into.priced ? orderTotal(order) : null;
+      const total = into.priced ? orderTotal(order, into.amountByLine) : null;
       const labelled = (label: string, html: string) =>
         `<p><label>${escapeHtml(label)} ${html}</label></p>`;
       return `<section class="panel" aria-label="${escapeHtml(`Order for ${supplier.name}`)}"><h2>${escapeHtml(supplier.name)}</h2>${labelled('Name', input(`${at}_name`, head.name, `Name of the order for ${supplier.name}`, ' maxlength="240"'))}${
@@ -7847,7 +7847,7 @@ function renderReview(
         ],
         lines.map(({ row, quantity, price, priceNote, asked }) => {
           const own = `${LINE_FIELD}${row.itemId}`;
-          const amount = typedAmount(quantity, price);
+          const amount = typedAmount(quantity, price, into.amountByLine);
           return `<tr>${readyCell('Item', `${buyingHidden(`${own}_supplier`, supplier.recordId)}${buyingHidden(`${own}_basis`, basisOf(row))}${asked === undefined ? '' : buyingHidden(`${own}_asked`, asked)}${buyingItemCell(row)}`)}${readyCell('Quantity', input(`${own}_quantity`, quantity, `Quantity of ${row.name}`, decimal))}${readyCell('Unit', escapeHtml(row.unit))}${
             into.priced
               ? readyCell(
