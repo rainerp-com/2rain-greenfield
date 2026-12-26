@@ -78,6 +78,11 @@
           "file": "test/postgres/cost-home-first-arrival.test.ts",
           "name": "a new shop: nobody is told a cost",
           "expected": "counts: true"
+        },
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "taken out again, its cost is told to nobody",
+          "expected": "counts: true"
         }
       ]
     },
