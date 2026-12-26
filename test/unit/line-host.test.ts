@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import { OWN_NUMBERING_OPERATION_READER } from '../../packages/canonical-model/src/field-numbering.js';
 import {
@@ -222,7 +223,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1, MADE-PLAN-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1) stands above it, and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
   const joined = [
@@ -298,6 +299,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    SET_STOCK_PLACE_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
