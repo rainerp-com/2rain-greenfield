@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import pg from 'pg';
 
-import { requireCommit } from './archived-commit.js';
+import { requireCommit } from './archived-commit';
 
 const execute = promisify(execFile);
 
