@@ -145,7 +145,7 @@
     },
     {
       "name": "role-choices-take-own-company",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0311_direct_delivery.sql",
       "claim": "The tick counts in the company where the role is held: were the company not asked, one held elsewhere would take this company's stock.",
       "original": "      AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL\n      AND g.revoked_at IS NULL AND ((",
       "replacement": "      AND member.revoked_at IS NULL AND role.revoked_at IS NULL\n      AND g.revoked_at IS NULL AND ((",
