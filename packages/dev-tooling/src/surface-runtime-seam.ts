@@ -675,6 +675,9 @@ function scanForBypass(
     'apps/web/src/customize-collect-form.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
+    // STARTER-2's panel of the starter app, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-starter.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',

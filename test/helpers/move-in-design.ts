@@ -2,6 +2,7 @@
  * MOVE-IN-1: the design of `move-in-world.ts`, apart from it: a unit test reads
  * it without the helpers that start a database.
  */
+import { builderStarter } from '../../packages/customization/src/starter.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { composeSteps, entity, STEPS } from './three-in-one-setup.js';
 
@@ -18,7 +19,7 @@ const openBills = (local: string) => ({
   }),
 });
 export const MOVE_IN_STEPS = [
-  ...STEPS.slice(0, DISTRIBUTION_STARTER.steps.length),
+  ...STEPS.slice(0, builderStarter(DISTRIBUTION_STARTER).steps.length),
   openBills(INVOICE),
   openBills(BILL),
 ];

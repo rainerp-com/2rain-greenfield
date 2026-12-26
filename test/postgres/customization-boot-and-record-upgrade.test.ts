@@ -11,6 +11,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
   createComposedApplicationRuntime,
   reconcileInventoryScopeToPointer,
@@ -321,6 +322,21 @@ test(
               );
               assert.match(cli, /Platform upgrade refused: KIND_NOT_ADMITTED/u);
               assert.match(cli, /futurePatchKind/u);
+              // STARTER-2: the page itself opens and offers the way back.
+              const page = await renderCustomizeScreen(
+                opened.service,
+                '/?customize',
+                null,
+              );
+              assert.equal(page.statusCode, 200, page.html);
+              assert.match(page.html, /Platform upgrade refused/u);
+              assert.match(page.html, /Roll back the latest change/u);
+              assert.match(page.html, /data-starter-unreadable/u);
+              const step = await opened.service.draftStarter('distribution', [
+                { step: 'purchase-orders', name: 'Purchase orders' },
+              ]);
+              assert.ok(step.outcome.status === 'refused');
+              assert.match(step.outcome.message, /cannot be read now/u);
               const report = status.upgradeRefusal?.report;
               assert.ok(report);
               assert.deepEqual(

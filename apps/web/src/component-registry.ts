@@ -3792,6 +3792,7 @@ const STARTER_STATES: Readonly<
   waiting: 'Waiting',
   decision: 'Ready on Decisions',
   refused: 'Did not go live',
+  passed: 'Left out',
   live: 'Live',
 };
 
@@ -3862,6 +3863,9 @@ function starterPanel(token: string, starter: StarterScreen): string {
       : waits
         ? '<p><a href="">Check progress</a></p>'
         : `<h3>Next step: ${escapeHtml(next.names.name)}</h3>${starterStepForm(token, next, next.names)}`) +
+    (starter.closed?.length
+      ? `<details data-starter-closed><summary>Not open here yet: ${String(starter.closed.length)} more steps</summary><p>The owner can ask whoever set this system up to open them.</p><ul>${starter.closed.map((step) => `<li><strong>${escapeHtml(step.name)}</strong><br>${escapeHtml(step.about)}</li>`).join('')}</ul></details>`
+      : '') +
     '</section>'
   );
 }

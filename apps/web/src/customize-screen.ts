@@ -139,6 +139,13 @@ import {
 import { draftPressUndo } from '../../../packages/customization/src/press-undo-draft.js';
 import { pressUndoForms } from './customize-press-undo-form.js';
 import {
+  starterSections,
+  starterSubmission,
+  starterWords,
+  type CustomizeStarters,
+  type StarterDraftWords,
+} from './customize-starter.js';
+import {
   bookingSlotTasksSentence,
   draftBookingSlotTasksChoice,
   type BookingSlotTasksTarget,
@@ -799,6 +806,18 @@ export interface CustomizeScreenService {
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
+  /** STARTER-2: the ready-made companies, for a person who may customize. */
+  starters?(actor?: TrustedRequestContext): Promise<CustomizeStarters | null>;
+  /** The ticked steps of one as one drafted change, each step in words. */
+  draftStarter?(
+    id: string,
+    requests: ReturnType<typeof starterSubmission>,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
+  ): Promise<{
+    readonly outcome: DraftOutcome;
+    readonly steps: readonly StarterDraftWords[];
+  }>;
   /** SANDBOXED-LOGIC-1: run a calculation's examples; nothing is recorded. */
   checkLogicBlock?(
     block: unknown,
@@ -2717,6 +2736,18 @@ export async function renderCustomizeScreen(
             actor,
           ),
         );
+      case 'starter': {
+        // The signed-in server hands in neither: the steps are not open there.
+        if (!service.draftStarter || service.review)
+          return failure(NOT_AN_ACTION);
+        const { outcome, steps } = await service.draftStarter(
+          submission.starter ?? '',
+          starterSubmission(submission),
+          undefined,
+          actor,
+        );
+        return drafted(outcome, starterWords(steps));
+      }
       case 'ask':
         if (!service.draftFromRequest) {
           return failure('Asking in plain English is not set up here.');
@@ -2979,6 +3010,7 @@ async function overview(
       };
     });
   const groups = overviewGroups(service, targets);
+  const starters = await service.starters?.(actor);
   return [
     pageHeading('Customize this application'),
     `<nav class="customize-index" aria-label="Customize sections"><ul>${groups.map(({ id, title }) => `<li><a href="#${id}">${title}</a></li>`).join('')}</ul></nav>`,
@@ -3002,6 +3034,7 @@ async function overview(
           ? '<p>Recorded changes are unavailable.</p>'
           : '<p>No changes yet.</p>'
     }</section>`,
+    starters ? starterSections(starters) : '',
     `<section class="customize-editors"><h2>Describe a change</h2>
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
   ].join('');

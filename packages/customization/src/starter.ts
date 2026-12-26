@@ -6,10 +6,26 @@
  * preview, save, review and approval as any other the Builder makes.
  */
 import { slug, lineTableEntityId, recordTypeEntityId } from './apply/shared.js';
-import type {
-  StaffChargeChoice,
+import {
   draftLinkedDocument,
+  draftReceiptPayable,
+  draftSettlement,
+  type StaffChargeChoice,
 } from './linked-document-draft.js';
+import {
+  draftStarterParts,
+  membersOfChange,
+  partsNow,
+  putOnDesign,
+  savedMembers,
+  starterPartMadeBy,
+  starterPartMakes,
+  starterPartsLeft,
+  starterPartThere,
+  type StarterDraft,
+  type StarterPart,
+  type StarterPlace,
+} from './starter-parts.js';
 import type { StaffLineColumn } from '../../canonical-model/src/record-members.js';
 
 /** An installed record type, or one an earlier step of the starter creates. */
@@ -65,7 +81,24 @@ export type StarterStep = StarterStepBase &
         readonly prefix: string;
         readonly settles: StarterTarget;
       }
+    /**
+     * STARTER-2: what the step adds to records that are there, part by part.
+     * Only a step that makes record types (`second`, `prefix`) can be renamed.
+     */
+    | {
+        readonly kind: 'parts';
+        readonly second?: string;
+        readonly prefix?: string;
+        /** The steps whose records its parts name. */
+        readonly needs: readonly string[];
+        /** It has to come before this step; once that is live it is left out. */
+        readonly before?: string;
+        /** Its change is reviewed by itself, never together with others. */
+        readonly alone?: true;
+        readonly parts: readonly StarterPart[];
+      }
   );
+type PartsStep = Extract<StarterStep, { kind: 'parts' }>;
 
 export interface StarterDefinition {
   readonly id: string;
@@ -86,6 +119,17 @@ export interface StarterNames {
 
 /** The record types each live step created, in the order it created them. */
 export type StarterLive = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * The steps the signed-in Builder can take: each is one of its own forms. The
+ * others are closed there, as the parts they are made of are.
+ */
+export const builderStarter = (
+  starter: StarterDefinition,
+): StarterDefinition => ({
+  ...starter,
+  steps: starter.steps.filter((step) => step.kind !== 'parts'),
+});
 
 /** The Builder's own choices for one step (its form, already filled in). */
 export interface StarterChoices {
@@ -109,6 +153,12 @@ export function starterNames(step: StarterStep): StarterNames {
           prefix: step.invoice.prefix,
         }
       : { name: step.name };
+  if (step.kind === 'parts')
+    return {
+      name: step.name,
+      ...(step.second !== undefined && { second: step.second }),
+      ...(step.prefix !== undefined && { prefix: step.prefix }),
+    };
   return step.kind === 'bill'
     ? { name: step.name, prefix: step.prefix }
     : { name: step.name, second: step.second, prefix: step.prefix };
@@ -116,6 +166,7 @@ export function starterNames(step: StarterStep): StarterNames {
 
 /** The steps a step links to; it opens once every one of them is live. */
 export function starterLinks(step: StarterStep): readonly string[] {
+  if (step.kind === 'parts') return step.needs;
   const targets =
     step.kind === 'record'
       ? [step.header]
@@ -145,6 +196,7 @@ export function starterChoices(
     'type' in target
       ? installed(target.type)
       : live.get(target.step)?.[target.part === 'invoice' ? 1 : 0];
+  if (step.kind === 'parts') return null;
   const label = names.name.trim();
   const second = names.second?.trim() ?? '';
   const prefix = names.prefix?.trim() ?? '';
@@ -258,7 +310,13 @@ export function savedStarterStep(
   const created = createdRecordTypes(namespace, change);
   const expected = starterNames(step);
   if (created.length !== (expected.second === undefined ? 1 : 2)) return null;
-  const items = members.filter((m) => m.kind === 'declareOpenItem');
+  // STARTER-2: another step in the same change may add to records of its own;
+  // only what is said of the record types made here says which step it is.
+  const mine = new Set(
+    created.flatMap(({ entityId }) => [entityId, lineTableEntityId(entityId)]),
+  );
+  const own = members.filter((m) => mine.has(String(m.entity)));
+  const items = own.filter((m) => m.kind === 'declareOpenItem');
   const prefix = (items[0]?.numbering as { prefix?: unknown } | undefined)
     ?.prefix;
   if (
@@ -284,13 +342,15 @@ export function savedStarterStep(
         (label === undefined || m.label === label),
     );
   const { document, charge, receipt } = choices;
+  // STARTER-2: a credit of the same documents has lines; a payment has none.
   if (receipt)
     return link(created[1]!.entityId, entity) &&
-      link(created[1]!.entityId, receipt.target)
+      link(created[1]!.entityId, receipt.target) &&
+      !own.some((m) => m.kind === 'addLineTable')
       ? names
       : null;
   if (charge) {
-    const posting = members.find((m) => m.kind === 'declareOpenItemPosting');
+    const posting = own.find((m) => m.kind === 'declareOpenItemPosting');
     const compared = posting?.receiptComparison as
       StaffChargeChoice['comparison'] | undefined;
     return link(entity, charge.account) &&
@@ -310,20 +370,31 @@ export function savedStarterStep(
   const fields = Array.isArray(table?.fields)
     ? (table.fields as Member[]).map((f) => f.label)
     : [];
-  const flow = members.find((m) => m.kind === 'declareItemFlow');
-  const received = members.find(
+  // An arrival says it of the orders it is received against.
+  const counted =
+    document.stock === 'receiveAgainstSupplyWithCost'
+      ? document.headerReference!.target
+      : entity;
+  const flow = members.find(
+    (m) => m.kind === 'declareItemFlow' && m.recordType === counted,
+  );
+  const received = own.find(
     (m) => m.kind === 'declareLifecycle' && m.receiveStock,
   )?.receiveStock as Member | undefined;
-  const taken = members.find((m) => m.kind === 'declareLineStock');
-  const billed = members.some((m) => m.kind === 'declareDocumentGeneration');
+  const taken = members.find(
+    (m) => m.kind === 'declareLineStock' && m.recordType === entity,
+  );
+  const billed = members.some(
+    (m) =>
+      m.kind === 'declareDocumentGeneration' &&
+      mine.has(String((m.target as Member | undefined)?.document)),
+  );
   const stock =
     document.stock === 'supply'
       ? flow?.direction === 'supply' && !received && !taken
       : document.stock === 'demandAndTakeWithCost'
         ? flow?.direction === 'demand' && taken?.costing === 'withCost'
-        : flow?.direction === 'supply' &&
-          flow.recordType === document.headerReference!.target &&
-          received?.unitCost !== undefined;
+        : flow?.direction === 'supply' && received?.unitCost !== undefined;
   return stock &&
     billed === !!document.invoice &&
     table?.label === document.linesLabel &&
@@ -339,6 +410,31 @@ export function savedStarterStep(
     link(line, document.reference!.target, document.reference!.label)
     ? names
     : null;
+}
+
+/**
+ * STARTER-2: one change may carry several steps, each beginning with the
+ * record types it makes. The whole change first, then every such stretch.
+ */
+function stretches(change: unknown, types: number): readonly unknown[] {
+  const members = membersOf(change);
+  const starts = members.flatMap((member, index) =>
+    member.kind === 'addRecordType' ? [index] : [],
+  );
+  if (starts.length <= types) return [change];
+  return [
+    change,
+    ...starts.flatMap((start, index) =>
+      index + types > starts.length
+        ? []
+        : [
+            {
+              kind: 'changeSet',
+              patches: members.slice(start, starts[index + types]),
+            },
+          ],
+    ),
+  ];
 }
 
 /** A saved change this progress may read, with what became of it. */
@@ -364,6 +460,8 @@ export type StarterState =
   | 'decision'
   /** Its last request ended without going live; it may be sent again. */
   | 'refused'
+  /** It had to come before a step that is live now. */
+  | 'passed'
   | 'live';
 
 export interface StarterStepProgress {
@@ -374,6 +472,10 @@ export interface StarterStepProgress {
   readonly names: StarterNames;
   /** What the second record type is, where the step creates one. */
   readonly secondLabel?: string;
+  /** Its names can be changed; without it only the step can be taken. */
+  readonly renames: boolean;
+  /** It is reviewed by itself. */
+  readonly alone?: true;
   /** What the step waits for, or why it stopped. */
   readonly reason?: string;
   readonly patchId?: string;
@@ -399,16 +501,26 @@ export function starterProgress(
   starter: StarterDefinition,
   active: ReadonlyMap<string, string>,
   changes: readonly StarterChange[],
+  /** The live design; without it no step made of parts is judged. */
+  design?: Readonly<Record<string, unknown>>,
 ): { readonly steps: readonly StarterStepProgress[]; live: StarterLive } {
   const live = new Map<string, readonly string[]>();
   const label = new Map<string, string>();
+  const read = new Map<unknown, ReadonlySet<string>>();
+  const membersIn = (change: unknown) => {
+    const members = read.get(change) ?? savedMembers(change);
+    read.set(change, members);
+    return members;
+  };
   const steps = starter.steps.map((step): StarterStepProgress => {
     const shared = {
       id: step.id,
       about: step.about,
+      renames: step.kind !== 'parts' || step.second !== undefined,
+      ...(step.kind === 'parts' && step.alone && { alone: true as const }),
       ...(starterNames(step).second !== undefined && {
         secondLabel:
-          step.kind === 'settlement'
+          step.kind === 'settlement' || step.kind === 'parts'
             ? 'Payment application record name'
             : 'Invoice record name',
       }),
@@ -422,11 +534,35 @@ export function starterProgress(
         names: starterNames(step),
         reason: `Opens once ${missing.map((id) => label.get(id)!).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} live.`,
       };
+    if (step.kind === 'parts') {
+      const at = design
+        ? partsProgress(
+            namespace,
+            starter,
+            step,
+            design,
+            live,
+            changes,
+            membersIn,
+          )
+        : {
+            shown: { state: 'closed' as const, reason: 'Not worked out here.' },
+          };
+      if (at.shown.state === 'live') live.set(step.id, at.made ?? []);
+      return { ...shared, names: starterNames(step), ...at.shown };
+    }
     const own: (StarterChange & { names: StarterNames })[] = [];
     for (const saved of changes) {
-      const names = savedStarterStep(namespace, step, saved.change, live);
-      if (!names) continue;
-      const created = createdRecordTypes(namespace, saved.change);
+      const types = starterNames(step).second === undefined ? 1 : 2;
+      const found = stretches(saved.change, types)
+        .map((change) => ({
+          change,
+          names: savedStarterStep(namespace, step, change, live),
+        }))
+        .find((one) => one.names !== null);
+      if (!found) continue;
+      const names = found.names!;
+      const created = createdRecordTypes(namespace, found.change);
       if (saved.live && created.every((one) => active.has(one.entityId))) {
         live.set(
           step.id,
@@ -464,6 +600,98 @@ export function starterProgress(
       : { ...shared, state: 'open', names: starterNames(step) };
   });
   return { steps, live };
+}
+
+/** Where a step made of parts is: in the live design, or in a saved change. */
+function partsProgress(
+  namespace: string,
+  starter: StarterDefinition,
+  step: PartsStep,
+  design: Readonly<Record<string, unknown>>,
+  live: StarterLive,
+  changes: readonly StarterChange[],
+  membersIn: (change: unknown) => ReadonlySet<string>,
+): {
+  readonly shown: Pick<StarterStepProgress, 'state'> &
+    Partial<StarterStepProgress>;
+  /** The record types it made. */
+  readonly made?: readonly string[];
+} {
+  const place = (names: StarterNames): StarterPlace => ({
+    namespace,
+    live,
+    names,
+  });
+  const usual = starterNames(step);
+  const parts = partsNow(live, step.parts);
+  /** The names a saved change gives the types this step makes. */
+  const given = (change: unknown): readonly StarterNames[] =>
+    step.second === undefined
+      ? [usual]
+      : stretches(change, 2).flatMap((one) => {
+          const created = createdRecordTypes(namespace, one);
+          const prefix = membersOf(one).find(
+            (m) => m.kind === 'declareOpenItem',
+          )?.numbering as { prefix?: string } | undefined;
+          return created.length === 2 && prefix?.prefix
+            ? [
+                {
+                  name: created[0]!.label,
+                  second: created[1]!.label,
+                  prefix: prefix.prefix,
+                },
+              ]
+            : [];
+        });
+  let left: readonly string[] | null | undefined;
+  /** A step that makes record types is read back from what it made. */
+  const holds = ({ change }: StarterChange, names: StarterNames) => {
+    if (step.second === undefined) {
+      // Null is an answer too: it cannot be drafted, whatever waits.
+      if (left === undefined)
+        left = starterPartsLeft(design, place(names), parts);
+      const saved = left && membersIn(change);
+      return !!saved && left!.every((member) => saved.has(member));
+    }
+    return parts.every((part) => starterPartMadeBy(place(names), part, change));
+  };
+  if (step.second === undefined) {
+    if (parts.every((part) => starterPartThere(design, place(usual), part)))
+      return { shown: { state: 'live' } };
+  } else
+    for (const { change } of changes.filter((one) => one.live)) {
+      const names = given(change).find((one) =>
+        parts.every(
+          (part) =>
+            starterPartThere(design, place(one), part) &&
+            starterPartMadeBy(place(one), part, change),
+        ),
+      );
+      if (names)
+        return {
+          shown: { state: 'live', names },
+          made: parts.flatMap((part) => starterPartMakes(place(names), part)),
+        };
+    }
+  const later = starter.steps.find((one) => one.id === step.before);
+  if (
+    later?.kind === 'parts' &&
+    partsNow(live, later.parts).every((part) =>
+      starterPartThere(design, place(usual), part),
+    )
+  )
+    return {
+      shown: {
+        state: 'passed',
+        reason: `It has to come before ${later.name}, which is live.`,
+      },
+    };
+  for (const saved of changes.filter((one) => !one.live)) {
+    const names = given(saved.change).find((one) => holds(saved, one));
+    if (names)
+      return { shown: { state: 'saved', names, patchId: saved.patchId } };
+  }
+  return { shown: { state: 'open' } };
 }
 
 /**
@@ -520,10 +748,28 @@ export function requestedStarterStep(
   taken: ReadonlySet<string>,
   request: { readonly step: string } & StarterNames,
 ): StarterChoices | { readonly refusal: string } {
+  const asked = askedStep(namespace, starter, progress, taken, request);
+  if ('refusal' in asked) return asked;
+  return (
+    starterChoices(namespace, asked.step, request, progress.live) ?? {
+      refusal: 'Not open yet. A step it links to is not live.',
+    }
+  );
+}
+
+/** The step a request asks for, or why it cannot be taken now. */
+function askedStep(
+  namespace: string,
+  starter: StarterDefinition,
+  progress: ReturnType<typeof starterProgress>,
+  taken: ReadonlySet<string>,
+  request: { readonly step: string } & StarterNames,
+): { readonly step: StarterStep } | { readonly refusal: string } {
   const step = starter.steps.find((one) => one.id === request.step);
   const at = progress.steps.find((one) => one.id === request.step);
   if (!step || !at)
     return { refusal: 'This step is not part of the starter app.' };
+  if (at.state === 'passed') return { refusal: at.reason! };
   if (at.state === 'closed') return { refusal: 'Not open yet. ' + at.reason! };
   if (at.state === 'live')
     return { refusal: `This step is already live as ${at.names.name}.` };
@@ -540,6 +786,10 @@ export function requestedStarterStep(
     (expected.prefix === undefined) !== (request.prefix === undefined)
   )
     return { refusal: 'Only the names and the number prefix can change.' };
+  if (!at.renames)
+    return sameNames(expected, request)
+      ? { step }
+      : { refusal: 'This step has no names to change.' };
   const given = [request.name, request.second].filter(
     (name): name is string => name !== undefined,
   );
@@ -561,9 +811,124 @@ export function requestedStarterStep(
       return {
         refusal: `The name “${given[index]!.trim()}” is already used in this app. Choose another name.`,
       };
-  return (
-    starterChoices(namespace, step, request, progress.live) ?? {
-      refusal: 'Not open yet. A step it links to is not live.',
+  return { step };
+}
+
+/** The change the Builder's own form drafts for a step's choices. */
+export function draftStarterChoices(
+  design: Readonly<Record<string, unknown>>,
+  on: string,
+  { label, fieldType, document, charge, receipt }: StarterChoices,
+): unknown {
+  return receipt
+    ? draftSettlement(design, label, receipt)
+    : charge
+      ? draftReceiptPayable(design, label, {
+          ...charge,
+          prefix: charge.prefix ?? '',
+          product: charge.product ?? '',
+        })
+      : document
+        ? draftLinkedDocument(design, on, label, fieldType, document)
+        : null;
+}
+
+/** Several steps as one change, or the sentence that says why not. */
+export type StarterSet =
+  | {
+      readonly change: unknown;
+      /** What each step in it does, for whoever reads and approves it. */
+      readonly steps: readonly {
+        readonly name: string;
+        readonly about: string;
+      }[];
     }
+  | { readonly refusal: string };
+
+/** Whether an invoice, bill, payment or credit counts under a prefix already. */
+function numbersUnder(
+  design: Readonly<Record<string, unknown>>,
+  prefix: string,
+): boolean {
+  const numbers = new Set(
+    ((design.openItems ?? []) as { numberFieldId?: unknown }[]).map(
+      (item) => item.numberFieldId,
+    ),
   );
+  return (
+    design.fields as { fieldId: unknown; numbering?: { prefix?: unknown } }[]
+  ).some(
+    (field) => field.numbering?.prefix === prefix && numbers.has(field.fieldId),
+  );
+}
+
+/**
+ * STARTER-2: the steps a person ticked, drafted one after another on the live
+ * design by the functions behind the forms, as one change. Each must be open
+ * by itself: a step that waits for another one here is refused.
+ */
+export function draftStarterSteps(
+  namespace: string,
+  starter: StarterDefinition,
+  design: Readonly<Record<string, unknown>>,
+  progress: ReturnType<typeof starterProgress>,
+  taken: ReadonlySet<string>,
+  requests: readonly ({ readonly step: string } & StarterNames)[],
+): StarterSet {
+  if (!requests.length) return { refusal: 'Tick at least one step.' };
+  if (new Set(requests.map((one) => one.step)).size !== requests.length)
+    return { refusal: 'A step is asked for twice.' };
+  const order = (id: string) =>
+    starter.steps.findIndex((step) => step.id === id);
+  const names = new Set(taken);
+  const steps: { name: string; about: string }[] = [];
+  const members: Readonly<Record<string, unknown>>[] = [];
+  let at = design;
+  for (const request of [...requests].sort(
+    (left, right) => order(left.step) - order(right.step),
+  )) {
+    const asked = askedStep(namespace, starter, progress, names, request);
+    if ('refusal' in asked)
+      return { refusal: `${request.name.trim()}: ${asked.refusal}` };
+    const { step } = asked;
+    if (step.kind === 'parts' && step.alone && requests.length > 1)
+      return {
+        refusal: `${step.name} is reviewed by itself. Take the other steps first, or this one alone.`,
+      };
+    if (request.prefix !== undefined && numbersUnder(at, request.prefix))
+      return {
+        refusal: `${request.name.trim()}: The number prefix ${request.prefix} is already used in this app. Choose another one.`,
+      };
+    let put: StarterDraft;
+    if (step.kind === 'parts')
+      put = draftStarterParts(
+        at,
+        { namespace, live: progress.live, names: request },
+        step.parts,
+      );
+    else {
+      const choices = starterChoices(namespace, step, request, progress.live);
+      const change =
+        choices &&
+        draftStarterChoices(at, `${namespace}:entity.${starter.on}`, choices);
+      put = change
+        ? putOnDesign(at, change)
+        : { refusal: 'The design has changed, so this step no longer fits.' };
+    }
+    if ('refusal' in put)
+      return { refusal: `${request.name.trim()}: ${put.refusal}` };
+    for (const made of createdRecordTypes(namespace, {
+      kind: 'changeSet',
+      patches: put.members,
+    }))
+      names.add(made.entityId);
+    members.push(...put.members);
+    steps.push({ name: request.name.trim(), about: step.about });
+    at = put.design;
+  }
+  const change =
+    members.length === 1 ? members[0] : { kind: 'changeSet', patches: members };
+  return membersOfChange(change).length
+    ? { change, steps }
+    : { refusal: 'Everything these steps add is there already.' };
 }
