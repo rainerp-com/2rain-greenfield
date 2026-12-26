@@ -1,5 +1,54 @@
 Verdict: ACCEPT
-169f1957d95afd7a43b7355174c289e005862588
+67d4a29434e02116fb4e7384961be63d9c04c695
+
+Independent code review of READ-LINK-90-1, the one full read. By reading only (`git show`, `diff`, `grep`): no test, gate or control was run and no case was reproduced. M = `db/migrations`. **No product defect found that needs a round. Rulings R1 to R8 are kept.** Not proven by this read: the record still says `@@CONTROLS@@` and `@@GATES@@`, so the green runs have to be shown before the join is called done.
+
+## The rulings, in the code
+- **R1, closed in the real sign-in.** `staff_part_waits` differs from 0352 in one clause only: more than 24 hours, or `readableDays` at all. The same in `onNoForm` (staff-review-kinds.ts). Tested in SQL and in the worker with 8 hours and 90 days; a control for each.
+- **R2, a line that is gone.** `contact_frozen_source` (M/0353:106) empties only the rows of the record's own lines, and only for a link that has a `grant_id` and `readable_days`. At sending the source is whole, so the paper of 102.00 with a line taken off is still read and cannot be sent anew. Every field is still asked for the customer's right to see it, linked names and worked figures too, from the whole source. Controls: `line-gone-not-sent-anew`, `field-still-asks-its-right`.
+- **R3, what the page says.** `contact_task` (M/0353:163): own answer, answered by another link, a newer one sent, time over; only then today's record. An answer through a link of another person names neither who nor what. `contact_decision_open` is true only when both proofs were stored, and the buttons are not in the page otherwise.
+- **R4, the ends in the table.** `contact_grants_check` and `contact_grants_answers` (M/0353:7-12): 336 hours without the new value, days x 24 with it. `answers_until` is counted back from the end the sender reviewed, so it is never beyond 336 elapsed hours from the sending. Files and signatures are refused by the builder, the compiler and the database's trigger.
+- **R5.** The sender reads both ends and each earlier paper that stays open with its last day; each open one can be withdrawn.
+- **R6.** The list asks one count without locks, and only for whoever may send; the rows are on their own page, 50 at a time, and a lapsed one says that sending again opens the answer again.
+- **R7, R8.** The approver reads what ends a link for good, what only stops it and the risk of whoever holds the passkey. A published change ends reading too, and the form says it.
+
+## As an outsider
+- Found, stolen or passed on: a passkey prompt and nothing else. The passkey must be of the account the link was sent to. One page at a time, 24 hours each.
+- Withdrawn, past its last day, of an older release: no prompt, the same answer as for an invented address.
+- Page of 14 June still open on 20 June: `contact_challenge_of_days` refuses where the proof is stored and where it is used, under the account lock of `contact_decide`. Same for an overtaken paper.
+- Price changed later: the old link shows the paper as it was sent and nothing of today. A field that may no longer be shown to customers closes it at the next press.
+- Guessing: the counters (source, begin, completion, two reads at a time) are unchanged and not loosened by the longer life.
+- Two companies: person, link, record, paper and the list all carry the company.
+- Typed name: the browser test now proves that nothing was drawn and that the receipt holds the typed name; the passkey step is unchanged.
+- Links from before the migration: the new columns are empty and every new branch then reads as before.
+
+## Texts compared
+`staff_part_waits` (0352), `contact_staff_terms` (0130), `contact_version_allowed` (0349) and `contact_outstanding_grants` (0128): beside the lines named above nothing was lost. The older controls of LINK-DAYS-1 and X14 only follow their text to 0353 and break the same protection as before. The assistant cannot ask for days on a link that takes files: `CustomerUploadChoice` is strict and refuses the word.
+
+## Filed (no round)
+- `contact_grant_answered` has no index on `contact_decisions(grant_id)` and is asked per ended link at each opening of a list; with three months of links worth a look at the plan.
+- `earlier` in `contact_staff_terms` does not compare the account's generation: after a new passkey it may name a paper as readable that is already dead. Says too much, never too little.
+- An answered link that a publication ended is on no list, though the customer can no longer read his receipt there.
+- A page whose newer paper was withdrawn still says that a newer one was sent.
+- The rows of lists printed from linked records (with a `path`) are still asked; one removed there closes the link. Safe; the record says "the record's own lines", which is right.
+- The sender's review shows days in ISO and UTC, the customer's page in the company's zone.
+- No test writes a link before the migration and opens it after; only read.
+- The count beside "Links to send again" may stay above the rows, as the lane says itself.
+- The record: fill the two placeholders and the status.
+
+## Join notes
+- **Numbers.** 0353 and reader 261 belong to 278; this one takes the next free ones, above 278, 279 and ROLE-PDF-1. The migration that holds the LAST text of a function must be the file its controls name (LINK-DAYS-1, X14, this packet's eight).
+- **278, `contact_version_allowed`.** The joined text keeps three things: 0349's `linkedNames`, 278's `NOT contact_paper_ended(v)`, and `contact_frozen_source(g, ...)` inside `document_generated_allowed`. Git shows no conflict and the last text wins. Test on the joined tree, one readable link of 90 days: a line removed still reads; the customer of the quote goes from Maple Farm to Oak Hill and Maple Farm's link is dead at the next press, also with its page open and after an answer; set back to Maple Farm it stays dead. Only then is the approver's sentence about another customer true.
+- **278, the rest.** `contact_publications` and `contact_upload_allowed` stay 278's. `contact_change_stops` counts by `expires_at` and so counts links only to read: right, the change ends them. "Links to send again" must not offer the paper that was made for the customer before: with 278's line in `contact_version_allowed` it should not; one assertion.
+- **`staff_part_waits`** is stated again by ROLE-PDF-1 (`rolePapers`), ONE-SHOP-ROLE-1 (`ownResult`), JOURNAL-READY-1 as its record says, STAGE-BILLS-1 (279) and here. One last text with every row; the clause here is `|| exists(@.readableDays)`. `onNoForm` likewise. Run each piece's test of the closed door on the joined tree.
+- **ROLE-PDF-1** restates `document_module_generated_allowed` around a new `document_module_paper_allowed`; `contact_version_allowed` calls it with emptied rows. By reading, empty rows pass there as before. Run `read-link.test.ts` on the joined tree. A role with only the tick for papers still sends nothing.
+- **SOLE-GIVER-1** also edits `staff-identity-http.ts`: other places, look at the merged text once.
+- **New signatures:** `contact_links_ended` (one parameter more, `{links,next}` in TypeScript) and `contact_outstanding_grants` (one column more). 278's callers in `surface-runtime.ts` and `document-attachments.ts` use the old shape; the type check shows them.
+- Made anew on the joined text: the schema picture, shards, CLASSIFIED, the pair list (`paper.readDays`), `line-host.test.ts`.
+
+---
+
+# The design read, 169f1957d95afd7a43b7355174c289e005862588 (kept as it was)
 
 Independent design read of READ-LINK-90-1. By reading only: nothing was run, no case below was reproduced. M = `db/migrations`. **The design is accepted with the eight rulings below. They bind before "code final"; R1 and R2 are holes if built as the record says.** The code review follows later.
 
