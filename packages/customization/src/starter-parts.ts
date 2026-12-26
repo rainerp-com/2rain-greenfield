@@ -7,6 +7,8 @@
  * design has already, and puts what is left into one change. It drafts nothing
  * a person could not draft on the page, and records nothing.
  */
+import { createHash } from 'node:crypto';
+
 import { canonicalize } from '@north-star/canonical-model';
 import {
   startingValues,
@@ -548,8 +550,8 @@ function drafted(
         ? changes[0]
         : changes && { kind: 'changeSet', patches: changes };
     }
-    case 'paper':
-      return draftDocumentTemplate(
+    case 'paper': {
+      const made = draftDocumentTemplate(
         paperOffers(design),
         DocumentTemplateDraftSchema.parse({
           kind: 'addDocumentTemplateRevision',
@@ -557,6 +559,29 @@ function drafted(
           templateEdit: filled(place, part.edit),
         }),
       );
+      // The form gives a revision a random number; the same step sent twice
+      // must be the same change, so here the number comes from the content.
+      const { revisionId, ...content } = made;
+      const digest = createHash('sha256')
+        .update(
+          canonicalize([
+            content as never,
+            rows(design, 'documentTemplateRevisions').length,
+          ]),
+        )
+        .digest('hex');
+      return {
+        ...made,
+        revisionId: `${revisionId.slice(0, -36)}${[8, 4, 4, 4, 12]
+          .map((size, index, sizes) => {
+            const from = sizes
+              .slice(0, index)
+              .reduce((sum, one) => sum + one, 0);
+            return digest.slice(from, from + size);
+          })
+          .join('-')}`,
+      };
+    }
   }
 }
 
@@ -635,11 +660,12 @@ const bytes = (change: Row): string =>
  * by the second, in the way this part does it. A form drafts such a pair one
  * time only, so it cannot be drafted again to compare.
  */
-function madeBy(
+export function starterPartMadeBy(
   place: StarterPlace,
-  part: Extract<StarterPart, { form: 'settlement' | 'refund' }>,
+  part: StarterPart,
   change: unknown,
 ): boolean {
+  if (part.form !== 'settlement' && part.form !== 'refund') return true;
   const members = membersOfChange(change);
   const [entity, uses] = starterPartMakes(place, part);
   const against = typeOf(
@@ -671,27 +697,21 @@ function madeBy(
   );
 }
 
-/** Whether a saved change holds everything this part drafts now. */
-export function holdsStarterPart(
+/** Whether a saved change holds everything the parts still have to add. */
+export function holdsStarterParts(
   design: Design,
   place: StarterPlace,
-  part: StarterPart,
+  parts: readonly StarterPart[],
   change: unknown,
 ): boolean {
-  try {
-    if (part.form === 'settlement' || part.form === 'refund')
-      return madeBy(place, part, change);
-    const mine = drafted(design, place, part);
-    if (!mine) return false;
-    const saved = new Set(membersOfChange(change).map(bytes));
-    const parsed = parseCustomizationPatch(mine);
+  const mine = draftStarterParts(design, place, parts);
+  if ('refusal' in mine || !mine.members.length) return false;
+  const saved = new Set(membersOfChange(change).map(bytes));
+  return mine.members.every((member) => {
+    const parsed = parseCustomizationPatch(member);
     return (
       parsed.status === 'parsed' &&
-      membersOfChange(preparePatchForRecording(parsed.patch))
-        .map(bytes)
-        .every((one) => saved.has(one))
+      saved.has(bytes(preparePatchForRecording(parsed.patch) as unknown as Row))
     );
-  } catch {
-    return false;
-  }
+  });
 }

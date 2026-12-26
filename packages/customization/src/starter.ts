@@ -14,10 +14,11 @@ import {
 } from './linked-document-draft.js';
 import {
   draftStarterParts,
-  holdsStarterPart,
+  holdsStarterParts,
   membersOfChange,
   partsNow,
   putOnDesign,
+  starterPartMadeBy,
   starterPartMakes,
   starterPartThere,
   type StarterDraft,
@@ -609,12 +610,11 @@ function partsProgress(
               ]
             : [];
         });
+  /** A step that makes record types is read back from what it made. */
   const holds = (change: unknown, names: StarterNames) =>
-    parts.every(
-      (part) =>
-        starterPartThere(design, place(names), part) ||
-        holdsStarterPart(design, place(names), part, change),
-    );
+    step.second === undefined
+      ? holdsStarterParts(design, place(names), parts, change)
+      : parts.every((part) => starterPartMadeBy(place(names), part, change));
   if (step.second === undefined) {
     if (parts.every((part) => starterPartThere(design, place(usual), part)))
       return { shown: { state: 'live' } };
@@ -624,7 +624,7 @@ function partsProgress(
         parts.every(
           (part) =>
             starterPartThere(design, place(one), part) &&
-            holdsStarterPart(design, place(one), part, change),
+            starterPartMadeBy(place(one), part, change),
         ),
       );
       if (names)

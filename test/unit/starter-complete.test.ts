@@ -1,0 +1,224 @@
+/**
+ * STARTER-2: the steps made of parts, taken in rounds on one application by
+ * the functions behind the forms, for two trades; what is recognised as live,
+ * what is refused, and what an older starter reads.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  builderStarter,
+  starterNames,
+  type StarterDefinition,
+} from '../../packages/customization/src/index.js';
+import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import { starterSubmission } from '../../apps/web/src/customize-starter.js';
+import { compileRental } from '../helpers/line-totals-fixture.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import { REPAIR_SHOP } from '../helpers/starter-repair-shop.js';
+import { company, takeAll } from '../helpers/starter-rounds.js';
+
+const SHOP: StarterDefinition = DISTRIBUTION_STARTER;
+const PARTS = SHOP.steps.filter((step) => step.kind === 'parts');
+const ask = (starter: StarterDefinition, ...ids: string[]) =>
+  ids.map((id) => ({
+    step: id,
+    ...starterNames(starter.steps.find((step) => step.id === id)!),
+  }));
+const refusal = (set: object) => (set as { refusal?: string }).refusal ?? '';
+
+for (const [trade, starter] of [
+  ['a distributor', SHOP],
+  ['a repair shop with a counter', REPAIR_SHOP],
+] as const)
+  test(`${trade}: every step goes live in five changes, and it compiles`, () => {
+    const shop = company(starter);
+    const rounds = takeAll(shop);
+    assert.equal(rounds.length, 5, JSON.stringify(rounds));
+    assert.deepEqual(rounds.at(-1), ['credit-limit'], 'reviewed by itself');
+    assert.deepEqual(
+      Object.entries(shop.states()).filter(([, state]) => state !== 'live'),
+      [],
+    );
+    const compiled = compileRental(
+      shop.design() as never,
+      customPermissionBindings(shop.design()),
+    );
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify('diagnostics' in compiled ? compiled.diagnostics : ''),
+    );
+    // Nothing is left, so nothing can be sent again.
+    for (const step of starter.steps)
+      assert.match(
+        refusal(shop.draft(ask(starter, step.id))),
+        /already live|is not part|already used/u,
+        step.id,
+      );
+  });
+
+test('a company with the older starter reads its steps as before and is offered only the new ones', () => {
+  const old = company(builderStarter(SHOP));
+  takeAll(old);
+  const names = old.progress().steps;
+  const now = company(SHOP, old.design());
+  now.changes.push(...old.changes);
+  const steps = now.progress().steps;
+  assert.deepEqual(
+    steps.slice(0, 6).map(({ id, state, names: given }) => [id, state, given]),
+    names.map(({ id, names: given }) => [id, 'live', given]),
+  );
+  assert.deepEqual(
+    now.ticked().map(({ id }) => id),
+    PARTS.filter(
+      (step) =>
+        step.kind === 'parts' &&
+        !step.alone &&
+        step.needs.every((id) =>
+          builderStarter(SHOP).steps.some((s) => s.id === id),
+        ),
+    ).map(({ id }) => id),
+  );
+  takeAll(now);
+  assert.ok(Object.values(now.states()).every((state) => state === 'live'));
+});
+
+test('each step can be left out, and only what leans on it stays closed', () => {
+  for (const [left, closed] of [
+    ['hold-stock', []],
+    ['credit-notes', ['return-credit', 'customer-refunds']],
+    ['goods-back', ['supplier-credits']],
+    ['customer-returns', ['return-credit']],
+  ] as const) {
+    const shop = company(SHOP);
+    takeAll(shop, [left]);
+    assert.deepEqual(
+      Object.entries(shop.states()).filter(([, state]) => state !== 'live'),
+      [[left, 'open'], ...closed.map((id) => [id, 'closed'])],
+      left,
+    );
+  }
+});
+
+test('the credit limit alone stops; the way over it has to come first', () => {
+  const shop = company(SHOP);
+  takeAll(shop, ['over-limit']);
+  assert.equal(shop.state('credit-limit'), 'live');
+  assert.equal(shop.state('over-limit'), 'passed');
+  assert.match(
+    refusal(shop.draft(ask(SHOP, 'over-limit'))),
+    /has to come before Stop at the customer’s credit limit, which is live/u,
+  );
+});
+
+test('holding stock taken after the way over the limit holds on both actions', () => {
+  const shop = company(SHOP);
+  takeAll(shop, ['hold-stock', 'credit-limit']);
+  const set = shop.draft(ask(SHOP, 'hold-stock'));
+  assert.ok('change' in set, refusal(set));
+  assert.match(
+    JSON.stringify(set.change),
+    /"action":"Open over the limit","does":"holds"/u,
+  );
+  shop.put(set.change);
+  assert.equal(shop.state('hold-stock'), 'live');
+});
+
+test('what cannot be taken together or yet is refused in words', () => {
+  const shop = company(SHOP);
+  assert.match(
+    refusal(shop.draft(ask(SHOP, 'sales-orders', 'hold-stock'))),
+    /Hold stock for open lines: Not open yet\. Opens once Purchase orders and Sales orders are live/u,
+  );
+  assert.match(refusal(shop.draft([])), /Tick at least one step/u);
+  assert.match(
+    refusal(shop.draft(ask(SHOP, 'sales-orders', 'sales-orders'))),
+    /asked for twice/u,
+  );
+  const first = shop.draft(ask(SHOP, 'purchase-orders', 'sales-orders'));
+  assert.ok('change' in first);
+  shop.put(first.change);
+  assert.match(
+    refusal(shop.draft(ask(SHOP, 'list-price', 'credit-limit'))),
+    /is reviewed by itself/u,
+  );
+  assert.match(
+    refusal(shop.draft([{ step: 'list-price', name: 'Another name' }])),
+    /has no names to change/u,
+  );
+  assert.match(
+    refusal(shop.draft([{ step: 'unknown', name: 'x' }])),
+    /not part of the starter app/u,
+  );
+});
+
+test('a draft that waits is shown on its steps, and a renamed credit note is known', () => {
+  const shop = company(SHOP);
+  takeAll(
+    shop,
+    PARTS.map(({ id }) => id),
+  );
+  const set = shop.draft([
+    ...ask(SHOP, 'papers'),
+    {
+      step: 'credit-notes',
+      name: 'Money off',
+      second: 'Money off uses',
+      prefix: 'MO',
+    },
+  ]);
+  assert.ok('change' in set, refusal(set));
+  const design = shop.design();
+  shop.put(set.change);
+  const recorded = shop.changes.pop()!;
+  const waiting = company(SHOP, design);
+  waiting.changes.push(...shop.changes, { ...recorded, live: false });
+  assert.equal(waiting.state('papers'), 'saved');
+  assert.equal(waiting.state('credit-notes'), 'saved');
+  assert.equal(waiting.state('today'), 'open');
+  shop.changes.push(recorded);
+  const known = shop.progress().steps.find((one) => one.id === 'credit-notes')!;
+  assert.equal(known.state, 'live');
+  assert.equal(known.names.name, 'Money off');
+  // The payment of those invoices is still the payment, not the credit.
+  const paid = shop
+    .progress()
+    .steps.find((one) => one.id === 'customer-payments')!;
+  assert.equal(paid.names.name, 'Customer payments');
+  takeAll(shop);
+  assert.equal(shop.state('return-credit'), 'live');
+});
+
+test('the form sends ticks and names only', () => {
+  assert.deepEqual(
+    starterSubmission({
+      action: 'starter',
+      'step:papers': 'yes',
+      'step:today': 'no',
+      'step:credit-notes': 'yes',
+      'name:credit-notes': 'Credits',
+      'second:credit-notes': 'Credit uses',
+      'prefix:credit-notes': 'CR',
+      'creditRole:credit-notes': 'northstar.ledger:role.cash',
+    }),
+    [
+      { step: 'papers' },
+      {
+        step: 'credit-notes',
+        name: 'Credits',
+        second: 'Credit uses',
+        prefix: 'CR',
+      },
+    ],
+  );
+});
+
+test('no step says what it does not do: the words name the trade’s own records', () => {
+  for (const step of PARTS) assert.ok(step.about.length > 40, step.id);
+  const repair = REPAIR_SHOP.steps.filter((step) => step.kind === 'parts');
+  assert.doesNotMatch(
+    repair.map((step) => step.about + step.name).join(' '),
+    /Sales orders|Purchase orders|Customer invoices|Supplier bills/u,
+  );
+});
