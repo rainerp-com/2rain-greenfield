@@ -1,6 +1,6 @@
 # LINK-START-1 — every kind of field a person fills in may start from a linked record
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LINK-START-1` from `packet/BATCH-275` 3042aa2e4. Critical: rights, company separation, money. Names and amounts are invented. No migration, permission, role, account or tax rule. Closed in the real sign-in with its kind (`declareStartingValue`), so `staff_member_closed_part` needs no new row.
 
