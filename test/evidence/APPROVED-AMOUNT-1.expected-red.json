@@ -9,14 +9,38 @@
       "original": "  requireMutation(result.rowCount);\n  await amountKept();\n}\n\n/**\n * LINK-SET-LATER S1 refusals",
       "replacement": "  requireMutation(result.rowCount);\n  void amountKept;\n}\n\n/**\n * LINK-SET-LATER S1 refusals",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"],
-        "namePattern": "^an approved amount changes only after the approval is taken back$|^page, assistant, import, the system itself: 980\\.00 stays, up or down; other fields stay open$"
+        "files": ["test/postgres/approved-amount.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approved-amount.test.ts",
           "name": "page, assistant, import, the system itself: 980.00 stays, up or down; other fields stay open",
           "expected": "APPROVED-AMOUNT-1 UI: an approval of 980.00 stood on another amount"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "taken back it is open again, 1,020.00 asks the owner, and stays one stage on",
+          "expected": "APPROVED-AMOUNT-1 later stage: an approved amount changed one stage on"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "where nobody had to approve, an amount that needs somebody is refused",
+          "expected": "APPROVED-AMOUNT-1 below the limit: 1,020.00 went past everybody"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "an amount worked out from another field",
+          "expected": "APPROVED-AMOUNT-1 worked out: more hours moved an approved fee"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "another record changed: a note keeps 980.00; a linked step moves it on; taken back it is read again",
+          "expected": "APPROVED-AMOUNT-1 linked step: moved on by a trip, the fee was open"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "changed before this version: it is shown, no order is made from it, and taken back it is asked again",
+          "expected": "APPROVED-AMOUNT-1 before: an amount changed once was open for good"
         }
       ]
     },
@@ -27,14 +51,18 @@
       "original": "    await amountKept();\n    // LINKED-STEP S1 (A3)",
       "replacement": "    void amountKept;\n    // LINKED-STEP S1 (A3)",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"],
-        "namePattern": "^an approved amount changes only after the approval is taken back$|^a button that writes the amount$"
+        "files": ["test/postgres/approved-amount.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approved-amount.test.ts",
           "name": "a button that writes the amount",
           "expected": "APPROVED-AMOUNT-1 button: a move wrote 1,020.00 over 980.00"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "an amount worked out from another field",
+          "expected": "APPROVED-AMOUNT-1 worked out: a move moved an approved fee"
         }
       ]
     },
@@ -45,8 +73,7 @@
       "original": "needsNobody(move, now)",
       "replacement": "needsNobody(move, now) || true",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"],
-        "namePattern": "^an approved amount changes only after the approval is taken back$|^where nobody had to approve, an amount that needs somebody is refused$"
+        "files": ["test/postgres/approved-amount.test.ts"]
       },
       "kills": [
         {
@@ -63,14 +90,18 @@
       "original": "ORDER BY o.occurrence_order DESC LIMIT 1) last",
       "replacement": "ORDER BY o.occurrence_order LIMIT 1) last",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"],
-        "namePattern": "^an approved amount changes only after the approval is taken back$|^taken back it is open again, 1,020\\.00 asks the owner, and stays one stage on$"
+        "files": ["test/postgres/approved-amount.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/approved-amount.test.ts",
           "name": "taken back it is open again, 1,020.00 asks the owner, and stays one stage on",
           "expected": "APPROVED-AMOUNT-1 later stage: an approved amount changed one stage on"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "where nobody had to approve, an amount that needs somebody is refused",
+          "expected": "APPROVED-AMOUNT-1 again: an approval that was taken back still counted"
         }
       ]
     },
@@ -81,8 +112,7 @@
       "original": "  await amountKept?.();\n",
       "replacement": "  void amountKept;\n",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"],
-        "namePattern": "^an approved amount changes only after the approval is taken back$|^a released purchase order: whoever may amend a line does not move its total$"
+        "files": ["test/postgres/approved-amount.test.ts"]
       },
       "kills": [
         {
@@ -99,8 +129,7 @@
       "original": "          await requireAmountAsApproved(",
       "replacement": "          void (() => requireAmountAsApproved)(",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"],
-        "namePattern": "^an approved amount changes only after the approval is taken back$|^changed before this version: it is shown, no order is made from it, and taken back it is asked again$"
+        "files": ["test/postgres/approved-amount.test.ts"]
       },
       "kills": [
         {
@@ -117,8 +146,7 @@
       "original": "            await requireAmountAsApproved(",
       "replacement": "            void (() => requireAmountAsApproved)(",
       "test": {
-        "files": ["test/postgres/approved-amount-billing.test.ts"],
-        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^the button that collects records$"
+        "files": ["test/postgres/approved-amount-billing.test.ts"]
       },
       "kills": [
         {
@@ -135,8 +163,7 @@
       "original": "        await requireAmountAsApproved(",
       "replacement": "        void (() => requireAmountAsApproved)(",
       "test": {
-        "files": ["test/postgres/approved-amount-billing.test.ts"],
-        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^the button that bills lines$"
+        "files": ["test/postgres/approved-amount-billing.test.ts"]
       },
       "kills": [
         {
@@ -153,8 +180,7 @@
       "original": "new Set([line?.value, write.into])",
       "replacement": "new Set([write.into])",
       "test": {
-        "files": ["test/postgres/approved-amount-billing.test.ts"],
-        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^a line in, changed, off, or moved$"
+        "files": ["test/postgres/approved-amount-billing.test.ts"]
       },
       "kills": [
         {
@@ -171,8 +197,7 @@
       "original": "new Set([line?.value, write.into])",
       "replacement": "new Set([line?.value])",
       "test": {
-        "files": ["test/postgres/approved-amount-billing.test.ts"],
-        "namePattern": "^a bill is made from the amount that was approved, and no line changes it$|^a line in, changed, off, or moved$"
+        "files": ["test/postgres/approved-amount-billing.test.ts"]
       },
       "kills": [
         {
@@ -189,8 +214,7 @@
       "original": "        !record.withheldFieldIds?.includes(amount.fieldId) &&\n        Object.hasOwn(record.values, amount.fieldId)\n",
       "replacement": "        amount.fieldId !== recordId\n",
       "test": {
-        "files": ["test/unit/approved-amount.test.ts"],
-        "namePattern": "the figure is told"
+        "files": ["test/unit/approved-amount.test.ts"]
       },
       "kills": [
         {

@@ -105,6 +105,7 @@ test(
           assert.match(
             await edit(EST, again, { amount: '980' }),
             /Nobody had to approve this/u,
+            'APPROVED-AMOUNT-1 again: an approval that was taken back still counted',
           );
         },
       );
@@ -203,6 +204,7 @@ test(
           assert.match(
             await edit(EST, id, { amount: '1030' }),
             new RegExp(`^${KEPT}: Approved at 980\\.00`, 'u'),
+            'APPROVED-AMOUNT-1 before: an amount changed once was open for good',
           );
           assert.equal(await edit(EST, id, { amount: '980' }), 'succeeded');
           assert.equal(await press(make_, EST, id), 'succeeded');
