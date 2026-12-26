@@ -573,8 +573,9 @@ export const DRAFT_CASES: readonly LostCase[] = [
     name: 'a draft invoice that the lines go onto is said before the yes, and all that stands on it is in the total',
     async run(w) {
       const { job } = await jobInRepair(w, 'V3', ['250', '60']);
+      const known = new Set((await w.bills()).map(({ id }) => id));
       await drafted(w, JOB, 'Bill lines', job);
-      const [bill] = (await w.bills()).filter(({ lines }) =>
+      const [bill] = (await w.bills(known)).filter(({ lines }) =>
         lines.some(({ amount }) => Number(amount) === 60),
       );
       // One line is taken off the draft by hand; the other one stays on it.
