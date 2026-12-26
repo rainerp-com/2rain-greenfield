@@ -24,7 +24,7 @@ import {
   orderedBeyond,
   type OrderedForLine,
 } from '../../canonical-model/src/ordered-for.js';
-import { askingStagesIn } from './first-stage.js';
+import { askingStagesIn, firstStageOf } from './first-stage.js';
 import {
   heldForLines,
   type HeldForLine,
@@ -99,7 +99,12 @@ function receiptOf(view: ReleaseDesign, lineEntityId: string) {
   return found && !more.length ? found : null;
 }
 
-function endedStatesOf(view: ReleaseDesign, stateField: string) {
+function endedStatesOf(
+  view: ReleaseDesign,
+  stateField: string,
+  /** The stage an order starts in: taken back there, it is a draft again. */
+  first: string | undefined,
+) {
   const moves = (catalogOf(view).operations ?? []).flatMap((o) => {
     const e = o.effect as Row | undefined;
     return o.lifecycle !== 'retired' &&
@@ -112,7 +117,11 @@ function endedStatesOf(view: ReleaseDesign, stateField: string) {
   return [
     ...new Set(
       moves
-        .filter((e) => e.cancels === true || !left.has(e.toStateId))
+        .filter(
+          (e) =>
+            !left.has(e.toStateId) ||
+            (e.cancels === true && e.toStateId !== first),
+        )
         .map((e) => String(e.toStateId)),
     ),
   ];
@@ -173,7 +182,14 @@ function shapeOf(
         ? ((editor.editableStateIds as string[] | undefined) ?? [])
         : [];
     }),
-    endedStates: endedStatesOf(view, flow.stateFieldId),
+    endedStates: endedStatesOf(
+      view,
+      flow.stateFieldId,
+      firstStageOf(
+        storage.entities.find((e) => e.entityId === entityId),
+        flow.stateFieldId,
+      ),
+    ),
     receipt: receiptOf(view, lineEntityId),
   };
 }

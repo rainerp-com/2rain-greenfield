@@ -182,6 +182,13 @@ test(
                 await w.page(ORDER, order.recordId),
                 /What arrives is held for it\./u,
               );
+              await w.moved(ORDER, order.recordId, 'call_back');
+              assert.deepEqual(
+                toOrder(await w.page(JOB, job.recordId)),
+                [],
+                'an order that is a draft again was taken for cancelled',
+              );
+              await w.moved(ORDER, order.recordId, 'open');
               await w.moved(ORDER, order.recordId, 'drop');
               assert.deepEqual(
                 await w.planned(nut),

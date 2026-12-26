@@ -76,6 +76,10 @@ export function cancelledAsksDesign(mark = true): Json {
           ...(mark && { cancels: true }),
         },
         { label: 'Take up again', from: 'Dropped', to: 'Open' },
+        // An order called back is a draft again, though the owner marks it.
+        ...(type === ORDER && mark
+          ? [{ label: 'Call back', from: 'Open', to: 'Draft', cancels: true }]
+          : []),
       ],
     });
   for (const type of ASKING)
