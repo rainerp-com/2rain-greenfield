@@ -60,8 +60,8 @@
       "name": "lu2-a-chosen-nothing-is-billed",
       "claim": "Money: a line somebody chose to bill at 0.00 stands on the invoice; a generated charge of nothing does not.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "            amount === 0n &&\n            actionLineOwner(line.record_id) !== undefined &&",
-      "replacement": "            amount === null &&\n            actionLineOwner(line.record_id) !== undefined &&",
+      "original": "            amount === 0n && actionLineOwner(line.record_id) !== undefined;",
+      "replacement": "            amount === null && actionLineOwner(line.record_id) !== undefined;",
       "test": {
         "files": ["test/postgres/lost-unit.test.ts"],
         "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
@@ -179,6 +179,24 @@
           "file": "test/postgres/lost-of-several.test.ts",
           "name": "two people report two units of one order at the same moment, beside a Generate: nobody is ended, each is billed once",
           "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lu2-numbers-told-to-who-may-read",
+      "claim": "Permissions: the invoice, credit or payment that stops an undo is named, with its amount and days, only to a person who may read such records.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "    if (!(await mayRead(entityId, company)))\n",
+      "replacement": "    if (!(await mayRead(entityId, company)) && !entityId)\n",
+      "test": {
+        "files": ["test/postgres/lost-unit-pages.test.ts"],
+        "namePattern": "^(?:who may undo but not read invoices, credits or payments reads that something stands in the way, and no number, amount or day)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-pages.test.ts",
+          "name": "who may undo but not read invoices, credits or payments reads that something stands in the way, and no number, amount or day",
+          "expected": "did not match"
         }
       ]
     },
