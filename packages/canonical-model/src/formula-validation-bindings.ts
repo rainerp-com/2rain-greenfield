@@ -992,6 +992,23 @@ export function bindLiteralValidation(
     for (const path of paths.values()) anchors.add(path.relationId);
     for (const fieldId of evidence.keys()) anchors.add(fieldId);
   }
+  // FACTS-OF-DATES-1: an edit changes no link, so a rule about links alone runs
+  // where a record is made. Bound to edits only, it would never run.
+  if (
+    !guard &&
+    (links.size || asksLinked) &&
+    !dependencies.size &&
+    !revision.operations.some(
+      ({ operationId, effect }) =>
+        rule.boundOperationIds.includes(operationId) &&
+        effect.kind === 'createRecordEffect',
+    )
+  )
+    return {
+      status: 'refused',
+      message:
+        'A rule about a link alone is asked when a record is made; an edit changes no link, so it would never be asked.',
+    };
   // FACTS-OF-DATES-1: a rule about a link speaks beside that link.
   for (const relationId of links) anchors.add(relationId);
   if (asksLinked)

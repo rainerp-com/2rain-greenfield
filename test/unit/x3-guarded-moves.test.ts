@@ -283,7 +283,8 @@ test('X3 A8: a linked state equals one of its declared states, on either side, a
     revision(),
   );
   assert.equal(ordered.status, 'refused', 'a state is not ordered');
-  // A write rule keeps the old shape: no path on the left, no state.
+  // A write rule bound to edits alone never sees another linked state
+  // (FACTS-OF-DATES-1: an edit changes no link), so it is refused.
   assert.equal(
     bindLiteralValidation(
       rule(
