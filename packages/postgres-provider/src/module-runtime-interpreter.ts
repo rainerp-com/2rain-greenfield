@@ -31,17 +31,20 @@ import {
   namesOf,
   notTypedOver,
   chosenByPerson,
+  couldNotFollow,
   LEFT_EMPTY,
   ONLY_SUGGESTED,
   nothingInPlaces,
   sameStartingValue,
   samePlaceValue,
   saysChosen,
+  saysStays,
   type PlaceAnswer,
   type PlaceRefusal,
   saysSince,
   sinceThen,
   startingValueOf,
+  staysFilled,
   StartingValueRefusal,
   TYPED_ONLY,
   typedOver,
@@ -2115,6 +2118,11 @@ export class PostgresModuleRuntimeInterpreter
   }: Parameters<
     NonNullable<SemanticOperationExecutor['suggestLinks']>
   >[0]): Promise<readonly SuggestedLink[]> {
+    // What is no ID suggests nothing; the save that follows refuses it.
+    const links = Object.fromEntries(
+      Object.entries(relations).filter(([, id]) => uuidPattern.test(id)),
+    );
+    if (company !== null && !uuidPattern.test(company)) return [];
     return withTrustedRequestTransaction(
       this.pool,
       request.context,
@@ -2129,7 +2137,7 @@ export class PostgresModuleRuntimeInterpreter
           recordId: randomUUID(),
           expectedRevision: null,
           patch: {},
-          relations,
+          relations: links,
           systemInput:
             contract && company !== null ? { contract, value: company } : null,
         };
@@ -2144,7 +2152,7 @@ export class PostgresModuleRuntimeInterpreter
               entity,
               rule,
               input,
-              relations,
+              links,
               0,
               reads,
             );
@@ -2474,7 +2482,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               scope.storage,
               line,
-              prepared.input,
+              expandedInput(line, prepared.input),
               request.parentGuards,
               view.projections.operation.payload,
               this.#documentNumbers,
@@ -4229,7 +4237,7 @@ export class PostgresModuleRuntimeInterpreter
                       currentStorage,
                       line,
                       // X7: a derived date-time is expanded into its columns.
-                      expandDateTimeInputs(line, derivedSeed.input),
+                      expandedInput(line, derivedSeed.input),
                       request.parentGuards,
                       request.view.projections.operation.payload,
                       this.#documentNumbers,
@@ -4402,7 +4410,12 @@ export class PostgresModuleRuntimeInterpreter
             naming(raised?.label, () =>
               acceptCreate(request, parsedInput, raised, selection, fill),
             );
-          let accepted = await fillingWhatMayChange(client, request, accept);
+          let accepted = await fillingWhatMayChange(
+            client,
+            request,
+            accept,
+            () => startReads.records.clear(),
+          );
           // X5-DOCGEN-3 (batch, design note §Batch): a per-line Raise's
           // further records, each through this same create path in this one
           // transaction; each is persisted as its own accepted command (its
@@ -7117,7 +7130,18 @@ interface StartingFill {
   readonly staged?: true;
   /** Set when a value was filled into a saved record. */
   made: boolean;
+  /** LINK-START-1: which fields and links that were. */
+  readonly filled: Set<string>;
+  /** These could not follow a changed link and keep what they hold. */
+  readonly stay?: ReadonlySet<string>;
+  /** The page may not say so either: the record takes no write of it. */
+  readonly unsaid?: true;
 }
+const filledIn = (fill: StartingFill | undefined, fieldId: string): void => {
+  if (!fill) return;
+  fill.made = true;
+  fill.filled.add(fieldId);
+};
 
 /**
  * D1: filling in is the platform's own addition to a save, so it never costs
@@ -7126,11 +7150,16 @@ interface StartingFill {
  * rule refuses it, everything is taken back to where it began and the same
  * write is made without it, which is what the platform did before a field
  * could start from another record. That one's answer is the answer.
+ *
+ * LINK-START-1: where a link was changed, one value that cannot follow does
+ * not hold back the others. Each is tried, and the one that stays says so.
  */
 async function fillingWhatMayChange<T>(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   accept: (fill?: StartingFill) => Promise<T>,
+  /** What was read under a lock that the way back gave up. */
+  forget: () => void,
 ): Promise<T> {
   const { effect } = request.definition;
   if (
@@ -7142,23 +7171,59 @@ async function fillingWhatMayChange<T>(
   // Review B3: a decided change is written as it was read and approved, and
   // nothing is added to it.
   if (stagedChangeApplication.getStore())
-    return accept({ allowed: false, staged: true, made: false });
-  const fill: StartingFill = { allowed: true, made: false };
-  await client.query('SAVEPOINT starting_values');
-  let done: T;
-  try {
-    done = await accept(fill);
-  } catch (error) {
-    const { code } = error as { readonly code?: unknown };
-    if (
-      !fill.made ||
-      !(error instanceof ModuleRuntimeInterpreterError) ||
-      code === 'MODULE_REVISION_CONFLICT'
-    )
-      throw error;
+    return accept({
+      allowed: false,
+      staged: true,
+      made: false,
+      filled: new Set(),
+    });
+  const back = async () => {
     await client.query('ROLLBACK TO SAVEPOINT starting_values');
-    done = await accept({ allowed: false, made: false });
+    forget();
+  };
+  /** Null: refused with what was filled in, and taken back. */
+  const tried = async (
+    how: Pick<StartingFill, 'stay' | 'unsaid'> = {},
+    filled = new Set<string>(),
+  ): Promise<{ readonly done: T } | null> => {
+    const fill: StartingFill = { ...how, allowed: true, made: false, filled };
+    try {
+      return { done: await accept(fill) };
+    } catch (error) {
+      const { code } = error as { readonly code?: unknown };
+      if (
+        !(fill.made || how.stay) ||
+        !(error instanceof ModuleRuntimeInterpreterError) ||
+        code === 'MODULE_REVISION_CONFLICT'
+      )
+        throw error;
+      await back();
+      return null;
+    }
+  };
+  const without = () =>
+    accept({ allowed: false, made: false, filled: new Set() });
+  await client.query('SAVEPOINT starting_values');
+  const filled = new Set<string>();
+  let accepted = await tried({}, filled);
+  if (!accepted && effect.kind === 'setRelationEffect') {
+    // The link itself may be refused: then that is the answer.
+    await without();
+    await back();
+    const stay = new Set(filled);
+    if (filled.size > 1)
+      for (const fieldId of filled) {
+        const others = new Set(stay);
+        others.delete(fieldId);
+        if (!(await tried({ stay: others, unsaid: true }))) continue;
+        stay.delete(fieldId);
+        await back();
+      }
+    accepted =
+      (await tried({ stay })) ??
+      (stay.size < filled.size ? await tried({ stay, unsaid: true }) : null);
   }
+  const { done } = accepted ?? { done: await without() };
   await client.query('RELEASE SAVEPOINT starting_values');
   return done;
 }
@@ -7281,6 +7346,15 @@ async function resolveStartingValues(
   };
   for (const rule of rules) {
     for (const id of startingEvidence(rule)) delete patch[id];
+    if (fill?.stay?.has(rule.fieldId)) {
+      // What the person changed by hand has words of its own.
+      if (!fill.unsaid && rule.fieldId !== relinked)
+        patch[rule.basisFieldId] = couldNotFollow(
+          movedPlace(rule, relinks),
+          namesOf(rule),
+        );
+      continue;
+    }
     if (rule.places) {
       input = await startFromPlaces(client, storage, entity, rule, input, {
         prior,
@@ -7314,7 +7388,8 @@ async function resolveStartingValues(
       !moved &&
       rule.otherwise?.kind === 'linked' &&
       relinks.has(rule.otherwise.relationId) &&
-      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;
+      (notTypedOver(old?.[basisFieldId]) === rule.names.otherwise ||
+        saysStays(old?.[basisFieldId]));
     if (old && !moved && !otherwiseMoved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
@@ -7353,7 +7428,7 @@ async function resolveStartingValues(
               old[basisFieldId] ?? null,
             )
           ) {
-            if (fill) fill.made = true;
+            filledIn(fill, fieldId);
             Object.assign(patch, said);
           }
           continue;
@@ -7366,7 +7441,7 @@ async function resolveStartingValues(
           sameStartingValue(basis, old[basisFieldId] ?? null)
         )
           continue;
-        if (fill) fill.made = true;
+        filledIn(fill, fieldId);
       }
       patch[basisFieldId] = basis;
       continue;
@@ -7451,12 +7526,11 @@ async function resolveStartingValues(
         )
           delete patch[id];
       if (
-        fill &&
         follows &&
         !emptied &&
         !sameStartingValue(patch[fieldId] ?? null, input.patch[fieldId] ?? null)
       )
-        fill.made = true;
+        filledIn(fill, fieldId);
     }
   }
   return { ...input, patch };
@@ -7536,15 +7610,16 @@ async function startFromPlaces(
   // A person has just set or taken away this very link.
   const setNow = linkTo !== undefined && relinks.has(fieldId);
   // Left empty, or emptied, by a person: that is an answer too.
+  // So is one that was approved: nothing is added to it but these words.
   const emptied =
     current === null &&
-    !fill?.staged &&
+    !(fill?.staged && isAmount) &&
     (prior
       ? setNow || (typed && before !== null)
       : isLeftEmpty(input, fieldId));
   if (emptied && !isAmount) {
     if (required) throw mustBeFilled('It was left empty');
-    if (fill && setNow) fill.made = true;
+    if (setNow) filledIn(fill, fieldId);
     say(LEFT_EMPTY, null);
     return input;
   }
@@ -7570,7 +7645,7 @@ async function startFromPlaces(
   if (current !== null && !follows) {
     if (prior && !setNow && samePlaceValue(current, before)) return input;
     const found = await look(0);
-    if (fill && setNow) fill.made = true;
+    if (setNow) filledIn(fill, fieldId);
     const same = found.value !== null && samePlaceValue(found.value, current);
     say(
       same
@@ -7586,8 +7661,17 @@ async function startFromPlaces(
   }
   if (prior && follows && !(await fillable())) return input;
   const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
-  if (found.value === null && required)
-    throw mustBeFilled(found.basis ?? 'Nothing was found');
+  if (found.value === null && required) {
+    // On a saved record nobody can leave it empty: what stands there stays.
+    if (!follows || isAmount || before === null)
+      throw mustBeFilled(found.basis ?? 'Nothing was found');
+    const stays = staysFilled(found.basis, names);
+    if (stays !== said) {
+      filledIn(fill, fieldId);
+      say(stays, null);
+    }
+    return input;
+  }
   // A person who changes something else is told nothing new.
   if (
     prior &&
@@ -7596,7 +7680,7 @@ async function startFromPlaces(
     found.basis === said
   )
     return input;
-  if (prior && !emptied && fill) fill.made = true;
+  if (prior && !emptied) filledIn(fill, fieldId);
   say(found.basis, isAmount ? found.value : null);
   if (linkTo === undefined) {
     patch[fieldId] = found.value;
@@ -7634,6 +7718,17 @@ async function startFromPlaces(
     }),
   };
 }
+
+/** What the place is called whose link was changed. */
+const movedPlace = (
+  { names, otherwise, places }: CompiledStartingValue,
+  relinks: ReadonlySet<string>,
+): string =>
+  places?.find(({ relationId }) => relinks.has(relationId))?.name ??
+  (otherwise?.kind === 'linked' && relinks.has(otherwise.relationId)
+    ? names.otherwise
+    : undefined) ??
+  names.source;
 
 const isLeftEmpty = (input: MutationInput, fieldId: string) =>
   input.leftEmpty?.includes(fieldId) === true;
@@ -8165,11 +8260,7 @@ async function refillAfterLinkSet(
   );
   // The evidence said it already.
   if (!Object.keys(prepared.input.patch).length) return null;
-  await updateRecord(
-    client,
-    entity,
-    expandDateTimeInputs(entity, prepared.input),
-  );
+  await updateRecord(client, entity, expandedInput(entity, prepared.input));
   await keepPartsOut();
   const lines = await rederiveHeaderLines(
     client,
@@ -14423,6 +14514,13 @@ export async function resolveDateTimeInput(
     });
   }
 }
+
+/** Whole moments and addresses, as the columns that hold them. */
+const expandedInput = (
+  entity: StorageEntity,
+  input: MutationInput,
+): MutationInput =>
+  expandDateTimeInputs(entity, expandAddressInputs(entity, input));
 
 function expandAddressInputs(
   entity: StorageEntity,

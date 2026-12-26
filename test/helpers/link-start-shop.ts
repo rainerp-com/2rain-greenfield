@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -49,42 +50,54 @@ const SETS = [
   [JOBS, 'site'],
 ] as const;
 
+/** `custom_…`: the whole name of a link the design did not name itself. */
+const named = (type: string, link: string) =>
+  link.startsWith('custom_') ? link : `${type}_${link}`;
+
 export async function openLinkStartShop(
   slug: string,
   changes: readonly unknown[],
+  /** More links an action changes: the type, and the link's own words. */
+  also: readonly (readonly [string, string])[] = [],
 ) {
-  const { authored } = composeSteps(
-    [CUSTOMER_FIELD, LINK_START_TYPES, ...changes].map((change, at) => ({
-      name: `Step ${String(at + 1)}`,
-      draft: () => change as Json,
-    })),
-  );
-  authored.package = (
-    JSON.parse(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
-    ) as Json
-  ).package;
-  const operations = authored.operations as Json[];
-  for (const [type, link] of SETS) {
-    const update = operations.find(
-      (o) => o.operationId === `${N}operation.${type}_update`,
-    )!;
-    operations.push({
-      ...update,
-      operationId: `${N}operation.${type}_set_${link}`,
-      label: `Set the ${link}`,
-      confirmation: 'humanRequired',
-      effect: {
-        ...(update.effect as Json),
-        kind: 'setRelationEffect',
-        relationId: relation(`${type}_${link}`),
-      },
-    });
-  }
-  const release = nextPlatformRelease(
+  const releaseOf = (previous: unknown, design: readonly unknown[]) => {
+    const { authored } = composeSteps(
+      [CUSTOMER_FIELD, LINK_START_TYPES, ...design].map((change, at) => ({
+        name: `Step ${String(at + 1)}`,
+        draft: () => change as Json,
+      })),
+    );
+    authored.package = (
+      JSON.parse(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ) as Json
+    ).package;
+    const operations = authored.operations as Json[];
+    for (const [type, link] of [...SETS, ...also]) {
+      const update = operations.find(
+        (o) => o.operationId === `${N}operation.${type}_update`,
+      )!;
+      operations.push({
+        ...update,
+        operationId: `${N}operation.${type}_set_${link}`,
+        label: `Set the ${link}`,
+        confirmation: 'humanRequired',
+        effect: {
+          ...(update.effect as Json),
+          kind: 'setRelationEffect',
+          relationId: relation(named(type, link)),
+        },
+      });
+    }
+    return nextPlatformRelease(
+      previous,
+      authored,
+      customPermissionBindings(authored),
+    );
+  };
+  let release: unknown = releaseOf(
     readCompiledRelease('apps/web/release/app.compiled'),
-    authored,
-    customPermissionBindings(authored),
+    changes,
   );
   const w = await timeWorld(slug, release);
   const invoke = (
@@ -212,7 +225,7 @@ export async function openLinkStartShop(
     at: { who?: Person; company?: string } = {},
   ) => {
     const { rows } = await w.admin.query<{ id: string | null }>(
-      `SELECT "${columnOf(relation(`${type}_${link}`))}"::text AS id FROM north_star_module."${tableOf(type)}" WHERE record_id = $1`,
+      `SELECT "${columnOf(relation(named(type, link)))}"::text AS id FROM north_star_module."${tableOf(type)}" WHERE record_id = $1`,
       [id],
     );
     const { values } = await read(type, id, at);
@@ -263,6 +276,16 @@ export async function openLinkStartShop(
       recordId: id,
       expectedRevision: (await read(type, id)).revision,
     });
+  /** The next release, with these changes instead of the first ones. */
+  const ship = async (instead: readonly unknown[]) => {
+    release = releaseOf(release, instead);
+    const next = await openComposedApplicationRuntime({
+      compiledApplication: release,
+      databaseUrl: w.world.databaseUrl,
+      tenantSlug: 'agent-world',
+    });
+    await next.close();
+  };
   let parties = 0;
   const person = (name: string) => create(PEOPLE, { name });
   const customer = (salesperson?: string) => {
@@ -280,7 +303,6 @@ export async function openLinkStartShop(
   ) => create(SITES, values, links, { company });
   return {
     w,
-    release,
     invoke,
     create,
     read,
@@ -289,6 +311,7 @@ export async function openLinkStartShop(
     relink,
     act,
     archived,
+    ship,
     tableOf,
     person,
     customer,

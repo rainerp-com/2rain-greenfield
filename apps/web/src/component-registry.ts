@@ -1019,6 +1019,10 @@ interface SurfaceValidationRefusal {
     readonly leftEmpty?: readonly string[];
     /** LINK-START-1: links chosen for the person, each with where it is from. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** The records that are suggested, where the list does not offer them. */
+    readonly suggestedOptions?: Readonly<
+      Record<string, SurfaceRelationPickerOption>
+    >;
   };
 }
 
@@ -8168,7 +8172,17 @@ function renderRelationPicker(
   const first = picker.required
     ? `<option value="">Choose ${escapeHtml(label)}</option>`
     : '<option value="">None</option>';
-  const options = picker.options
+  const more =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation.suggestedOptions?.[picker.relationId]
+      : undefined;
+  const options = [
+    ...picker.options,
+    ...(more &&
+    !picker.options.some(({ recordId }) => recordId === more.recordId)
+      ? [more]
+      : []),
+  ]
     .map(
       (option) =>
         `<option value="${escapeHtml(option.recordId)}"${proposed === option.recordId ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,

@@ -340,6 +340,28 @@ export const chosenByPerson = (
 export const ONLY_SUGGESTED =
   'Not filled in: a person chooses this on the form';
 
+/** The link it came through was changed, and it still holds what it held. */
+const STAYS = 'Stays as it was';
+export const saysStays = (basis: unknown): boolean =>
+  typeof basis === 'string' && basis.startsWith(STAYS);
+export const couldNotFollow = (
+  place: string,
+  names: readonly string[],
+): string =>
+  fitting([`${STAYS}: “${place}” could not be filled in here`, STAYS], names);
+/** It must be filled in, and the changed link gives nothing. */
+export const staysFilled = (
+  why: string | null,
+  names: readonly string[],
+): string =>
+  fitting(
+    [
+      ...(why === null ? [] : [`${STAYS}: it must be filled in. ${why}`]),
+      STAYS,
+    ],
+    names,
+  );
+
 /** Whether a person chose what the field holds, or its emptiness. */
 export const saysChosen = (basis: unknown): boolean =>
   typeof basis === 'string' &&

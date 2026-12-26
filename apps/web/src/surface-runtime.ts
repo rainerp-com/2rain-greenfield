@@ -137,6 +137,7 @@ import {
   ReviewedLinkedSteps,
 } from '../../../packages/canonical-model/src/linked-step.js';
 import type {
+  SuggestedLink,
   StatedMoment,
   UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -453,6 +454,7 @@ import {
   refusalCode,
 } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
+  workspaceGet,
   workspaceList,
   workspaceSearch,
   resolveWorkspaceEntry,
@@ -13202,7 +13204,15 @@ async function submitSurfaceRuntimeIntentInContext(
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
     selection.selected.surfaceRole === 'form' && intent === 'create'
-      ? await suggestionsFor(view, gateways, operation, input, submission)
+      ? await suggestionsFor(
+          view,
+          gateways,
+          selection,
+          binding,
+          operation,
+          input,
+          submission,
+        )
       : null;
   if (suggested) {
     const page = await renderSurfaceRuntimeWithData(
@@ -15516,6 +15526,7 @@ type FormFieldRefusal = {
   proposedRelations?: Readonly<Record<string, unknown>>;
   leftEmpty?: readonly string[];
   suggested?: Readonly<Record<string, string>>;
+  suggestedOptions?: Readonly<Record<string, SurfaceRelationPickerOption>>;
 };
 
 function formFieldRefusal(
@@ -15539,11 +15550,53 @@ function formFieldRefusal(
   };
 }
 
+/** The name of a record a link may be set to, read by this person's own right;
+ * null where they may not see it, or not what it is called. */
+async function linkedOption(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  binding: CompiledSurfaceDataBinding,
+  company: string | null,
+  relationId: string,
+  recordId: string,
+): Promise<SurfaceRelationPickerOption | null> {
+  const { relationInputs } = binding;
+  const target =
+    relationInputs.status === 'known'
+      ? relationInputs.relationInputs.find(
+          (one) => one.relationId === relationId,
+        )?.targetEntityId
+      : null;
+  const list = target && pickerListSurfaceFor(view, surfaces, target);
+  if (!list) return null;
+  const record = await workspaceGet(
+    view,
+    gateways.queryGateway,
+    `${target.replace(':entity.', ':query.')}_get`,
+    company,
+    recordId,
+  ).catch(() => null);
+  const name = list.binding.displayFieldId;
+  if (!record || !name || !labelShown([record], name)) return null;
+  const label = labelOrName(
+    view.projections.query.payload,
+    record,
+    name,
+    record.displayValues?.[name] ?? record.values[name] ?? null,
+  );
+  return typeof label === 'string' && label.trim() !== ''
+    ? { label, recordId }
+    : null;
+}
+
 /** The form again, with what it suggests for the links left blank; null when
  * there is nothing to suggest, or the person has seen it already. */
 async function suggestionsFor(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
   operation: CompiledSurfaceDataBinding['operations'][number],
   input: SurfaceOperationInput,
   submission: SurfaceRuntimeSubmission,
@@ -15553,7 +15606,7 @@ async function suggestionsFor(
     ? input[operation.systemInputArgumentKey]
     : null;
   const left = leftEmptyShown(input).leftEmpty ?? [];
-  const found = (
+  const asked = (
     await gateways.operationGateway.suggestLinks(
       view,
       operation.operationId,
@@ -15565,9 +15618,26 @@ async function suggestionsFor(
       submission[`${SUGGESTION_SEEN}${relationId}`] !== 'yes' &&
       !left.includes(relationId),
   );
+  // Only somebody the form can show already chosen is suggested.
+  const found: (SuggestedLink & { option: SurfaceRelationPickerOption })[] = [];
+  for (const one of asked) {
+    const option = await linkedOption(
+      view,
+      gateways,
+      selection.surfaces,
+      binding,
+      typeof company === 'string' ? company : null,
+      one.relationId,
+      one.recordId,
+    );
+    if (option) found.push({ ...one, option });
+  }
   if (!found.length) return null;
   return {
     ...formFieldRefusal([], input),
+    suggestedOptions: Object.fromEntries(
+      found.map(({ relationId, option }) => [relationId, option]),
+    ),
     message: SUGGESTED_FIRST,
     proposedRelations: {
       ...relations,

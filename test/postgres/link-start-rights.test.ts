@@ -46,81 +46,88 @@ pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
 } as never;
 let shared: ReturnType<typeof openLinkStartShop> | undefined;
 const shop = () =>
-  (shared ??= openLinkStartShop('link-start-rights', [
-    changeSet([
-      salesRule,
-      leadRule,
-      ...['access_note', 'terms', 'day_price'].map(fromSite),
-      {
-        kind: 'addLineTable',
-        entity: entity(CONTRACTS),
-        label: 'Units',
-        fields: [
-          { label: 'What', type: 'text' },
-          { label: 'Where', type: 'longText' },
-          { label: 'Discount', type: 'decimal', scale: 2 },
-        ],
-      },
-      link(JOBS, CONTRACTS, 'Contract'),
-      {
-        kind: 'addLineTable',
-        entity: entity(JOBS),
-        label: 'Tasks',
-        fields: [
-          { label: 'What', type: 'text' },
-          { label: 'Where', type: 'longText' },
-        ],
-      },
-    ]),
-    {
-      kind: 'declareStartingValue',
-      entity: entity(TASKS),
-      fieldId: field(`${TASKS}_where`),
-      from: `${relation(`${TASKS}_parent`)} ${relation(`${JOBS}_site`)} ${field(`${SITES}_directions`)}`,
-    },
-    {
-      kind: 'declareDocumentGeneration',
-      schemaVersion: 'v6',
-      label: 'Make job',
-      source: entity(CONTRACTS),
-      target: {
-        kind: 'create',
-        entity: entity(JOBS),
-        backLink: relation(`${JOBS}_contract`),
-        header: [
-          { from: field(`${CONTRACTS}_name`), to: field(`${JOBS}_name`) },
-          { from: relation(`${CONTRACTS}_site`), to: relation(`${JOBS}_site`) },
-        ],
-        lines: {
-          from: relation(`${UNITS}_parent`),
-          to: relation(`${TASKS}_parent`),
-          map: [{ from: field(`${UNITS}_what`), to: field(`${TASKS}_what`) }],
+  (shared ??= openLinkStartShop(
+    'link-start-rights',
+    [
+      changeSet([
+        salesRule,
+        leadRule,
+        ...['access_note', 'terms', 'day_price'].map(fromSite),
+        {
+          kind: 'addLineTable',
+          entity: entity(CONTRACTS),
+          label: 'Units',
+          fields: [
+            { label: 'What', type: 'text' },
+            { label: 'Where', type: 'longText' },
+            { label: 'Discount', type: 'decimal', scale: 2 },
+          ],
         },
-        repeat: 'eachPress',
-      },
-    },
-    // From the contract of the line, and from the site of that contract.
-    changeSet([
+        link(JOBS, CONTRACTS, 'Contract'),
+        {
+          kind: 'addLineTable',
+          entity: entity(JOBS),
+          label: 'Tasks',
+          fields: [
+            { label: 'What', type: 'text' },
+            { label: 'Where', type: 'longText' },
+          ],
+        },
+      ]),
       {
         kind: 'declareStartingValue',
-        entity: entity(UNITS),
-        fieldId: field(`${UNITS}_what`),
-        from: `${parent} ${field(`${CONTRACTS}_access_note`)}`,
+        entity: entity(TASKS),
+        fieldId: field(`${TASKS}_where`),
+        from: `${relation(`${TASKS}_parent`)} ${relation(`${JOBS}_site`)} ${field(`${SITES}_directions`)}`,
       },
       {
-        kind: 'declareStartingValue',
-        entity: entity(UNITS),
-        fieldId: field(`${UNITS}_where`),
-        from: `${parent} ${relation(`${CONTRACTS}_site`)} ${field(`${SITES}_directions`)}`,
+        kind: 'declareDocumentGeneration',
+        schemaVersion: 'v6',
+        label: 'Make job',
+        source: entity(CONTRACTS),
+        target: {
+          kind: 'create',
+          entity: entity(JOBS),
+          backLink: relation(`${JOBS}_contract`),
+          header: [
+            { from: field(`${CONTRACTS}_name`), to: field(`${JOBS}_name`) },
+            {
+              from: relation(`${CONTRACTS}_site`),
+              to: relation(`${JOBS}_site`),
+            },
+          ],
+          lines: {
+            from: relation(`${UNITS}_parent`),
+            to: relation(`${TASKS}_parent`),
+            map: [{ from: field(`${UNITS}_what`), to: field(`${TASKS}_what`) }],
+          },
+          repeat: 'eachPress',
+        },
       },
-      {
-        kind: 'declareStartingValue',
-        entity: entity(UNITS),
-        fieldId: field(`${UNITS}_discount`),
-        from: `${parent} ${field(`${CONTRACTS}_discount`)}`,
-      },
-    ]),
-  ]));
+      // From the contract of the line, and from the site of that contract.
+      changeSet([
+        {
+          kind: 'declareStartingValue',
+          entity: entity(UNITS),
+          fieldId: field(`${UNITS}_what`),
+          from: `${parent} ${field(`${CONTRACTS}_access_note`)}`,
+        },
+        {
+          kind: 'declareStartingValue',
+          entity: entity(UNITS),
+          fieldId: field(`${UNITS}_where`),
+          from: `${parent} ${relation(`${CONTRACTS}_site`)} ${field(`${SITES}_directions`)}`,
+        },
+        {
+          kind: 'declareStartingValue',
+          entity: entity(UNITS),
+          fieldId: field(`${UNITS}_discount`),
+          from: `${parent} ${field(`${CONTRACTS}_discount`)}`,
+        },
+      ]),
+    ],
+    [['party', 'custom_party_salesperson']],
+  ));
 
 test('who may not read a place gets nothing, in the same words, and never the next one', async () => {
   const s = await shop();
@@ -286,6 +293,30 @@ test('a button fills in what the page does, and reads each linked record once fo
     [job],
   );
   assert.equal(rows[0]!.n, MANY);
+});
+
+test('a customer gets another salesperson while a contract moves to that customer', async () => {
+  const s = await shop();
+  const [ida, kim, lee] = [
+    await s.person('Ida'),
+    await s.person('Kim'),
+    await s.person('Lee'),
+  ];
+  for (let round = 0; round < 4; round += 1) {
+    const to = await s.customer(kim);
+    const contract = await s.create(
+      CONTRACTS,
+      {},
+      { customer: await s.customer(ida) },
+    );
+    await Promise.all([
+      s.relink(CONTRACTS, contract, 'customer', to),
+      s.relink('party', to, 'custom_party_salesperson', lee),
+    ]);
+    const [link, why] = await s.linkOf(CONTRACTS, contract, 'salesperson');
+    assert.ok(link === kim || link === lee, 'neither the old nor the new one');
+    assert.equal(why, 'Salesperson of Customer');
+  }
 });
 
 test('two at once: the salesperson before or the one after, with the words for it', async () => {
