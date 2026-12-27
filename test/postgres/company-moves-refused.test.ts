@@ -107,7 +107,7 @@ test(
         });
 
         await t.test(
-          'who holds one company sees no button and learns nothing',
+          'who holds one company is offered nothing and learns nothing',
           async () => {
             const { moved } = await m.move(one);
             const strange = m.goods(SHOP, randomUUID(), [

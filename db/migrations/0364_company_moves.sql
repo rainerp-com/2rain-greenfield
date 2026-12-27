@@ -232,7 +232,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND north_star_internal.stock_company_moves_open() AND north_star_internal.stock_company_move_right(released,fence,epoch,operation,entity,c.legal_entity_id)) x
 $$;
 
--- What the page shows before the yes. The cents only for a person who may read what items cost in both companies.
+-- What is read before the yes. The cents only for a person who may read what items cost in both companies.
 CREATE FUNCTION platform.stock_company_move_review(released uuid,fence bigint,epoch text,operation text,entity text,m jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE plan jsonb; BEGIN
@@ -478,7 +478,7 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; released uuid; side r
 CREATE CONSTRAINT TRIGGER stock_company_move_whole AFTER INSERT ON platform.stock_company_moves
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_company_move_whole();
 
--- What one move did, for its page and for the page of either document. Who holds both companies reads all of it. Who
+-- What one move did, by itself or by either of its documents. Who holds both companies reads all of it. Who
 -- holds one reads of its own document only that it was moved between companies, and never which other.
 CREATE FUNCTION platform.stock_company_move_read(released uuid,fence bigint,epoch text,operation text,entity text,move uuid,document uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
