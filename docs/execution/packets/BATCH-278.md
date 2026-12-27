@@ -2,7 +2,7 @@
 
 Status: BUILT (both pieces joined; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-278` from `packet/BATCH-277` `f86d54c5e`, its later heads merged up to `37eb2cf5e`, and main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions.
+Branch `packet/BATCH-278` from `packet/BATCH-277` `f86d54c5e`, its later heads merged up to `efad477b6` (BUILT), and main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -57,9 +57,9 @@ Node 22.22.2, 0 failed unless said. The sandbox ran them side by side, partly on
 - Types; the real production build; eslint and prettier on all 458 files that differ from main; `regen-shared --check`; 8,106 control texts; `git diff --check origin/main...HEAD`: green on the last tree. Migrations and the schema picture on a `C.utf8` cluster: 10.
 - Agent 110, integration 483 (2 skipped), compiler 241 (1 skipped), `test:contracts` 93, walkthroughs 512, compile-perf 5. Unit, all seven parts: 855, 881 and the language ledger's 24, 1,033, 1,124, 1,016, 1,100, 991.
 - Page budget ("SPEED-1 page budget"): green after the cure, no ceiling raised.
-- PostgreSQL and browser: 108 files, 773 tests, 0 failed, counting the last run of each: every file of LINK-SET-LATER-S3 and nearly all of LOST-SAYS-1's, those the notes and the review name, the three `batch-278-*`, and neighbours.
+- PostgreSQL and browser: 112 files, 797 tests, 0 failed, counting the last run of each: every file of LINK-SET-LATER-S3 and nearly all of LOST-SAYS-1's, those the notes and the review name, the three `batch-278-*`, and neighbours.
 - Architecture: green on GitHub at `50083dabf` (48 files, orchestrator); here 460 of 466. **The six this sandbox cannot run:** three container tests of `dependency-boundaries`, `matrix lock and legacy-process waits` of `repository-hygiene` (real Docker), and two of `test-lock-observability` (a user that is not root).
-- **Not verified:** the PostgreSQL and browser files that are not among those 108; the time of `customer-link-views` on GitHub (368 s here, limit 600 s).
+- **Not verified:** the PostgreSQL and browser files that are not among those 112; the time of `customer-link-views` (368 s here, limit 600 s) and of `line-prices` (766 s beside other work, limit 900 s; run before 277's last sentence on a refused price) on GitHub.
 
 ## Filed
 - An action that archives a line and also has steps takes the line's own diary after those of its list (as before): its coverage has to come first there.
