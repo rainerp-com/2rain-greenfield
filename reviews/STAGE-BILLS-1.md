@@ -1,6 +1,17 @@
 Verdict: ACCEPT
-cd35628c0e89603ae05ab8f9b2cc57f60cea087e
+9a35fcac3845ddeb70b97545ca8fe15a43d245e1
 
+J1 and J2 read on the lane's own branch, cd35628c0..9a35fcac3, -- packages apps db test. Git only, nothing run. **Both cured; no condition is left on this ACCEPT.**
+- **J1, `press-steps.ts` `draftsOf` with `whatStandsOf` (`billed-stands.ts`):** the undo asks by the bill lines that the press supplied, whatever record they bill. A line that is not found stands. It goes on where the bill is void, also when that void let the work go, and where credits take all of the line; a part that is left stops it. `billedLines` uses the same function with the same text, so its other callers get the same answers. Tested: a visit bills 45.00 of its job; issued: refused by number; void: undone.
+- **What the refusal tells:** the number of the bill, only to who may read that type of bill in this company; anybody else reads that something was used or credited since. It names neither the linked record nor an amount.
+- **J2, `unbilled-lines-read.ts`:** units of lines that are never billed (or covered) are passed over; a unit whose line is gone still gives `withheld`. The seal kit is named with 54.00 beside a rag of 10.00. Tested in the list and in the closing words.
+- Nothing is billed twice or let go by either: J1 only refuses or goes on, J2 only reads. No claim, key, migration or right changed.
+
+**Different at the join in BATCH-279:** J1 and J2 come with the merge; do not write them again. `whatStays` must pass over EVERY step that supplied bill lines, also one that bills a linked record or the record above, and also when all its lines are released since (bill void): otherwise the visit's undo is refused as "no way back". `keysOfTakeBack().records` names the drafts and draft lines of a linked record too. The filter of units stands in 279's `billable()`, before its wrapper for lines without an item, and `waits` passes through that wrapper. The other join notes and tests below stand.
+
+Filed: a bill whose type the application no longer has is not asked about by the undo at all (as before). "Something of this record stays on a draft bill" looks at the pressed record only, not at a linked one. The undo of a linked bill does not take that record's own total key; at one moment with its bill button somebody may have to press again.
+
+# Earlier: the cures of the six points, read at cd35628c0 (ACCEPT with J1 and J2 to cure)
 The cures of the six points, bf8a085d1..cd35628c0, -- packages apps db test. Read with git only, nothing was run. All six are cured.
 **Accepted with TWO cures that the join has to make (J1, J2 below), each with its test.** Neither bills a wrong amount; both leave a bill or a line unnamed. They sit in functions that batch 279 rewrote, so they are merged by hand there anyway. Names and amounts are invented.
 
