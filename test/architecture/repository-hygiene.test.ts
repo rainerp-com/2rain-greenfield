@@ -587,6 +587,7 @@ const suiteDefinitions = [
       'test/unit/verification-cleanup-order.test.ts',
       'test/unit/verification-leftovers.test.ts',
       'test/unit/verification-sentence-ports.test.ts',
+      'test/unit/view-conditions.test.ts',
       'test/unit/viewer-filters.test.ts',
       'test/unit/visible-text.test.ts',
       'test/unit/waiting-stock.test.ts',

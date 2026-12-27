@@ -80,7 +80,7 @@ interface FlowFacts {
 }
 /** One customer's runs take this long of a pass; the others then have a turn. */
 const PASS_MS = 10_000;
-/** So many waits are looked at in one pass, in turns (0378). */
+/** So many waits are looked at in one pass, in turns (0379). */
 const WAITS_A_PASS = 200;
 
 interface WorkflowUnattendedProof {

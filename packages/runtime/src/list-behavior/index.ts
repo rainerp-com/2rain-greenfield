@@ -3,7 +3,11 @@ import {
   CONTEXT_OPERAND_IDS,
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
+  comparedFieldIds,
+  MAXIMUM_VIEW_TOTALS,
+  parseBoundCondition,
   VIEWER_OPERAND_IDS,
+  type BoundCondition,
   type ViewerOperandId,
 } from '@north-star/canonical-model';
 
@@ -206,6 +210,7 @@ export type SharedListLinkedFilter = {
 
 export type SharedListViewCount = {
   readonly viewId: string;
+  readonly conditions?: BoundCondition;
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
   readonly filters: readonly {
     readonly fieldId: string;
@@ -213,6 +218,15 @@ export type SharedListViewCount = {
   }[];
   readonly viewerFilters?: readonly SharedListViewerFilter[];
 };
+
+/** One column added up over every row of the view, in one currency or unit. */
+export interface SharedListTotal {
+  readonly fieldId: string;
+  readonly sums: readonly {
+    readonly in: string | null;
+    readonly value: string;
+  }[];
+}
 
 export interface SharedListQueryRequest {
   readonly sumField?: string;
@@ -236,6 +250,16 @@ export interface SharedListQueryRequest {
   /** Fields the server narrows to the viewer; resolved in the read. */
   readonly viewerFilters?: readonly SharedListViewerFilter[];
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
+  /** SMART-LIST-1: days, numbers and amounts a view compares. The company's
+   * day is read by the server; the request only says "before today". */
+  readonly conditions?: BoundCondition;
+  /** SMART-LIST-1: the engine's source the rows come from (`source-list.ts`);
+   * the query then only says in which company. */
+  readonly source?: string;
+  /** The columns added up under the list, each currency or unit by itself. */
+  readonly totals?: readonly string[];
+  /** Taken from the cursor alone: the instant whose day the first page used. */
+  readonly asOf?: string;
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
@@ -345,6 +369,15 @@ export interface SharedListCoverage {
   readonly viewerFilters?: readonly SharedListViewerFilter[];
   /** Echoed and REQUIRED to match: ignored, it lists what the view leaves out. */
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
+  readonly conditions?: BoundCondition;
+  readonly source?: string;
+  readonly totals?: readonly SharedListTotal[];
+  /** Something this list can show is left out: the person may not have all of
+   * what it comes from. What it is, is not said. */
+  readonly partly?: true;
+  /** Rows a condition leaves out only because their amount is in another
+   * currency than the one it names: said, never silently passed over. */
+  readonly notCompared?: number;
   /**
    * Present with viewer filters: whether the viewer resolved. False states
    * "not linked" and lists no rows. It never carries an identifier.
@@ -421,6 +454,9 @@ export function parseSharedListArguments(
     beforeFilters: beforeFiltersValue,
     viewerFilters: viewerFiltersValue,
     linkedFilters: linkedFiltersValue,
+    conditions: conditionsValue,
+    source: sourceValue,
+    totals: totalsValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
@@ -496,6 +532,14 @@ export function parseSharedListArguments(
     linkedFiltersValue === undefined
       ? undefined
       : parseLinkedFilters(linkedFiltersValue);
+  const conditions =
+    conditionsValue === undefined
+      ? undefined
+      : parseConditions(conditionsValue);
+  if (sourceValue !== undefined) assertCanonicalId(sourceValue, 'list source');
+  const source = sourceValue as string | undefined;
+  const totals =
+    totalsValue === undefined ? undefined : parseTotals(totalsValue);
   const searchChildren =
     searchChildrenValue === undefined
       ? undefined
@@ -597,19 +641,24 @@ export function parseSharedListArguments(
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
+    ...(conditions ? { conditions } : {}),
+    ...(source === undefined ? {} : { source }),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
     search: list.search,
     ...(searchChildren ? { searchChildren } : {}),
     sort,
   });
-  const pageOffset = cursor ? decodeSharedListCursor(cursor, bindingDigest) : 0;
+  const { offset: pageOffset, asOf } = cursor
+    ? decodeSharedListCursor(cursor, bindingDigest)
+    : { offset: 0 };
   return Object.freeze({
     cursor,
     effectivePageSize,
     includeArchived,
     matchMode: list.matchMode,
     pageOffset,
+    ...(asOf === undefined ? {} : { asOf }),
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
     ...(recordIds ? { recordIds } : {}),
@@ -621,6 +670,9 @@ export function parseSharedListArguments(
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
+    ...(conditions ? { conditions } : {}),
+    ...(source === undefined ? {} : { source }),
+    ...(totals ? { totals } : {}),
     ...(viewCounts ? { viewCounts } : {}),
     ...(typeof sumField === 'string' ? { sumField } : {}),
     relationLabels,
@@ -688,6 +740,11 @@ export function authorizeSharedListFields(
       ...view.filters.map((filter) => filter.fieldId),
       ...(view.viewerFilters ?? []).filter(readsSelectedField).map(fieldOf),
     ]),
+    // SMART-LIST-1: a field kept from the person is not selected, so nothing
+    // is told by it, nor by the currency beside it.
+    ...[query, ...(query.viewCounts ?? [])].flatMap(({ conditions }) =>
+      conditions ? comparedFieldIds(conditions) : [],
+    ),
   ];
   for (const fieldId of compared) {
     if (!input.selectedFieldIds.has(fieldId)) {
@@ -748,23 +805,30 @@ export function requireSharedListEcho(
       ? left === right
       : canonicalize(left) === canonicalize(right);
   if (
+    query.source !== listCoverage.source ||
     query.sumField !== listCoverage.sum?.fieldId ||
+    !same(
+      query.totals as ImmutableJsonValue | undefined,
+      listCoverage.totals?.map(({ fieldId }) => fieldId),
+    ) ||
     (listCoverage.sum &&
       !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(listCoverage.sum.value))
   )
     throw new SharedListContractError(
       'LIST_RESULT_MALFORMED',
-      'the list result did not return the requested exact sum',
+      'the list result did not read the requested rows or exact sums',
     );
   if (
     !same(
       query.viewCounts as ImmutableJsonValue | undefined,
       listCoverage.viewCounts?.map(
-        ({ viewId, filters, viewerFilters, linkedFilters }) => ({
+        ({ viewId, filters, viewerFilters, linkedFilters, conditions }) => ({
           viewId,
           filters,
           ...(viewerFilters ? { viewerFilters } : {}),
           ...(linkedFilters ? { linkedFilters } : {}),
+          ...(conditions ? { conditions } : {}),
+          ...(conditions ? { conditions } : {}),
         }),
       ) as ImmutableJsonValue | undefined,
     )
@@ -795,6 +859,10 @@ export function requireSharedListEcho(
     !same(
       query.linkedFilters as ImmutableJsonValue | undefined,
       listCoverage.linkedFilters as ImmutableJsonValue | undefined,
+    ) ||
+    !same(
+      query.conditions as ImmutableJsonValue | undefined,
+      listCoverage.conditions as ImmutableJsonValue | undefined,
     ) ||
     !same(
       query.figures as ImmutableJsonValue | undefined,
@@ -923,6 +991,7 @@ function parseViewCounts(
       const {
         viewerFilters: viewerValue,
         linkedFilters: linkedValue,
+        conditions: comparedValue,
         ...closed
       } = entry;
       assertExactKeys(closed, ['viewId', 'filters']);
@@ -943,9 +1012,35 @@ function parseViewCounts(
         ...(linkedValue === undefined
           ? {}
           : { linkedFilters: parseLinkedFilters(linkedValue) }),
+        ...(comparedValue === undefined
+          ? {}
+          : { conditions: parseConditions(comparedValue) }),
       });
     }),
   );
+}
+
+function parseTotals(value: ImmutableJsonValue): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > MAXIMUM_VIEW_TOTALS ||
+    new Set(value).size !== value.length
+  )
+    throw malformed('one to four distinct columns are added up');
+  return Object.freeze(
+    value.map((fieldId: ImmutableJsonValue) => {
+      assertCanonicalId(fieldId, 'list total');
+      return fieldId;
+    }),
+  );
+}
+
+function parseConditions(value: ImmutableJsonValue): BoundCondition {
+  const parsed = parseBoundCondition(value);
+  if (parsed === null)
+    throw malformed('a condition in the one language of conditions required');
+  return Object.freeze(parsed);
 }
 
 function parseLinkedFilters(

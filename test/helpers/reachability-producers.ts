@@ -458,6 +458,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/engine-sources.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -540,6 +541,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
+    'test/unit/step-buttons.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -622,6 +624,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/view-conditions.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

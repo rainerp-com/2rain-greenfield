@@ -5641,6 +5641,7 @@ async function declaredListData(
           ...(candidate.linked
             ? { linkedFilters: declaredLinkedFilters(list, candidate) }
             : {}),
+          ...(candidate.conditions ? { conditions: candidate.conditions } : {}),
         }));
         const args = argumentsFor(
           'count',
