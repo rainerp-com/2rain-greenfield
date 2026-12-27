@@ -1,5 +1,6 @@
 // Types only: the schemas of a design are read before that file is.
 import type { OpenItemTypeBinding } from './open-item.js';
+import type { FileImportDesign } from './file-import.js';
 import { active, rows, target } from './record-fact.js';
 import { askedColumn, type RowStep } from './row-step.js';
 import { STEP_CATALOG } from './step-catalog.js';
@@ -52,6 +53,49 @@ interface Facts extends Omit<
   /** The type has a name of its own, a text field. */
   readonly nameFieldId?: string | undefined;
 }
+/** Stands for the due date the same change adds, whose ID it does not know. */
+export const NEW_DUE_DATE = 'new.dueDate';
+
+/** Old bills of one type: who, number, date, due date and what is left. */
+export function openBillsPage(def: unknown, entityId: string) {
+  const item = rows(def, 'openItems').find((one) => one.entityId === entityId);
+  const asks = new Map(
+    STEP_CATALOG.carryIn.onRow?.asks.map(({ id, label }) => [
+      id,
+      { column: askedColumn(id), label },
+    ]),
+  );
+  const [number, outstanding] = [asks.get('number'), asks.get('outstanding')];
+  if (!item?.documentDateFieldId || !number || !outstanding) return null;
+  const party = String(item.counterpartyRelationId);
+  const carry = item.carryIn as { readonly operationId: string } | undefined;
+  return {
+    title: 'Open bills at the start day',
+    button: 'Bring in',
+    columns: [
+      { column: party },
+      number,
+      { column: String(item.documentDateFieldId), label: 'Date' },
+      { column: String(item.dueDateFieldId ?? NEW_DUE_DATE) },
+      outstanding,
+    ],
+    totals: [{ column: outstanding.column }],
+    // A supplier's number counts for that supplier; our own for everybody.
+    same: {
+      columns: [
+        number.column,
+        ...(item.direction === 'payable' ? [party] : []),
+      ],
+      then: 'refuse' as const,
+    },
+    step: {
+      operationId:
+        carry?.operationId ??
+        `${entityId.replace(':entity.', ':operation.')}_action_carry_in`,
+    },
+  } satisfies FileImportDesign;
+}
+
 const nameOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':field.')}_name`;
 
@@ -92,7 +136,11 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
     issue: item.issue?.operationId,
     carryIn: item.carryIn,
     ...(named && { nameFieldId: nameOf(entityId) }),
-  });
+  }).map((step) =>
+    step.kind === 'carryIn'
+      ? { ...step, starts: () => openBillsPage(def, entityId) }
+      : step,
+  );
 }
 
 /** The same from the operations a release was pinned with. A release holds no

@@ -1,3 +1,4 @@
+import type { FileImportDesign } from './file-import.js';
 import { linkableMove } from './linked-step.js';
 import {
   openItemRowSteps,
@@ -53,6 +54,8 @@ export interface RowStep {
   };
   /** What it does, for whoever approves it. */
   readonly says: string;
+  /** A page for its rows to start from, which a company then changes. */
+  readonly starts?: () => FileImportDesign | null;
 }
 
 export const ASKED = 'asked.';

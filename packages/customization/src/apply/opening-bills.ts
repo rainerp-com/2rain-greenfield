@@ -1,11 +1,11 @@
-import type { CustomField, SingleCustomizationPatch } from '../patch.js';
-import { applyDeclareOpenItemCarryIn } from '../open-item-role.js';
-import { relationLabels } from '../relation-labels.js';
 import {
   NEW_DUE_DATE,
   openBillsPage,
-  type WrittenPage,
-} from '../rows-pages.js';
+} from '../../../canonical-model/src/open-item-row-step.js';
+import type { CustomField, SingleCustomizationPatch } from '../patch.js';
+import { applyDeclareOpenItemCarryIn } from '../open-item-role.js';
+import { relationLabels } from '../relation-labels.js';
+import type { WrittenPage } from '../rows-pages.js';
 import { addPage } from './declare-file-import.js';
 import {
   type Json,

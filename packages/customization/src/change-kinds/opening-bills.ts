@@ -4,7 +4,7 @@ import {
   openingBillsOffers,
   type OpeningBillsOffer,
 } from '../apply/opening-bills.js';
-import { NEW_DUE_DATE } from '../rows-pages.js';
+import { NEW_DUE_DATE } from '../../../canonical-model/src/open-item-row-step.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 

@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import {
+  budgetPage,
   budgetTypeOf,
   companyBudgetOf,
   type BudgetField,
 } from '../../../canonical-model/src/company-budget.js';
 import { applyBudget } from '../apply/declare-budget.js';
 import { isTenantId } from '../apply/shared.js';
-import { budgetPage, WrittenPage } from '../rows-pages.js';
+import { WrittenPage } from '../rows-pages.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 

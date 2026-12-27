@@ -4,6 +4,7 @@ import { canShowChanges } from './change-history.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { recordReadQuery } from './record-read-query.js';
 import { ASKED, rowStepOf, type RowStep } from './row-step.js';
+import { rowsTakenOf, type RowsTaken } from './rows-taken.js';
 
 /**
  * IMPORT-FILE-1: the record types whose list takes a file of records. A type
@@ -246,13 +247,22 @@ export function typeDesigns(def: unknown): TypeDesigns {
       ))
         add(id, 'signedPapers', row);
   }
-  const budget = JSON.stringify((def as Json | null)?.companyBudget ?? null);
+  const taken = rowsTakenOf(def);
   return (entityId) => ({
     ...found.get(entityId),
-    // The rows of a type whose figures a statement reads, and nothing posts.
-    ...(budget.includes(`"${entityId}"`) && { readAsFigures: true }),
+    // What an engine says of the rows of this type, where none of its steps
+    // follows on them.
+    ...(taken.has(entityId) && { rowsTaken: taken.get(entityId) }),
   });
 }
+const takenIn = (def: Json) => def.rowsTaken as RowsTaken | undefined;
+/** The page an engine would start with for rows of this type, if one has any:
+ * the one of the step that follows, or of the type itself. */
+export const startingPage = (
+  def: Json,
+  step?: RowStep,
+): FileImportDesign | null =>
+  (step ? step.starts : takenIn(def)?.starts)?.() ?? null;
 const WORKED_OUT = [
   'calculatedDisplayFields',
   'derivedDecimals',
@@ -624,7 +634,7 @@ export function designProblemIn(
     if (!one.same || key.length !== one.same.columns.length)
       return `Each record is posted, so a row has to be known again when the list comes a second time: say that rows are the same when ${step.key.length ? `${step.key.map(label).join(' and ')} ${step.key.length === 1 ? 'agrees' : 'agree'}` : 'the columns agree that name one record'}.`;
   }
-  if (def.readAsFigures && !one.same)
+  if (takenIn(def)?.readAsFigures && !one.same)
     return 'Its rows are read as figures, and two rows for one place would be read as none: say which columns make two rows the same.';
   return null;
 }

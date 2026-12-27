@@ -11,8 +11,8 @@ import {
   type FileImportDeclaration,
   type FileImportDesign,
   pageIdle,
+  startingPage,
 } from '../../../canonical-model/src/file-import.js';
-import { pageOfEngine } from '../rows-pages.js';
 import {
   ASKED,
   rowStepOf,
@@ -152,7 +152,7 @@ export function fileImportOffers(
         (step) => !refusalIn(design, entityId, step),
       );
       const startsOf = (step: RowStep | undefined) => {
-        const starts = pageOfEngine(definition, entityId, step?.kind);
+        const starts = startingPage(design, step);
         return starts ? { starts } : {};
       };
       const offer = (

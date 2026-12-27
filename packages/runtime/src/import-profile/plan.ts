@@ -8,6 +8,7 @@ import {
   add,
   equal,
   ISO_4217_CODES,
+  minusTwice,
   parseAmount,
   SYMBOLS,
   toDecimalString,
@@ -541,6 +542,10 @@ function readCell(
       return {
         reason:
           'It is not clear whether the comma or the point marks the decimals in this column. Write the numbers without separators, for example 1250.00.',
+      };
+    if (!amount && minusTwice(value) && /\d/u.test(value))
+      return {
+        reason: `"${shown(value)}" has two signs for less than nothing, and may be meant either way. Write one: -100.00 or (100.00).`,
       };
     if (!amount) return { reason: `"${shown(value)}" is not a number.` };
     // The currency an amount names was compared with the person's word.

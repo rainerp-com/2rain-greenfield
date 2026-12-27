@@ -68,10 +68,23 @@ function negate(value: ExactDecimal): ExactDecimal {
   return { units: -value.units, scale: value.scale };
 }
 
+/** Whether a short text says twice that it is less than nothing. */
+export const minusTwice = (text: string): boolean => {
+  const body = text.trim();
+  return (
+    body.length <= MAX_AMOUNT_LENGTH &&
+    (body.startsWith('(') && body.endsWith(')') ? 1 : 0) +
+      (body.split('-').length - 1) >
+      1
+  );
+};
+
 /**
  * Reads one cell's text as an amount in the given style, or null when it is
  * not one. Accepts a sign (leading or trailing minus, or parentheses), one
- * currency symbol and one ISO code; nothing else.
+ * currency symbol and one ISO code; nothing else. Two marks for less than
+ * nothing, as in (-100.00), are no number: nobody says whether the second takes
+ * the first back or was written twice (`minusTwice`).
  */
 export function parseAmount(
   text: string,
@@ -79,6 +92,7 @@ export function parseAmount(
 ): ParsedAmount | null {
   let body = text.trim();
   if (body === '' || body.length > MAX_AMOUNT_LENGTH) return null;
+  if (minusTwice(body)) return null;
   let negative = false;
   let currency: string | null = null;
   let marked = false;
@@ -89,7 +103,7 @@ export function parseAmount(
   for (let step = 0; step < 4; step += 1) {
     const before = body;
     if (body.startsWith('-') || body.startsWith('+')) {
-      if (body.startsWith('-')) negative = !negative;
+      if (body.startsWith('-')) negative = true;
       body = body.slice(1).trimStart();
     }
     const symbol = body.charAt(0);
@@ -118,7 +132,7 @@ export function parseAmount(
     body = body.slice(0, -3).trimEnd();
   }
   if (body.endsWith('-')) {
-    negative = !negative;
+    negative = true;
     body = body.slice(0, -1);
   }
   const match = (style === 'dot' ? DOT_BODY : COMMA_BODY).exec(body);
