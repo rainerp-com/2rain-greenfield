@@ -31,8 +31,9 @@ Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075. Critical: one migratio
 - `added_by` and `removed_by` say who did it, as a history does; they are no person's yes to anything.
 
 ## Gates
-- `test/postgres/record-codes.test.ts`, 6 parts, made-up types only (kettle, shelf, broom): any spelling, taken, made here, taken off and free again, two companies, no right given, scanned from another type's list. Green here and on GitHub: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52072625071 (with the unit test of the block and all pairs of parts: 0 refused).
+- `test/postgres/record-codes.test.ts`, 6 parts, made-up types only (kettle, shelf, broom): any spelling, another record's number refused, taken, made here, taken off and free again, two companies, several asked, no right given, scanned from another type's list. Green on GitHub with the block's unit test, all pairs of parts and two browser specs: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52075705140.
+- In that run two were red. `surface-data-binding` (173 of 174): the saved pages name the stylesheet by its fingerprint; regenerated, nothing else in the ten pages differs. `inventory-warehouse-mode`: its scan test is green; its period-lock test is red on the base 4a582e075 too (run 52079947715), so not from here.
+- Four controls, all caught: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52075700878.
 - Neighbours green on GitHub: file-import, standing-authority (run 52070480329); customization-upgrade, ai-builder-parity, ai-draft-gates, link-start, staff-review-kinds, line-host, change-kind-descriptors (run 52068171962).
-- Three controls, all caught: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52072620216.
-- Typecheck of `apps` and `packages`: 0 errors. Lint and format of the touched files: clean.
-- Not run: the full CI (rides a batch), a browser, a real scanner, an independent review.
+- Typecheck of `apps`, `packages` and the touched tests: 0 errors. Lint and format of the touched files: clean.
+- Not run: the full CI (rides a batch), a real scanner, the full code review.
