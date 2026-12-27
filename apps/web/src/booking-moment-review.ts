@@ -82,14 +82,15 @@ export async function momentReview(
     if (order) return refusal(order);
   }
   // A stop planned for later that was taken off counts again where it now lies
-  // before the end, as the booking engine puts it back.
+  // before the end, as the booking engine puts it back: never beside another
+  // stop that stands.
   const before = [
     name === 'collected' ? statedAt : collected?.start,
     of.back,
   ].flatMap((end) => (end ? [Date.parse(end)] : []));
   const again =
     of.off &&
-    (name === 'collected' || !statedAt) &&
+    (name === 'collected' ? !stop : !statedAt) &&
     before.every((end) => Date.parse(of.off!) < end)
       ? of.off
       : null;

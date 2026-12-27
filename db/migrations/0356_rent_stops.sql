@@ -34,18 +34,35 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- A stop planned for later that nobody took back: a return, an earlier time of it, or a collection took it
--- off, because it came before. It counts again where that is put right, but never beside a stop that was
--- recorded since. (`but`: one that is being taken back now.)
-CREATE FUNCTION north_star_internal.booking_stop_taken_off(p platform.booking_use_revisions,but uuid) RETURNS boolean
+-- off, because it came before.
+CREATE FUNCTION north_star_internal.booking_stop_came_off(p platform.booking_use_revisions) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT p.voided AND p.evidence_kind='pause' AND p.reason='operatorRequested' AND EXISTS (SELECT FROM platform.booking_use_revisions u
       WHERE (u.tenant_id,u.environment_id,u.booking_id,u.booking_revision)=(p.tenant_id,p.environment_id,p.booking_id,p.booking_revision) AND NOT u.voided
         AND (u.evidence_kind='use' AND u.effective_end<=p.effective_start
           OR u.evidence_kind='pause' AND u.reason='collected' AND u.effective_start<p.effective_start))
+$$;
+-- Such a stop counts again where that is put right, but never beside a stop that was recorded since. (`but`:
+-- one that is being taken back now.) BATCH-279: only the one that came off last, and only one of the hand-over
+-- that stands: a hand-over that was taken back took its own with it, so however often a booking was put right,
+-- one stop at most comes back, and never one from before the thing went out.
+CREATE FUNCTION north_star_internal.booking_stop_taken_off(p platform.booking_use_revisions,but uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.booking_stop_came_off(p)
+    AND EXISTS (SELECT FROM platform.booking_use_revisions u WHERE (u.tenant_id,u.environment_id,u.booking_id)=(p.tenant_id,p.environment_id,p.booking_id)
+      AND u.evidence_kind='use' AND NOT u.voided AND u.effective_start<=p.effective_start
+      AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n WHERE (n.tenant_id,n.environment_id,n.booking_id,n.evidence_id)=(u.tenant_id,u.environment_id,u.booking_id,u.evidence_id)
+        AND n.revision>u.revision)
+      AND (SELECT min(h.booking_revision) FROM platform.booking_use_revisions h
+        WHERE (h.tenant_id,h.environment_id,h.booking_id,h.evidence_id)=(u.tenant_id,u.environment_id,u.booking_id,u.evidence_id))<=p.booking_revision)
+    AND NOT EXISTS (SELECT FROM platform.booking_use_revisions l WHERE (l.tenant_id,l.environment_id,l.booking_id)=(p.tenant_id,p.environment_id,p.booking_id)
+      AND l.evidence_id<>p.evidence_id AND l.booking_revision>p.booking_revision AND north_star_internal.booking_stop_came_off(l)
+      AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n WHERE (n.tenant_id,n.environment_id,n.booking_id,n.evidence_id)=(l.tenant_id,l.environment_id,l.booking_id,l.evidence_id)
+        AND n.revision>l.revision))
     AND NOT EXISTS (SELECT FROM platform.booking_use_revisions s WHERE (s.tenant_id,s.environment_id,s.booking_id)=(p.tenant_id,p.environment_id,p.booking_id)
       AND s.evidence_kind='pause' AND s.reason='operatorRequested' AND s.evidence_id<>p.evidence_id AND s.evidence_id IS DISTINCT FROM but
       AND s.booking_revision>p.booking_revision AND NOT s.voided
-      AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n WHERE (n.tenant_id,n.environment_id,n.evidence_id)=(s.tenant_id,s.environment_id,s.evidence_id)
+      AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n WHERE (n.tenant_id,n.environment_id,n.booking_id,n.evidence_id)=(s.tenant_id,s.environment_id,s.booking_id,s.evidence_id)
         AND n.revision>s.revision))
 $$;
 -- 0293, asked of a return that is put right: also one that a collection took off, once that stands no more.
@@ -54,7 +71,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT north_star_internal.booking_stop_taken_off(p,NULL) AND NOT EXISTS (SELECT FROM platform.booking_use_revisions c
     WHERE (c.tenant_id,c.environment_id,c.booking_id)=(p.tenant_id,p.environment_id,p.booking_id) AND c.evidence_kind='pause' AND c.reason='collected'
       AND NOT c.voided AND c.effective_start<p.effective_start AND NOT EXISTS (SELECT FROM platform.booking_use_revisions n
-        WHERE (n.tenant_id,n.environment_id,n.evidence_id)=(c.tenant_id,c.environment_id,c.evidence_id) AND n.revision>c.revision))
+        WHERE (n.tenant_id,n.environment_id,n.booking_id,n.evidence_id)=(c.tenant_id,c.environment_id,c.booking_id,c.evidence_id) AND n.revision>c.revision))
 $$;
 
 -- One of the two put right, with what hangs on it; the caller writes the moment itself.
@@ -161,6 +178,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET time
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_moments(platform.booking_commitments),
   north_star_internal.booking_charge_ended(platform.booking_commitments),
+  north_star_internal.booking_stop_came_off(platform.booking_use_revisions),
   north_star_internal.booking_stop_taken_off(platform.booking_use_revisions,uuid),
   north_star_internal.booking_correct_moment(platform.booking_commitments,platform.booking_use_revisions,jsonb,timestamptz,text,integer),
   north_star_internal.booking_late_moment(platform.booking_commitments,jsonb,timestamptz,text,integer),
@@ -836,7 +854,10 @@ DECLARE
   -- RENT-STOPS-1: when the charge stopped and when it was collected, of the one that is out.
   IF role_binding->>'records' IN ('moments','losses') THEN
     answer:=answer||jsonb_build_object('moments',(SELECT to_jsonb(m) FROM platform.booking_commitments f
-      CROSS JOIN LATERAL north_star_internal.booking_moments(f) m WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,live_id))); END IF;
+      CROSS JOIN LATERAL north_star_internal.booking_moments(f) m WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,live_id)),
+      -- BATCH-279: also of the one that is back, for the undo of a list that said so.
+      'collected',(SELECT (north_star_internal.booking_moments(f)).collected FROM platform.booking_commitments f
+        WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,coalesce(live_id,latest_id)))); END IF;
   RETURN answer;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 

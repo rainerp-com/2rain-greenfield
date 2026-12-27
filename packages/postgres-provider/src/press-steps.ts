@@ -225,6 +225,8 @@ interface CollectFacts {
     readonly stopped: string | null;
     readonly collected: string | null;
   } | null;
+  /** When the one that is out, or came back last, was collected. */
+  readonly collected?: string | null;
 }
 const collectFacts = async (
   { client, view }: Pick<PressStepRead, 'client' | 'view'>,
@@ -1238,6 +1240,40 @@ async function whatStays(
         ];
       })
     : [];
+  // BATCH-279: a collection that this press recorded, and that still stands,
+  // ends a charge. It is never left behind without a word.
+  for (const one of steps.filter(({ acts }) => acts === 'collect')) {
+    if ((await madeBy(read, press, one)) === undefined) continue;
+    const recordId = ended.get(one.stepId)?.recordId;
+    if (
+      !recordId ||
+      !(await collectFacts(read, one.operationId, recordId)).collected
+    )
+      continue;
+    const on = namedRecord({ entityId: one.targetEntityId, recordId });
+    const { slotId } = bookingOf(
+      catalog.find(({ operationId }) => operationId === one.operationId),
+    )!;
+    const right = labelled(
+      catalog.find((op) => {
+        const booking = bookingOf(op);
+        return (
+          op.lifecycle === 'active' &&
+          booking?.slotId === slotId &&
+          booking.records === 'moments' &&
+          booking.operation === 'correctActuals'
+        );
+      })?.operationId,
+    );
+    const said = `${labelled(one.operationId) ?? 'A step'} was recorded with it on ${on}, and no time is charged from then on`;
+    if (endsBooking) {
+      stay.push(`${said}. That stays as it is.`);
+      continue;
+    }
+    return stop(
+      `${said}. That is not taken back with it, so nothing was undone. If it was not collected, take that back on ${on} first${right ? ` (${right})` : ''}, then press this again.`,
+    );
+  }
   const [step] = endsBooking
     ? []
     : steps.filter(

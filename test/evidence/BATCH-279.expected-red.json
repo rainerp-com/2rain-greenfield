@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BATCH-279",
+  "entries": [
+    {
+      "name": "b279-undo-leaves-the-collection",
+      "claim": "The undo of a list that recorded a collection never leaves it behind without a word: collected on day 9 by mistake, home on day 14, 420.00 is owed and not 270.00.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  for (const one of steps.filter(({ acts }) => acts === 'collect')) {",
+      "replacement": "  for (const one of steps.filter(({ acts }) => acts === 'takeBack')) {",
+      "test": {
+        "files": ["test/postgres/batch-279-collected-by-mistake.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-collected-by-mistake.test.ts",
+          "name": "the undo of the driver’s press is refused in words while the collection stands: 420.00, not 270.00",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b279-stop-of-the-first-time",
+      "claim": "A stop planned for a hand-over that was taken back never counts again: the mistaken collection of the second time can be taken back, and 240.00 is owed.",
+      "file": "db/migrations/0356_rent_stops.sql",
+      "original": "  SELECT north_star_internal.booking_stop_came_off(p)\n    AND EXISTS",
+      "replacement": "  SELECT north_star_internal.booking_stop_came_off(p) OR north_star_internal.booking_stop_came_off(p)\n    AND EXISTS",
+      "test": {
+        "files": ["test/postgres/batch-279-collected-by-mistake.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-collected-by-mistake.test.ts",
+          "name": "after the hand-over itself was taken back, no stop of the first time comes back",
+          "expected": "booking."
+        }
+      ]
+    }
+  ]
+}
