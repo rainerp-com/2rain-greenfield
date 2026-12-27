@@ -3,7 +3,8 @@
 Owner, 2026-12-25: build the Gantt, board, tables, charts, forms and company
 look on the side, on this branch, outside the orchestrator's batches. Every part
 is a Customize choice or a person's own view. No migration; no posting, booking
-or permission rule changes.
+or permission rule changes. RULE ZERO: a company places, names, orders and takes off
+all of it in Customize, on its own types; `new-document-names.ts` refuses a document's name.
 
 1. **Gantt.** Bars with progress, the lines between steps, today, weekends, and
    warnings in words for an overlap or a step that starts too early. A bar is
@@ -22,9 +23,7 @@ or permission rule changes.
    colour, made readable in light and dark; six backgrounds, corners, row height,
    and light or dark. Each person may choose light or dark.
 7. **Rounded corners** (owner, 2026-12-26) are the standard: 10px on buttons
-   and fields, 12px on boxes, 16px on cards, pills for counts. All come from one
-   scale now; some fifty sizes were written in place and ignored it.
-
+   and fields, 12px on boxes, 16px on cards, pills for counts, all from one scale.
 8. **Looks and rules** (owner, 2026-12-26), one Customize form for each record
    page and list, and the assistant's own draft of the same member
    (`addPresentationRevision`): how wide a field is; the order, width and hiding
@@ -67,13 +66,14 @@ node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-sta
 
 ## Evidence
 
-The tests above, and `test/postgres/{board-policy,first-page-clicks,presentation-list}.test.ts`. Full CI runs on
-the pull request.
+The tests above, and `test/postgres/{board-policy,first-page-clicks,presentation-list}.test.ts`. Measured on the laptop at `152faf628`, all green: nine PostgreSQL files (presentation-list, board-policy, first-page-clicks,
+form-fill, calendar-view and others); board-held-money took 996 s against its own 900 s, so it ran with a longer limit.
+Main merged at `213eb83f9`. Owed: P06 and P07 against a live model.
 
-Measured at `152faf628` on the laptop, one at a time, all green: presentation-list, board-policy, first-page-clicks,
-timeline-view-tenant-shared, form-fill, calendar-view, report-company-reader-invoice-report, dispatch-day (in two runs), and
-board-held-money: 996 s there against its own 900 s limit, so it was run from a copy with a longer one; its CI estimate is 515 s, and the
-other files also ran 2 to 3 times over their estimates. One isolated compile takes 4.6 to 5.4 s at base and at head alike; a whole go-live
-was not timed at base.
+## Where this meets other lanes (merges tried on 2026-12-27, nothing changed)
 
-Main was merged in at `135f330ca4` (18 conflicts, nearly all additions on both sides). Owed: P06 and P07 against a live model.
+| Lane | Files that collide in meaning | What the join decides |
+|---|---|---|
+| SMART-LIST-1 | `surface-presentation.ts`, `presentation-revision.ts`, `component-registry.ts` | its `condition.ts` is the one language: the looks' `when` and a form's `showWhen` move to it |
+| BUTTON-ACTS-1 | `document-editor.ts`, `surface-composition.ts` (`lineLinks`), `surface-client.ts` | its buttons are drawn by `rowButtonsHtml` here: one row, one "…" |
+| RECORD-PARTS-1 | `layout.ts`, `layout-revision.ts`, `layout-admission.ts` | both keys stay (`showWhen` on forms, `parts` on record pages); looks also mark its parts |
