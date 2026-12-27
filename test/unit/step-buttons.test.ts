@@ -28,6 +28,8 @@ import {
   buttonEntry,
   buttonOffers,
   STEP_CATALOG,
+  stepEffects,
+  type StepAsk,
   type StepButton,
   type StepButtonEntry,
   type StepCatalogEntry,
@@ -36,6 +38,8 @@ import { engineButtonSentences } from '../../packages/customization/src/engine-b
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
+  engineButtonsProblem,
+  withEngineButtons,
 } from '../../packages/customization/src/index.js';
 import {
   popupCommand,
@@ -212,6 +216,8 @@ const gatewayOf = (
       company: string | null,
     ) => boolean;
     readonly receipts?: (key: string) => boolean;
+    /** What the record has, as this person reads it. */
+    readonly values?: Readonly<Record<string, string>>;
   } = {},
 ) =>
   createStepButtonGateway({
@@ -229,7 +235,13 @@ const gatewayOf = (
     queryGateway: {
       invoke: () =>
         Promise.resolve({
-          records: [{ values: { [`${N}field.${KILN}_kiln`]: 'North kiln' } }],
+          records: [
+            {
+              values: more.values ?? {
+                [`${N}field.${KILN}_kiln`]: 'North kiln',
+              },
+            },
+          ],
         }) as never,
     },
   });
@@ -317,6 +329,9 @@ for (const entry of entries)
     void _kind;
     const said = engineButtonSentences(defOf(after), revision).join(' ');
     assert.ok(said.includes(entry.button.does));
+    // However the company words it: what it really is, and that it posts.
+    assert.ok(said.includes(`Behind it is “${entry.button.label}”.`));
+    for (const effect of stepEffects(entry)) assert.ok(said.includes(effect));
     assert.match(
       said,
       /The button gives nobody a right\. Only who holds “[^”:]+”/u,
@@ -377,6 +392,11 @@ for (const entry of entries)
     const shown = page(review, answers).html;
     assert.match(shown, /<td>old<\/td><td>new<\/td>/u);
     assert.ok(shown.includes(SAID));
+    const act = shown.slice(shown.indexOf('data-step-act'));
+    assert.ok(act.includes(`This is “${entry.button.label}”.`));
+    assert.ok(act.includes(entry.button.does));
+    for (const effect of stepEffects(entry)) assert.ok(act.includes(effect));
+    assert.ok(act.includes('data-step-review'), 'it stands under the yes');
     const yes = {
       digest: review.digest,
       proof: null,
@@ -712,6 +732,15 @@ test('an invented act of two companies: every kind of ask, lines, a choice that 
     assert.match(shown, /<td>Bowl<\/td><td class="numeric">3\.5<\/td>/u);
     assert.match(shown, /CAD 12\.50.*USD 4\.00/su);
     assert.match(shown, /Their cost is not shown to you/u);
+    // The act by our name, that it posts, and what the company fixed, also what
+    // the form never showed.
+    assert.match(
+      shown,
+      /This is “Send a firing”\. It sends a firing to another company\. <strong data-step-effects>It posts to the books\.<\/strong>/u,
+    );
+    assert.match(shown, /<dt>Company<\/dt><dd>South<\/dd>/u);
+    assert.match(shown, /<dt>Insured<\/dt><dd>No<\/dd>/u);
+    assert.match(shown, /<dt>Note[^<]*<\/dt><dd>North kiln<\/dd>/u);
     assert.match(shown, />Yes, send it<\/button>/u);
     const done = await gateway.confirm(
       view,
@@ -1059,8 +1088,14 @@ test('an engine turned on for a page that has three buttons of its own, now and 
     chain.push(made);
     authored = applied(authored, made);
   }
-  // The numbers of its list, and a fourth button of the page.
-  const numbered = applied(authored, firings[1]);
+  // The numbers of its list, and a fourth button of the page, as Save writes them.
+  const turnedOn = CustomizationPatchSchema.parse(firings[1]);
+  const numbers = withEngineButtons(
+    turnedOn,
+    authored,
+    applied(authored, turnedOn),
+  );
+  const numbered = applied(authored, numbers);
   const button = surfaceOf(numbered, `${N}surface.${KILN}_list`)
     .popupActions as PopupRevision[];
   assert.deepEqual(
@@ -1068,7 +1103,7 @@ test('an engine turned on for a page that has three buttons of its own, now and 
     [['Give numbers', 'active']],
   );
   // Played again, the same bytes: a later rename still finds what it changed.
-  const again = applied(base!, ...chain, firings[1]);
+  const again = applied(base!, ...chain, numbers);
   assert.deepEqual(
     surfaceOf(again, `${N}surface.${KILN}_list`).popupActions,
     button,
@@ -1083,7 +1118,7 @@ test('an engine turned on for a page that has three buttons of its own, now and 
     actionId: button[0]!.actionId,
     predecessor: button[0]!.revisionId,
   });
-  const after = applied(base!, ...chain, firings[1], renamed);
+  const after = applied(base!, ...chain, numbers, renamed);
   assert.equal(
     (
       surfaceOf(after, `${N}surface.${KILN}_list`)
@@ -1187,16 +1222,13 @@ test('a button stands where its act can, and nowhere else', () => {
   const { authored, option } = placeOf(buttonEntry('removeTime')!);
   const made = popupCommand([option], command(option));
   for (const place of ['record', 'line', 'list', 'tickedRows', 'part']) {
-    const outcome = applyCustomizationPatches(authored, [
-      CustomizationPatchSchema.parse({
-        ...made,
-        place,
-        ...(place === 'part' && { part: `${N}part.time` }),
-      }),
-    ]);
-    assert.equal(outcome.status, 'refused', place);
+    const change = CustomizationPatchSchema.parse({
+      ...made,
+      place,
+      ...(place === 'part' && { part: `${N}part.time` }),
+    });
     assert.match(
-      (outcome as { message: string }).message,
+      engineButtonsProblem(change, applied(authored, change))!,
       /does not stand in that place/u,
     );
   }
@@ -1279,6 +1311,114 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
   for (const surface of def.surfaces)
     compiledPopups(def as unknown as LayoutDefinition, surface as never);
   assert.equal(walks, 0, 'a change walks the design for each button');
+});
+
+test('an act says in the platform’s words that it pays, posts, sends, books or moves stock', () => {
+  assert.deepEqual(stepEffects({}), []);
+  assert.deepEqual(
+    stepEffects({ posts: true, onlyByYes: 'posts', also: ['movesStock'] }),
+    ['It posts to the books.', 'It moves stock.'],
+  );
+  assert.deepEqual(stepEffects({ onlyByYes: 'pays', also: ['books'] }), [
+    'It pays money.',
+    'It books, or changes what is booked.',
+  ]);
+  assert.deepEqual(stepEffects({ onlyByYes: 'sends' }), [
+    'It sends something out of the company.',
+  ]);
+});
+
+test('a value of the record that is not there is asked where the act needs it; a reworded question keeps its own name for whoever approves', async () => {
+  const { company: _company, ...rest } = invented;
+  void _company;
+  const note = { ...(invented.asks[6] as StepAsk), required: true };
+  const entry = inventedEntry({ ...rest, keys: 'form', asks: [note] });
+  await withEntry(entry, async () => {
+    const option = allPopupOptions(defOf(kilns)).find(
+      ({ engine }) => (engine?.kind as string) === 'sendFiring',
+    )!;
+    const from = option.sources.find(({ label }) => label === 'Kiln')!;
+    const made = popupCommand([option], {
+      ...command(option),
+      label: 'Cancel',
+      yes: 'Back',
+      inputs: [
+        {
+          binding: option.fields[0]!.id,
+          source: 'record',
+          fieldId: from.id,
+          label: 'Customer name',
+        },
+      ],
+    });
+    const after = applied(kilns, made);
+    const { kind: _kind, ...revision } = made;
+    void _kind;
+    const said = engineButtonSentences(defOf(after), revision).join(' ');
+    assert.match(
+      said,
+      /“Customer name” \(Note\) is always “Kiln” of the record/u,
+    );
+    assert.match(
+      said,
+      /Behind it is “Send a firing”.*It posts to the books\./u,
+    );
+    const press = pressOf(option, revision);
+    const view = viewOf(after);
+    // There: nothing is asked, and the review names it.
+    const there = await gatewayOf(engineOf(entry)).read(view, press, null);
+    assert.ok(there?.kind === 'review', JSON.stringify(there));
+    assert.deepEqual(there.act.fixed, [
+      { label: 'Note (“Customer name”)', value: 'North kiln' },
+    ]);
+    assert.match(
+      page(there).html,
+      /It posts to the books\..*>Back<\/button>/su,
+    );
+    // Empty, or not for this person to read: asked, and then it goes on.
+    const gateway = gatewayOf(engineOf(entry), { values: {} });
+    const asked = await gateway.read(view, press, null);
+    assert.ok(asked?.kind === 'ask', JSON.stringify(asked));
+    assert.deepEqual(
+      asked.asks.map(({ label }) => label),
+      ['Customer name'],
+    );
+    const answers = { note: 'South kiln' };
+    const review = await gateway.read(view, press, { answers, search: {} });
+    assert.ok(review?.kind === 'review', JSON.stringify(review));
+    const done = await gateway.confirm(view, press, answers, {
+      digest: review.digest,
+      proof: null,
+      requestKey: randomUUID(),
+      carry: null,
+    });
+    assert.equal(done?.kind, 'done');
+  });
+});
+
+test('a name a browser sent never comes back as part of the page', () => {
+  const entry = buttonEntry('removeTime')!;
+  const button = {
+    actionId: 'a',
+    label: 'x',
+    title: 'x',
+    yes: 'x',
+    place: 'row',
+  };
+  const { html } = stepPage(
+    {
+      kind: 'review',
+      button,
+      act: { label: entry.button.label, does: 'x', effects: [], fixed: [] },
+      parts: [],
+      digest: 'd',
+      proof: null,
+    },
+    { rowId: null, answers: { '"><b id="own">': 'v' }, search: {} },
+    { url: '/', link: () => null, requestKey: 'k' },
+  );
+  assert.doesNotMatch(html, /<b id=/u);
+  assert.match(html, /name="ask:&quot;&gt;&lt;b/u);
 });
 
 test('a form is read by its own names, and nothing else is one', () => {

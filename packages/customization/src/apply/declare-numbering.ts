@@ -3,7 +3,7 @@ import { guardableMachineIds } from '../../../compiler/src/workflows.js';
 import { NUMBER_NAME_KEY } from '../../../canonical-model/src/called-by-number.js';
 import type { ChangeKindApplyContext } from '../change-kinds/descriptor.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { placeEngineButtons } from './engine-buttons.js';
+import { copyEngineButtons } from './engine-buttons.js';
 import {
   firstNumber,
   nameKeys,
@@ -214,7 +214,7 @@ export function applyNumbering(
   field.numbering = numbering;
   hideFromForms(authored, String(field.fieldId));
   if (patch.name && !named) callByNumber(authored, patch.entity, field);
-  placeEngineButtons(authored, patch.entity, [{ action: 'giveNumbers' }]);
+  copyEngineButtons(authored, patch.buttons);
   return null;
 }
 

@@ -5,6 +5,7 @@
  * the kind of part alone; this file knows no engine and no entry by name.
  */
 import type {
+  StepActShown,
   StepAnswer,
   StepAskShown,
   StepButtonGateway,
@@ -21,7 +22,7 @@ export type { StepButtonGateway, StepButtonShown };
 const ANSWER = 'ask:';
 const SEARCH = 'find:';
 const hidden = (name: string, value: string) =>
-  `<input type="hidden" name="${name}" value="${h(value)}">`;
+  `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
 /** The button, wherever it stands; `rowId` is the row it stands beside. */
 export function stepButton(
@@ -116,8 +117,9 @@ function drawn(part: StepPart, said: Said): string {
   }
 }
 
-function control(ask: StepAskShown, search: string): string {
-  const name = `name="${h(ANSWER + ask.id)}"${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
+function control(ask: StepAskShown, search: string, called = ''): string {
+  const aria = called || (ask.type === 'record' ? ask.label : '');
+  const name = `name="${h(ANSWER + ask.id)}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
   const options = (choices: readonly { id: string; label: string }[]) =>
     choices
       .map(
@@ -129,7 +131,7 @@ function control(ask: StepAskShown, search: string): string {
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
@@ -152,6 +154,11 @@ function control(ask: StepAskShown, search: string): string {
       );
   }
 }
+
+/** What the yes really does, in the platform's words: the company's own words
+ * on the button and on the yes may say anything. */
+const acts = ({ label, does, effects, fixed }: StepActShown): string =>
+  `<section data-step-act><p>This is “${h(label)}”. ${h(does)}${effects.length ? ` <strong data-step-effects>${h(effects.join(' '))}</strong>` : ''}</p>${fixed.length ? `<p>Filled in on this button:</p><dl class="record-fields" data-step-fixed>${fixed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.value)}</dd></div>`).join('')}</dl>` : ''}</section>`;
 
 export function stepPage(
   answer: StepAnswer,
@@ -202,15 +209,15 @@ export function stepPage(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
       );
     case 'ask': {
-      const field = (ask: StepAskShown) =>
-        control(ask, from.search[ask.id] ?? '');
+      const field = (ask: StepAskShown, called?: string) =>
+        control(ask, from.search[ask.id] ?? '', called);
       return whole(
         `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${form(
           '',
           `${answer.asks
             .map((ask) =>
               ask.type === 'lines'
-                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}" aria-label="${h(`${one.label}, line ${String(at + 1)}`)}">${field(one)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
+                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
                 : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
             )
             .join(
@@ -222,7 +229,7 @@ export function stepPage(
     }
     case 'review':
       return whole(
-        `${parts(answer.parts)}${form(
+        `${parts(answer.parts)}${acts(answer.act)}${form(
           'confirm',
           `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${hidden('stepKey', page.requestKey)}<button class="primary-action">${h(button.yes)}</button>`,
           ' data-step-review',

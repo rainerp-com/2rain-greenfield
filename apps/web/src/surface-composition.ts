@@ -44,6 +44,7 @@ import {
   type StepButtonGateway,
   type StepButtonShown,
 } from './step-button.js';
+import { TIME_ENTRIES_SOURCE } from '../../../packages/canonical-model/src/step-catalog.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import {
   popupOperationId,
@@ -2501,7 +2502,9 @@ async function entryButtons(
       recordId: record.recordId,
     })
     .catch(() => []);
-  const beside = buttons.filter(({ place }) => place === 'row');
+  const beside = buttons.filter(
+    ({ place, source }) => place === 'row' && source === TIME_ENTRIES_SOURCE,
+  );
   return beside.length ? { buttons: { url, buttons: beside } } : {};
 }
 /** The buttons of a line's own page that act on it, for every kind of line of

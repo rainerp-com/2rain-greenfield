@@ -30,6 +30,7 @@ import {
 import {
   BUTTON_REFUSALS,
   buttonEntry,
+  stepEffects,
   type StepAsk,
   type StepAskLines,
   type StepAskType,
@@ -290,7 +291,19 @@ export interface StepButtonShown {
   readonly title: string;
   readonly yes: string;
   readonly place: string;
+  /** The source whose rows it acts on, where it stands beside rows. */
+  readonly source?: string;
   readonly count?: number;
+}
+/** What the act really is, in the platform's own words: a company may call its
+ * button and the yes anything. */
+export interface StepActShown {
+  readonly label: string;
+  readonly does: string;
+  /** That it pays, posts, sends, books or moves stock. */
+  readonly effects: readonly string[];
+  /** What the company filled in, also where the form does not show it. */
+  readonly fixed: readonly { readonly label: string; readonly value: string }[];
 }
 export interface StepAskShown {
   readonly id: string;
@@ -334,6 +347,7 @@ export type StepAnswer =
     })
   | (Named & {
       readonly kind: 'review';
+      readonly act: StepActShown;
       readonly parts: readonly StepPart[];
       readonly digest: string;
       readonly proof: string | null;
@@ -459,6 +473,7 @@ interface Button {
 /** One ask of a button, in the company's words and order. */
 interface Worded {
   readonly ask: StepAsk | StepAskLines;
+  readonly binding: string;
   readonly label: string;
   readonly source: PopupRevision['inputs'][number]['source'];
   /** Filled in beforehand, and still asked. */
@@ -543,12 +558,13 @@ export function createStepButtonGateway(options: {
     });
   };
 
-  const shown = ({ revision }: Button): StepButtonShown => ({
+  const shown = ({ revision, entry }: Button): StepButtonShown => ({
     actionId: revision.actionId,
     label: revision.label.text,
     title: revision.words?.title?.text ?? revision.label.text,
     yes: revision.words?.yes?.text ?? revision.label.text,
     place: buttonPlace(revision),
+    ...(typeof entry.button.on === 'object' && { source: entry.button.on.row }),
   });
 
   const mayPress = async (
@@ -664,6 +680,7 @@ export function createStepButtonGateway(options: {
           ? [
               {
                 ask,
+                binding,
                 label: label?.text ?? ask.label,
                 source,
                 open: source.kind === 'userEntry' || asked === true,
@@ -736,6 +753,66 @@ export function createStepButtonGateway(options: {
       .catch(() => null);
     return read?.records[0]?.values ?? null;
   };
+
+  /** A value the record does not have, or that this person may not read, is
+   * asked where the act needs it: else there would be no way on. */
+  const askingWhatIsMissing = (button: Button, before: StepAnswers): Button => {
+    const missing = new Set(
+      wordedAsks(button).top.flatMap(({ ask, binding, source, open }) =>
+        !open &&
+        source.kind === 'recordField' &&
+        ask.type !== 'lines' &&
+        ask.required &&
+        !before[ask.id]?.trim()
+          ? [binding]
+          : [],
+      ),
+    );
+    if (!missing.size) return button;
+    return {
+      ...button,
+      revision: {
+        ...button.revision,
+        inputs: button.revision.inputs.map((input) =>
+          missing.has(input.binding)
+            ? { ...input, asked: true as const }
+            : input,
+        ),
+      },
+    };
+  };
+
+  /** What the act is and what the company filled in, for the review. */
+  const actOf = (
+    button: Button,
+    before: StepAnswers,
+    answers: StepAnswers,
+  ): StepActShown => ({
+    label: button.entry.button.label,
+    does: button.entry.button.does,
+    effects: stepEffects(button.entry),
+    fixed: wordedAsks(button).top.flatMap(({ ask, label, source, open }) => {
+      if (ask.type === 'lines' || source.kind === 'userEntry') return [];
+      // A name was looked up; where the person could change it, they chose it
+      // on the form themselves.
+      const byName = ['choice', 'record', 'company'].includes(ask.type);
+      const value = byName
+        ? open
+          ? undefined
+          : before[ask.id]
+        : answers[ask.id];
+      return value
+        ? [
+            {
+              label:
+                label === ask.label ? ask.label : `${ask.label} (“${label}”)`,
+              value:
+                ask.type === 'yesNo' ? (value === 'yes' ? 'Yes' : 'No') : value,
+            },
+          ]
+        : [];
+    }),
+  });
 
   /** Only what the entry asks for; the rest of a form is none of its business. */
   const taken = (button: Button, answers: StepAnswers) => {
@@ -870,12 +947,14 @@ export function createStepButtonGateway(options: {
   /** Everything up to the comparison: the same for a look and for a yes. */
   const reading = async (
     view: RequestRuntimeView,
-    { button, engine, thing }: NonNullable<ReturnType<typeof open>>,
+    { button: stored, engine, thing }: NonNullable<ReturnType<typeof open>>,
     press: StepPress,
     typed: StepTyped | null,
     editing: boolean,
   ) => {
-    const before = await filledBefore(view, button, press);
+    const before = await filledBefore(view, stored, press);
+    const button = askingWhatIsMissing(stored, before);
+    const act = (answers: StepAnswers) => actOf(button, before, answers);
     const byWords = new Set(
       wordedAsks(button)
         .top.filter(
@@ -911,8 +990,8 @@ export function createStepButtonGateway(options: {
           seen.kind !== 'review' ||
           (!problem && filled && open === undefined)
         )
-          return { seen, answers, problem: null };
-        return { seen: null, answers, problem };
+          return { seen, answers, problem: null, button, act };
+        return { seen: null, answers, problem, button, act };
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
@@ -923,6 +1002,8 @@ export function createStepButtonGateway(options: {
         return {
           seen,
           answers,
+          button,
+          act,
           problem:
             problem ??
             seen.problem ??
@@ -980,19 +1061,19 @@ export function createStepButtonGateway(options: {
     ) {
       const found = open(view, press);
       if (!found) return null;
-      const { button, thing } = found;
+      const { thing } = found;
       // With what was answered so far, and again with all of it below: a right in
       // another company is known only once that company is.
       if (
         !(await mayPress(
           view,
-          button,
+          found.button,
           thing,
-          typed ? taken(button, typed.answers) : {},
+          typed ? taken(found.button, typed.answers) : {},
         ))
       )
-        return refused(button, { reason: 'notAllowed' });
-      const { seen, answers, problem } = await reading(
+        return refused(found.button, { reason: 'notAllowed' });
+      const { seen, answers, problem, button, act } = await reading(
         view,
         found,
         press,
@@ -1016,6 +1097,7 @@ export function createStepButtonGateway(options: {
       return {
         kind: 'review' as const,
         button: shown(button),
+        act: act(answers),
         parts: seen.parts,
         digest: digestOf(view, button, press, answers, seen.agreed),
         proof: seen.proof?.() ?? null,

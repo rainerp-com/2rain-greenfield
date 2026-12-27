@@ -78,6 +78,17 @@ const source = z.discriminatedUnion('kind', [
     value: z.string().max(2000),
   }),
 ]);
+/** BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
+ * stays readable when the entry is gone: the button is idle then. */
+const EngineActionTarget = z.strictObject({
+  schemaVersion: version,
+  kind: z.literal('engineAction'),
+  action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
+  /** The operations it rests on; their rights are asked at every press. */
+  operationIds: z.array(id).min(1).max(8),
+  /** What the entry was when the company agreed to it. */
+  contractVersion: digest,
+});
 export const PopupRevisionSchema = z.strictObject({
   schemaVersion: version,
   surface: id,
@@ -121,17 +132,7 @@ export const PopupRevisionSchema = z.strictObject({
       workflowId: id,
       contractVersion: digest,
     }),
-    // BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
-    // stays readable when the entry is gone: the button is idle then.
-    z.strictObject({
-      schemaVersion: version,
-      kind: z.literal('engineAction'),
-      action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
-      /** The operations it rests on; their rights are asked at every press. */
-      operationIds: z.array(id).min(1).max(8),
-      /** What the entry was when the company agreed to it. */
-      contractVersion: digest,
-    }),
+    EngineActionTarget,
   ]),
   inputs: z
     .array(
@@ -150,6 +151,32 @@ export const PopupRevisionSchema = z.strictObject({
     .max(24),
 });
 export type PopupRevision = z.infer<typeof PopupRevisionSchema>;
+/** A button of an engine's act alone. */
+export const EngineButtonSchema = PopupRevisionSchema.extend({
+  target: EngineActionTarget,
+});
+/** Such a button as an engine's own change brings it: new, and asking for
+ * everything. */
+export const BroughtButtonSchema = PopupRevisionSchema.omit({
+  words: true,
+}).extend({
+  target: EngineActionTarget,
+  predecessor: z.null(),
+  status: z.literal('active'),
+  inputs: z
+    .array(
+      z.strictObject({
+        schemaVersion: version,
+        binding: id,
+        contractVersion: digest,
+        source: z.strictObject({
+          schemaVersion: version,
+          kind: z.literal('userEntry'),
+        }),
+      }),
+    )
+    .max(24),
+});
 type Task = SurfaceComposition['actions'][number];
 type Row = Record<string, unknown>;
 type Field = {
@@ -178,6 +205,8 @@ export interface PopupOption {
   place?: ButtonPlace;
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
+  /** Its place on the page has the most buttons it can have. */
+  full?: true;
 }
 const ref = (v: unknown) => (v as { targetId?: string } | undefined)?.targetId;
 const canon = (value: string) => value as CanonicalId;
@@ -193,6 +222,17 @@ const systemBindings: Task['steps'][number]['bindings'] = [
 export const buttonPlace = ({
   place,
 }: Pick<PopupRevision, 'place'>): ButtonPlace => place ?? 'record';
+
+const placeKey = ({ place, part }: Pick<PopupRevision, 'place' | 'part'>) =>
+  `${place ?? 'record'} ${part ?? ''}`;
+/** Whether one more button can stand where this one would. */
+export const hasRoomForButton = (
+  buttons: readonly PopupRevision[],
+  button: Pick<PopupRevision, 'place' | 'part'>,
+): boolean =>
+  buttons.filter(
+    (one) => one.status === 'active' && placeKey(one) === placeKey(button),
+  ).length < MOST_IN_A_PLACE;
 
 /** Where what an entry acts on is found on a page. */
 export const placeOf = (on: StepOn): 'record' | 'line' | 'row' | 'list' =>
@@ -305,8 +345,12 @@ export function stepOptions(
           .filter((f) => ref(f.entity) === entity && f.lifecycle !== 'retired')
           .map((f) => fieldOf(f, entity))
       : [];
+  const all = (surface.popupActions ?? []) as PopupRevision[];
   const option = ({ entry, offer }: OfferedStep): PopupOption => ({
     ...common,
+    ...(!hasRoomForButton(all, { place: placeOf(entry.button.on) }) && {
+      full: true as const,
+    }),
     label: entry.button.label,
     sources: sources.filter(({ type }) =>
       flatAsks(entry.button.asks).some(({ ask }) =>
@@ -673,6 +717,29 @@ export function checkEngineButton(
   });
 }
 
+/** What a stored button is by itself, whatever its action is by now. */
+export function checkButtonShape(surface: Row, revision: PopupRevision): void {
+  if (
+    !(surface.slots as { slotId: string }[] | undefined)?.some(
+      ({ slotId }) => slotId === revision.slot,
+    )
+  )
+    throw new Error('The page has no such place for a button.');
+  if ((buttonPlace(revision) === 'part') !== (revision.part !== undefined))
+    throw new Error('Say which part of the page the button stands in.');
+  if (
+    !revision.actionId.startsWith(
+      revision.surface.split(':')[0] + ':action.custom_',
+    )
+  )
+    throw new Error('Use an action ID in this application.');
+  if (
+    new Set(revision.inputs.map((i) => i.binding)).size !==
+    revision.inputs.length
+  )
+    throw new Error('A Task input is bound twice.');
+}
+
 function checkedPopup<T>(
   options: readonly PopupOption[],
   revision: PopupRevision,
@@ -686,6 +753,7 @@ function checkedPopup<T>(
     );
   if (option.target.contractVersion !== target.contractVersion)
     throw new Error('The operation contract changed.');
+  checkButtonShape({ slots: [{ slotId: option.slot }] }, revision);
   const place = buttonPlace(revision);
   if (
     !STANDING_PLACES[
@@ -693,19 +761,6 @@ function checkedPopup<T>(
     ].includes(place)
   )
     throw new Error('A button of this action does not stand in that place.');
-  if ((place === 'part') !== (revision.part !== undefined))
-    throw new Error('Say which part of the page the button stands in.');
-  if (
-    !revision.actionId.startsWith(
-      revision.surface.split(':')[0] + ':action.custom_',
-    )
-  )
-    throw new Error('Use an action ID in this application.');
-  if (
-    new Set(revision.inputs.map((i) => i.binding)).size !==
-    revision.inputs.length
-  )
-    throw new Error('A Task input is bound twice.');
   if (
     option.task || option.engine
       ? option.fields.some(
@@ -842,7 +897,7 @@ export function compiledPopups(def: LayoutDefinition, surface: Row) {
   const placed = new Map<string, number>();
   for (const one of all) {
     if (one.status !== 'active') continue;
-    const place = `${buttonPlace(one)} ${one.part ?? ''}`;
+    const place = placeKey(one);
     placed.set(place, (placed.get(place) ?? 0) + 1);
   }
   const base = surface.composition as SurfaceComposition | undefined;

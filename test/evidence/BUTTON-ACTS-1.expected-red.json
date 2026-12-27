@@ -229,6 +229,40 @@
           "expected": "what the owner keeps closed"
         }
       ]
+    },
+    {
+      "name": "ba1-forged-button-stored",
+      "claim": "The buttons an engine's change brings are the platform's to write: a stored change with any other button in it is not taken for review.",
+      "file": "packages/customization/src/stored-set-replay.ts",
+      "original": "    pinned && parent\n",
+      "replacement": "    pinned && parent && admitted === null\n",
+      "test": {
+        "files": ["test/unit/engine-buttons-stored.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "numbers: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-posts-without-a-word",
+      "claim": "Whoever presses reads that the act posts, pays, sends, books or moves stock, whatever the company calls its button.",
+      "file": "apps/web/src/step-button.ts",
+      "original": "${effects.length ? ` <strong",
+      "replacement": "${effects.length > 9 ? ` <strong",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a value of the record that is not there is asked where the act needs it; a reworded question keeps its own name for whoever approves",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
     }
   ]
 }

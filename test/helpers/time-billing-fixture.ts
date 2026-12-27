@@ -24,6 +24,7 @@ import {
   draftTimeEntries,
   parseCustomizationPatch,
   preparePatchForRecording,
+  withEngineButtons,
   timeBillingTargets,
   type CustomizationPatch,
   type TimeBillingDraftInput,
@@ -180,6 +181,7 @@ export function timeBillingAuthored(
   count = STEPS.length,
   more: readonly ((authored: Row) => unknown)[] = [],
 ): {
+  base: Row;
   authored: Row;
   patches: readonly CustomizationPatch[];
 } {
@@ -193,23 +195,30 @@ export function timeBillingAuthored(
       parsed.status === 'parsed',
       `change ${String(at)}: ${JSON.stringify(parsed).slice(0, 1500)}`,
     );
-    patches.push(preparePatchForRecording(parsed.patch));
-    const applied = applyCustomizationPatches(
-      base,
-      patches,
-      undefined,
-      true,
-      undefined,
-      applier,
-    );
-    assert.ok(
-      applied.status === 'applied',
-      `change ${String(at)}: ${JSON.stringify(applied).slice(0, 1500)}`,
-    );
-    authored = applied.authored as Row;
+    const attempt = (patch: CustomizationPatch) => {
+      const applied = applyCustomizationPatches(
+        base,
+        [...patches, patch],
+        undefined,
+        true,
+        undefined,
+        applier,
+      );
+      assert.ok(
+        applied.status === 'applied',
+        `change ${String(at)}: ${JSON.stringify(applied).slice(0, 1500)}`,
+      );
+      return applied.authored as Row;
+    };
+    const recorded = preparePatchForRecording(parsed.patch);
+    const next = attempt(recorded);
+    // As Save does: the buttons an engine brings are written into the change.
+    const patch = withEngineButtons(recorded, authored, next);
+    authored = patch === recorded ? next : attempt(patch);
+    patches.push(patch);
   }
   authored.package = base.package;
-  return { authored, patches };
+  return { base, authored, patches };
 }
 export const BEFORE_BUTTONS = STEPS.length - 3;
 
