@@ -224,7 +224,7 @@ export * from './engine-sources.js';
 export * from './page-entries.js';
 export * from './record-parts.js';
 export * from './record-part-defaults.js';
-export * from './due-again-source.js';
+export * from './reminders-source.js';
 export * from './change-history-source.js';
 export * from './has-now-source.js';
 export * from './ordered-for-source.js';

@@ -198,6 +198,12 @@ export interface EngineSourceDeclaration {
     readonly wayId: string;
     readonly label: string;
   }[];
+  /**
+   * RECORD-PARTS-1: it warns of something no press says yet, so a company may
+   * name and move it but not take it off a page, nor hide it by a condition.
+   * The sentence tells why. The day a press says it, this goes.
+   */
+  readonly stays?: string;
   readonly limits: EngineLimits;
 }
 
@@ -419,6 +425,21 @@ export const shownColumns = (
 ): readonly EngineColumnDeclaration[] =>
   source.columns.filter(({ columnId }) => !asked(source).has(columnId));
 
+/** The column a source that lists many records is narrowed by to one record of
+ * a type; undefined where it cannot be. */
+export const narrowsTo = (
+  { columns, narrowedBy = [], speaksOf }: EngineSourceDeclaration,
+  typeId: string,
+): string | undefined =>
+  speaksOf === 'now'
+    ? columns.find(
+        ({ columnId, value }) =>
+          narrowedBy.includes(columnId) &&
+          value.kind === 'record' &&
+          value.typeIds.includes(typeId),
+      )?.columnId
+    : undefined;
+
 /**
  * The sources that can tell of one record, by the record's type. It is given
  * the catalogue of a design and never asks for it again for a page.
@@ -428,7 +449,7 @@ export function sourcesByRecordType({
 }: EngineCatalogue): ReadonlyMap<string, readonly ProvidedSource[]> {
   const byType = new Map<string, ProvidedSource[]>();
   for (const source of sources.values()) {
-    const ids = asked(source);
+    const ids = new Set(source.speaksOf === 'now' ? source.narrowedBy : []);
     const types = new Set(
       source.columns.flatMap(({ columnId, value }) =>
         ids.has(columnId) && value.kind === 'record' ? value.typeIds : [],

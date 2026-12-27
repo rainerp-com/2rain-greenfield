@@ -102,11 +102,11 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
   part(
     'body',
     'Due before this booking ends',
-    'due/before_booking_ends',
+    'reminders/before_booking_ends',
     'table',
     ['due', 'record', 'about', 'status', 'next', 'last_done', 'in_progress'],
   ),
-  part('body, every page', 'Due', 'due/due', 'table', [
+  part('body, every page', 'Due', 'reminders/due', 'table', [
     'due',
     'record',
     'about',

@@ -1,3 +1,4 @@
+import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
 import { pagePartAnswers, shownParts } from './page-part-answers.js';
 import {
@@ -1762,6 +1763,8 @@ export interface SurfaceRuntimeGateways {
   readonly stepButtons?: StepButtonGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord?: FiguresOfRecord;
+  /** The rows of an engine's list that are about one record. */
+  readonly rowsOfRecord?: SourceRowsOfRecord;
   readonly linkChanges?: LinkChangePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;

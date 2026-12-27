@@ -205,6 +205,13 @@ export function engineSourceReader(provider: string): EngineSourceReader {
   return reader;
 }
 
+/** Whether an engine registered an answer of its own about one record; any other
+ * source is read like a list, narrowed to the record. */
+export const tellsOfOneRecord = (sourceId: string): boolean =>
+  [...readers.values()].some(
+    ({ record, recordSources }) => record && recordSources?.includes(sourceId),
+  );
+
 /**
  * What every engine that is wanted knows of one record. Nothing here knows an
  * engine: a source ID leads to whoever registered it. One that cannot be read

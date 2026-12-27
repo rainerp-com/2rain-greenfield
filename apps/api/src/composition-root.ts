@@ -440,6 +440,7 @@ export async function startComposedApplication(
         linkChanges: runtime.linkChanges as never,
         stepButtons: runtime.stepButtons,
         figuresOfRecord: runtime.figuresOfRecord,
+        rowsOfRecord: runtime.rowsOfRecord,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

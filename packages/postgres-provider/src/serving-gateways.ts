@@ -864,14 +864,13 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   // SMART-LIST-1: lists whose rows an engine gives.
-  queryGateway.listSourcesWith(
-    createSourceListReader({
-      pool: runtimePool,
-      queryGateway,
-      policy: async (view) => (await servingFor(view.release.releaseId)).policy,
-      storage: async (releaseId) => (await servingFor(releaseId)).storage,
-    }),
-  );
+  const sourceLists = createSourceListReader({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({
     pool: runtimePool,
@@ -973,6 +972,7 @@ export function composeServingGateways(
     engines,
     stepButtons,
     figuresOfRecord: figuresRead,
+    rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,
     queryGateway,
     recordApprovals,

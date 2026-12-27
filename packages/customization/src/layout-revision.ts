@@ -151,6 +151,8 @@ export interface KnownForPage {
       readonly wayId: string;
       readonly label: string;
     }[];
+    /** Why it cannot be taken off, for a warning nothing else says. */
+    readonly stays?: string;
   }[];
   /** What the condition of a part can be asked of. */
   readonly values: readonly ConditionValue[];
@@ -997,6 +999,19 @@ export function layoutCommand(
   const standing = b.parts?.find((part) => part.id === member);
   if (command.action === 'changePart' || command.action === 'removePart') {
     if (!standing) throw new Error('Choose a part of this page.');
+    const { entries = standing.entries, when } = command.part ?? {};
+    const elsewhere = b.parts!.filter((one) => one !== standing && !one.when);
+    const left = sourcesOf([
+      ...elsewhere,
+      ...(command.action === 'removePart' || when ? [] : [{ entries }]),
+    ]);
+    const stays = target.known?.sources.find(
+      ({ sourceId, stays: why }) =>
+        why &&
+        !left.has(sourceId) &&
+        standing.entries.some(({ source }) => source === sourceId),
+    )?.stays;
+    if (stays) throw new Error(stays);
     return draft(
       command.action === 'removePart'
         ? {

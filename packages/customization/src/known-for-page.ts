@@ -1,5 +1,6 @@
 import {
   engineCatalogue,
+  narrowsTo,
   shownColumns,
   type EngineCatalogue,
   sourcesByRecordType,
@@ -50,11 +51,12 @@ export function knownForPages(
           sourceId: source.sourceId,
           label: source.label,
           row: source.row,
-          columns: shownColumns(source).map(({ columnId, label }) => ({
-            columnId,
-            label,
-          })),
+          // Which record it is asked about is said by the page.
+          columns: shownColumns(source)
+            .filter(({ columnId }) => columnId !== narrowsTo(source, typeId))
+            .map(({ columnId, label }) => ({ columnId, label })),
           ...(source.ways && { ways: source.ways }),
+          ...(source.stays && { stays: source.stays }),
         })),
         ...own(typeId),
       ],

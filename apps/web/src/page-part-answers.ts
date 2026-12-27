@@ -7,6 +7,7 @@
  */
 import type { EngineValue } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
+  isPageEntry,
   PAGE_FACTS,
   PAGE_FIGURES,
   PAGE_ROWS,
@@ -22,6 +23,8 @@ import {
   type RecordPartAnswer,
   type RecordPartEntry,
 } from '../../../packages/canonical-model/src/record-parts.js';
+import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
+import { tellsOfOneRecord } from '../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
@@ -42,6 +45,7 @@ import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 
 export type PagePartGateways = CompositionGateways & {
   readonly figuresOfRecord?: FiguresOfRecord;
+  readonly rowsOfRecord?: SourceRowsOfRecord;
   readonly companyCivilDays?: SurfaceRuntimeGateways['companyCivilDays'];
   readonly clock?: () => Date;
 };
@@ -108,6 +112,8 @@ function valueText(
       return raw;
   }
 }
+
+const firstRows = `The first ${String(PAGE_ROWS)} are shown. There are more in their own list.`;
 
 async function figures(
   { view, record, company }: PagePartAt,
@@ -201,15 +207,59 @@ async function rows(
         };
       }),
     ),
-    say: read.more
-      ? [
-          `The first ${String(PAGE_ROWS)} are shown. There are more in their own list.`,
-        ]
-      : [],
+    say: read.more ? [firstRows] : [],
   };
 }
 
-/** The answers of the entries a page offers of its own, one for each. */
+/** The rows of an engine's list that are about this record. */
+async function engineRows(
+  { view, record, company }: PagePartAt,
+  gateways: PagePartGateways,
+  source: string,
+): Promise<RecordPartAnswer | null> {
+  if (!gateways.rowsOfRecord || !company) return null;
+  const found = await gateways.rowsOfRecord(view, {
+    sourceId: source,
+    company,
+    entityId: record.entityId,
+    recordId: record.recordId,
+    most: PAGE_ROWS,
+  });
+  if (!found) return notTold(source, 'withheld');
+  if (!found.rows.length) return null;
+  const cell = (
+    { columnId, value }: (typeof found.columns)[number],
+    values: Readonly<Record<string, string | null>>,
+  ): PartCell => {
+    const raw = values[columnId];
+    if (!raw) return { text: '—' };
+    if (value.kind !== 'record')
+      return { text: valueText(value, raw, values), value: raw };
+    const [entityId, recordId] = raw.split(' ');
+    return {
+      text: (value.title && values[value.title.columnId]) || 'Open',
+      ...(entityId && recordId && { record: { entityId, recordId } }),
+    };
+  };
+  const [first] = found.columns;
+  return {
+    source,
+    columns: [...found.columns, ...found.withheld].map(
+      ({ columnId, label }) => ({ columnId, label }),
+    ),
+    rows: found.rows.map(({ rowId, values }) => ({
+      rowId,
+      ...(first && { called: cell(first, values).text }),
+      cells: Object.fromEntries([
+        ...found.columns.map((one) => [one.columnId, cell(one, values)]),
+        ...found.withheld.map(({ columnId }) => [columnId, CELL_NOT_SHOWN]),
+      ]) as Record<string, PartCell>,
+    })),
+    say: found.more ? [firstRows] : [],
+  };
+}
+
+/** The answers of the entries no engine answers itself, one for each. */
 export async function pagePartAnswers(
   at: PagePartAt,
   gateways: PagePartGateways,
@@ -217,7 +267,7 @@ export async function pagePartAnswers(
 ): Promise<readonly RecordPartAnswer[]> {
   const asked = new Map<string, Set<string>>();
   for (const { source, columns } of parts.flatMap(({ entries }) => entries))
-    if (source.startsWith('page:'))
+    if (!tellsOfOneRecord(source))
       asked.set(
         source,
         new Set([
@@ -243,7 +293,9 @@ export async function pagePartAnswers(
           };
         return await (source === PAGE_FIGURES
           ? figures(at, gateways, ids)
-          : rows(at, gateways, source, ids));
+          : isPageEntry(source)
+            ? rows(at, gateways, source, ids)
+            : engineRows(at, gateways, source));
       } catch (error) {
         return notTold(
           source,
