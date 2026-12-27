@@ -60,6 +60,7 @@ import {
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
+import { createOwnResultGateway } from './own-result-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { createPressTold } from './press-told.js';
@@ -851,6 +852,7 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   const heldRoles = createHeldRolesGateway(runtimePool);
+  const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
   const recordChanges = recordChangesRead({
     pool: runtimePool,
@@ -889,7 +891,9 @@ export function composeServingGateways(
     operationGateway,
     mediation: operationMediation,
     queryGateway,
-    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Not `storage`: that is there only where files are set up, and the page
+    // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
   // NUMBER-OWN-1: numbers for records from before their type was numbered.
   const recordNumbers = createRecordNumberingGateway({
@@ -908,6 +912,7 @@ export function composeServingGateways(
     dueAgain,
     stepLate,
     heldRoles,
+    ownResult,
     recordChanges,
     pressTold,
     recordMerges,

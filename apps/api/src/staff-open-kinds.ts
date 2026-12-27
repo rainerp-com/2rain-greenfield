@@ -40,6 +40,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   roleChoices: 'A company ticks what each of its own roles may see and do',
   rolePapers:
     'A company ticks that a role may make and open papers of records it reads whole',
+  ownResult:
+    'A company lets a role read the result of its own shop, department or place only',
   lotExpiry: 'A company gives the lots of an item an expiry date',
   pickList: 'A company adds a list of what is to be taken from stock next',
   approvalStock: 'An approval says in which stages goods are taken from stock',

@@ -225,7 +225,7 @@
     },
     {
       "name": "role-papers-wait-in-sql",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_own_result.sql",
       "claim": "Where people sign in, papers wait for a yes of their own, also where the other ticks are open.",
       "original": "      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"makePapers\")'))",
       "replacement": "      ('rolePapers',false)",

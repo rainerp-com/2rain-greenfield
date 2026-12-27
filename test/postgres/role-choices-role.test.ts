@@ -143,8 +143,15 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         await setStaffPart(f, 'open-kinds', 'rolePapers');
         assert.equal(await waits(), false);
         const opened = (await visit(builder)).html;
-        for (const label of Object.values(ROLE_CHOICE_LABELS))
-          assert.ok(opened.includes(label), label);
+        // ONE-SHOP-ROLE-1: the one box that needs a part of the company's own is
+        // not on the form of a company without it.
+        for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
+          assert.equal(opened.includes(label), tick !== 'ownResult', label);
+        const shop = await visit(builder, await form(['ownResult']));
+        assert.ok(
+          !shop.html.includes('name="previewSave"'),
+          'a box with a yes of its own opened with the others',
+        );
         assert.doesNotMatch(
           opened,
           /name="previewRoleChoice" value="[^"]*" checked/u,

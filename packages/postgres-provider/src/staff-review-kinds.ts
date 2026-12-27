@@ -351,6 +351,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   roleChoices    what a company ticks for a role of its own
  * and ROLE-PDF-1 (migration 0363), one of those ticks, with a yes of its own:
  *   rolePapers     a role makes and opens papers of records it reads whole
+ * and ONE-SHOP-ROLE-1, rights (migration 0364), beside the two above it stands on:
+ *   ownResult      that tick for the result of one's own shop, and the link of
+ *                  the list that says whose it is
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -369,6 +372,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'approvalAmount',
   'roleChoices',
   'rolePapers',
+  'ownResult',
   'lotExpiry',
   'pickList',
   'directDelivery',
@@ -378,6 +382,21 @@ export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 const ticksPapers = (role: unknown): boolean => {
   const choices = (role as { choices?: unknown } | undefined)?.choices;
   return Array.isArray(choices) && choices.includes('makePapers');
+};
+
+/** ONE-SHOP-ROLE-1: the tick, or the person of a “Result by...”, alone or in a set. */
+const namesOwnResult = (change: unknown): boolean => {
+  const { role, patches } = change as {
+    role?: { choices?: unknown };
+    patches?: unknown;
+  };
+  return (
+    (Array.isArray(role?.choices) && role.choices.includes('ownResult')) ||
+    (Array.isArray(patches) ? patches : [change]).some(
+      (one: { kind?: unknown; person?: unknown }) =>
+        one.kind === 'declareResultMark' && one.person !== undefined,
+    )
+  );
 };
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
@@ -417,6 +436,7 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...(ticksPapers((change as { role?: unknown }).role)
       ? ['rolePapers' as const]
       : []),
+    ...(namesOwnResult(change) ? ['ownResult' as const] : []),
   ];
 };
 
