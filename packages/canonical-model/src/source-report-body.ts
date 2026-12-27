@@ -16,10 +16,10 @@ import {
   sourceReportProblem,
   type SourceReportChoices,
 } from './source-report.js';
-import { testedColumns } from './source-test.js';
+import { conditionColumns } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
-export const SOURCE_REPORT_SURFACE_READER = 263;
+export const SOURCE_REPORT_SURFACE_READER = 265;
 
 /** What the running release holds of the sources a report reads. */
 export interface RegisteredReportEngine {
@@ -71,7 +71,7 @@ export function usedSourceColumns(
   { keep, rows, figures, balance, day }: SourceReportChoices,
 ): ReadonlySet<string> {
   const used = new Set([
-    ...testedColumns(keep),
+    ...conditionColumns(keep),
     ...figures.map((one) => one.columnId),
     ...(balance?.by ?? []),
     ...(day === undefined ? [] : [day]),
@@ -79,11 +79,11 @@ export function usedSourceColumns(
       ? rows.columns.map((one) => one.columnId)
       : [
           ...rows.lines.flatMap((line) =>
-            line.kind === 'sorted' ? testedColumns(line.when) : [],
+            line.kind === 'sorted' ? conditionColumns(line.when) : [],
           ),
           ...(rows.restBy ? [rows.restBy] : []),
         ]),
-    ...(source.bundle ? [source.bundle.columnId] : []),
+    ...(source.together ? [source.together.columnId] : []),
     ...(source.takesBack ? [source.takesBack.columnId] : []),
     ...source.order.map((one) => one.columnId),
   ]);
@@ -92,8 +92,7 @@ export function usedSourceColumns(
     const per = perOf(column);
     if (per !== null && typeof per !== 'string') used.add(per.columnId);
     if (column.value.kind === 'record')
-      for (const beside of [column.value.title, column.value.type])
-        if (beside) used.add(beside.columnId);
+      if (column.value.title) used.add(column.value.title.columnId);
   }
   return used;
 }

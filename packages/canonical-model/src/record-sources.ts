@@ -6,6 +6,7 @@
  */
 import {
   registerEngineSourceProvider,
+  wholeLists,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
   type EngineSourceName,
@@ -139,7 +140,7 @@ export function recordSource(
               {
                 ...column,
                 rests: {
-                  queryIds: [link.queryId],
+                  ...wholeLists([link.queryId]),
                   fieldIds: [field.operand.fieldId],
                 },
               },
@@ -172,15 +173,13 @@ export function recordSource(
       {
         partId: `${offer.source.entityId.split(':')[0]!}:part.records`,
         label: offer.label,
-        rests: {
-          queryIds: [
-            offer.source.queryId,
-            ...(parent ? [parent.link.queryId] : []),
-          ],
-          fieldIds: [],
-        },
+        rests: wholeLists([
+          offer.source.queryId,
+          ...(parent ? [parent.link.queryId] : []),
+        ]),
       },
     ],
+    companies: 'one',
     speaksOf: 'now',
     order: [],
     limits: { rows: 200_000 },

@@ -27,13 +27,22 @@
  *
  * 1. No reader names an engine. It takes an ID out of a stored design, looks it
  *    up here and works by the declared type, unit, rights and limits alone.
- * 2. One read answers for ONE company, and in one snapshot of the database.
+ * 2. One read answers in one snapshot of the database, for the companies it is
+ *    asked for: one, or several where the source says it takes several. Each
+ *    company has its own day, and with several every row says whose it is.
  * 3. A person who may not read all that `rests` names is given neither the
  *    values nor their name, their count, or a view that goes by them.
  * 4. More rows than `limits.rows` is a refusal in words. A part is never given
  *    as the whole.
  * 5. An amount is never added up over two currencies, nor a quantity over two
  *    units.
+ * 6. It can be asked for LESS than a company: the figure of some records, some
+ *    rows, or the rows of one record, party or account (`narrowedBy`). That
+ *    answers the same as the whole read does for them, and only that much is
+ *    worked out and counted against the limit.
+ * 7. An ACT on a row stands on the row itself, `EngineRowRef`: the source by its
+ *    ID, the row, and the version that was shown. `standsFor` only says which
+ *    page opens from it: a time entry is corrected, not the job it is on.
  */
 import { compareCodeUnits } from './diagnostics.js';
 
@@ -58,13 +67,12 @@ export type EngineValue =
   | { readonly kind: 'quantity'; readonly unit: string | EngineColumnRef }
   /** An exact decimal, as text; the currency always stands beside it. */
   | { readonly kind: 'money'; readonly currency: string | EngineColumnRef }
-  /** A record's ID; `title` is the column that holds what it is called. */
+  /** A record: its type and its ID; `title` is the column that holds what it is
+   * called. */
   | {
       readonly kind: 'record';
       readonly typeIds: readonly string[];
       readonly title?: EngineColumnRef;
-      /** BOOKS-REPORT-1: with several types, the column that says which. */
-      readonly type?: EngineColumnRef;
     };
 
 export interface EngineOption {
@@ -77,14 +85,33 @@ export interface EngineColumnRef {
 }
 
 /**
- * What a person must be able to read before any of it is told: every query, as
- * the reader of that type's own list or page is asked, and every field. A field
- * kept from the person withholds what rests on it.
+ * What a person must be allowed before any of it is told, asked in the company
+ * a row belongs to. An engine lists everything its answer gives away: days late
+ * that are told only while something is left to pay tell who has paid.
  */
 export interface EngineRests {
+  /** Lists, each asked as whoever opens that list is. A person kept to their
+   * own records is given the rows of those alone. */
   readonly queryIds: readonly string[];
+  /** Of these lists, the ones whose every record counts (the days a company is
+   * closed): whoever is kept to their own is told nothing. */
+  readonly wholeQueryIds?: readonly string[];
+  /** Fields; one kept from the person withholds what rests on it. */
   readonly fieldIds: readonly string[];
+  /** Fields that only name a row: one kept from the person is left out of the
+   * name, and the rest is told. */
+  readonly nameFieldIds?: readonly string[];
+  /** Acts: only who may do them is told ("may send", "may decide"). */
+  readonly operationIds?: readonly string[];
 }
+
+/** The lists of which every record counts: who is kept to their own is told
+ * nothing of it. */
+export const wholeLists = (queryIds: readonly string[]): EngineRests => ({
+  queryIds,
+  wholeQueryIds: queryIds,
+  fieldIds: [],
+});
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -102,6 +129,8 @@ export interface EngineFigureDeclaration {
    * page only; it can be shown and nothing else, and a reader refuses the rest.
    */
   readonly known: 'every' | 'shown';
+  /** `now`, or as it stood at the end of a day that is asked for. */
+  readonly speaksOf: 'now' | 'day';
   readonly limits: EngineLimits;
 }
 
@@ -113,15 +142,12 @@ export interface EngineColumnDeclaration {
   readonly empty?: true;
   /** May be added up over rows (a balance at a day over days may not). */
   readonly adds?: true;
-  /** Beyond the source's own `rests`: the fields only this column shows. */
-  readonly fieldIds?: readonly string[];
-  /**
-   * BOOKS-REPORT-1: beyond the source's own `rests`, what only this column
-   * rests on: a cost that comes with the item values, a name out of a list. For
-   * who may not read that, the column says "not shown to you": a figure is
-   * never 0 and in no sum, and a row whose name is kept still counts.
-   */
+  /** Beyond the source's own `rests`. Without it the column is "not shown to
+   * you", never empty or 0.00, and nothing may go by it. */
   readonly rests?: EngineRests;
+  /** Worked out for the rows of one page only (`EngineSourceReader.shown`):
+   * nothing compares it, sorts by it or adds it up. */
+  readonly known?: 'shown';
 }
 
 /** Rows of an engine's own. */
@@ -147,8 +173,20 @@ export interface EngineSourceDeclaration {
     readonly label: string;
     readonly rests: EngineRests;
   }[];
-  /** The time it speaks of: now, as at the end of a day, or over a period. */
+  /** The time it speaks of: now, as at the end of a day, or over a period (an
+   * opening figure is then a column of its own). */
   readonly speaksOf: 'now' | 'day' | 'period';
+  /** Whether one read may be of several companies. What is taken out between
+   * them cannot come from one-company reads added up. */
+  readonly companies: 'one' | 'several';
+  /** `mine`: only what is the person's own. The reader takes the person from the
+   * signed-in session, never from a request. */
+  readonly rows?: 'mine';
+  /** The engine itself leaves out, in its statement, each row this person may
+   * not have, so that a count and a page agree. */
+  readonly judged?: true;
+  /** The columns one read can be narrowed by: its record, party or account. */
+  readonly narrowedBy?: readonly string[];
   /**
    * BOOKS-REPORT-1: the source of kind `day` that says where these movements
    * stood at the end of a day, with columns of the same IDs. It is read apart
@@ -156,14 +194,16 @@ export interface EngineSourceDeclaration {
    * other. Only for a source that speaks of a period.
    */
   readonly stoodAt?: string;
-  /** The column that names what a row belongs together with: the entry, the
-   * document. Its other rows say what this one was for. */
-  readonly bundle?: EngineColumnRef;
-  /** The `yesNo` column that says a row takes an earlier one back. */
-  readonly takesBack?: EngineColumnRef;
-  /** What a reader may ask for beside the time; the engine finds what was
-   * asked in `asked`: "Also records without a day". */
+  /** BOOKS-REPORT-1: what a reader may ask for beside the time ("Also records
+   * without a day"); the engine finds `yes` under its ID in `answers`. */
   readonly asks?: readonly { readonly askId: string; readonly label: string }[];
+  /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
+   * the design that chose the source. No block looks into it. */
+  readonly detail?: Readonly<Record<string, unknown>>;
+  /** Rows with the same value here belong together (one entry of the books). */
+  readonly together?: EngineColumnRef;
+  /** The column that names, by its `together`, what a row takes back. */
+  readonly takesBack?: EngineColumnRef;
   /** The columns the rows stand in order by; the row's own ID ends every
    * order, so two reads of the same rows never differ. */
   readonly order: readonly {
@@ -171,16 +211,28 @@ export interface EngineSourceDeclaration {
     readonly direction: 'ascending' | 'descending';
   }[];
   readonly limits: EngineLimits;
-  /**
-   * BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
-   * the design that chose the source. No block looks into it.
-   */
-  readonly detail?: Readonly<Record<string, unknown>>;
 }
 
 export interface EngineLimits {
-  /** The most rows (of a figure: records) one read works out. */
+  /** The most rows (of a figure: records) one read works out, after it was
+   * narrowed and after its day or period. */
   readonly rows: number;
+}
+
+/** A row an act stands on. The version changes whenever the row does: a yes
+ * compares it with what was shown. */
+export interface EngineRowRef {
+  readonly row: string;
+  readonly rowId: string;
+  readonly version?: string;
+}
+/** Less than a whole company. */
+export interface EngineOnly {
+  readonly rowIds?: readonly string[];
+  readonly by?: {
+    readonly columnId: string;
+    readonly values: readonly string[];
+  };
 }
 
 /** A source by its name alone, before its columns are worked out. */
@@ -249,13 +301,6 @@ function columnsProblem(
     )
       return `${columnId} goes with a text column that is not there`;
     if (
-      value.kind === 'record' &&
-      (value.typeIds.length === 0 ||
-        (value.typeIds.length > 1 && !value.type) ||
-        (value.type && byId.get(value.type.columnId)?.value.kind !== 'text'))
-    )
-      return `${columnId} names a record of a type nobody knows`;
-    if (
       value.kind === 'choice' &&
       !distinct(value.options.map(({ optionId }) => optionId))
     )
@@ -288,7 +333,7 @@ function figureProblem(figure: EngineFigureDeclaration): string | null {
 
 function sourceProblem(source: EngineSourceDeclaration): string | null {
   if (!sound(source.sourceId)) return 'has no canonical ID';
-  const { parts, columns, standsFor, order, bundle, takesBack } = source;
+  const { parts, columns, standsFor, order } = source;
   if (
     parts.length === 0 ||
     !distinct(parts.map(({ partId }) => partId)) ||
@@ -299,100 +344,119 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     columns.find((column) => column.columnId === columnId)?.value.kind;
   if (standsFor && kindOf(standsFor.columnId) !== 'record')
     return 'stands for a record that no column names';
-  if (bundle && kindOf(bundle.columnId) !== 'text')
-    return 'belongs together by a column it does not have';
-  if (takesBack && kindOf(takesBack.columnId) !== 'yesNo')
-    return 'takes back by a column it does not have';
-  if (source.stoodAt !== undefined && source.speaksOf !== 'period')
-    return 'speaks of no period, so it did not stand anywhere';
-  if (
-    columns.some(
-      ({ rests }) =>
-        rests && rests.queryIds.length + rests.fieldIds.length === 0,
-    )
-  )
-    return 'has a column that rests on nothing';
-  if (source.asks && !distinct(source.asks.map(({ askId }) => askId)))
-    return 'can be asked for the same thing twice';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
+  if (
+    [
+      ...(source.narrowedBy ?? []),
+      ...[source.together, source.takesBack].flatMap((one) =>
+        one ? [one.columnId] : [],
+      ),
+    ].some((columnId) => kindOf(columnId) === undefined)
+  )
+    return 'is narrowed or held together by a column it does not have';
+  if (source.stoodAt !== undefined && source.speaksOf !== 'period')
+    return 'speaks of no period, so it did not stand anywhere';
+  if (source.asks && !distinct(source.asks.map(({ askId }) => askId)))
+    return 'can be asked for the same thing twice';
+  if (
+    order.some(
+      ({ columnId }) =>
+        columns.find((column) => column.columnId === columnId)?.known ===
+        'shown',
+    )
+  )
+    return 'is ordered by a column that is known for one page only';
   return limitProblem(source.limits) ?? columnsProblem(columns);
 }
 
-function collected<T extends { readonly label: string }>(
-  what: string,
-  read: (provider: EngineSourceProvider) => readonly T[] | undefined,
-  idOf: (one: T) => string,
-  problemOf: (one: T) => string | null,
-): readonly (T & { readonly provider: string })[] {
-  const found = [...providers.values()].flatMap((provider) =>
-    (read(provider) ?? []).map((one) => ({
-      ...one,
-      provider: provider.provider,
-    })),
-  );
-  const ids = found.map(idOf);
-  for (const one of found) {
-    const problem = problemOf(one);
-    if (problem !== null)
-      throw new Error(`Engine ${what} ${idOf(one)} ${problem}`);
-  }
-  if (!distinct(ids)) throw new Error(`An engine ${what} is declared twice`);
-  // Code-point order: no locale is an input to a canonical contract.
-  return found.sort((a, b) => compareCodeUnits(idOf(a), idOf(b)));
+/**
+ * Everything the engines of ONE design declare. Whoever looks at a design asks
+ * for it once and hands it on: a provider walks the whole design, so asking for
+ * each view, column or condition is what once made a change take minutes. It is
+ * never kept beyond the change or the request that asked.
+ */
+export interface EngineCatalogue {
+  readonly figures: ReadonlyMap<string, ProvidedFigure>;
+  /** By record type, in the order of their IDs. */
+  readonly figuresOf: ReadonlyMap<string, readonly ProvidedFigure[]>;
+  readonly sources: ReadonlyMap<string, ProvidedSource>;
+  /** Entries that are not well formed: they alone are missing. A test asserts
+   * that no engine has any. */
+  readonly problems: readonly string[];
 }
 
-/** Every figure the revision's engines declare, in a stable order. */
-export const engineFigures = (revision: unknown): readonly ProvidedFigure[] =>
-  collected(
+export function engineCatalogue(revision: unknown): EngineCatalogue {
+  const problems: string[] = [];
+  const collected = <T extends { readonly label: string }>(
+    what: string,
+    read: (provider: EngineSourceProvider) => readonly T[] | undefined,
+    idOf: (one: T) => string,
+    problemOf: (one: T) => string | null,
+  ) => {
+    const found = new Map<string, T & { readonly provider: string }>();
+    const all = [...providers.values()]
+      .flatMap((provider) =>
+        (read(provider) ?? []).map((one) => ({
+          ...one,
+          provider: provider.provider,
+        })),
+      )
+      // Code-point order: no locale is an input to a canonical contract.
+      .sort((a, b) => compareCodeUnits(idOf(a), idOf(b)));
+    for (const one of all) {
+      const id = idOf(one);
+      const problem = found.has(id) ? 'is declared twice' : problemOf(one);
+      if (problem === null) found.set(id, one);
+      else problems.push(`Engine ${what} ${id} ${problem}`);
+    }
+    return found;
+  };
+  const figures = collected(
     'figure',
     (provider) => provider.figures?.(revision),
     ({ figureId }) => figureId,
     figureProblem,
   );
-
-/** The figures of one record type. */
-export const engineFiguresOf = (
-  revision: unknown,
-  typeId: string,
-): readonly ProvidedFigure[] =>
-  engineFigures(revision).filter(({ ofTypeId }) => ofTypeId === typeId);
-
-/** Every source the revision's engines declare, in a stable order. */
-export const engineSources = (revision: unknown): readonly ProvidedSource[] =>
-  collected(
+  const sources = collected(
     'source',
     (provider) => provider.sources?.(revision),
     ({ sourceId }) => sourceId,
     sourceProblem,
   );
+  const figuresOf = new Map<string, ProvidedFigure[]>();
+  for (const figure of figures.values())
+    figuresOf.set(figure.ofTypeId, [
+      ...(figuresOf.get(figure.ofTypeId) ?? []),
+      figure,
+    ]);
+  return { figures, figuresOf, sources, problems };
+}
 
 /**
- * BOOKS-REPORT-1: the sources of ONE design, read once: the engines walk it a
- * single time, however many reports, forms and columns ask. A change makes one
- * for the design it looks at and hands it on; nothing keeps it longer.
+ * BOOKS-REPORT-1: the sources of ONE design for a form that names them all: the
+ * engines' own out of its catalogue, and those a provider only names, each
+ * worked out when it is chosen. It is handed on like the catalogue.
  */
 export interface EngineSourceIndex {
   /** Every source by name: the engines' own first, then the named ones. */
   readonly names: readonly EngineSourceName[];
   readonly of: (sourceId: string) => ProvidedSource | undefined;
 }
-export function engineSourceIndex(revision: unknown): EngineSourceIndex {
-  let declared: ReadonlyMap<string, ProvidedSource> | undefined;
+export function engineSourceIndex(
+  revision: unknown,
+  catalogue: () => EngineCatalogue = () => engineCatalogue(revision),
+): EngineSourceIndex {
+  let read: EngineCatalogue | undefined;
   let names: readonly EngineSourceName[] | undefined;
-  const all = () =>
-    (declared ??= new Map(
-      engineSources(revision).map((source) => [source.sourceId, source]),
-    ));
+  const all = () => (read ??= catalogue()).sources;
   const worked = new Map<string, ProvidedSource | undefined>();
   const named = (sourceId: string): ProvidedSource | undefined => {
     for (const provider of providers.values()) {
       const one = provider.named?.(revision, sourceId);
-      if (!one) continue;
-      const problem = sourceProblem(one);
-      if (problem !== null)
-        throw new Error(`Engine source ${sourceId} ${problem}`);
-      return { ...one, provider: provider.provider };
+      // One that is not well formed is not there, as in the catalogue.
+      if (one && sourceProblem(one) === null)
+        return { ...one, provider: provider.provider };
     }
     return undefined;
   };

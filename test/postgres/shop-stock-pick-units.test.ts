@@ -46,7 +46,7 @@ test(
             });
           const [row] = await rows();
           assert.deepEqual(row?.slice(0, 4), ['YARD', '1', 'S-1', 'Visit 9']);
-          assert.match(row[4]!, /^Booked from \d{4}-/u);
+          assert.match(row[4]!, /^Booked from \d+ [A-Z][a-z]+ \d{4}, /u);
           await visit.handOver();
           assert.deepEqual(await rows(), []);
         },

@@ -272,13 +272,12 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
           // Its own right is asked before anything is read.
           const { queryGateway } = f.app.runtime;
           const seen = await f.app.runtime.entry.run(manager, (view) =>
-            queryGateway.previewRests(
+            queryGateway.askRests(
               view,
-              { queryIds: [KILN_RESTS_ON], fieldIds: [] },
               f.scope,
-            ),
+            )({ queryIds: [KILN_RESTS_ON], fieldIds: [] }),
           );
-          assert.equal(seen, true);
+          assert.ok(seen);
         },
       );
 

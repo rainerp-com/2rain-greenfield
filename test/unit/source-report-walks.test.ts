@@ -49,6 +49,7 @@ const readings: EngineSourceDeclaration = {
       rests: { queryIds: ['invented.weather:query.all'], fieldIds: [] },
     },
   ],
+  companies: 'one',
   speaksOf: 'now',
   order: [],
   limits: { rows: 10 },

@@ -9,7 +9,7 @@ import {
   hasPeriod,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
-import { daysOf } from '../../canonical-model/src/source-test.js';
+import { daysOf } from '../../canonical-model/src/source-condition.js';
 import { sourceColumn } from '../../canonical-model/src/source-report-read.js';
 import type {
   SourcePeriod,
@@ -206,7 +206,7 @@ export function sourceReportCsv(
             company,
             one.day ?? '',
             one.day ?? '',
-            `${source.bundle ? label(source.bundle.columnId) : ''} ${one.number}`,
+            `${source.together ? label(source.together.columnId) : ''} ${one.number}`,
             ...blanks(names.length - 1),
             numeric(one.value),
             part.per ?? '',

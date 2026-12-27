@@ -4,11 +4,8 @@
  */
 import type { EngineSourceDeclaration as EngineSource } from './engine-sources.js';
 import { reportColumns, type SourceReportChoices } from './source-report.js';
-import {
-  answersThereAre,
-  sourceConditionsWords,
-  type SourceConditions,
-} from './source-test.js';
+import type { BoundCondition } from './condition.js';
+import { answersThereAre, sourceConditionWords } from './source-condition.js';
 
 const quoted = (text: string) => `“${text}”`;
 const listed = (parts: readonly string[], last: string) =>
@@ -43,8 +40,7 @@ export function sourceReportWords(
   choices: SourceReportChoices,
 ): string[] {
   if (!source) return ['What it reads is not offered here any more.'];
-  const conditions = (all: SourceConditions) =>
-    sourceConditionsWords(source, all);
+  const conditions = (one: BoundCondition) => sourceConditionWords(source, one);
   const { rows, figures, balance, compare } = choices;
   const label = (id: string) =>
     (rows.kind === 'by' &&
@@ -73,7 +69,7 @@ export function sourceReportWords(
       : [
           ...(rows.against
             ? [
-                `Each movement is sorted by the other rows of its ${sourceColumnLabel(source, source.bundle?.columnId ?? '')}.`,
+                `Each movement is sorted by the other rows of its ${sourceColumnLabel(source, source.together?.columnId ?? '')}.`,
               ]
             : []),
           ...rows.lines.map((line) =>

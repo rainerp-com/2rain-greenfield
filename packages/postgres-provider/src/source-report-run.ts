@@ -1,15 +1,14 @@
 /**
  * BOOKS-REPORT-1: runs a report over a source of the shared catalogue. The
  * block asks every right the source and each column rests on; the engine's own
- * gate is asked again in the database. Rows, the start and the end come out of
- * one read-only snapshot. More than the limit is a refusal, never a part.
+ * gate is asked again in the database. What an engine works out by a step of its
+ * own comes first; then rows, the start and the end come out of one read-only
+ * snapshot. More than the limit is a refusal, never a part.
  */
 import type { Pool, PoolClient } from 'pg';
 
-import type {
-  EngineRests,
-  ProvidedSource,
-} from '../../canonical-model/src/engine-sources.js';
+import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   hasPeriod,
   type SourceReportChoices,
@@ -18,8 +17,6 @@ import {
   addSourceDays,
   comparedPeriod,
   composeSourceReport,
-  sortSourceLevels,
-  sortSourceRows,
   type SortedLevel,
   type SourcePeriod,
   type SourceReading,
@@ -28,10 +25,12 @@ import {
 } from '../../canonical-model/src/source-report-read.js';
 import { usedSourceColumns } from '../../canonical-model/src/source-report-body.js';
 import {
-  testedColumns,
+  conditionColumns,
   withDays,
-} from '../../canonical-model/src/source-test.js';
+} from '../../canonical-model/src/source-condition.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import type { restsAsker } from '../../runtime/src/engine-rests.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   sourceReportAsk,
   type SourceReport,
@@ -41,7 +40,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { companyDays } from './condition-sql.js';
 import {
   engineSourceReader,
   type EngineReadAt,
@@ -51,12 +50,16 @@ import './books-source-read.js';
 import './record-source-read.js';
 import './stock-source-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import { companyAccountHorizon } from './open-item-detail.js';
-import { withReportSnapshot } from './report-read-snapshot.js';
+import { personOf } from './engine-source-list.js';
+import { withReportReadSnapshot } from './report-read-snapshot.js';
 import {
-  NOT_SHOWN_TO_YOU,
+  withoutReadSnapshot,
+  withTrustedRequestRead,
+} from './request-context.js';
+import {
   sortLevelStatement,
   sortSourceStatement,
+  type SqlInput,
 } from './source-report-sql.js';
 
 export interface SourceRun {
@@ -64,8 +67,8 @@ export interface SourceRun {
   readonly view: RequestRuntimeView;
   readonly company: string;
   readonly storage: (client: PoolClient) => Promise<StorageTargetPayloadV1>;
-  /** Whether this person may read all of it in this company. */
-  readonly readable: (rests: EngineRests) => Promise<boolean>;
+  /** What this person may have of what something rests on, in this company. */
+  readonly ask: ReturnType<typeof restsAsker>;
   readonly queries: SemanticQueryGateway;
   readonly remaining: () => number;
   /** Lines and groups one page shows. */
@@ -73,27 +76,23 @@ export interface SourceRun {
 }
 
 /** What this person may see of a source: the parts, and the columns kept. */
-async function seen(run: SourceRun, source: ProvidedSource) {
+async function seen({ ask }: SourceRun, source: ProvidedSource) {
   const partIds: string[] = [];
-  for (const { partId, rests } of source.parts)
-    if (await run.readable(rests)) partIds.push(partId);
-  // Many columns rest on one list: it is asked once.
-  const answers = new Map<string, Promise<boolean>>();
-  const ask = (rests: EngineRests) => {
-    const key = JSON.stringify([rests.queryIds, rests.fieldIds]);
-    const known = answers.get(key) ?? run.readable(rests);
-    answers.set(key, known);
-    return known;
-  };
+  const own = new Map<string, readonly OwnRecordsPlan[]>();
+  const names = new Set<string>();
+  for (const { partId, rests } of source.parts) {
+    const may = await ask(rests);
+    if (!may) continue;
+    partIds.push(partId);
+    may.own.forEach((plans, queryId) => own.set(queryId, plans));
+    may.hidden.forEach((fieldId) => names.add(fieldId));
+  }
   const kept = new Set<string>();
-  for (const { columnId, rests, fieldIds } of source.columns)
-    if (
-      (rests && !(await ask(rests))) ||
-      (fieldIds?.length && !(await ask({ queryIds: [], fieldIds })))
-    )
-      kept.add(columnId);
-  return { partIds, kept };
+  for (const { columnId, rests } of source.columns)
+    if (rests && !(await ask(rests))) kept.add(columnId);
+  return { partIds, own, names, kept };
 }
+type Seen = Awaited<ReturnType<typeof seen>>;
 
 /** Whether there is anything of the source for this person here. */
 export async function sourceReadable(
@@ -109,11 +108,11 @@ const figureIds = (choices: SourceReportChoices) =>
   new Set(choices.figures.map((f) => f.columnId));
 /** Columns a kept answer would tell by which rows stand, or where. */
 const sortedBy = ({ keep, rows, day }: SourceReportChoices) => [
-  ...testedColumns(keep),
+  ...conditionColumns(keep),
   ...(day === undefined ? [] : [day]),
   ...(rows.kind === 'lines'
     ? rows.lines.flatMap((line) =>
-        line.kind === 'sorted' ? testedColumns(line.when) : [],
+        line.kind === 'sorted' ? conditionColumns(line.when) : [],
       )
     : []),
 ];
@@ -127,10 +126,22 @@ const none = (
   relation: Exclude<EngineRelation, { kind: 'statement' | 'rows' }>,
 ): None =>
   relation.kind === 'tooMany'
-    ? { kind: 'narrow' }
-    : relation.kind === 'hidden'
+    ? NARROW
+    : relation.why === undefined
       ? { kind: 'hidden' }
       : { kind: 'refused', why: relation.why };
+
+type Time = Pick<EngineReadAt, 'day' | 'period'>;
+const timeOf = (
+  { speaksOf }: ProvidedSource,
+  time: SourcePeriod | undefined,
+): Time => ({
+  ...(time &&
+    speaksOf === 'period' && {
+      period: { from: time.from, to: time.through },
+    }),
+  ...(time && speaksOf === 'day' && { day: time.through }),
+});
 
 export async function runSourceReport(
   run: SourceRun,
@@ -154,7 +165,6 @@ export async function runSourceReport(
   const theirs = stood && (await seen(run, stood));
   const used = usedSourceColumns(source, choices);
   const kept = new Set([...mine.kept].filter((id) => used.has(id)));
-  // A figure without the currency it stands in says nothing either.
   if (
     !mine.partIds.length ||
     (theirs && !theirs.partIds.length) ||
@@ -162,215 +172,161 @@ export async function runSourceReport(
   )
     return { kind: 'hidden' };
   const hidden = new Set([...figureIds(choices)].filter((id) => kept.has(id)));
-  const { pool, view, company, remaining } = run;
-  const most = run.groups * 10;
+  const { pool, view, company, remaining, queries } = run;
+  const context = trustedContextForRequestRuntimeView(view);
   const budget = async (client: PoolClient) => {
     await client.query(
       "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
       [String(Math.max(1, Math.floor(remaining())))],
     );
   };
-  const answer = await withReportSnapshot(
+  const { storage, now } = await withTrustedRequestRead(
     pool,
-    trustedContextForRequestRuntimeView(view),
-    async (read) => {
-      const { storage, horizon } = await read(async (client) => {
-        await budget(client);
-        return {
-          storage: await run.storage(client),
-          horizon: await companyAccountHorizon(client, company),
-        };
-      });
-      const today = horizon.businessDate;
-      const times: SourcePeriod[] = [];
-      if (hasPeriod(source, choices)) {
-        const through = asked.through ?? today;
-        const from =
-          asked.from ??
-          (choices.opens === 'today'
-            ? through
-            : `${choices.opens === 'thisYear' ? `${through.slice(0, 4)}-01` : through.slice(0, 7)}-01`);
-        if (from > through) return { kind: 'days' } as const;
-        const first = { from, through };
-        times.push(first);
-        if (choices.compare)
-          times.push(
-            // What stands at a day is set beside the day before the period.
-            source.speaksOf === 'day' && choices.compare === 'before'
-              ? { from, through: addSourceDays(from, -1) }
-              : comparedPeriod(first, choices.compare),
-          );
-      }
-      type Time = Partial<Pick<EngineReadAt, 'day' | 'period' | 'prepared'>>;
-      const timeOf = (
-        of: ProvidedSource,
-        time: SourcePeriod | undefined,
-      ): Time => ({
-        ...(time &&
-          of.speaksOf === 'period' && {
-            period: { from: time.from, to: time.through },
-          }),
-        ...(time && of.speaksOf === 'day' && { day: time.through }),
-      });
-      const at = (
-        of: ProvidedSource,
-        time: Time,
-      ): Omit<EngineReadAt, 'client'> => ({
-        view,
-        storage,
-        company,
-        today,
-        // A figure that is kept from this person is not worked out at all.
-        declared: {
-          ...of,
-          columns: of.columns.filter((c) => !hidden.has(c.columnId)),
-        },
-        calendar: { zone: horizon.zone, boundary: horizon.boundary },
-        own: new Map(),
-        asked: asked.also,
-        remaining,
-        ...time,
-      });
-      /** The time, with what the engine works out by this person's reads. */
-      const ready = async (
-        of: ProvidedSource,
-        partIds: readonly string[],
-        time: Time,
-      ): Promise<Time> => {
-        const { prepare } = engineSourceReader(of.provider);
-        return prepare
-          ? {
-              ...time,
-              prepared: await prepare(
-                { ...at(of, time), pool, queries: run.queries },
-                of.sourceId,
-                partIds,
-              ),
-            }
-          : time;
-      };
-      const reads: {
-        readonly time: SourcePeriod | undefined;
-        readonly main: Time;
-        readonly opening?: Time;
-        readonly closing?: Time;
-      }[] = [];
-      for (const time of times.length ? times : [undefined])
-        reads.push({
-          time,
-          main: await ready(source, mine.partIds, timeOf(source, time)),
-          ...(stood &&
-            time &&
-            !hidden.size && {
-              opening: await ready(stood, theirs!.partIds, {
-                day: addSourceDays(time.from, -1),
-              }),
-              closing: await ready(stood, theirs!.partIds, {
-                day: time.through,
-              }),
-            }),
-        });
-      return read(async (client) => {
-        await budget(client);
-        return withModuleRuntimeRole(client, async () => {
-          const relationOf = (
-            of: ProvidedSource,
-            partIds: readonly string[],
-            time: Time,
-          ): Promise<EngineRelation> => {
-            const reader = engineSourceReader(of.provider);
-            if (!reader.source) throw new Error(`${of.sourceId} has no reader`);
-            return reader.source(
-              { client, ...at(of, time) },
-              of.sourceId,
-              partIds,
-            );
-          };
-          const sorted = async (
-            time: SourcePeriod | undefined,
-            main: Time,
-          ): Promise<SourceSorted | None> => {
-            const relation = await relationOf(source, mine.partIds, main);
-            await budget(client);
-            const on = {
-              source,
-              choices,
-              today,
-              ...(choices.day !== undefined && {
-                day: choices.day,
-                period: time,
-              }),
-            };
-            if (relation.kind === 'statement')
-              return (
-                (await sortSourceStatement(client, {
-                  ...on,
-                  relation,
-                  kept,
-                  hidden,
-                  most,
-                })) ?? NARROW
-              );
-            if (relation.kind === 'rows')
-              return sortSourceRows({
-                ...on,
-                rows: relation.rows.map(({ values }) => ({
-                  ...values,
-                  ...Object.fromEntries(
-                    [...kept]
-                      .filter((id) => !hidden.has(id))
-                      .map((id) => [id, NOT_SHOWN_TO_YOU]),
-                  ),
-                  ...Object.fromEntries([...hidden].map((id) => [id, null])),
-                })),
-              });
-            return none(relation);
-          };
-          const level = async (time: Time): Promise<SortedLevel[] | None> => {
-            const relation = await relationOf(stood!, theirs!.partIds, time);
-            await budget(client);
-            const on = { source: stood!, choices, today };
-            if (relation.kind === 'statement')
-              return (
-                (await sortLevelStatement(client, {
-                  ...on,
-                  relation,
-                  kept: theirs!.kept,
-                  hidden: new Set(),
-                  most,
-                })) ?? NARROW
-              );
-            if (relation.kind === 'rows')
-              return sortSourceLevels({
-                ...on,
-                rows: relation.rows.map(({ values }) => values),
-              });
-            return none(relation);
-          };
-          const readings: SourceReading[] = [];
-          for (const one of reads) {
-            const lines = await sorted(one.time, one.main);
-            if ('kind' in lines) return lines;
-            if (!one.opening || !one.closing) {
-              readings.push({ sorted: lines });
-              continue;
-            }
-            const opening = await level(one.opening);
-            const closing = await level(one.closing);
-            if ('kind' in opening) return opening;
-            if ('kind' in closing) return closing;
-            readings.push({ sorted: lines, opening, closing });
-          }
-          const said =
-            (await engineSourceReader(source.provider).says?.(
-              { client, ...at(source, reads[0]!.main) },
-              source.sourceId,
-            )) ?? [];
-          return { kind: 'read', readings, times, today, said } as const;
-        });
-      });
-    },
+    context,
+    async (client) => ({
+      storage: await run.storage(client),
+      now: (await companyDays(client, [company]))[0],
+    }),
   );
+  if (!now) return { kind: 'hidden' };
+  const times: SourcePeriod[] = [];
+  if (hasPeriod(source, choices)) {
+    const through = asked.through ?? now.day;
+    const from =
+      asked.from ??
+      (choices.opens === 'today'
+        ? through
+        : `${choices.opens === 'thisYear' ? `${through.slice(0, 4)}-01` : through.slice(0, 7)}-01`);
+    if (from > through) return { kind: 'days' };
+    const first = { from, through };
+    times.push(first);
+    if (choices.compare)
+      times.push(
+        // What stands at a day is set beside the day before the period.
+        source.speaksOf === 'day' && choices.compare === 'before'
+          ? { from, through: addSourceDays(from, -1) }
+          : comparedPeriod(first, choices.compare),
+      );
+  }
+  const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
+  /** What every reader is told, whichever step it is asked in. */
+  const told = (of: ProvidedSource, may: Seen, time: Time) => ({
+    view,
+    answers,
+    own: may.own,
+    hidden: may.names,
+    // A figure that is kept from this person is not worked out at all.
+    declared: {
+      ...of,
+      columns: of.columns.filter((c) => !hidden.has(c.columnId)),
+    },
+    remaining,
+    ...time,
+  });
+  // An engine's own step first, while nobody holds a connection.
+  const { prepare } = engineSourceReader(source.provider);
+  const ready: (EngineRelation | null)[] = [];
+  for (const time of times.length ? times : [undefined])
+    ready.push(
+      prepare
+        ? await withoutReadSnapshot(async () =>
+            prepare({
+              ...told(source, mine, timeOf(source, time)),
+              company,
+              pool,
+              queryGateway: queries,
+              sourceId: source.sourceId,
+              partIds: mine.partIds,
+            }),
+          )
+        : null,
+    );
+  const answer = await withReportReadSnapshot(pool, context, async (client) => {
+    await budget(client);
+    const person = await personOf(client);
+    return withModuleRuntimeRole(client, async () => {
+      const relationOf = (
+        of: ProvidedSource,
+        may: Seen,
+        time: Time,
+      ): Promise<EngineRelation> => {
+        const reader = engineSourceReader(of.provider);
+        if (!reader.source) throw new Error(`${of.sourceId} has no reader`);
+        return reader.source(
+          { client, storage, companies: [now], person, ...told(of, may, time) },
+          of.sourceId,
+          may.partIds,
+        );
+      };
+      const on = (
+        of: ProvidedSource,
+        relation: SqlInput['relation'],
+        may: Seen,
+      ) => ({
+        source: of,
+        choices,
+        now,
+        relation,
+        kept: may.kept,
+        hidden,
+        most: run.groups * 10,
+      });
+      const said: string[] = [];
+      const sorted = async (
+        time: SourcePeriod | undefined,
+        before: EngineRelation | null,
+      ): Promise<SourceSorted | None> => {
+        const relation =
+          before ?? (await relationOf(source, mine, timeOf(source, time)));
+        if (relation.kind !== 'statement' && relation.kind !== 'rows')
+          return none(relation);
+        said.push(...(relation.said ?? []));
+        await budget(client);
+        return (
+          (await sortSourceStatement(client, {
+            ...on(source, relation, mine),
+            ...(choices.day !== undefined && {
+              day: choices.day,
+              period: time,
+            }),
+          })) ?? NARROW
+        );
+      };
+      const level = async (day: string): Promise<SortedLevel[] | None> => {
+        const relation = await relationOf(stood!, theirs!, { day });
+        if (relation.kind !== 'statement' && relation.kind !== 'rows')
+          return none(relation);
+        await budget(client);
+        return (
+          (await sortLevelStatement(client, on(stood!, relation, theirs!))) ??
+          NARROW
+        );
+      };
+      const readings: SourceReading[] = [];
+      for (const [at, before] of ready.entries()) {
+        const time = times[at];
+        const lines = await sorted(time, before);
+        if ('kind' in lines) return lines;
+        if (!stood || !time || hidden.size) {
+          readings.push({ sorted: lines });
+          continue;
+        }
+        const opening = await level(addSourceDays(time.from, -1));
+        const closing = await level(time.through);
+        if ('kind' in opening) return opening;
+        if ('kind' in closing) return closing;
+        readings.push({ sorted: lines, opening, closing });
+      }
+      return {
+        kind: 'read',
+        readings,
+        times,
+        today: now.day,
+        // The same is said once, whichever time it was said of.
+        said: [...new Set(said)],
+      } as const;
+    });
+  });
   remaining();
   if (answer.kind !== 'read') return answer;
   const parts: SourceReportPart[] = composeSourceReport({

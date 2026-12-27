@@ -5,6 +5,7 @@
  */
 import {
   registerEngineSourceProvider,
+  wholeLists,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
   type EngineValue,
@@ -44,7 +45,6 @@ export const STOCK_COLUMNS = {
   there: `${NS}there`,
   forRecord: `${NS}for_record`,
   forName: `${NS}for_name`,
-  forType: `${NS}for_type`,
   needed: `${NS}needed`,
   gets: `${NS}gets`,
   short: `${NS}short`,
@@ -124,7 +124,7 @@ export function stockSources(
     {
       partId: `${STOCK_PROVIDER}:part.stock`,
       label: 'Stock',
-      rests: { queryIds: movements, fieldIds: [] },
+      rests: wholeLists(movements),
     },
   ];
   const item: readonly EngineColumnDeclaration[] = [
@@ -136,26 +136,26 @@ export function stockSources(
         typeIds: [`${ns}:entity.item`],
         title: { columnId: C.itemName },
       },
-      rests: { queryIds: items, fieldIds: [] },
+      rests: wholeLists(items),
     },
     {
       columnId: C.itemName,
       label: 'Item name',
       value: { kind: 'text' },
-      rests: { queryIds: items, fieldIds: [] },
+      rests: wholeLists(items),
     },
     {
       columnId: C.code,
       label: 'Item code',
       value: { kind: 'text' },
       empty: true,
-      rests: { queryIds: items, fieldIds: [] },
+      rests: wholeLists(items),
     },
     {
       columnId: C.place,
       label: 'Place',
       value: { kind: 'text' },
-      rests: { queryIds: places, fieldIds: [] },
+      rests: wholeLists(places),
     },
   ];
   const number: EngineColumnDeclaration = {
@@ -182,7 +182,12 @@ export function stockSources(
       value: choice(LOT_STANDING),
     },
   ];
-  const shared = { parts, order: [], limits: { rows: 1_000_000 } };
+  const shared = {
+    parts,
+    order: [],
+    companies: 'one' as const,
+    limits: { rows: 1_000_000 },
+  };
   return [
     {
       ...shared,
@@ -215,7 +220,7 @@ export function stockSources(
       ],
       speaksOf: 'period',
       stoodAt: STOCK_AT_DAY_SOURCE,
-      bundle: { columnId: C.slip },
+      together: { columnId: C.slip },
       takesBack: { columnId: C.takesBack },
       order: [{ columnId: C.day, direction: 'ascending' }],
     },
@@ -256,7 +261,7 @@ export function stockSources(
                 adds: true as const,
                 empty: true as const,
                 rests: {
-                  queryIds: worth,
+                  ...wholeLists(worth),
                   fieldIds: cost ? [String(cost.fieldId)] : [],
                 },
               },
@@ -283,10 +288,7 @@ export function stockSources(
             parts: [
               {
                 ...parts[0]!,
-                rests: {
-                  queryIds: [...movements, String(holds.queryId)],
-                  fieldIds: [],
-                },
+                rests: wholeLists([...movements, String(holds.queryId)]),
               },
             ],
             speaksOf: 'now' as const,
@@ -322,11 +324,9 @@ export function stockSources(
               active(e) ? [String(e.entityId)] : [],
             ),
             title: { columnId: C.forName },
-            type: { columnId: C.forType },
           },
         },
         { columnId: C.forName, label: 'For, by name', value: { kind: 'text' } },
-        { columnId: C.forType, label: 'Type', value: { kind: 'text' } },
         {
           columnId: C.day,
           label: 'Day',
@@ -347,7 +347,7 @@ export function stockSources(
       parts: [
         {
           ...parts[0]!,
-          rests: { queryIds: items, fieldIds: [] },
+          rests: wholeLists(items),
         },
       ],
       speaksOf: 'period',

@@ -5,7 +5,7 @@
     {
       "name": "br1-void-counts-as-in",
       "claim": "A payment taken back is taken off where it stood, not shown as money that came in. The mutant takes it for a new one.",
-      "file": "db/migrations/0378_report_sources.sql",
+      "file": "db/migrations/0379_report_sources.sql",
       "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')",
       "replacement": "x.reverses_entry_id IS NOT NULL",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "br1-books-without-the-gate",
       "claim": "The books are read behind the database’s own gate of the statements. The mutant asks nothing there.",
-      "file": "db/migrations/0378_report_sources.sql",
+      "file": "db/migrations/0379_report_sources.sql",
       "original": "    WHERE platform.ledger_report_access(company, released, pinned_fence, epoch)\n",
       "replacement": "    WHERE true\n",
       "test": {
@@ -74,8 +74,8 @@
       "name": "br1-engine-right-alone",
       "claim": "Who may close the books, and not read the statements, reads no line of them. The mutant asks only for the list.",
       "file": "packages/canonical-model/src/books-sources.ts",
-      "original": "      rests: { queryIds: [statement], fieldIds: [] },",
-      "replacement": "      rests: { queryIds: ['northstar.app:query.bookkeeping_draft_list'], fieldIds: [] },",
+      "original": "      rests: wholeLists([statement]),",
+      "replacement": "      rests: wholeLists(['northstar.app:query.bookkeeping_draft_list']),",
       "test": {
         "files": ["test/postgres/source-report-books.test.ts"]
       },
@@ -91,8 +91,8 @@
       "name": "br1-cost-told",
       "claim": "A figure a person may not see is said to be kept, never told. The mutant tells it.",
       "file": "packages/postgres-provider/src/source-report-run.ts",
-      "original": "      (rests && !(await ask(rests))) ||\n",
-      "replacement": "",
+      "original": "    if (rests && !(await ask(rests))) kept.add(columnId);",
+      "replacement": "    if (rests && (false as boolean)) kept.add(columnId);",
       "test": {
         "files": ["test/postgres/lot-expiry-arrival.test.ts"]
       },
@@ -140,6 +140,23 @@
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "every field of every kind that may ever open has an answer, open or closed",
           "expected": "nobody ruled on"
+        }
+      ]
+    },
+    {
+      "name": "br1-own-records-as-all",
+      "claim": "Whoever is kept to their own records is told nothing by a report that adds up all of them. The mutant lets every list be asked for a part.",
+      "file": "packages/canonical-model/src/engine-sources.ts",
+      "original": "  wholeQueryIds: queryIds,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/source-report-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/source-report-rights.test.ts",
+          "name": "every list a source rests on is asked whole",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

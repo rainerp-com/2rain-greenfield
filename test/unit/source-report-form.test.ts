@@ -23,6 +23,10 @@ import {
   sourceReportProblem,
   type SourceReportChoices,
 } from '../../packages/canonical-model/src/source-report.js';
+import {
+  isDueWithin,
+  isOneOf,
+} from '../../packages/canonical-model/src/source-condition.js';
 import { sourceReportWords } from '../../packages/canonical-model/src/source-report-words.js';
 import {
   READY_SOURCE_REPORTS,
@@ -91,22 +95,6 @@ void test('every ready-made report holds together and survives its form', () => 
 void test('a list with a name that has a comma, a sum and days survives its form', () => {
   const statement: SourceReportChoices = {
     sourceId: lines.sourceId,
-    keep: {
-      match: 'all',
-      tests: [
-        {
-          of: C.debit,
-          is: 'moreThan',
-          value: '100',
-          currency: 'CAD',
-        },
-        { of: C.day, is: 'betweenDays', from: '2027-01-01', to: '2027-01-31' },
-        { of: C.day, is: 'thisMonth' },
-        { of: C.party, is: 'oneOf', values: ['Example, Limited', 'Say "yes"'] },
-        { of: C.day, is: 'nextDays', days: 14 },
-        { of: C.job, is: 'empty' },
-      ],
-    },
     rows: {
       kind: 'lines',
       against: false,
@@ -115,13 +103,7 @@ void test('a list with a name that has a comma, a sum and days survives its form
           kind: 'sorted',
           lineId: 'one',
           label: 'One',
-          when: {
-            match: 'all',
-            tests: [
-              { of: C.how, is: 'noneOf', values: ['manual'] },
-              { of: C.party, is: 'filled' },
-            ],
-          },
+          when: { where: isOneOf(C.how, ['manual']) },
         },
         {
           kind: 'sum',
@@ -140,16 +122,79 @@ void test('a list with a name that has a comma, a sum and days survives its form
     csv: false,
   };
   assert.deepEqual(again(statement), statement);
-  // Any of them, and an amount beside the column that names its currency.
-  const any = {
-    ...statement,
-    keep: { ...statement.keep!, match: 'any' },
-  } as const;
-  assert.deepEqual(again(any), any);
-  assert.deepEqual(boundSourceReport(lines, statement).keep!.tests[0], {
-    ...statement.keep!.tests[0],
-    currencyField: C.currency,
+  // Every way a row can be asked, filled in by hand, stands there again when
+  // the report is opened.
+  const rows = [
+    [C.debit, 'moreThan', 'CAD 100.00'],
+    [C.credit, 'between', 'CAD 1, 20.5'],
+    [C.day, 'betweenDays', '2027-01-01, 2027-01-31'],
+    [C.day, 'thisMonth', ''],
+    [C.day, 'nextDays', '14'],
+    [C.day, 'dueWithin', '30'],
+    [C.party, 'is', '"Example, Limited", "Say ""yes"""'],
+    [C.job, 'empty', ''],
+  ] as const;
+  const filled = Object.fromEntries(
+    rows.flatMap(([of, how, answers], i) => [
+      [`keep${String(i)}.column`, of],
+      [`keep${String(i)}.how`, how],
+      [`keep${String(i)}.answers`, answers],
+    ]),
+  );
+  for (const match of ['all', 'any']) {
+    const asked = again(statement, { ...filled, 'keep.match': match });
+    assert.equal(asked.keep!.where.kind, match);
+    assert.deepEqual(again(asked), asked);
+    // An amount stands beside the column that names its currency.
+    assert.deepEqual(boundSourceReport(lines, asked).keep!.currencies, [
+      { of: C.credit, by: C.currency },
+      { of: C.debit, by: C.currency },
+    ]);
+    assert.deepEqual(
+      boundSourceReport(lines, again(boundSourceReport(lines, asked))),
+      boundSourceReport(lines, asked),
+    );
+  }
+  const words = sourceReportWords(
+    lines,
+    again(statement, { ...filled, 'keep.match': 'all' }),
+  ).join(' ');
+  assert.match(words, /Debit is more than CAD 100/u);
+  assert.match(words, /is on or before 30 days from today/u);
+  const none = again(statement, {
+    'keep0.column': C.kind,
+    'keep0.how': 'isNot',
+    'keep0.answers': 'Cash and bank, Loans',
   });
+  assert.equal(none.keep!.where.kind, 'all');
+  assert.deepEqual(again(none), none);
+  // One the rows cannot say is shown in words, and stays until a row replaces it.
+  const nested: SourceReportChoices = {
+    ...statement,
+    keep: {
+      where: {
+        kind: 'any',
+        schemaVersion: 'v6',
+        terms: [
+          {
+            kind: 'all',
+            schemaVersion: 'v6',
+            terms: [
+              isOneOf(C.how, ['manual']),
+              isOneOf(C.kind, ['cash']),
+              isDueWithin(C.day, 3),
+            ],
+          },
+          isOneOf(C.kind, ['loan']),
+        ],
+      },
+    },
+  };
+  assert.match(
+    sourceReportEditor(target, lines, { label: 'Any', choices: nested }),
+    /It stays as it is: \(How .*Fill in a row to say something else/u,
+  );
+  assert.deepEqual(again(nested), nested);
   const list: SourceReportChoices = {
     sourceId: lines.sourceId,
     rows: {

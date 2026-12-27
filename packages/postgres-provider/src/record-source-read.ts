@@ -23,15 +23,16 @@ const columnIn = (entity: StorageEntityTarget, fieldId: string) =>
 registerEngineSourceReader({
   provider: RECORDS_PROVIDER,
   source(at, sourceId): Promise<EngineRelation> {
-    const { storage, company, declared, calendar } = at;
-    if (recordSourceList(sourceId) === null || !declared?.detail)
+    const { storage, companies, declared } = at;
+    const [now] = companies;
+    if (!now || recordSourceList(sourceId) === null || !declared?.detail)
       throw new Error(`${sourceId} is no list of records`);
     const detail = declared.detail as unknown as RecordSourceDetail;
     const entityOf = (entityId: string | undefined) =>
       storage.entities.find((e) => e.entityId === entityId);
     const entity = entityOf(detail.entityId);
     if (!entity) throw new Error(`${sourceId} has no records any more`);
-    const values: unknown[] = [company];
+    const values: unknown[] = [now.company];
     const joins: string[] = [];
     const aliases = new Map<string, { alias: string; entity: typeof entity }>([
       ['', { alias: 'g', entity }],
@@ -75,8 +76,7 @@ registerEngineSourceReader({
       const moment = stored?.postgresqlType.startsWith('timestamp') === true;
       const civil = detail.civilDays.includes(fieldId);
       if (moment && value.kind === 'date' && !civil && values.length === 1) {
-        if (!calendar) throw new Error('The company has no calendar');
-        values.push(calendar.zone, calendar.boundary);
+        values.push(now.zone, now.boundary);
       }
       const read =
         value.kind === 'yesNo'

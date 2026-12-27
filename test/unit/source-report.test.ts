@@ -19,20 +19,26 @@ import {
 import {
   comparedPeriod,
   composeSourceReport,
-  sortSourceLevels,
-  sortSourceRows,
   sourceExact,
   sourceExactText,
   type SourceReportPart,
   type SourceRow,
 } from '../../packages/canonical-model/src/source-report-read.js';
+import {
+  isDueWithin,
+  isOneOf,
+} from '../../packages/canonical-model/src/source-condition.js';
+import {
+  sortSourceLevels,
+  sortSourceRows,
+} from '../helpers/source-report-rows.js';
 
 const NS = 'invented.trade:column.';
 const id = (name: string) => (name.includes(':') ? name : `${NS}${name}`);
 /** Choices written with short names of columns. */
 const chosen = (value: unknown, key = ''): unknown =>
   typeof value === 'string'
-    ? ['columnId', 'restBy', 'day', 'by', 'of', 'currencyField'].includes(key)
+    ? ['columnId', 'restBy', 'day', 'by', 'valueId'].includes(key)
       ? id(value)
       : value
     : Array.isArray(value)
@@ -82,6 +88,7 @@ const source = (
       rests: { queryIds: ['invented.trade:query.all'], fieldIds: [] },
     },
   ],
+  companies: 'one',
   order: [],
   limits: { rows: 1000 },
   ...more,
@@ -94,7 +101,7 @@ const books = source('lines', 'Posted lines', {
     column('back', 'Takes back', { kind: 'yesNo' }),
   ],
   speaksOf: 'period',
-  bundle: { columnId: id('entry') },
+  together: { columnId: id('entry') },
   takesBack: { columnId: id('back') },
   stoodAt: 'invented.trade:source.balances',
 });
@@ -150,10 +157,7 @@ const level = (code: string, kind: string, net: string, currency = 'CAD') => ({
 
 const cash = choices({
   sourceId: books.sourceId,
-  keep: {
-    match: 'all',
-    tests: [{ of: 'kind', is: 'oneOf', values: ['cash'] }],
-  },
+  keep: { where: isOneOf('kind', ['cash']) },
   rows: {
     kind: 'lines',
     against: true,
@@ -162,37 +166,25 @@ const cash = choices({
         kind: 'sorted',
         lineId: 'customers',
         label: 'Customers',
-        when: {
-          match: 'all',
-          tests: [{ of: 'kind', is: 'oneOf', values: ['receivable'] }],
-        },
+        when: { where: isOneOf('kind', ['receivable']) },
       },
       {
         kind: 'sorted',
         lineId: 'suppliers',
         label: 'Suppliers',
-        when: {
-          match: 'all',
-          tests: [{ of: 'kind', is: 'oneOf', values: ['payable'] }],
-        },
+        when: { where: isOneOf('kind', ['payable']) },
       },
       {
         kind: 'sorted',
         lineId: 'costs',
         label: 'Costs',
-        when: {
-          match: 'all',
-          tests: [{ of: 'kind', is: 'oneOf', values: ['expense', 'fees'] }],
-        },
+        when: { where: isOneOf('kind', ['expense', 'fees']) },
       },
       {
         kind: 'sorted',
         lineId: 'loans',
         label: 'Loans',
-        when: {
-          match: 'all',
-          tests: [{ of: 'kind', is: 'oneOf', values: ['loan'] }],
-        },
+        when: { where: isOneOf('kind', ['loan']) },
       },
       {
         kind: 'sum',
@@ -534,13 +526,7 @@ void test('the period beside another keeps whole months whole', () => {
 const lots = (days: number): SourceReportChoices =>
   choices({
     sourceId: shelf.sourceId,
-    keep: {
-      match: 'any',
-      tests: [
-        { of: 'until', is: 'beforeToday' },
-        { of: 'until', is: 'nextDays', days },
-      ],
-    },
+    keep: { where: isDueWithin('until', days) },
     rows: {
       kind: 'by',
       columns: [
@@ -637,22 +623,27 @@ void test('choices that do not hold together are refused in words', () => {
   refused({ keep: undefined }, /Say first which rows count/u);
   refused(
     {
-      keep: {
-        match: 'all',
-        tests: [{ of: 'net', is: 'oneOf', values: ['1'] }],
-      },
+      keep: { where: isOneOf('net', ['1']) },
     },
-    /is a figure/u,
+    /is a number\. Compare it with a number/u,
   );
   refused(
-    { keep: { match: 'all', tests: [{ of: 'entry', is: 'filled' }] } },
+    {
+      keep: {
+        where: {
+          kind: 'required',
+          schemaVersion: 'v6',
+          operand: { kind: 'engine', schemaVersion: 'v6', valueId: 'entry' },
+        },
+      },
+    },
     /is not known of where it stood/u,
   );
   refused(
     {
-      keep: { match: 'all', tests: [{ of: 'kind', is: 'nextDays', days: 7 }] },
+      keep: { where: isDueWithin('kind', 7) },
     },
-    /is a word, not a day/u,
+    /is not a date\. Do not compare it with a day/u,
   );
   refused(
     {
@@ -666,11 +657,27 @@ void test('choices that do not hold together are refused in words', () => {
   refused(
     {
       keep: {
-        match: 'any',
-        tests: [{ of: 'net', is: 'moreThan', value: '100' }],
+        where: {
+          kind: 'comparison',
+          schemaVersion: 'v6',
+          operator: 'greaterThan',
+          left: { kind: 'engine', schemaVersion: 'v6', valueId: 'net' },
+          right: {
+            kind: 'literal',
+            schemaVersion: 'v6',
+            scalar: {
+              kind: 'decimal',
+              value: '100',
+              precision: 38,
+              scale: 18,
+              currency: null,
+              unit: null,
+            },
+          },
+        },
       },
     },
-    /Say in which currency “.*” is compared/u,
+    /Say in which currency Net is compared/u,
   );
   refused({ day: 'day' }, /has days of its own/u);
   assert.match(
@@ -703,10 +710,7 @@ void test('stock of now has no start and no end: refused in words, never a false
 });
 
 void test('income is shown with the other sign, and the sums do not change', () => {
-  const when = (value: string) => ({
-    match: 'all',
-    tests: [{ of: 'kind', is: 'oneOf', values: [value] }],
-  });
+  const when = (value: string) => ({ where: isOneOf('kind', [value]) });
   const [part] = read(
     choices({
       sourceId: books.sourceId,

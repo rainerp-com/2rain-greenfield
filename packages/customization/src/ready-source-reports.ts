@@ -12,6 +12,10 @@ import {
   STOCK_LOTS_SOURCE,
   STOCK_TO_TAKE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
+import {
+  isDueWithin,
+  isOneOf,
+} from '../../canonical-model/src/source-condition.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 
 export interface ReadySourceReport {
@@ -29,10 +33,7 @@ const kinds = (
   kind: 'sorted' as const,
   lineId,
   label,
-  when: {
-    match: 'all' as const,
-    tests: [{ of: C.kind, is: 'oneOf' as const, values: [...values] }],
-  },
+  when: { where: isOneOf(C.kind, values) },
 });
 
 export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
@@ -43,12 +44,7 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
       'Money that came in and went out of the cash, bank and undeposited accounts, by what it was for, with the start and the end.',
     choices: {
       sourceId: BOOKS_LINES_SOURCE,
-      keep: {
-        match: 'all',
-        tests: [
-          { of: C.kind, is: 'oneOf', values: ['cash', 'undeposited_funds'] },
-        ],
-      },
+      keep: { where: isOneOf(C.kind, ['cash', 'undeposited_funds']) },
       rows: {
         kind: 'lines',
         against: true,
@@ -122,13 +118,7 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
       'The lots that are there and are over, or end within 30 days: the first to end stands first. The reader can ask for other days.',
     choices: {
       sourceId: STOCK_LOTS_SOURCE,
-      keep: {
-        match: 'any',
-        tests: [
-          { of: K.until, is: 'beforeToday' },
-          { of: K.until, is: 'nextDays', days: 30 },
-        ],
-      },
+      keep: { where: isDueWithin(K.until, 30) },
       rows: {
         kind: 'by',
         columns: [

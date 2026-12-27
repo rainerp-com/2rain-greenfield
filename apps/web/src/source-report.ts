@@ -164,7 +164,7 @@ function partHtml(
     .find((row) => row.bundles)
     ?.bundles?.map((one, at) => {
       if (!one.all) return '';
-      const label = sourceColumnLabel(source, source.bundle?.columnId ?? '');
+      const label = sourceColumnLabel(source, source.together?.columnId ?? '');
       const more = one.all - one.listed.length;
       return `<h3>${h(`${rows.kind === 'lines' ? rows.rest : ''}${several ? `, ${periodWords(page, at)}` : ''}`)}</h3><p>What stands against these is more than one line of this report, so nobody can say which part was for what. They are counted under their own name.</p><ul>${one.listed
         .map(
@@ -337,23 +337,32 @@ export function sourceReportHtml(
   const form = inputs.length
     ? `<form method="get" action="/">${hidden}${inputs.join(' ')} <button>Show</button></form>`
     : '';
+  // One panel, as every report: the page is a grid of such.
+  const panel = (html: string) =>
+    `<section class="panel data-panel" aria-label="${h(report.label)}">${html}</section>`;
   if (!page)
-    return `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind] ?? 'View not available'))}</p>`;
+    return panel(
+      `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind] ?? 'View not available'))}</p>`,
+    );
   const csv = new URLSearchParams(kept);
   csv.set('export', 'csv');
   csv.set('result', page.resultDigest);
   const empty = page.parts.every((part) =>
     part.rows.every((row) => row.kind === 'total'),
   );
-  return `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
-    `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
-  )}${[...kept.keys()].some((name) => /^only\d$/u.test(name)) ? ' Only what was chosen is listed; what is said here speaks of all of it.' : ''}</p>${
-    empty
-      ? '<p>There is nothing to list for this.</p>'
-      : page.parts
-          .map((part) => partHtml(engine, page, part, report.label, hrefOf))
-          .join('')
-  }</div>${
-    canExport ? `<a download href="/?${h(csv.toString())}">Export CSV</a>` : ''
-  }`;
+  return panel(
+    `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
+      `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
+    )}${[...kept.keys()].some((name) => /^only\d$/u.test(name)) ? ' Only what was chosen is listed; what is said here speaks of all of it.' : ''}</p>${
+      empty
+        ? '<p>There is nothing to list for this.</p>'
+        : page.parts
+            .map((part) => partHtml(engine, page, part, report.label, hrefOf))
+            .join('')
+    }</div>${
+      canExport
+        ? `<a download href="/?${h(csv.toString())}">Export CSV</a>`
+        : ''
+    }`,
+  );
 }

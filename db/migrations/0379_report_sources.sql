@@ -114,7 +114,7 @@ GRANT EXECUTE ON FUNCTION north_star_internal.stock_dated_items(uuid) TO north_s
 DROP FUNCTION platform.ledger_cash_flow_page(uuid, uuid, bigint, text, date, date);
 
 -- 6. Such a report stays closed in the real sign-in until a ruling names it: STAFF_PARTS_CLOSED in
---    staff-review-kinds.ts holds the same. 0372's text, one line more.
+--    staff-review-kinds.ts holds the same. 0378's text, one line more.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -192,8 +192,6 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addReportRevision','$.**.booked'),
       ('addMeasureRevision','$.**.raised'),
       ('addMeasureRevision','$.**.booked'),
-      -- BOOKS-REPORT-1: a report over what an engine lists: the books, the stock.
-      ('addReportRevision','$.**.sourceId'),
       ('addBookingSlotTasks','$.**.corrections'),
       ('addBookingSlotTasks','$.**.dates'),
       -- EXCHANGE-ASKS-1: what an exchange asks, and the record it is written down as.
@@ -234,6 +232,10 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('extendLifecycle','$.**.linesFollow'),
       ('extendLifecycle','$.**.itemLater'),
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
-      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")')
+      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
+      -- SMART-LIST-1: a view that compares days, numbers and amounts.
+      ('saveListView','$.**.conditions'),
+      -- BOOKS-REPORT-1: a report on what an engine lists.
+      ('addReportRevision','$.**.sourceId')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

@@ -15,14 +15,19 @@ import {
   SourceReportChoicesSchema,
   sourceReportProblem,
 } from '../../packages/canonical-model/src/source-report.js';
-import type {
-  SourceConditions,
-  SourceTest,
-} from '../../packages/canonical-model/src/source-test.js';
+import {
+  bindCondition,
+  type BoundCondition,
+  type Condition,
+  type ConditionOperand,
+  type ConditionOperator,
+} from '../../packages/canonical-model/src/condition.js';
+import {
+  isOneOf,
+  sourceValues,
+} from '../../packages/canonical-model/src/source-condition.js';
 import {
   composeSourceReport,
-  sortSourceLevels,
-  sortSourceRows,
   type SourceRow,
 } from '../../packages/canonical-model/src/source-report-read.js';
 import {
@@ -30,6 +35,10 @@ import {
   sortSourceStatement,
   type SourceStatement,
 } from '../../packages/postgres-provider/src/source-report-sql.js';
+import {
+  sortSourceLevels,
+  sortSourceRows,
+} from '../helpers/source-report-rows.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const NS = 'invented.yard:column.';
@@ -81,12 +90,19 @@ const source: EngineSourceDeclaration = {
     },
   ],
   speaksOf: 'now',
-  bundle: { columnId: `${NS}bundle` },
+  companies: 'one',
+  together: { columnId: `${NS}bundle` },
   takesBack: { columnId: `${NS}back` },
   order: [],
   limits: { rows: 1000 },
 };
 const TODAY = '2027-06-15';
+const NOW = {
+  company: '00000000-0000-4000-8000-000000000001',
+  day: TODAY,
+  zone: 'UTC',
+  boundary: '00:00',
+};
 
 /** The same numbers in every run: a failure names its case. */
 function dice(seed: number) {
@@ -148,53 +164,95 @@ const balanced = (d: Dice): SourceRow[] =>
       move('sand', -parts.reduce((a, b) => a + b, 0)),
     ];
   }).flat();
-const one = (d: Dice): SourceTest => {
-  const of = `${NS}${d.one(['kind', 'place'])}`;
-  const day = `${NS}day`;
-  const values = d.one([
-    ['sand'],
-    ['Stone', 'North'],
-    ['ash', 'clay', 'South'],
+const schemaVersion = 'v6' as const;
+const one = (d: Dice): Condition => {
+  const valueOf = (name: string) =>
+    ({
+      kind: 'engine',
+      schemaVersion,
+      valueId: `${NS}${name}`,
+    }) as const;
+  const compare = (
+    name: string,
+    operator: ConditionOperator,
+    right: ConditionOperand,
+  ): Condition => ({
+    kind: 'comparison',
+    schemaVersion,
+    operator,
+    left: valueOf(name),
+    right,
+  });
+  const word = d.one(['kind', 'place']);
+  const filled: Condition = {
+    kind: 'required',
+    schemaVersion,
+    operand: valueOf(d.one([word, 'day', 'amount'])),
+  };
+  const several = isOneOf(
+    `${NS}${word}`,
+    d.one([['sand'], ['Stone', 'North'], ['ash', 'clay', 'South']]),
+  );
+  const without = (term: Condition): Condition =>
+    term.kind === 'comparison' ? { ...term, operator: 'notEqual' } : term;
+  const none: Condition =
+    several.kind === 'any'
+      ? { kind: 'all', schemaVersion, terms: several.terms.map(without) }
+      : without(several);
+  const by = d.one<ConditionOperator>([
+    'lessThan',
+    'lessThanOrEqual',
+    'equal',
+    'notEqual',
+    'greaterThan',
+    'greaterThanOrEqual',
   ]);
-  const days = d.one([0, 14, 16]);
-  return d.one<SourceTest>([
-    { of, is: 'oneOf', values },
-    { of, is: 'oneOf', values },
-    { of, is: 'oneOf', values },
-    { of, is: 'noneOf', values },
-    { of, is: 'filled' },
-    { of, is: 'empty' },
-    {
-      of: day,
-      is: d.one([
-        'beforeToday',
-        'today',
-        'afterToday',
-        'thisWeek',
-        'thisMonth',
-        'empty',
-      ]),
-    },
-    { of: day, is: d.one(['nextDays', 'lastDays', 'olderThanDays']), days },
-    { of: day, is: 'betweenDays', from: '2027-06-01', to: '2027-06-29' },
-    {
-      of: `${NS}amount`,
-      is: d.one(['moreThan', 'lessThan']),
-      value: d.one(['0', '2.5', '-1']),
-    },
-    { of: `${NS}amount`, is: 'between', low: '-2.5', high: '2.5' },
+  return d.one<Condition>([
+    several,
+    several,
+    several,
+    none,
+    filled,
+    { kind: 'not', schemaVersion, term: filled },
+    compare('day', by, {
+      kind: 'today',
+      schemaVersion,
+      of: d.one(['day', 'week', 'month']),
+      add: d.one([-14, -1, 0, 0, 1, 16]),
+    }),
+    compare('day', by, {
+      kind: 'literal',
+      schemaVersion,
+      scalar: { kind: 'date', value: '2027-06-01' },
+    }),
+    compare('amount', by, {
+      kind: 'literal',
+      schemaVersion,
+      scalar: {
+        kind: 'decimal',
+        value: d.one(['0', '2.5', '-1']),
+        precision: 38,
+        scale: 18,
+        currency: null,
+        unit: null,
+      },
+    }),
+    compare('back', d.one(['equal', 'notEqual']), {
+      kind: 'literal',
+      schemaVersion,
+      scalar: { kind: 'boolean', value: d.chance(0.5) },
+    }),
   ]);
 };
-const condition = (d: Dice): SourceConditions => {
-  const tests = [one(d), ...(d.chance(0.5) ? [one(d)] : [])];
-  return {
-    match: d.one(['all', 'any']),
-    tests: tests.filter(
-      (test, i) =>
-        tests.findIndex((x) => JSON.stringify(x) === JSON.stringify(test)) ===
-        i,
-    ),
-  };
+const condition = (d: Dice): BoundCondition => {
+  const terms = [one(d), ...(d.chance(0.5) ? [one(d)] : [])];
+  const [first, second] = terms;
+  return bindCondition(
+    second && JSON.stringify(first) !== JSON.stringify(second)
+      ? { kind: d.one(['all', 'any']), schemaVersion, terms }
+      : first!,
+    sourceValues(source),
+  );
 };
 const some = <T>(count: number, one: () => T) =>
   Array.from({ length: count }, one);
@@ -249,7 +307,7 @@ void test('the database and the reader of rows add up the same', async () => {
         );
         const relation: SourceStatement = {
           kind: 'statement',
-          text: `SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(${names
+          text: `SELECT row_number() OVER () AS row_id,x.* FROM jsonb_to_recordset($1::jsonb) AS x(${names
             .map(
               (name) =>
                 `${name} ${name === 'day' ? 'date' : name === 'amount' ? 'numeric' : 'text'}`,
@@ -268,6 +326,7 @@ void test('the database and the reader of rows add up the same', async () => {
           source,
           choices,
           today: TODAY,
+          now: NOW,
           ...(choices.day && {
             day: choices.day,
             period: { from: '2027-06-01', through: '2027-06-30' },
@@ -350,10 +409,7 @@ void test('a name with a quote in it is a value, never a part of the statement',
       const odd = `a'); DROP TABLE x; --`;
       const choices = SourceReportChoicesSchema.parse({
         sourceId: source.sourceId,
-        keep: {
-          match: 'all',
-          tests: [{ of: `${NS}kind`, is: 'oneOf', values: [odd] }],
-        },
+        keep: { where: isOneOf(`${NS}kind`, [odd]) },
         rows: { kind: 'by', columns: [{ columnId: `${NS}kind` }] },
         figures: [{ columnId: ROWS_COLUMN, label: 'Rows', show: 'net' }],
         csv: false,
@@ -361,10 +417,10 @@ void test('a name with a quote in it is a value, never a part of the statement',
       const found = await sortSourceStatement(client, {
         source,
         choices,
-        today: TODAY,
+        now: NOW,
         relation: {
           kind: 'statement',
-          text: `SELECT $1::text AS kind,'no'::text AS back`,
+          text: `SELECT 1 AS row_id,$1::text AS kind,'no'::text AS back`,
           values: [odd],
           columns: { kind: `${NS}kind`, back: `${NS}back` },
         },

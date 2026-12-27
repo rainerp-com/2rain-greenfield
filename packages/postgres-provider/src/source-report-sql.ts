@@ -26,21 +26,23 @@ import {
   type SourcePeriod,
   type SourceSorted,
 } from '../../canonical-model/src/source-report-read.js';
+import type { BoundCondition } from '../../canonical-model/src/condition.js';
 import {
-  type SourceConditions,
-  type SourceTest,
-} from '../../canonical-model/src/source-test.js';
+  conditionSql,
+  type CompanyDay,
+  type ConditionColumn,
+} from './condition-sql.js';
+import { conditionKind, engineRelationSql } from './engine-relation-sql.js';
 import type { EngineRelation } from './engine-source-reads.js';
 
-export type SourceStatement = Extract<EngineRelation, { kind: 'statement' }>;
+/** What a reader answered with, when it tells anything. */
+export type SourceStatement = Extract<
+  EngineRelation,
+  { kind: 'statement' | 'rows' }
+>;
 /** What a kept name reads. */
 export const NOT_SHOWN_TO_YOU = 'Not shown to you';
 
-const ident = (name: string) => {
-  if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name))
-    throw new Error('A source gave a column name that is none');
-  return `"${name}"`;
-};
 const figureText = z.string().regex(/^-?\d+(?:\.\d+)?$/u);
 const words = z.string().nullable();
 const count = z.coerce.number().int().min(0);
@@ -69,73 +71,11 @@ const bundleRows = z.array(
   }),
 );
 
-/** Which rows are meant, as one predicate; `sourceRowFits` says the same. */
-function sourceConditionsSql(
-  conditions: SourceConditions | undefined,
-  {
-    raw,
-    bind,
-    today,
-  }: {
-    readonly raw: (columnId: string) => string;
-    readonly bind: (value: unknown) => string;
-    readonly today: string;
-  },
-): string {
-  if (conditions === undefined) return 'true';
-  const now = () => `${bind(today)}::date`;
-  const one = (test: SourceTest): string => {
-    const column = raw(test.of);
-    const text = `nullif(${column}::text,'')`;
-    const day = `${column}::date`;
-    const number = (value: string) => `${bind(value)}::numeric`;
-    switch (test.is) {
-      case 'empty':
-        return `${text} IS NULL`;
-      case 'filled':
-        return `${text} IS NOT NULL`;
-      case 'oneOf':
-        return `${text}=ANY(${bind(test.values)}::text[])`;
-      case 'noneOf':
-        return `(${text} IS NULL OR ${text}<>ALL(${bind(test.values)}::text[]))`;
-      case 'beforeToday':
-        return `${day}<${now()}`;
-      case 'today':
-        return `${day}=${now()}`;
-      case 'afterToday':
-        return `${day}>${now()}`;
-      case 'thisWeek':
-        return `date_trunc('week',${day})=date_trunc('week',${now()})`;
-      case 'thisMonth':
-        return `date_trunc('month',${day})=date_trunc('month',${now()})`;
-      case 'lastDays':
-        return `${day} BETWEEN ${now()}-${bind(test.days)}::int AND ${now()}`;
-      case 'nextDays':
-        return `${day} BETWEEN ${now()} AND ${now()}+${bind(test.days)}::int`;
-      case 'olderThanDays':
-        return `${day}<${now()}-${bind(test.days)}::int`;
-      case 'betweenDays':
-        return `${day} BETWEEN ${bind(test.from)}::date AND ${bind(test.to)}::date`;
-      default: {
-        const compared =
-          test.is === 'between'
-            ? `${column}::numeric BETWEEN ${number(test.low)} AND ${number(test.high)}`
-            : `${column}::numeric${test.is === 'moreThan' ? '>' : '<'}${number(test.value)}`;
-        return test.currencyField === undefined
-          ? compared
-          : `${raw(test.currencyField)}::text=${bind(test.currency)} AND ${compared}`;
-      }
-    }
-  };
-  return `(${conditions.tests
-    .map((test) => `coalesce((${one(test)}),false)`)
-    .join(conditions.match === 'all' ? ' AND ' : ' OR ')})`;
-}
-
 export interface SqlInput {
   readonly source: EngineSourceDeclaration;
   readonly choices: SourceReportChoices;
-  readonly today: string;
+  /** What day it is for the company. */
+  readonly now: CompanyDay;
   readonly relation: SourceStatement;
   /** Columns whose name this person may not read: the row still counts. */
   readonly kept: ReadonlySet<string>;
@@ -149,39 +89,64 @@ export interface SqlInput {
 }
 
 /** The parts every statement here is made of. */
-function parts({ source, today, relation, kept, day, period }: SqlInput) {
-  const values: unknown[] = [...relation.values];
+function parts({ source, now, relation, kept, day, period }: SqlInput) {
+  const values: unknown[] = [];
   const bind = (value: unknown) => `$${String(values.push(value))}`;
-  const raw = (id: string) => {
-    if (id === ROWS_COLUMN) return '1';
-    const name = Object.entries(relation.columns).find(
-      ([, column]) => column === id,
-    )?.[0];
-    if (name === undefined) throw new Error(`A source left out ${id}`);
-    return `r.${ident(name)}`;
-  };
+  const typed = engineRelationSql(relation, source.columns, bind);
+  const raw = (id: string) =>
+    id === ROWS_COLUMN ? '1' : `r.${typed.columnName(id)}`;
   const text = (id: string): string => {
     const { value } = sourceColumn(source, id);
     if (kept.has(id)) return `${bind(NOT_SHOWN_TO_YOU)}::text`;
-    if (value.kind === 'record') {
-      const of = (ref: { readonly columnId: string }) =>
-        kept.has(ref.columnId)
-          ? `${bind(NOT_SHOWN_TO_YOU)}::text`
-          : `coalesce(${raw(ref.columnId)}::text,'')`;
-      const mark = `${bind(RECORD_MARK)}::text`;
-      return `(${value.title ? of(value.title) : "''"}||${mark}||${value.type ? of(value.type) : `${bind(value.typeIds[0])}::text`}||${mark}||${raw(id)}::text) COLLATE "C"`;
+    switch (value.kind) {
+      case 'date':
+        return `to_char(${raw(id)},'YYYY-MM-DD')`;
+      case 'yesNo':
+        return `CASE WHEN ${raw(id)} THEN 'yes' WHEN NOT ${raw(id)} THEN 'no' END`;
+      case 'record': {
+        const title =
+          value.title === undefined
+            ? "''"
+            : kept.has(value.title.columnId)
+              ? `${bind(NOT_SHOWN_TO_YOU)}::text`
+              : `coalesce(${raw(value.title.columnId)},'')`;
+        return `(${title}||${bind(RECORD_MARK)}::text||${raw(id)}) COLLATE "C"`;
+      }
+      default:
+        return `${raw(id)}::text COLLATE "C"`;
     }
-    return value.kind === 'date'
-      ? `to_char(${raw(id)}::date,'YYYY-MM-DD')`
-      : `${raw(id)}::text COLLATE "C"`;
   };
-  const all = (conditions: SourceConditions | undefined) =>
-    sourceConditionsSql(conditions, { raw, bind, today });
+  const all = (condition: BoundCondition | undefined) =>
+    condition === undefined
+      ? 'true'
+      : conditionSql(condition.where, {
+          bind,
+          days: [now],
+          refuse: (message) => {
+            throw new Error(message);
+          },
+          column: (operand): ConditionColumn => {
+            if (operand.kind !== 'engine')
+              throw new Error('A source has no fields of a record');
+            const column = sourceColumn(source, operand.valueId);
+            const { value } = column;
+            return {
+              sql: raw(operand.valueId),
+              as: conditionKind(column),
+              ...(value.kind === 'money' && {
+                currency:
+                  typeof value.currency === 'string'
+                    ? `${bind(value.currency)}::text`
+                    : raw(value.currency.columnId),
+              }),
+            };
+          },
+        });
   /** The rows that count: those kept, on a day of the period. */
-  const counts = (conditions: SourceConditions | undefined) =>
+  const counts = (condition: BoundCondition | undefined) =>
     day !== undefined && period
-      ? `coalesce(${raw(day)}::date BETWEEN ${bind(period.from)}::date AND ${bind(period.through)}::date,false) AND ${all(conditions)}`
-      : all(conditions);
+      ? `coalesce(${raw(day)} BETWEEN ${bind(period.from)}::date AND ${bind(period.through)}::date,false) AND ${all(condition)}`
+      : all(condition);
   const per = (id: string) => {
     const unit = perOf(sourceColumn(source, id));
     return unit === null
@@ -191,9 +156,9 @@ function parts({ source, today, relation, kept, day, period }: SqlInput) {
         : text(unit.columnId);
   };
   const back = source.takesBack
-    ? `coalesce(${raw(source.takesBack.columnId)}::text='yes',false)`
+    ? `coalesce(${raw(source.takesBack.columnId)},false)`
     : 'false';
-  return { values, bind, raw, text, all, counts, per, back };
+  return { values, bind, raw, text, all, counts, per, back, from: typed.text };
 }
 const cents = (expression: string) => `coalesce(${expression},0)::text`;
 /** What came in is above 0; what takes an earlier one back is taken off on the
@@ -220,7 +185,7 @@ export async function sortSourceStatement(
   client: PoolClient,
   input: SqlInput,
 ): Promise<SourceSorted | null> {
-  const { source, choices, relation, hidden, most } = input;
+  const { source, choices, hidden, most } = input;
   const { rows: into, keep } = choices;
   const figures = figureColumnsOf(choices).filter((id) => !hidden.has(id));
   if (into.kind === 'by') {
@@ -239,7 +204,7 @@ export async function sortSourceStatement(
         client,
         `WITH src AS (SELECT ${keys.join(',')},${value} AS value,${p.back} AS back,
             CASE WHEN ${value} IS NOT NULL THEN ${per} END AS per
-          FROM (${relation.text}) r WHERE ${p.counts(keep)})
+          FROM (${p.from}) r WHERE ${p.counts(keep)})
         SELECT per,${names.join(',')},${SUMS},count(*) FILTER (WHERE value IS NULL)::int AS unknown
           FROM src GROUP BY per,${names.join(',')}`,
         p.values,
@@ -275,9 +240,9 @@ export async function sortSourceStatement(
     const src = `src AS (SELECT s.*,CASE WHEN s.line IS NULL THEN s.other END AS own FROM (
         SELECT ${p.raw(figureId)}::numeric AS value,${p.per(figureId)} AS per,${p.back} AS back,(${p.counts(keep)}) AS kept,
           ${line} AS line,${into.restBy ? p.text(into.restBy) : 'NULL::text'} AS other,
-          ${into.against ? p.text(source.bundle!.columnId) : 'NULL::text'} AS bundle,
+          ${into.against ? p.text(source.together!.columnId) : 'NULL::text'} AS bundle,
           ${day === undefined ? 'NULL::text' : p.text(day)} AS day
-        FROM (${relation.text}) r) s)`;
+        FROM (${p.from}) r) s)`;
     const add = (found: readonly z.infer<typeof lineRows>[number][]) => {
       for (const { came, went, ...one } of found)
         lines.push({ figureId, ...one, in: came, out: went });
@@ -369,7 +334,7 @@ export async function sortLevelStatement(
     client,
     `SELECT per,${names.map((name) => `${name},`).join('')}sum(value)::text AS net FROM (
       SELECT ${p.per(id!)} AS per,${by.map((column, i) => `${p.text(column)} AS ${names[i]!},`).join('')}${p.raw(id!)}::numeric AS value
-      FROM (${input.relation.text}) r WHERE ${p.all(input.choices.keep)}) l
+      FROM (${p.from}) r WHERE ${p.all(input.choices.keep)}) l
     GROUP BY per${names.map((name) => `,${name}`).join('')}`,
     p.values,
     input.most,

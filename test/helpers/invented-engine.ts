@@ -65,6 +65,7 @@ const shared = {
     },
   ],
   order: [],
+  companies: 'one' as const,
   limits: { rows: 100 },
 };
 const sources: readonly EngineSourceDeclaration[] = [
@@ -104,6 +105,7 @@ registerEngineSourceReader({
         ? // Rows it worked out itself.
           {
             kind: 'rows',
+            said: ['The kiln was cold on Sunday.'],
             rows: MOVES.filter(
               ([day]) => day >= at.period!.from && day <= at.period!.to,
             ).map((move, i) => ({ rowId: String(i), values: row(move) })),
@@ -123,5 +125,4 @@ registerEngineSourceReader({
             columns: { glaze: C.glaze, pieces: C.pieces },
           },
     ),
-  says: () => Promise.resolve(['The kiln was cold on Sunday.']),
 });

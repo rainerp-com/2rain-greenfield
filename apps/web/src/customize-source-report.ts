@@ -24,18 +24,13 @@ import {
   SourceReportChoicesSchema,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
+import { answersThereAre } from '../../../packages/canonical-model/src/source-condition.js';
 import {
-  sourceExact,
-  sourceExactText,
-} from '../../../packages/canonical-model/src/source-report-read.js';
-import {
-  answersThereAre,
-  MAXIMUM_SOURCE_TESTS,
-  type SourceConditions,
-  type SourceTest,
-} from '../../../packages/canonical-model/src/source-test.js';
-import { MAXIMUM_VIEW_DAYS } from '../../../packages/canonical-model/src/view-conditions.js';
-import { sourceAnswerLabel } from '../../../packages/canonical-model/src/source-report-words.js';
+  CONDITION_HINT,
+  conditionIn,
+  conditionInputs,
+  listOf,
+} from './customize-source-condition.js';
 import { escapeHtml as h } from './html.js';
 
 const KEEP = 4;
@@ -43,29 +38,6 @@ const ROWS = 8;
 const FIGURES = 6;
 /** Empty lines to fill in; saving and opening again gives as many more. */
 const MORE_LINES = 4;
-/** How a column is asked, and what is typed beside it. */
-const HOW = [
-  ['oneOf', 'is one of'],
-  ['noneOf', 'is not'],
-  ['filled', 'is given'],
-  ['empty', 'is not given'],
-  ['beforeToday', 'is before today'],
-  ['today', 'is today'],
-  ['afterToday', 'is after today'],
-  ['thisWeek', 'is this week'],
-  ['thisMonth', 'is this month'],
-  ['nextDays', 'is within the next so many days'],
-  ['lastDays', 'is within the last so many days'],
-  ['olderThanDays', 'is more than so many days ago'],
-  ['betweenDays', 'is from one day to another'],
-  ['moreThan', 'is more than'],
-  ['lessThan', 'is less than'],
-  ['between', 'is from one number to another'],
-] as const;
-const MATCH = [
-  ['all', 'All of them hold'],
-  ['any', 'Any of them holds'],
-] as const;
 const SHOW = [
   ['net', 'All of it'],
   ['in', 'What came in'],
@@ -94,41 +66,6 @@ const tick = (name: string, label: string, on: boolean) =>
 
 const named = (columns: ReturnType<typeof reportColumns>) =>
   columns.map((c) => [c.columnId, c.label] as const);
-
-/** What is typed beside a test: names with commas between, quoted when a name
- * has a comma of its own; days; numbers, an amount after its currency. */
-function answersText(source: EngineSource, one: SourceTest | undefined) {
-  if (!one) return '';
-  const list = (all: readonly string[]) =>
-    all
-      .map((name) =>
-        /[",]/u.test(name) ? `"${name.replaceAll('"', '""')}"` : name,
-      )
-      .join(', ');
-  if ('values' in one)
-    return list(
-      one.values.map((value) => sourceAnswerLabel(source, one.of, value)),
-    );
-  if ('days' in one) return String(one.days);
-  if ('from' in one) return list([one.from, one.to]);
-  const money = 'currency' in one && one.currency ? `${one.currency} ` : '';
-  if ('value' in one) return `${money}${one.value}`;
-  return 'low' in one ? `${money}${one.low}, ${one.high}` : '';
-}
-const answersOf = (typed: string) =>
-  [...typed.matchAll(/\s*(?:"((?:[^"]|"")*)"|([^,]+))/gu)]
-    .map((found) => (found[1]?.replaceAll('""', '"') ?? found[2] ?? '').trim())
-    .filter((name) => name !== '');
-
-function conditionInputs(
-  source: EngineSource,
-  name: string,
-  one: SourceTest | undefined,
-) {
-  return `<p>${select(`${name}.column`, 'Where', named(source.columns), one?.of ?? '', 'Nothing asked')} ${select(`${name}.how`, 'How', HOW, one?.is ?? 'oneOf')} ${text(`${name}.answers`, 'Answers', answersText(source, one))}</p>`;
-}
-const matchInput = (name: string, all: SourceConditions | undefined) =>
-  select(`${name}.match`, 'When there are several', MATCH, all?.match ?? 'all');
 
 const editing = (target: SourceReportHost, more: Record<string, string>) =>
   `/?${h(new URLSearchParams({ customize: '', report: target.source.listSurfaceId, ...more }).toString())}`;
@@ -207,24 +144,17 @@ export function sourceReportEditor(
   const lineCount = Math.min(40, lines.length + MORE_LINES);
   const line = (i: number) => {
     const one = lines[i];
-    const conditions = one?.kind === 'sorted' ? one.when : undefined;
-    const when = conditions?.tests ?? [];
+    const when = one?.kind === 'sorted' ? one.when : undefined;
     const adds =
       one?.kind === 'sum'
         ? one.of
             .map((id) => lines.find((l) => l.lineId === id)?.label ?? id)
             .join(', ')
         : '';
-    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${Array.from(
-      { length: Math.min(MAXIMUM_SOURCE_TESTS, when.length + 1) },
-      (_, j) =>
-        conditionInputs(source, `line${String(i)}.when${String(j)}`, when[j]),
-    ).join(
-      '',
-    )}${when.length ? matchInput(`line${String(i)}`, conditions) : ''}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
+    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
-<fieldset class="panel"><legend>Which rows count</legend>${Array.from({ length: Math.max(KEEP, Math.min(MAXIMUM_SOURCE_TESTS, (choices?.keep?.tests.length ?? 0) + 1)) }, (_, i) => conditionInputs(source, `keep${String(i)}`, choices?.keep?.tests[i])).join('')}${matchInput('keep', choices?.keep)}<small class="form-hint">Answers: names with commas between; a number of days; two days or two numbers with a comma between, such as 2027-01-01, 2027-01-31; an amount after its currency, such as CAD 100.</small>${
+<fieldset class="panel"><legend>Which rows count</legend>${conditionInputs(source, 'keep', choices?.keep, KEEP)}<small class="form-hint">${h(CONDITION_HINT)}</small>${
     answers.length
       ? `<details><summary>The answers there are</summary><dl>${answers
           .map(
@@ -253,7 +183,7 @@ export function sourceReportEditor(
   ).join(
     '',
   )}</details><details${sorted ? ' open' : ''}><summary>A statement: its lines, in order</summary>${
-    source.bundle
+    source.together
       ? tick(
           'against',
           'Sort each movement by what stands against it, such as money by what it was for',
@@ -319,93 +249,6 @@ export const asNewReport = (form: Form): Form =>
     ? { ...form, status: 'active', reportId: '', prior: '' }
     : form;
 
-/** One test as it is stored; a name that is none is said back. */
-function condition(
-  source: EngineSource,
-  form: Form,
-  name: string,
-): SourceTest[] {
-  const of = form[`${name}.column`];
-  if (!of) return [];
-  const column = source.columns.find((c) => c.columnId === of);
-  if (!column) throw new Error('Choose one of the offered columns.');
-  const is = HOW.find(([how]) => how === form[`${name}.how`])?.[0] ?? 'oneOf';
-  const typed = (form[`${name}.answers`] ?? '').trim();
-  const wrong = (words: string) => new Error(`“${column.label}”: ${words}`);
-  switch (is) {
-    case 'nextDays':
-    case 'lastDays':
-    case 'olderThanDays':
-      if (!/^\d{1,4}$/u.test(typed) || Number(typed) > MAXIMUM_VIEW_DAYS)
-        throw wrong('enter a number of days.');
-      return [{ of, is, days: Number(typed) }];
-    case 'betweenDays': {
-      const [from, to, more] = typed.split(',').map((day) => day.trim());
-      const day = /^\d{4}-\d{2}-\d{2}$/u;
-      if (!day.test(from ?? '') || !day.test(to ?? '') || more !== undefined)
-        throw wrong('enter two days, such as 2027-01-01, 2027-01-31.');
-      return [{ of, is, from: from!, to: to! }];
-    }
-    case 'moreThan':
-    case 'lessThan':
-    case 'between': {
-      const said =
-        /^(?:([A-Z]{3})\s+)?(-?\d+(?:\.\d+)?)(?:\s*,\s*(-?\d+(?:\.\d+)?))?$/u.exec(
-          typed,
-        );
-      if (!said || (said[3] !== undefined) !== (is === 'between'))
-        throw wrong(
-          is === 'between'
-            ? 'enter two numbers with a comma between.'
-            : 'enter a number, an amount after its currency, such as CAD 100.',
-        );
-      const number = (text: string) =>
-        sourceExactText({ ...sourceExact(text), places: 0 });
-      const currency = said[1] !== undefined && { currency: said[1] };
-      return is === 'between'
-        ? [
-            {
-              of,
-              is,
-              low: number(said[2]!),
-              high: number(said[3]!),
-              ...currency,
-            },
-          ]
-        : [{ of, is, value: number(said[2]!), ...currency }];
-    }
-    case 'oneOf':
-    case 'noneOf':
-      break;
-    default:
-      return [{ of, is }];
-  }
-  const answers = answersOf(typed);
-  if (!answers.length) throw wrong('name at least one answer.');
-  const key = (name_: string) => name_.normalize('NFKC').toLowerCase();
-  const values = answers.map((name_) => {
-    const offered = answersThereAre(column);
-    if (!offered) return name_;
-    const option =
-      offered.find((o) => key(o.label) === key(name_)) ??
-      offered.find((o) => o.optionId === name_);
-    if (!option)
-      throw new Error(
-        `“${column.label}” has no answer “${name_}”. The form lists the answers there are.`,
-      );
-    return option.optionId;
-  });
-  return [{ of, is, values: [...new Set(values)] }];
-}
-/** All the tests under one name, or none. */
-const conditionsOf = (
-  form: Form,
-  name: string,
-  tests: readonly SourceTest[],
-): SourceConditions | undefined =>
-  tests.length
-    ? { match: form[`${name}.match`] === 'any' ? 'any' : 'all', tests }
-    : undefined;
 const count = (form: Form, pattern: RegExp) =>
   1 +
   Math.max(
@@ -446,15 +289,8 @@ export function sourceReportChoices(
     return [{ i, id, name }];
   });
   const lines = written.map(({ i, id, name }) => {
-    const adds = answersOf(form[`line${i}.adds`] ?? '');
-    const when = conditionsOf(
-      form,
-      `line${i}`,
-      each(
-        count(form, new RegExp(`^line${i}\\.when(\\d+)\\.column$`, 'u')),
-        (j) => condition(source, form, `line${i}.when${j}`),
-      ),
-    );
+    const adds = listOf(form[`line${i}.adds`] ?? '');
+    const when = conditionIn(source, form, `line${i}.when`);
     if (adds.length && when)
       throw new Error(
         `“${name}”: say what stands in it, or which lines it adds up, not both.`,
@@ -493,11 +329,7 @@ export function sourceReportChoices(
       return id && form[`by${i}.${name}`] !== undefined ? [id] : [];
     });
   const [sums, ask] = [ticked('sum'), ticked('ask')];
-  const keep = conditionsOf(
-    form,
-    'keep',
-    each(columns('keep'), (i) => condition(source, form, `keep${i}`)),
-  );
+  const keep = conditionIn(source, form, 'keep');
   const parsed = SourceReportChoicesSchema.safeParse({
     sourceId: source.sourceId,
     ...(keep && { keep }),

@@ -31,8 +31,8 @@ const GROUPS = Object.fromEntries(
     ]),
   ),
 );
-const gate = ({ company, view }: EngineReadAt) => [
-  company,
+const gate = ({ companies, view }: EngineReadAt) => [
+  companies[0]!.company,
   view.release.releaseId,
   view.pointer.fence,
   view.entryPolicyVersion,
@@ -120,16 +120,12 @@ function jobJoins(at: EngineReadAt) {
 
 registerEngineSourceReader({
   provider: BOOKS_PROVIDER,
-  async says(at) {
-    const days = await daysOf(at);
-    return days
-      ? [
-          `Books start ${days.start}, closed through ${days.closed ?? 'no day yet'}.`,
-        ]
-      : [];
-  },
   async source(at, sourceId): Promise<EngineRelation> {
-    if (!(await daysOf(at))) return { kind: 'hidden' };
+    const days = await daysOf(at);
+    if (!days) return { kind: 'refused' };
+    const said = [
+      `Books start ${days.start}, closed through ${days.closed ?? 'no day yet'}.`,
+    ];
     const values: unknown[] = gate(at);
     const bind = (value: unknown) => `$${String(values.push(value))}`;
     // The block asks for the columns it uses; without that, for all.
@@ -154,6 +150,7 @@ registerEngineSourceReader({
           FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,${bind(at.day)}::date) b`,
         values,
         columns: { ...account, this_year: C.thisYear },
+        said,
       };
     }
     if (sourceId !== BOOKS_LINES_SOURCE || !at.period)
@@ -204,6 +201,7 @@ registerEngineSourceReader({
         party: C.party,
         job: C.job,
       },
+      said,
     };
   },
 });

@@ -624,6 +624,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 
 /* ---------- composition (documents) ---------- */
 .composition-header{display:contents}
+.surface-title-slot>h1{grid-column:1/-1}
 .composed-record-body{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr);min-width:0;gap:var(--gap)}
 .composed-record-body>.composition-progression{order:0}
 .composition-title{grid-column:1/-1;order:-2}

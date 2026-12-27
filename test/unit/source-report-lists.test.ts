@@ -6,22 +6,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { EngineSourceDeclaration } from '../../packages/canonical-model/src/engine-sources.js';
+import type { ProvidedSource } from '../../packages/canonical-model/src/engine-sources.js';
 import {
   SourceReportChoicesSchema,
   sourceReportProblem,
 } from '../../packages/canonical-model/src/source-report.js';
 import {
   composeSourceReport,
-  sortSourceRows,
   type SourceRow,
 } from '../../packages/canonical-model/src/source-report-read.js';
 import { sourceReportWords } from '../../packages/canonical-model/src/source-report-words.js';
 import { sourceReportAsk } from '../../packages/runtime/src/source-report.js';
+import { sortSourceRows } from '../helpers/source-report-rows.js';
 
 const c = (name: string) => `invented.ferry:column.${name}`;
 const text = { kind: 'text' } as const;
-const source: EngineSourceDeclaration = {
+const source: ProvidedSource = {
+  provider: 'invented.ferry',
+  companies: 'one',
   sourceId: 'invented.ferry:source.crossings',
   label: 'Crossings',
   row: 'one group on one crossing',
@@ -35,11 +37,9 @@ const source: EngineSourceDeclaration = {
         kind: 'record',
         typeIds: ['invented.ferry:entity.group', 'invented.ferry:entity.club'],
         title: { columnId: c('name') },
-        type: { columnId: c('type') },
       },
     },
     { columnId: c('name'), label: 'Name', value: text },
-    { columnId: c('type'), label: 'Type', value: text },
     {
       columnId: c('heads'),
       label: 'People',
@@ -68,9 +68,8 @@ const row = (
 ): SourceRow => ({
   [c('harbour')]: harbour,
   [c('ship')]: ship,
-  [c('group')]: id,
+  [c('group')]: `invented.ferry:entity.group ${id}`,
   [c('name')]: name,
-  [c('type')]: 'invented.ferry:entity.group',
   [c('heads')]: heads,
 });
 const rows = [

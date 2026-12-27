@@ -15,7 +15,7 @@ import {
 } from '../../canonical-model/src/stock-sources.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import type {
-  EnginePrepareAt,
+  EnginePrepareAsk,
   EngineRelation,
   EngineRow,
 } from './engine-source-reads.js';
@@ -123,9 +123,8 @@ export function toTakeRows(
       values: EngineRow,
     ): EngineRow => ({
       [C.place]: group.place,
-      [C.forRecord]: recordId,
+      [C.forRecord]: `${entityId} ${recordId}`,
       [C.forName]: name,
-      [C.forType]: entityId,
       [C.day]: day,
       ...values,
     });
@@ -143,7 +142,7 @@ export function toTakeRows(
             [C.needed]: line.take,
             [C.gets]: line.gets,
             [C.short]: line.gets === null ? null : rest(line.take, line.gets),
-            [C.which]: takeWords(line) ?? '',
+            [C.which]: takeWords(line) ?? 'any',
           }),
         ),
       ),
@@ -152,7 +151,7 @@ export function toTakeRows(
           [C.takes]: 'unit',
           [C.itemName]: unit.what,
           [C.unit]: null,
-          [C.there]: '',
+          [C.there]: 'booked',
           [C.needed]: unit.take,
           // Nobody can fetch what nobody chose, or what is lost.
           [C.gets]:
@@ -173,20 +172,16 @@ export function toTakeRows(
   });
 }
 
-type ToTake = PickSheet | NoPickSheet;
 /** By this person's own reads, of the days asked. */
-export const toTakeAt = (at: EnginePrepareAt): Promise<ToTake> =>
-  pickSheetRead(at.pool, at.queries).sheet(at.view, at.company, {
-    ...at.period!,
-    undated: at.asked?.has(UNDATED_TOO) === true,
+export async function toTake(ask: EnginePrepareAsk): Promise<EngineRelation> {
+  const sheet: PickSheet | NoPickSheet = await pickSheetRead(
+    ask.pool,
+    ask.queryGateway,
+  ).sheet(ask.view, ask.company, {
+    ...ask.period!,
+    undated: ask.answers?.[UNDATED_TOO] === 'yes',
   });
-export function toTake(prepared: unknown): EngineRelation {
-  const sheet = prepared as ToTake;
   return 'withheld' in sheet
     ? { kind: 'refused', why: sheet.withheld }
-    : { kind: 'rows', rows: toTakeRows(sheet) };
+    : { kind: 'rows', rows: toTakeRows(sheet), said: toTakeSaid(sheet) };
 }
-export const toTakeSays = (prepared: unknown): readonly string[] => {
-  const sheet = prepared as ToTake;
-  return 'withheld' in sheet ? [] : toTakeSaid(sheet);
-};

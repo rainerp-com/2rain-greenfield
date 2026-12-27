@@ -4,6 +4,7 @@
  */
 import {
   registerEngineSourceProvider,
+  wholeLists,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
   type EngineValue,
@@ -211,7 +212,7 @@ export const booksSources = (
     {
       partId: `${BOOKS_PROVIDER}:part.books`,
       label: 'The books',
-      rests: { queryIds: [statement], fieldIds: [] },
+      rests: wholeLists([statement]),
     },
   ];
   return [
@@ -252,7 +253,7 @@ export const booksSources = (
                 label: 'Customer or supplier',
                 empty: true as const,
                 value: { kind: 'text' as const },
-                rests: { queryIds: parties, fieldIds: [] },
+                rests: wholeLists(parties),
               },
             ]
           : []),
@@ -273,9 +274,10 @@ export const booksSources = (
         },
       ],
       parts,
+      companies: 'one',
       speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
-      bundle: { columnId: BOOKS_COLUMNS.entry },
+      together: { columnId: BOOKS_COLUMNS.entry },
       takesBack: { columnId: BOOKS_COLUMNS.takesBack },
       order: [
         { columnId: BOOKS_COLUMNS.day, direction: 'ascending' },
@@ -297,6 +299,7 @@ export const booksSources = (
         },
       ],
       parts,
+      companies: 'one',
       speaksOf: 'day',
       order: [{ columnId: BOOKS_COLUMNS.code, direction: 'ascending' }],
       limits: { rows: 20_000 },

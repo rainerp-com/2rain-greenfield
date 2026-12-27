@@ -16,7 +16,7 @@ import {
 } from '../../canonical-model/src/stock-sources.js';
 import {
   registerEngineSourceReader,
-  type EnginePrepareAt,
+  type EnginePrepareAsk,
   type EngineReadAt,
   type EngineRelation,
 } from './engine-source-reads.js';
@@ -31,13 +31,17 @@ import { freeAtIdentities } from './fulfillment-lifecycle.js';
 import { itemWorths, lotValue } from './item-worth.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
-import { toTake, toTakeAt, toTakeSays } from './to-take-source.js';
+import { toTake } from './to-take-source.js';
+import { companyDays } from './condition-sql.js';
+import { storageOf } from './charge-so-far.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 const standing = (lot: string) =>
   `CASE WHEN ${lot}.expires_on IS NULL THEN 'none' WHEN ${lot}.expired THEN 'over' ELSE 'good' END`;
 
 /** The movements of the company, with the names of what they move. */
-function base(at: Omit<EngineReadAt, 'client'>) {
+function base(at: Pick<EngineReadAt, 'view' | 'storage' | 'companies'>) {
   const movement = at.storage.entities.find((e) =>
     e.entityId.endsWith(':entity.inventory_movement'),
   );
@@ -45,7 +49,9 @@ function base(at: Omit<EngineReadAt, 'client'>) {
   const ns = movement.entityId.split(':')[0]!;
   const m = (name: string) =>
     `m.${q(fulfillmentColumn(movement, `inventory_movement_${name}`))}`;
-  const values: unknown[] = [at.company];
+  const [now] = at.companies;
+  if (!now) throw new Error('Stock is read for one company');
+  const values: unknown[] = [now.company];
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const item = recordNameSql(at.view, at.storage, `${ns}:entity.item`, 'i');
   const place = recordNameSql(
@@ -58,8 +64,7 @@ function base(at: Omit<EngineReadAt, 'client'>) {
   const unit = `coalesce(i.${q(fulfillmentColumn(item.entity, 'item_base_unit'))}::text,'')`;
   /** The company's own day of a moment. */
   const day = (moment: string) => {
-    if (!at.calendar) throw new Error('The company has no calendar');
-    return `((${moment} AT TIME ZONE ${bind(at.calendar.zone)}::text)-(${bind(at.calendar.boundary)}::time-time '00:00'))::date`;
+    return `((${moment} AT TIME ZONE ${bind(now.zone)}::text)-(${bind(now.boundary)}::time-time '00:00'))::date`;
   };
   return {
     ns,
@@ -76,7 +81,7 @@ function base(at: Omit<EngineReadAt, 'client'>) {
       AND m.environment_id=north_star_internal.trusted_environment_id()
       AND m.${q(movement.legalEntity.column)}=$1::uuid AND m.archived_at IS NULL`,
     names: `${item.on('h.item_id', '$1')} ${place.on('h.place_id', '$1')}`,
-    named: `${item.id} AS item,${item.sql} AS item_name,${item.code ?? 'NULL::text'} AS item_code,${place.sql} AS place,${unit} AS unit`,
+    named: `'${item.entity.entityId} '||${item.id} AS item,${item.sql} AS item_name,${item.code ?? 'NULL::text'} AS item_code,${place.sql} AS place,${unit} AS unit`,
   };
 }
 const NAMED = {
@@ -144,72 +149,98 @@ function atDay(at: EngineReadAt): EngineRelation {
   };
 }
 
-const wants = (at: Pick<EngineReadAt, 'declared'>, columnId: string) =>
-  !at.declared || at.declared.columns.some((c) => c.columnId === columnId);
-
-/** What stands at each place now, by lot or number. */
-const thereNow = (s: ReturnType<typeof base>) =>
-  `SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,${s.m('tracking_number')}::text AS number,
-      sum(${s.m('quantity_delta')}) AS quantity
-    FROM ${s.from} WHERE ${s.mine} GROUP BY 1,2,3 HAVING sum(${s.m('quantity_delta')})>0`;
-interface LotWorth {
-  readonly item: string;
-  readonly quantity: string;
-  readonly currency: string;
-  readonly value: string;
-}
-/** What a part of an item is worth has one place; it is asked for each quantity
- * that stands, as the item's own page says it to this person. */
-async function worthNow(at: EnginePrepareAt): Promise<readonly LotWorth[]> {
-  if (!wants(at, C.value)) return [];
-  const { rows } = await moduleRead(at.pool, at.view, (client) =>
-    client.query<{ item: string; quantity: string }>(
-      `SELECT DISTINCT h.item_id::text AS item,trim_scale(h.quantity)::text AS quantity FROM (${thereNow(base(at))}) h`,
-      [at.company],
-    ),
+/** What so many of an item are worth has one place; it is asked for each
+ * quantity that stands, as the item's own page says it to this person. So the
+ * rows are worked out in a step of their own. */
+async function lotsNow(ask: EnginePrepareAsk): Promise<EngineRelation> {
+  const { pool, view, company, declared } = ask;
+  const wants = (columnId: string) =>
+    !declared || declared.columns.some((c) => c.columnId === columnId);
+  const storage = await storageOf(pool, view);
+  const companies = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) => companyDays(client, [company]),
   );
-  const items = await itemWorths(
-    at.queries,
-    at.view,
-    at.company,
-    new Set(rows.map((row) => row.item)),
-  );
-  return rows.flatMap((row) => {
-    const [currency, value] =
-      lotValue(items?.get(row.item), row.quantity)?.split(' ') ?? [];
-    return currency && value ? [{ ...row, currency, value }] : [];
+  const found = await moduleRead(pool, view, async (client) => {
+    const s = base({ view, storage, companies });
+    const there = `SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,${s.m('tracking_number')}::text AS number,
+        sum(${s.m('quantity_delta')}) AS quantity
+      FROM ${s.from} WHERE ${s.mine} GROUP BY 1,2,3 HAVING sum(${s.m('quantity_delta')})>0`;
+    const { rows } = await client.query<LotRow>(
+      `SELECT h.item_id::text AS item_id,h.place_id::text AS place_id,h.number,trim_scale(h.quantity)::text AS quantity,${s.named},
+          d.expires_on::text AS good_until,${standing('d')} AS standing,
+          h.number IS NOT NULL AND d.lot IS NULL
+            AND h.item_id::uuid IN (SELECT north_star_internal.stock_dated_items($1::uuid)) AS undated
+        FROM (${there}) h ${s.names}
+        LEFT JOIN north_star_internal.stock_lot_dates_of($1::uuid,NULL,${s.bind(companies[0]!.day)}::date) d
+          ON d.item_id=h.item_id::uuid AND d.lot=h.number LIMIT ${String(MOST_ROWS + 1)}`,
+      s.values,
+    );
+    return rows;
   });
-}
-
-function lotsNow(at: EngineReadAt): EngineRelation {
-  const s = base(at);
-  const worth = (at.prepared ?? []) as readonly LotWorth[];
+  if (found.length > MOST_ROWS) return { kind: 'tooMany' };
+  const worth = wants(C.value)
+    ? await itemWorths(
+        ask.queryGateway,
+        view,
+        company,
+        new Set(found.map((row) => row.item_id)),
+      )
+    : null;
+  // A list by days leaves them out, so it is said how many there are.
+  const undated = new Set(
+    found.flatMap((row) =>
+      row.undated ? [`${row.item_id} ${row.number!}`] : [],
+    ),
+  ).size;
   return {
-    kind: 'statement',
-    text: `SELECT h.item_id||'/'||h.place_id||'/'||coalesce(h.number,'') AS row_id,h.number,h.quantity,${s.named},
-        d.expires_on AS good_until,${standing('d')} AS standing,w.currency,w.value::numeric AS value
-      FROM (${thereNow(s)}) h ${s.names}
-      LEFT JOIN north_star_internal.stock_lot_dates_of($1::uuid,NULL,${s.bind(at.today)}::date) d
-        ON d.item_id=h.item_id::uuid AND d.lot=h.number
-      LEFT JOIN jsonb_to_recordset(${s.bind(JSON.stringify(worth))}::jsonb) AS w(item text,quantity numeric,currency text,value text)
-        ON w.item=h.item_id::text AND w.quantity=h.quantity`,
-    values: s.values,
-    columns: {
-      ...NAMED,
-      number: C.number,
-      quantity: C.quantity,
-      good_until: C.until,
-      standing: C.standing,
-      currency: C.currency,
-      value: C.value,
-    },
+    kind: 'rows',
+    rows: found.map((row) => {
+      const [currency, value] =
+        lotValue(worth?.get(row.item_id), row.quantity)?.split(' ') ?? [];
+      return {
+        rowId: `${row.item_id}/${row.place_id}/${row.number ?? ''}`,
+        values: {
+          ...Object.fromEntries(
+            Object.entries(NAMED).map(([name, columnId]) => [
+              columnId,
+              row[name as keyof typeof NAMED],
+            ]),
+          ),
+          [C.number]: row.number,
+          [C.quantity]: row.quantity,
+          [C.until]: row.good_until,
+          [C.standing]: row.standing,
+          [C.currency]: currency ?? null,
+          [C.value]: value ?? null,
+        },
+      };
+    }),
+    said:
+      undated && wants(C.until)
+        ? [
+            `${String(undated)} ${undated === 1 ? 'lot that is there has' : 'lots that are there have'} no last day: a list by days does not show ${undated === 1 ? 'it' : 'them'}.`,
+          ]
+        : [],
   };
 }
+/** Lots and shelves one read works out. */
+const MOST_ROWS = 20_000;
+type LotRow = Readonly<Record<keyof typeof NAMED, string | null>> & {
+  readonly item_id: string;
+  readonly place_id: string;
+  readonly number: string | null;
+  readonly quantity: string;
+  readonly good_until: string | null;
+  readonly standing: string;
+  readonly undated: boolean;
+};
 
 async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   const s = base(at);
   const binding = stockHoldBinding(at.storage);
-  if (!binding) return { kind: 'hidden' };
+  if (!binding) return { kind: 'refused' };
   const { rows } = await at.client.query<{
     item_id: string;
     place_id: string;
@@ -232,7 +263,7 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
         at.client,
         binding,
         { tenantId: at.view.tenantId, environmentId: at.view.environmentId },
-        at.company,
+        at.companies[0]!.company,
         rows.map((row) => ({ item: row.item_id, location: row.place_id })),
       )
     ).map((one) => [`${one.item}/${one.location}`, one.free]),
@@ -256,47 +287,22 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
 
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
-  prepare: async (at, sourceId) =>
-    sourceId === STOCK_LOTS_SOURCE
-      ? worthNow(at)
-      : sourceId === STOCK_TO_TAKE_SOURCE
-        ? toTakeAt(at)
-        : undefined,
+  prepare: (ask) =>
+    ask.sourceId === STOCK_LOTS_SOURCE
+      ? lotsNow(ask)
+      : ask.sourceId === STOCK_TO_TAKE_SOURCE
+        ? toTake(ask)
+        : null,
   source(at, sourceId): Promise<EngineRelation> {
     switch (sourceId) {
       case STOCK_MOVEMENTS_SOURCE:
         return Promise.resolve(movements(at));
       case STOCK_AT_DAY_SOURCE:
         return Promise.resolve(atDay(at));
-      case STOCK_LOTS_SOURCE:
-        return Promise.resolve(lotsNow(at));
-      case STOCK_TO_TAKE_SOURCE:
-        return Promise.resolve(toTake(at.prepared));
       case STOCK_FREE_SOURCE:
         return freeNow(at);
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }
-  },
-  /** Lots without a day, of items whose lots have one: a list by days leaves them
-   * out, so it is said how many there are. */
-  async says(at, sourceId) {
-    if (sourceId === STOCK_TO_TAKE_SOURCE) return toTakeSays(at.prepared);
-    if (sourceId !== STOCK_LOTS_SOURCE || !wants(at, C.until)) return [];
-    const s = base(at);
-    const { rows } = await at.client.query<{ n: number }>(
-      `SELECT count(DISTINCT (h.item_id,h.number))::int AS n FROM (
-          SELECT ${s.m('item_id')} AS item_id,${s.m('tracking_number')}::text AS number FROM ${s.from}
-          WHERE ${s.mine} AND ${s.m('tracking_number')} IS NOT NULL GROUP BY 1,2 HAVING sum(${s.m('quantity_delta')})>0) h
-        WHERE h.item_id::uuid IN (SELECT north_star_internal.stock_dated_items($1::uuid))
-          AND NOT EXISTS (SELECT FROM north_star_internal.stock_lot_dates_of($1::uuid,NULL,NULL) d WHERE d.item_id=h.item_id::uuid AND d.lot=h.number)`,
-      s.values,
-    );
-    const n = rows[0]!.n;
-    return n
-      ? [
-          `${String(n)} ${n === 1 ? 'lot that is there has' : 'lots that are there have'} no last day: a list by days does not show ${n === 1 ? 'it' : 'them'}.`,
-        ]
-      : [];
   },
 });
