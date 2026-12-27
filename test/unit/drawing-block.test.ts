@@ -29,14 +29,13 @@ import {
 const input = (rows: readonly unknown[] = YARD_ROWS) => ({
   rows,
   today: '2027-03-10',
-  hidden: [],
 });
 const drawWith = (body: string, rows?: readonly unknown[]) =>
   evaluateLogicBlock(yardBlock({ body }), input(rows));
 const code = (one: Awaited<ReturnType<typeof evaluateLogicBlock>>) =>
   one.status === 'refused' ? one.code : one.values;
 
-test('a yard of four machines: four shapes and four links; three for who may not see repairs, and no gap', async () => {
+test('a yard of four machines: four shapes and four links; three when one is of a company the person may not see', async () => {
   const block = yardBlock();
   assert.ok(isDrawing(block) && !isDrawing(RENTAL_CHARGE));
   const check = await checkLogicBlock(block);
@@ -45,9 +44,9 @@ test('a yard of four machines: four shapes and four links; three for who may not
     const drawn = await evaluateLogicBlock(block, input(rows));
     assert.equal(drawn.status, 'evaluated');
     if (drawn.status !== 'evaluated') return;
-    const { html, links, dropped } = writePicture(
+    const { html, links, linksLeftOff } = writePicture(
       drawn.values.yard as Picture,
-      new Set(rows.map(({ record }) => record)),
+      new Map(rows.map(({ record, name }) => [record, name])),
       (id) => `/?record=${id}`,
     );
     assert.equal(html.match(/<rect /gu)?.length, rows.length);
@@ -55,7 +54,9 @@ test('a yard of four machines: four shapes and four links; three for who may not
       links,
       rows.map(({ record }) => record),
     );
-    assert.deepEqual(dropped, []);
+    assert.equal(linksLeftOff, 0);
+    // The platform says what each record is called, whatever is drawn on it.
+    assert.match(html, /<a href="[^"]*m-1" target="_top" title="Loader 1"/u);
     assert.equal(html.includes('Mixer 4'), rows.length === 4);
   }
 });
@@ -74,12 +75,12 @@ test('an example says what the drawing links to and says; another link or a miss
     assert.equal(check.status, 'failed', JSON.stringify(yard));
   }
   const shown = logicBlockShown(yardBlock(), input(), {
-    yard: { children: [{ tag: 'a', record: 'm-9', children: ['x'] }] },
+    yard: { children: [{ tag: 'p', record: 'm-9', children: ['x'] }] },
   });
   assert.deepEqual(shown.yard, {
     links: [],
     texts: ['x'],
-    dropped: ['a link to a record that is not in the rows'],
+    linksLeftOff: 1,
   });
 });
 
@@ -119,9 +120,29 @@ test('a drawing draws and does nothing else: no use, no other output, no column 
     })!,
     /name is not filled/u,
   );
+  // A value kept from a person is told apart from an empty one, or needed.
   assert.match(
-    problem({ draws: { ...source.draws, notShown: undefined } })!,
-    /hidden is filled by nothing/u,
+    problem({
+      draws: {
+        ...source.draws,
+        columns: source.draws.columns.map((one) => ({
+          ...one,
+          ...(one.port === 'price' && { hidden: 'back' }),
+        })),
+      },
+    })!,
+    /a yes-or-no column that is always there/u,
+  );
+  // What was seen while it was made does not travel with a copy.
+  assert.match(
+    problem({
+      body: `${source.body}\n// 3f2b8c1e-5d47-4a90-8b11-2c9d0e7f6a55`,
+    })!,
+    /the ID of a record/u,
+  );
+  assert.match(
+    problem({ draws: { ...source.draws, today: undefined } })!,
+    /today is filled by nothing/u,
   );
   // A calculation keeps the rows it had: no empty cell and no picture.
   const parsed = LogicBlockDefinitionSchema.safeParse({
@@ -165,7 +186,7 @@ test('a program that never ends, gives 50 MB or fills its memory is stopped; wha
   for (const one of outcomes.slice(1)) assert.equal(one.status, 'refused');
   assert.match(
     outcomes[2].status === 'refused' ? outcomes[2].message : '',
-    /more than 6000 parts/u,
+    /more than 5000 parts/u,
   );
 });
 

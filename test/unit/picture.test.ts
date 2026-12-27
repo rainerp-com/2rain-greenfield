@@ -1,282 +1,306 @@
 /**
  * CODE-SCREEN-1: what a company's own drawing may be made of. Each threat of
  * the packet's record has a planted example here; the walls of the sandbox are
- * in `test/unit/drawing-block.test.ts`.
+ * in `test/unit/drawing-block.test.ts`, and what a browser makes of it in
+ * `apps/web/test/browser/drawing.spec.ts`.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
   PICTURE_LIMITS,
+  pictureFaults,
   pictureProblem,
-  pictureValueAllowed,
+  pictureValue,
   writePicture,
   type Picture,
   type PictureNode,
 } from '../../packages/canonical-model/src/picture.js';
 
-const ROWS = new Set(['m-1', 'm-2']);
+const ROWS = new Map([
+  ['m-1', 'Loader 1'],
+  ['m-2', 'A "2" <b>'],
+]);
 const page = (...children: PictureNode[]) => {
   const picture: Picture = { children };
-  assert.equal(pictureProblem(picture), null);
+  assert.deepEqual(pictureFaults(picture), []);
   return writePicture(picture, ROWS, (id) => `/?record=${id}&surface=x`);
 };
+const faults = (...children: unknown[]) => pictureFaults({ children });
 
-test('a drawing is written by the platform: tags, styles as classes, and a link by its record', () => {
+test('a drawing is written by the platform: parts, styles as classes, and a link with its record’s own name', () => {
   const drawn = page({
     tag: 'svg',
     attributes: { viewBox: '0 0 10 10' },
     children: [
       {
-        tag: 'a',
+        tag: 'g',
         record: 'm-1',
         children: [
           { tag: 'rect', attributes: { width: '4', height: '4' } },
-          { tag: 'text', style: { fill: '#123' }, children: ['Loader 1'] },
+          { tag: 'text', style: { fill: '#123' }, children: ['L-3'] },
         ],
       },
     ],
   });
   assert.equal(
     drawn.html,
-    '<svg viewBox="0 0 10 10"><a href="/?record=m-1&amp;surface=x" target="_top"><rect width="4" height="4"></rect><text class="s0">Loader 1</text></a></svg>',
+    '<svg viewBox="0 0 10 10"><a href="/?record=m-1&amp;surface=x" target="_top" title="Loader 1" aria-label="Loader 1"><g><rect width="4" height="4"></rect><text class="s0">L-3</text></g></a></svg>',
   );
   assert.equal(drawn.css, '.s0{fill:#123}');
   assert.deepEqual(drawn.links, ['m-1']);
-  assert.deepEqual(drawn.dropped, []);
-});
-
-test("a customer's name never becomes markup", () => {
-  const name =
-    '</text></svg><script src="https://out.example/x.js"></script><img src=x onerror=alert(1)>"\'&';
-  const drawn = page(
-    { tag: 'div', attributes: { title: name }, children: [name] },
-    { tag: 'svg', children: [{ tag: 'title', children: [name] }] },
-  );
-  assert.doesNotMatch(drawn.html, /<script|<img|<\/text>/u);
-  assert.doesNotMatch(
-    drawn.html.replace(/&quot;|&#39;/gu, ''),
-    /title="[^"]*'/u,
-  );
-  // Its texts are what was given, whole.
-  assert.deepEqual(drawn.texts, [name, name, name]);
-});
-
-test('no tag that loads, asks, runs or frames is on the list', () => {
-  for (const tag of [
-    'script',
-    'style',
-    'link',
-    'meta',
-    'base',
-    'iframe',
-    'frame',
-    'object',
-    'embed',
-    'img',
-    'image',
-    'picture',
-    'video',
-    'audio',
-    'source',
-    'track',
-    'form',
-    'input',
-    'button',
-    'textarea',
-    'select',
-    'use',
-    'foreignObject',
-    'animate',
-    'set',
-    'filter',
-    'feImage',
-    'pattern',
-    'template',
-    'slot',
-    'dialog',
-    'marquee',
-    'body',
-    'html',
-    'SCRIPT',
-    'div onclick=x',
-  ]) {
-    for (const drawn of [
-      page({ tag, children: ['inside'] }),
-      page({ tag: 'svg', children: [{ tag, children: ['inside'] }] }),
-    ]) {
-      assert.doesNotMatch(drawn.html, /inside/u, tag);
-      assert.equal(drawn.dropped.length, 1, tag);
-    }
-  }
-  // HTML inside a drawing of lines would be thrown out of it by the browser.
+  // In a list or a table the link stands inside, where a browser leaves it.
   assert.equal(
-    page({ tag: 'svg', children: [{ tag: 'div', children: ['x'] }] }).html,
-    '<svg></svg>',
-  );
-});
-
-test('no attribute that acts, loads or names an address is written', () => {
-  for (const name of [
-    'href',
-    'xlink:href',
-    'src',
-    'srcset',
-    'onclick',
-    'onload',
-    'style',
-    'class',
-    'id',
-    'name',
-    'target',
-    'ping',
-    'action',
-    'formaction',
-    'srcdoc',
-    'data-x',
-    'x onclick',
-    'constructor',
-    '__proto__x',
-    'tabindex',
-    'contenteditable',
-    'accesskey',
-  ]) {
-    const attributes = { [name]: 'https://out.example/?q=1' };
-    const drawn = page(
-      { tag: 'div', attributes },
-      { tag: 'a', record: 'm-1', attributes },
-    );
-    assert.doesNotMatch(drawn.html, /out\.example/u, name);
-    assert.ok(drawn.dropped.length > 0, name);
-  }
-  // A listed one holds only what it may hold.
-  assert.match(
     page({
-      tag: 'svg',
-      children: [{ tag: 'rect', attributes: { fill: 'url(#a)' } }],
-    }).dropped.join(),
-    /fill/u,
+      tag: 'ul',
+      children: [{ tag: 'li', record: 'm-2', children: ['x'] }],
+    }).html,
+    '<ul><li><a href="/?record=m-2&amp;surface=x" target="_top" title="A &quot;2&quot; &lt;b&gt;" aria-label="A &quot;2&quot; &lt;b&gt;">x</a></li></ul>',
   );
 });
 
-test('a link is a record of the rows it was given, and never an address', () => {
+test("a customer's name never becomes markup, and never turns the words around it", () => {
+  const name =
+    'x</style><meta http-equiv=refresh content="0"></text></svg><script src="//out.example"></script>"\'&\u202E\u0000';
+  const drawn = page(
+    { tag: 'div', attributes: { 'aria-label': name }, children: [name] },
+    { tag: 'svg', children: [{ tag: 'text', children: [name] }] },
+  );
+  assert.doesNotMatch(drawn.html, /<(?!\/?(?:div|svg|text)[ >])/u);
+  assert.doesNotMatch(drawn.html, /[\u202E\u0000]/u);
+  assert.equal(drawn.html.split('<').length, 7);
+});
+
+test('a part, attribute or place outside the lists refuses the whole drawing', () => {
+  for (const tag of [
+    ...['a', 'script', 'style', 'title', 'textarea', 'template', 'noscript'],
+    ...['iframe', 'xmp', 'use', 'image', 'img', 'foreignObject', 'animate'],
+    ...['set', 'meta', 'link', 'base', 'details', 'dialog', 'video', 'form'],
+    ...['input', 'button', 'object', 'embed', 'math', 'filter', 'pattern'],
+    ...['SCRIPT', 'Div', 'div onclick=x', 'constructor', '__proto__', '#text'],
+  ])
+    for (const found of [
+      faults({ tag, children: ['kept'] }),
+      faults({ tag: 'svg', children: [{ tag }] }),
+    ]) {
+      assert.equal(found.length, 1, tag);
+      // A fault names the part, and never a text of the drawing.
+      assert.doesNotMatch(found[0]!, /kept/u);
+    }
+  // A browser would move these: a link could end up around another shape.
+  for (const [outer, inner] of [
+    ['p', 'div'],
+    ['p', 'p'],
+    ['h1', 'h2'],
+    ['span', 'div'],
+    ['table', 'tr'],
+    ['table', 'div'],
+    ['tr', 'div'],
+    ['ul', 'div'],
+    ['svg', 'p'],
+    ['svg', 'svg'],
+    ['g', 'div'],
+    ['text', 'g'],
+    ['rect', 'g'],
+    ['br', 'span'],
+    ['div', 'li'],
+    ['div', 'td'],
+    ['div', 'g'],
+  ] as const)
+    assert.match(
+      faults(
+        outer === 'g' || outer === 'text' || outer === 'rect'
+          ? {
+              tag: 'svg',
+              children: [{ tag: outer, children: [{ tag: inner }] }],
+            }
+          : outer === 'tr'
+            ? {
+                tag: 'table',
+                children: [
+                  {
+                    tag: 'tbody',
+                    children: [{ tag: 'tr', children: [{ tag: inner }] }],
+                  },
+                ],
+              }
+            : { tag: outer, children: [{ tag: inner }] },
+      ).join(),
+      new RegExp(`has <${inner}> in <${outer}>`, 'u'),
+      `${inner} in ${outer}`,
+    );
+  assert.match(
+    faults({ tag: 'table', children: ['x'] }).join(),
+    /a text right in/u,
+  );
+  for (const name of [
+    ...['href', 'xlink:href', 'src', 'srcset', 'onclick', 'onload', 'style'],
+    ...['class', 'id', 'name', 'target', 'ping', 'download', 'usemap'],
+    ...['accesskey', 'autofocus', 'tabindex', 'contenteditable', 'popover'],
+    ...['title', 'data-x', 'x onclick', 'constructor', 'fill', 'width'],
+  ])
+    assert.equal(
+      faults({ tag: 'div', attributes: { [name]: '1' } }).length,
+      1,
+      name,
+    );
+  for (const [name, value] of [
+    ['transform', 'url(x)'],
+    ['transform', 'rotate(1) x'],
+    ['d', 'M0 0"'],
+    ['points', '1,2;'],
+    ['viewBox', '0 0 url(x)'],
+    ['width', '100vw'],
+    ['role', 'alert'],
+  ] as const)
+    assert.equal(
+      faults({ tag: 'svg', attributes: { [name]: value } }).length,
+      1,
+      `${name}=${value}`,
+    );
+});
+
+test('a link is a record of the rows; another is left off and the shape stays; links do not nest', () => {
   for (const record of [
     'm-3',
     'https://out.example/',
     'javascript:alert(1)',
-    '//out.example',
     '',
     'm-1 ',
   ]) {
-    const drawn = page({ tag: 'a', record, children: ['open'] });
-    assert.equal(drawn.html, '<span>open</span>', record);
-    assert.deepEqual(drawn.links, []);
-    assert.deepEqual(drawn.dropped, [
-      'a link to a record that is not in the rows',
-    ]);
+    const drawn = page({ tag: 'p', record, children: ['open'] });
+    assert.equal(drawn.html, '<p>open</p>', record);
+    assert.deepEqual([drawn.links, drawn.linksLeftOff], [[], 1]);
   }
   assert.deepEqual(
-    page({
-      tag: 'a',
+    faults({
+      tag: 'div',
       record: 'm-1',
-      children: [{ tag: 'a', record: 'm-2', children: ['in'] }],
-    }).dropped,
-    ['a link inside a link'],
+      children: [{ tag: 'p', children: [{ tag: 'span', record: 'm-2' }] }],
+    }),
+    ['has a link inside a link'],
+  );
+  assert.deepEqual(faults({ tag: 'ul', record: 'm-1' }), [
+    'has a record on <ul>',
+  ]);
+});
+
+test('a style is written anew from numbers, colours and known words; nothing else stands in it', () => {
+  for (const value of [
+    ...['url(https://out.example/a.png)', 'URL(//out.example)', 'u\\72l(x)'],
+    ...[
+      'url (x)',
+      'image-set("a.png" 1x)',
+      'src(x)',
+      'attr(title)',
+      'var(--x)',
+    ],
+    ...['env(x)', 'element(x)', 'paint(x)', 'expression(x)', 'red;color:blue'],
+    ...['red}body{color:red', '"x"', "'x'", '/* x */', '1/**/2', '1/*', 'a:b'],
+    ...['red !important', '@import x', 'calc((1px)', 'calc(1px))', '(1px)'],
+    ...['calc()', '<x>', '', ' ', 'fixed', 'sticky', 'red1', '1vw', '100vh'],
+    ...[
+      '--x',
+      'infinite',
+      'out.example',
+      '#ggg',
+      '#12345',
+      'r\u0131ght',
+      '1e9',
+    ],
+    'x'.repeat(401),
+    'calc('.repeat(9) + '1' + ')'.repeat(9),
+  ])
+    assert.equal(pictureValue(value), null, value);
+  for (const [value, written] of [
+    ['#0A7', '#0a7'],
+    ['rgb(1 2 3 / 50%)', 'rgb(1 2 3 / 50%)'],
+    ['calc(100%  -  (2 * 1rem))', 'calc(100% - (2 * 1rem))'],
+    [
+      ' linear-gradient(90deg, #fff, Red 20%) ',
+      'linear-gradient(90deg, #fff, red 20%)',
+    ],
+    [
+      'repeat(auto-fit, minmax(8rem, 1fr))',
+      'repeat(auto-fit, minmax(8rem, 1fr))',
+    ],
+    ['color .2s ease-in', 'color .2s ease-in'],
+    ['translateX(-4px)', 'translatex(-4px)'],
+    ['1 / 3', '1 / 3'],
+  ] as const)
+    assert.equal(pictureValue(value), written);
+  assert.equal(
+    faults({
+      tag: 'div',
+      style: { behavior: 'red', content: 'none', filter: 'none', '--x': 'red' },
+    }).length,
+    4,
+  );
+  // Nothing moves on its own, and nothing moves for long.
+  assert.equal(
+    faults({ tag: 'div', style: { transition: 'all 9s' } }).length,
+    1,
   );
 });
 
-test('a style cannot load, end its own declaration or name anything outside', () => {
-  for (const value of [
-    'url(https://out.example/a.png)',
-    'URL(//out.example)',
-    'u\\72l(//out.example)',
-    'url (x)',
-    'image-set("https://out.example/a.png" 1x)',
-    'image(x)',
-    'src(x)',
-    'attr(title)',
-    'element(x)',
-    'cross-fade(x, y)',
-    'paint(x)',
-    'env(x)',
-    'expression(x)',
-    'var(--a, url(x))',
-    'red;background:blue',
-    'red}body{color:red',
-    '"x"',
-    "'x'",
-    '/* x */',
-    'red !important',
-    '@import x',
-    'calc((1px)',
-    'calc(1px))',
-    '(1px)',
-    'a:b',
-    '<x>',
-    '',
-  ])
-    assert.equal(pictureValueAllowed(value), false, value);
-  for (const value of [
-    '#0a7',
-    'rgb(1 2 3 / 50%)',
-    'calc(100% - (2 * 1rem))',
-    'linear-gradient(90deg, #fff, var(--free))',
-    'repeat(auto-fit, minmax(8rem, 1fr))',
-    'color 0.2s cubic-bezier(0.1, 0.2, 0.3, 1)',
-    '1px solid',
-    'translateX(4px)',
-  ])
-    assert.equal(pictureValueAllowed(value), true, value);
-  const drawn = page({
-    tag: 'div',
-    style: {
-      behavior: 'x',
-      '-moz-binding': 'x',
-      content: 'x',
-      cursor: 'pointer',
-      'background-image': 'url(x)',
-      '--x;color': 'red',
-      color: 'red',
-    },
-  });
-  assert.equal(drawn.css, '.s0{color:red}');
-  assert.equal(drawn.dropped.length, 6);
+test('a long value is judged in time that grows with its length alone', () => {
+  const started = process.hrtime.bigint();
+  for (const value of ['a-'.repeat(200), '1'.repeat(400), ' '.repeat(400)])
+    for (let at = 0; at < 200; at += 1) pictureValue(value);
+  for (const [name, value] of [
+    ['transform', 'rotate(1) '.repeat(4000)],
+    ['d', `${'M0 '.repeat(9000)}!`],
+    ['lang', `aa${'-aaaaaaaa'.repeat(5000)}`],
+  ] as const)
+    assert.equal(
+      faults({ tag: 'svg', attributes: { [name]: value } }).length,
+      1,
+    );
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 2_000);
 });
 
 test('a rule counts for a class, on hover, in the dark, on a phone, a wall and paper, and wins over the part', () => {
-  const picture: Picture = {
-    children: [{ tag: 'p', class: 'free', style: { color: 'red' } }],
-    rules: [
-      { class: 'free', style: { color: 'green' } },
-      { class: 'free', when: 'hover', style: { color: 'blue' } },
-      { class: 'free', when: 'dark', style: { color: 'white' } },
-      { class: 'free,body', style: { color: 'pink' } },
-      { class: 'free', when: 'print', style: { color: 'url(x)' } },
-    ],
-  };
-  const { css, html, dropped } = writePicture(picture, ROWS, () => '');
+  const { css, html } = writePicture(
+    {
+      children: [{ tag: 'p', class: 'free', style: { color: 'red' } }],
+      rules: [
+        { class: 'free', style: { color: 'green' } },
+        { class: 'free', when: 'hover', style: { color: 'blue' } },
+        { class: 'free', when: 'dark', style: { color: 'white' } },
+      ],
+    },
+    ROWS,
+    () => '',
+  );
   assert.equal(html, '<p class="s0 u-free"></p>');
   assert.equal(
     css,
     [
       '.s0{color:red}',
       '.u-free{color:green}',
-      '.u-free:hover,.u-free:focus-visible{color:blue}',
+      '.u-free:hover,.u-free:focus-within,a:focus-visible>.u-free{color:blue}',
       '@media (prefers-color-scheme: dark){.u-free{color:white}}',
     ].join('\n'),
   );
-  assert.equal(dropped.length, 2);
+  assert.equal(
+    pictureFaults({
+      children: [],
+      rules: [{ class: 'a,body', style: { color: 'red' } }],
+    }).length,
+    1,
+  );
 });
 
 test('more than a drawing may be is refused whole, in words; so is what is no drawing', () => {
   let deep: PictureNode = 'x';
-  for (let at = 0; at < 50_000; at += 1) deep = { tag: 'g', children: [deep] };
+  for (let at = 0; at < 50_000; at += 1)
+    deep = { tag: 'div', children: [deep] };
   assert.match(pictureProblem({ children: [deep] })!, /nested more than 32/u);
   assert.match(
     pictureProblem({
       children: Array.from({ length: PICTURE_LIMITS.nodes + 1 }, () => 'x'),
     })!,
-    /more than 6000 parts/u,
+    /more than 5000 parts/u,
   );
   for (const value of [
     null,
@@ -295,4 +319,14 @@ test('more than a drawing may be is refused whole, in words; so is what is no dr
     { children: ['\ud800'] },
   ])
     assert.notEqual(pictureProblem(value), null, JSON.stringify(value));
+});
+
+test('whoever writes a drawing with faults gets nothing', () => {
+  for (const node of [
+    { tag: 'script', children: ['x'] },
+    { tag: 'p', children: [{ tag: 'div' }] },
+    { tag: 'p', attributes: { onclick: 'x' } },
+    { tag: 'p', style: { color: 'url(x)' } },
+  ])
+    assert.throws(() => writePicture({ children: [node] }, ROWS, () => ''));
 });

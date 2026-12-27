@@ -18,19 +18,22 @@ export const YARD_BODY = [
   "const colour: { [state: string]: string } = { Free: '#1a7f37', 'On hire': '#0969da', 'In repair': '#bf3989' };",
   'const places: PictureNode[] = input.rows.map((row, at) => {',
   '  const late = row.back !== null && row.back < input.today;',
+  "  const price = row.priceHidden ? 'price not shown' : row.price === null ? 'no price' : (row.price / 100).toFixed(2);",
+  '  const x = (at % 4) * 25, y = Math.floor(at / 4) * 25;',
   '  return {',
-  "    tag: 'a', record: row.record, class: 'place',",
-  "    attributes: { 'aria-label': `${row.name ?? 'No name'}, ${row.state ?? 'no state'}${late ? ', late' : ''}` },",
+  "    tag: 'g', record: row.record, class: 'place',",
   '    children: [',
-  "      { tag: 'rect', attributes: { x: String((at % 4) * 25), y: String(Math.floor(at / 4) * 25), width: '22', height: '22', rx: '2', fill: colour[row.state ?? ''] ?? '#6e7781' } },",
-  "      { tag: 'text', attributes: { x: String((at % 4) * 25 + 2), y: String(Math.floor(at / 4) * 25 + 12), 'font-size': '4', fill: '#fff' }, children: [row.name ?? ''] },",
+  "      { tag: 'rect', attributes: { x: String(x), y: String(y), width: '22', height: '22', rx: '2' }, style: { fill: colour[row.state ?? ''] ?? '#6e7781' } },",
+  "      { tag: 'text', attributes: { x: String(x + 1), y: String(y + 8) }, children: [row.name ?? 'No name'] },",
+  "      { tag: 'text', attributes: { x: String(x + 1), y: String(y + 13) }, children: [`${row.state ?? 'no state'}${late ? ', late' : ''}`] },",
+  "      { tag: 'text', attributes: { x: String(x + 1), y: String(y + 18) }, children: [price] },",
   '    ],',
   '  };',
   '});',
+  'const high = Math.max(1, Math.ceil(input.rows.length / 4)) * 25;',
   'return { yard: { children: [',
-  "  { tag: 'svg', attributes: { viewBox: `0 0 100 ${String(Math.max(1, Math.ceil(input.rows.length / 4)) * 25)}`, role: 'img', 'aria-label': 'The yard' }, children: places },",
-  "  { tag: 'p', children: input.hidden.map((column) => `${column.name} is not shown to you. `) },",
-  "], rules: [{ class: 'place', when: 'hover', style: { opacity: '0.8' } }] } };",
+  "  { tag: 'svg', class: 'yard', attributes: { viewBox: `0 0 100 ${String(high)}`, role: 'group', 'aria-label': 'The yard' }, children: places },",
+  "], rules: [{ class: 'yard', style: { 'font-size': '3px', fill: 'white' } }, { class: 'place', when: 'hover', style: { opacity: '0.8' } }] } };",
 ].join('\n');
 
 const row = (
@@ -38,7 +41,7 @@ const row = (
   name: string,
   state: string,
   back: string | null = null,
-) => ({ record, name, state, price: 12000, back });
+) => ({ record, name, state, price: 12050, priceHidden: false, back });
 export const YARD_ROWS = [
   row('m-1', 'Loader 1', 'Free'),
   row('m-2', 'Loader 2', 'Free'),
@@ -68,16 +71,11 @@ export const yardBlockSource = (
         { key: 'name', label: 'Name', type: 'text', optional: true },
         { key: 'state', label: 'State', type: 'text', optional: true },
         { key: 'price', label: 'Day price', type: 'integer', optional: true },
+        { key: 'priceHidden', label: 'Price not shown', type: 'boolean' },
         { key: 'back', label: 'Back on', type: 'date', optional: true },
       ],
     },
     { key: 'today', label: 'Today', type: 'date' },
-    {
-      key: 'hidden',
-      label: 'Columns not shown',
-      type: 'rows',
-      columns: [{ key: 'name', label: 'Name', type: 'text' }],
-    },
   ],
   outputs: [{ key: 'yard', label: 'The yard', type: 'picture' }],
   body: YARD_BODY,
@@ -87,32 +85,45 @@ export const yardBlockSource = (
     columns: [
       { port: 'name', columnId: YARD.name },
       { port: 'state', columnId: YARD.state },
-      { port: 'price', columnId: YARD.price, decimals: 2 },
+      {
+        port: 'price',
+        columnId: YARD.price,
+        decimals: 2,
+        hidden: 'priceHidden',
+      },
       { port: 'back', columnId: YARD.back },
     ],
     today: 'today',
-    notShown: 'hidden',
+    height: { narrow: 'medium', wide: 'large' },
   },
   examples: [
     {
       label: 'Four machines',
-      input: {
-        rows: YARD_ROWS,
-        today: '2027-03-10',
-        hidden: [],
-      },
+      input: { rows: YARD_ROWS, today: '2027-03-10' },
       output: {
         yard: {
           links: ['m-1', 'm-2', 'm-3', 'm-4'],
-          texts: ['Loader 1, Free', 'Crane 3, On hire, late', 'In repair'],
+          texts: ['Loader 1', 'Free', '120.50', 'On hire, late', 'In repair'],
         },
       },
     },
     {
-      label: 'An empty yard, a price not shown',
-      input: { rows: [], today: '2027-03-10', hidden: [{ name: 'Day price' }] },
+      label: 'One without a state, its price not shown',
+      input: {
+        rows: [
+          {
+            record: 'm-5',
+            name: 'Roller 5',
+            state: null,
+            price: null,
+            priceHidden: true,
+            back: null,
+          },
+        ],
+        today: '2027-03-10',
+      },
       output: {
-        yard: { links: [], texts: ['Day price is not shown to you.'] },
+        yard: { links: ['m-5'], texts: ['no state', 'price not shown'] },
       },
     },
   ],

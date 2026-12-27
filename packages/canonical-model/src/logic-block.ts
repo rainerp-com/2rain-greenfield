@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
+import { LooksUpSchema, looksUpProblem, RECORD_ID } from './company-code.js';
 import { LinkedStepDefinition } from './linked-step.js';
 import {
   pictureExpectationProblem,
@@ -38,8 +39,6 @@ export const LOGIC_BLOCK_LIMITS = Object.freeze({
   rows: 200,
   textLength: 1000,
   examples: 16,
-  /** CODE-SCREEN-1: the rows a drawing gets; more is refused in words. */
-  drawnRows: 500,
 });
 
 const portKey = z.string().regex(/^[a-z][a-zA-Z0-9]{0,39}$/u);
@@ -74,7 +73,7 @@ const scalarPort = z.strictObject({
 const inputScalarPort = scalarPort.extend({
   optional: z.literal(true).optional(),
 });
-const rowsOf = <T extends typeof scalarPort>(column: T) =>
+const rowsPortOf = <Column extends typeof scalarPort>(column: Column) =>
   z.strictObject({
     key: portKey,
     label: portLabel,
@@ -85,10 +84,10 @@ const rowsOf = <T extends typeof scalarPort>(column: T) =>
       .max(LOGIC_BLOCK_LIMITS.columns)
       .refine(uniqueKeys, 'Column keys must be unique'),
   });
-const rowsPort = rowsOf(scalarPort);
-/** CODE-SCREEN-1: a column of the rows a drawing gets may be empty. */
-const inputRowsPort = rowsOf(inputScalarPort);
-export const LogicBlockPortSchema = z.union([inputScalarPort, inputRowsPort]);
+/** CODE-READ-1: a column may be empty only in a program that looks up
+ * (`looksUpProblem`): a stored record has empty fields. */
+const rowsPort = rowsPortOf(inputScalarPort);
+export const LogicBlockPortSchema = z.union([inputScalarPort, rowsPort]);
 /** CODE-SCREEN-1: the one output of a program that draws (`picture.ts`). */
 const picturePort = z.strictObject({
   key: portKey,
@@ -201,12 +200,26 @@ export const LogicBlockUseSchema = CalculationUseSchema.extend({
 });
 export type LogicBlockUse = z.infer<typeof LogicBlockUseSchema>;
 
+/** How tall a drawing's frame stands, in pixels, on a phone and wider. */
+export const DRAWING_HEIGHTS = Object.freeze({
+  small: 240,
+  medium: 480,
+  large: 800,
+  long: 1600,
+  veryLong: 3200,
+} as const);
+export type DrawingHeight = keyof typeof DRAWING_HEIGHTS;
+const drawingHeight = z.enum(
+  Object.keys(DRAWING_HEIGHTS) as [DrawingHeight, ...DrawingHeight[]],
+);
+
 /**
- * CODE-SCREEN-1: the saved view this program draws, beside its table. The
- * platform reads the view's rows as the person looking (the list's own one
- * statement, with its own filters and rights), fills `rows` from the list's
- * columns, runs the program and writes its picture itself. It is one more way
- * to look at rows: it sets, proposes and saves nothing.
+ * CODE-SCREEN-1: the saved view this program draws, beside its table: one way
+ * of saying which rows a program is handed (`company-code.ts`, `handed`). The
+ * platform reads the view's rows as the person looking, in the list's own one
+ * statement, with its own filters and rights, closes the reading, runs the
+ * program and writes its picture itself. It is one more way to look at rows:
+ * it sets, proposes and saves nothing.
  */
 export const LogicBlockDrawsSchema = z.strictObject({
   surfaceId: recordId,
@@ -220,22 +233,40 @@ export const LogicBlockDrawsSchema = z.strictObject({
         port: portKey,
         columnId: recordId,
         decimals: decimals.optional(),
+        /**
+         * The yes-or-no column that says this value is kept from the person
+         * looking, in this row. Without one the drawing cannot do without the
+         * value: whoever may not see it is shown the table.
+         */
+        hidden: portKey.optional(),
       }),
     )
     .min(1)
     .max(LOGIC_BLOCK_LIMITS.columns - 1),
   /** The day input that gets the company's own day. */
   today: portKey.optional(),
-  /** The list input that names the columns kept from the person looking. */
-  notShown: portKey.optional(),
+  height: z.strictObject({ narrow: drawingHeight, wide: drawingHeight }),
 });
 export type LogicBlockDraws = z.infer<typeof LogicBlockDrawsSchema>;
 /** The column of the rows that holds a record's ID, for a link to it. */
 export const DRAWN_RECORD_COLUMN = 'record';
-/** The column of `notShown` that holds a column's name. */
-export const NOT_SHOWN_COLUMN = 'name';
 
-const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
+/** CODE-READ-1: what a company's own query reads, asks and gives. */
+const EVERY_PART = {
+  inputs: inputPorts,
+  outputs: outputPorts,
+  /** CODE-SCREEN-1: the saved view it draws; then it has no `uses`. */
+  draws: LogicBlockDrawsSchema.optional(),
+  looksUp: LooksUpSchema.optional(),
+};
+/** The parts of a calculation and of a drawing, as the form and the assistant
+ * know them; a query is not among them yet. */
+const { looksUp: _query, ...CALCULATION_PARTS } = EVERY_PART;
+
+const blockSchema = (
+  use: typeof LogicBlockUseSchema,
+  parts: typeof EVERY_PART = EVERY_PART,
+) =>
   z
     .strictObject({
       logicBlockId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
@@ -250,8 +281,7 @@ const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
           (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text.replaceAll('\n', '')),
           'A description holds no control or text-direction characters',
         ),
-      inputs: inputPorts,
-      outputs: outputPorts,
+      ...parts,
       /** The statements inside `function compute(input: Input): Output { ... }`. */
       body: z
         .string()
@@ -266,8 +296,6 @@ const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
         .max(LOGIC_BLOCK_LIMITS.examples),
       /** SANDBOXED-LOGIC-2: where the platform uses it (see `LogicBlockUseSchema`). */
       uses: z.array(use).min(1).max(8).optional(),
-      /** CODE-SCREEN-1: the saved view it draws; then it has no `uses`. */
-      draws: LogicBlockDrawsSchema.optional(),
       /**
        * SANDBOXED-LOGIC-2: the executable the platform compiled from `body` in
        * the sandbox at drafting. Whatever an author sends is replaced at
@@ -293,6 +321,14 @@ const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
           code: 'custom',
           path: ['draws'],
           message: drawing,
+        });
+      // A drawing's rows have columns that may be empty, too.
+      const lookUp = block.draws ? null : looksUpProblem(block);
+      if (lookUp)
+        context.addIssue({
+          code: 'custom',
+          path: ['looksUp'],
+          message: lookUp,
         });
       for (const port of block.inputs)
         if (
@@ -341,6 +377,8 @@ export const LogicBlockDefinitionSchema = blockSchema(LogicBlockUseSchema);
  */
 export const CalculationDefinitionSchema = blockSchema(
   CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
+  // CODE-READ-1: nor does it know a query until its form is there (slice 4).
+  CALCULATION_PARTS as unknown as typeof EVERY_PART,
 );
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
 
@@ -360,20 +398,18 @@ function drawingShapeProblem(block: {
   readonly outputs: readonly LogicBlockOutputPort[];
   readonly uses?: readonly LogicBlockUse[] | undefined;
   readonly draws?: LogicBlockDraws | undefined;
+  readonly looksUp?: unknown;
 }): string | null {
   const { draws } = block;
-  if (!draws) {
-    if (block.outputs.some(({ type }) => type === 'picture'))
-      return 'a picture is drawn for a saved view: say which one it draws';
-    return block.inputs.some(
-      (port) =>
-        port.type === 'rows' &&
-        port.columns.some((column) => column.optional !== undefined),
-    )
-      ? 'only the rows a drawing gets have columns that may be empty'
+  if (!draws)
+    return block.outputs.some(({ type }) => type === 'picture')
+      ? 'a picture is drawn for a saved view: say which one it draws'
       : null;
-  }
   if (block.uses) return 'a block either calculates or draws, never both';
+  if (block.looksUp)
+    return 'a drawing is handed the rows of its view; it looks nothing up';
+  if (RECORD_ID.test(JSON.stringify(block)))
+    return 'the ID of a record stands in it; the examples are invented, and a record comes with its row';
   if (block.outputs.length !== 1 || block.outputs[0]!.type !== 'picture')
     return 'a drawing gives back one picture and nothing else';
   const input = (key: string | undefined) =>
@@ -383,16 +419,26 @@ function drawingShapeProblem(block: {
   const record = rows.columns.find(({ key }) => key === DRAWN_RECORD_COLUMN);
   if (record?.type !== 'text' || record.optional)
     return `${draws.rows} needs the column ${DRAWN_RECORD_COLUMN}, a text: the record a row stands for`;
-  const filled = draws.columns.map(({ port }) => port);
+  const filled = draws.columns.flatMap(({ port, hidden }) =>
+    hidden === undefined ? [port] : [port, hidden],
+  );
   if (new Set(filled).size !== filled.length) return 'a column is filled twice';
-  for (const { port, decimals: places } of draws.columns) {
-    const column = rows.columns.find(({ key }) => key === port);
-    if (!column || port === DRAWN_RECORD_COLUMN)
-      return `${port} is not a column of ${draws.rows} to fill`;
-    if (!column.optional)
-      return `${port} may be empty, or kept from the person looking: write it as optional`;
-    if (places !== undefined && column.type !== 'integer')
+  const column = (key: string) =>
+    key === DRAWN_RECORD_COLUMN
+      ? undefined
+      : rows.columns.find((one) => one.key === key);
+  for (const { port, decimals: places, hidden } of draws.columns) {
+    const declared = column(port);
+    if (!declared) return `${port} is not a column of ${draws.rows} to fill`;
+    if (!declared.optional)
+      return `${port} may be empty in a record: write it as optional`;
+    if (places !== undefined && declared.type !== 'integer')
       return `${port} is not a whole number, so it has no places`;
+    if (hidden !== undefined) {
+      const told = column(hidden);
+      if (told?.type !== 'boolean' || told.optional)
+        return `${hidden} says whether ${port} is not shown: a yes-or-no column that is always there`;
+    }
   }
   const unfilled = rows.columns.find(
     ({ key }) => key !== DRAWN_RECORD_COLUMN && !filled.includes(key),
@@ -401,24 +447,11 @@ function drawingShapeProblem(block: {
   const today = input(draws.today);
   if (draws.today !== undefined && (today?.type !== 'date' || today.optional))
     return `${draws.today} is not a day input`;
-  const names = input(draws.notShown);
-  if (
-    draws.notShown !== undefined &&
-    !(
-      names?.type === 'rows' &&
-      names.key !== draws.rows &&
-      names.columns.length === 1 &&
-      names.columns[0]!.key === NOT_SHOWN_COLUMN &&
-      names.columns[0]!.type === 'text' &&
-      !names.columns[0]!.optional
-    )
-  )
-    return `${draws.notShown} is not a list input with the one column ${NOT_SHOWN_COLUMN}, a text`;
   const other = block.inputs.find(
-    ({ key }) => ![draws.rows, draws.today, draws.notShown].includes(key),
+    ({ key }) => key !== draws.rows && key !== draws.today,
   );
   return other
-    ? `${other.key} is filled by nothing: a drawing gets its rows, the day and the names of what is not shown`
+    ? `${other.key} is filled by nothing: a drawing gets its rows and the day`
     : null;
 }
 
@@ -447,10 +480,10 @@ export function logicBlockShown(
 export const drawnRecords = (
   draws: LogicBlockDraws,
   input: Readonly<Record<string, unknown>>,
-): ReadonlySet<string> =>
-  new Set(
+): ReadonlyMap<string, string> =>
+  new Map(
     ((input[draws.rows] ?? []) as readonly Record<string, unknown>[]).map(
-      (row) => String(row[DRAWN_RECORD_COLUMN]),
+      (row) => [String(row[DRAWN_RECORD_COLUMN]), ''],
     ),
   );
 

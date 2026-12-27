@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 
 import {
   canonicalize,
+  COMPANY_CODE_LIMITS,
   logicBlockExamplePassed,
   logicBlockShown,
   LOGIC_BLOCK_LIMITS,
@@ -66,18 +67,20 @@ export const CALCULATION_BUDGET: LogicBlockBudget = Object.freeze({
 /**
  * CODE-SCREEN-1: a drawing reads up to 500 rows and gives back a picture. It
  * runs for a page a person opens and never inside a write, so it may take more
- * of everything than a calculation on a save, within the same walls.
+ * of everything than a calculation on a save, within the same walls and the
+ * figures of the one contract for a company's programs (`company-code.ts`).
  */
+export const DRAWN_ROWS = 500;
 export const DRAWING_BUDGET: LogicBlockBudget = Object.freeze({
-  instructions: 512,
-  inputBytes: 512 * 1024,
+  instructions: COMPANY_CODE_LIMITS.ticks,
+  inputBytes: COMPANY_CODE_LIMITS.inputBytes,
   outputBytes: PICTURE_LIMITS.bytes,
   // An element and its list of children are two levels.
   depth: 2 * PICTURE_LIMITS.depth + 4,
-  heapBytes: 24 * 1024 * 1024,
-  memoryPages: 768,
-  wallMs: 3_000,
-  rows: LOGIC_BLOCK_LIMITS.drawnRows,
+  heapBytes: COMPANY_CODE_LIMITS.heapBytes,
+  memoryPages: 256,
+  wallMs: COMPANY_CODE_LIMITS.runMs,
+  rows: DRAWN_ROWS,
 });
 
 export type LogicBlockRun =
