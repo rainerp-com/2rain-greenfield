@@ -94,6 +94,14 @@ const paidBack = (
 
 export const OFFICE_STEPS: readonly Step[] = [
   {
+    name: 'Customers and suppliers from a file',
+    draft: () => ({
+      kind: 'declareFileImport',
+      entity: entity('party'),
+      take: true,
+    }),
+  },
+  {
     name: 'A bill may say another price than the goods came in at',
     draft: () => ({
       kind: 'declareStockCosts',
@@ -124,6 +132,8 @@ export const OFFICE_STEPS: readonly Step[] = [
                 allowedRoleIds: [role('expense'), role('fixed_asset')],
                 lineChoosesAccount: true,
                 spreadCosts: role('prepaid_expense'),
+                // BILL-ACCOUNT-1: which account of its kind, by its number.
+                lineAccounts: true,
               }
             : one;
         }),

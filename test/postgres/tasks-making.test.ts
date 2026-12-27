@@ -3,8 +3,8 @@
  * TASKS-MAKING: ten of the forty everyday tasks (11, 12, 13, 16, 22, 25, 32 to
  * 35), one after the other in one fabrication shop that starts blank. Each is
  * done by the person the task names with that person's role only, with the
- * text's own amounts; then taken back; then done once more. "TODAY WRONG" and
- * "TODAY MISSING" assert what the program does now, and turn red with the cure.
+ * text's own amounts; then taken back; then done once more. "TODAY MISSING"
+ * asserts what the program does now, and turns red with the cure.
  * The record is `docs/execution/packets/TASKS-MAKING.md`.
  */
 import assert from 'node:assert/strict';
@@ -29,8 +29,8 @@ const gained = (from: Books, to: Books) =>
       )
       .filter(([, net]) => Number(net) !== 0),
   );
-/** The typed quantity of a received or finished line, by a one-company role. */
-const NOT_READ =
+/** What a received line in another unit than the item's is told. */
+const OTHER_UNIT =
   "MODULE_VALIDATION_OPERAND_UNREADABLE Enter a positive quantity in the selected item's base unit.";
 
 test(
@@ -64,8 +64,8 @@ test(
         },
       );
       await t.test(
-        'TODAY WRONG 12: a cancelled work order still says that 16 bars and 4 kits are to order, expected none',
-        () => assert.deepEqual(cancelled!.toOrder, ['16', '4']),
+        '12 a cancelled work order says that nothing is to order',
+        () => assert.deepEqual(cancelled!.toOrder, ['0', '0']),
       );
 
       await t.test(
@@ -76,9 +76,12 @@ test(
       );
 
       await t.test(
-        'TODAY MISSING 16: a person whose role holds in one company cannot type what arrived; the owner types the same line',
-        async () =>
-          assert.equal(await goods.receivedLineRefused(s, of), NOT_READ),
+        '16 a person whose role holds in one company types what arrived: 2 EA is saved, 2 BOX is refused',
+        async () => {
+          const [box, pieces] = await goods.receivedLineTyped(s, of);
+          assert.equal(pieces, 'done');
+          assert.equal(box, OTHER_UNIT);
+        },
       );
       await t.test(
         '16 24 bars and 6 kits in two parts: 356.00 and 8 to come, 468.00, one arrival back, and again',
@@ -200,22 +203,21 @@ test(
         },
       );
 
-      let finish:
-        Awaited<ReturnType<typeof frames.framesIntoStock>> | undefined;
       await t.test(
-        '33 75.00 of galvanising and five numbered frames at 96.90, 484.50 in all, one press each; undone, and again',
+        '33 75.00 of galvanising and five numbered frames at 96.90, 484.50 in all, with one press; undone, and again',
         async () => {
-          finish = await frames.framesIntoStock(s, of, work);
-          const { before, billed, first, finished, undone, again } = finish;
+          const { before, billed, four, finished, undone, again } =
+            await frames.framesIntoStock(s, of, work);
           assert.equal(before.cost, '409.50');
           assert.equal(billed.cost, '484.50');
           assert.deepEqual(gained(before.books, billed.books), {
             '2000': '-75.00',
             '6000': '75.00',
           });
-          assert.equal(first, '1 / 96.90');
           assert.equal(finished.frames, '5 / 484.50');
           assert.equal(finished.cost, '0.00');
+          // One of them out again takes its own 96.90 with it.
+          assert.equal(four, '4 / 387.60');
           // The cost of goods sold and of the work outside comes back.
           assert.deepEqual(gained(before.books, finished.books), {
             '1200': '484.50',
@@ -225,16 +227,6 @@ test(
           assert.deepEqual(undone, billed);
           assert.deepEqual(again, finished);
         },
-      );
-      await t.test('33 five numbers in one press are refused in words', () =>
-        assert.match(
-          finish!.together,
-          /Put finished goods into stock one line at a time: one item, one quantity\. Take the other lines off\./u,
-        ),
-      );
-      await t.test(
-        'TODAY MISSING 33: a person whose role holds in one company cannot type the finished frame; the owner types it',
-        () => assert.equal(finish!.own, NOT_READ),
       );
 
       let shipped: Awaited<ReturnType<typeof frames.shippedInTwo>> | undefined;
@@ -281,12 +273,11 @@ test(
         },
       );
       await t.test(
-        'TODAY MISSING 34: a person whose role holds in one company is not told what is still owed on an order',
-        () =>
-          assert.match(
-            shipped!.told,
-            /^Order lines taken and still owed Not shown to you\./u,
-          ),
+        '34 a person whose role holds in one company, with the tick “Items”, is told what is still owed on an order',
+        () => {
+          assert.match(shipped!.told, /^Order lines taken and still owed /u);
+          assert.match(shipped!.told, /Frame EA \d+ \d+ \d+ 0 /u);
+        },
       );
 
       let own: Awaited<ReturnType<typeof frames.oneForOurselves>> | undefined;

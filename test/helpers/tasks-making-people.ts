@@ -79,6 +79,8 @@ const all = (...rights: readonly (readonly string[])[]) => [
 ];
 export const FLOOR = {
   name: 'Shop floor',
+  /** What is still owed on an order asks whether the item is kept in stock. */
+  ticks: ['items'],
   permissions: all(
     SHARED,
     COSTS,

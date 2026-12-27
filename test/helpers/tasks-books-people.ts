@@ -113,14 +113,14 @@ export async function fourPeople(shop: Shop) {
   assert.match(read, /New fuel pump 1 88\.00 CAD Fuel pump/u);
   assert.ok(await ilse.offers('Clock in as Ilse Crane'));
   assert.ok(await ilse.offers('Take work lines from stock'));
-  // TODAY WRONG, words only: her menu still names the list she may not open,
-  // and the refusal speaks of the company, not of the list.
-  assert.ok(await ilse.hasSidebarEntry('Customer invoices'));
+  // The list she may not open is not in her menu; by its address she reads that
+  // it is not hers, and whom to ask (CLOSED-WORDS-1).
+  assert.ok(!(await ilse.hasSidebarEntry('Customer invoices')));
   for (const address of [invoice, invoices]) {
-    await denied(ilse, () => ilse.visit(address));
+    await ilse.refused(() => ilse.visit(address));
     assert.match(
       await ilse.text(),
-      /Company access required The requested company is unavailable, inactive, or not currently authorized/u,
+      /You may not open Customer invoices\. Ask who gives out roles here\./u,
     );
     assert.doesNotMatch(await ilse.text(), /373/u);
   }
@@ -133,29 +133,16 @@ export async function fourPeople(shop: Shop) {
   assert.match(await priya.text(), /Casey Lund/u);
   assert.ok(!(await priya.offers('New')));
 
-  // She orders goods. TODAY WRONG: she cannot write that they arrived. The rule
-  // of a received line reads the unit of the item, which no role of one company
-  // may; she reads a code, and the arrival stays without its line.
-  let refused = '';
-  await priya.refused(async () => {
-    await buyTogether(priya, 'Lot 1', [
-      { item: 'Fuel pump', quantity: '2', cost: '52' },
-    ]).catch(async () => {
-      refused = await priya.text();
-    });
-  });
-  assert.match(
-    refused,
-    /Operation refused The provider refused this operation for a reason this application cannot yet present in plain language\. .*MODULE_VALIDATION_OPERAND_UNREADABLE/u,
-  );
-  assert.match(refused, /Goods receipts/u);
+  // She orders goods and writes that they arrived (ROLE-LINE-1).
+  await buyTogether(priya, 'Lot 1', [
+    { item: 'Fuel pump', quantity: '2', cost: '52' },
+  ]);
   // Omar starts a count of the store.
   await startBlindCount(omar);
   shop.mark('what the office and the shop floor write');
 
-  // TODAY WRONG, words only, as on the pages of `tasks-books`: the month cannot
-  // be closed on its last day, and a bill or an invoice in a closed month is
-  // refused without the month.
+  // The month cannot be closed on its last day, and an invoice in a closed
+  // month is refused: both say why.
   const companyPage = async () => {
     await o.home();
     await o.sidebar('Companies');
@@ -169,7 +156,7 @@ export async function fourPeople(shop: Shop) {
   await o.press('Confirm Close books through');
   assert.match(
     await o.text(),
-    /Save unavailable The semantic operation could not be completed safely\. .* Earlier steps may have committed\. The latest operation could not be verified\./u,
+    /A month can be closed from the day after its last day\./u,
   );
   await companyPage();
   const closed = { [through]: '2025-12-31' };
@@ -181,9 +168,8 @@ export async function fourPeople(shop: Shop) {
   const late = await o.pressRefused('Issue');
   assert.match(
     late,
-    /Save unavailable The semantic operation could not be completed safely\./u,
+    /The books are closed through 31 December 2025\. Use a later date, or ask who may reopen them\./u,
   );
-  assert.doesNotMatch(late, /closed|2025/iu);
   await o.home();
   shop.mark('a closed month');
 

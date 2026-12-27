@@ -12,11 +12,8 @@ import {
   draftBookedRecord,
   draftLinkedStep,
   draftPriceRule,
-  draftRatePlanBinding,
   draftSettlement,
   linkedStepTargets,
-  pricePlan,
-  ratePlanBindingTargets,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
 import { catalogDefinition } from '../../packages/customization/src/document-generation-draft.js';
@@ -25,6 +22,7 @@ import {
   draftReport,
   reportTargets,
 } from '../../packages/customization/src/report-revision.js';
+import { mayChange } from './link-later-change.js';
 import { ZONE, entity, field, relation, type Json } from './proof-names.js';
 import {
   link,
@@ -140,6 +138,10 @@ const hires: readonly Step[] = [
     name: 'A machine that is down is written on the hire',
     draft: () => slotPauseMember(SLOT, true),
   },
+  {
+    name: 'The customer of a hire may be changed later',
+    draft: () => mayChange(HIRE, ['customer']),
+  },
 ];
 const priced = (
   type: string,
@@ -161,23 +163,6 @@ const priced = (
       ...more,
     }),
 });
-/**
- * 30.00 once for each hire, by the rate plan form. A rule that is billed as
- * soon as its price is reached takes no fixed fee ("a fee of a fixed amount is
- * a rule of its own"), and the fee of the price form waits for the end of the
- * hire. With these prices the 28-day price is reached after 15 days (960.00 +
- * 240.00), so a rule with periods of 15 days bills the fee at that moment, on
- * the same invoice, or at the return when that is earlier.
- */
-const feePlan = () => ({
-  ...pricePlan({
-    name: FEE,
-    unit: 'atStart',
-    schedule: 'end',
-    currency: 'CAD',
-  }),
-  schedule: { kind: 'fixedDays', days: 15 },
-});
 const prices: readonly Step[] = [
   priced(HIRE, RENT, {
     unit: 'day',
@@ -187,48 +172,13 @@ const prices: readonly Step[] = [
     early: 'actualEnd',
     invoice: { newLabel: 'Hire invoice', prefix: 'HI' },
   }),
-  {
-    name: 'The fee of a hire',
-    draft: () => ({
-      kind: 'addRatePlanVersion',
-      schemaVersion: 'v6',
-      ratePlan: feePlan(),
-    }),
-  },
-  {
-    name: 'Hires are billed their fee',
-    draft: (authored) => {
-      const targets = ratePlanBindingTargets(authored);
-      const invoice = targets.invoices.find(
-        (one) => one.entityId === entity(INVOICE),
-      );
-      assert.ok(invoice, 'the hire invoice is not offered');
-      return draftRatePlanBinding(targets, {
-        kind: 'bindRatePlan',
-        plan: { id: FEE, version: '1' },
-        binding: 'hire_fee',
-        billedType: entity(HIRE),
-        roles: {
-          customer: relation(`${HIRE}_customer`),
-          currency: field(`${HIRE}_currency`),
-          start: field(`${HIRE}_starts_at`),
-          end: field(`${HIRE}_ends_at`),
-          zone: ZONE,
-        },
-        source: {
-          kind: 'bookingPossession',
-          slotId: SLOT,
-          earlyReturn: { bill: 'actualEnd' },
-        },
-        drafts: {
-          documentType: entity(INVOICE),
-          ...(invoice.lineTexts?.length && {
-            wordsField: invoice.lineTexts[0]!.id,
-          }),
-        },
-      });
-    },
-  },
+  // 30.00 once for each hire, on the first bill of its rent (FEE-AT-28-1).
+  priced(HIRE, FEE, {
+    unit: 'atStart',
+    schedule: 'withTime',
+    slot: SLOT,
+    early: 'actualEnd',
+  }),
 ];
 
 /** Tasks 10 and 14: money of a customer, held against a hire and given back. */
@@ -276,8 +226,7 @@ const deliveries: readonly Step[] = [
         recordType('Delivery jobs', [
           { label: 'Name', type: 'text', required: true },
         ]),
-        // A required link here cannot go live today (tasks-rental-refused).
-        link(entity(JOB), 'Hire', entity(HIRE), false),
+        link(entity(JOB), 'Hire', entity(HIRE)),
         {
           kind: 'declareLifecycle',
           entity: entity(JOB),
@@ -400,11 +349,8 @@ const email: readonly Step[] = [
 
 /**
  * Task 37: the desk types the machine on the draft invoice, and Nora's report
- * adds the invoices of a month up by it, with bars. Typed, because an invoice
- * that Generate charges drafts names neither its hire nor its machine, and no
- * link of a saved record can be changed. What is paid and what is still owed
- * instead of the total: a void invoice keeps its total, and the report cannot
- * leave it out (`stateReport`).
+ * adds the invoices of a month up by it, with bars: what is paid and what is
+ * still owed. A figure opens the invoices behind it.
  */
 export const REPORT = 'Hire income by machine';
 const PAID = `${N}measure.custom_hire_paid`;

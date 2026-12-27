@@ -1,10 +1,10 @@
 // postgres-suite: postgres-815 (estimate 90 s)
 /**
  * TASKS-BOOKS, task 4 of the forty everyday tasks: the old customer list from
- * a file. No form of Customize makes a page that takes a file, so an owner
- * cannot have one today (`tasks-books`). Here the page is written into the
- * design by the test, to see what the import that exists does with the task's
- * own file. Invented names only.
+ * a file, by the older page for a file (`record-import-jobs.ts`), which a test
+ * writes into the design. It saves all rows or none. An owner uses the page of
+ * IMPORT-FILE-1, which saves the ten good rows and takes them back in one press
+ * (`tasks-books`, task 4). Invented names only.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -102,7 +102,7 @@ test('task 4: the customer list from a file', { timeout: 600_000 }, (t) =>
         const rows = NAMES.map(row);
 
         await t.test(
-          'TODAY WRONG: rows 7 and 11 are named, and then none of the 12 is saved',
+          'the older page names rows 7 and 11, and saves all of a file or none',
           async () => {
             const { state } = await reviewed(rows);
             const refused = state.rows.filter((one) => one.outcome !== 'ok');
@@ -135,7 +135,7 @@ test('task 4: the customer list from a file', { timeout: 600_000 }, (t) =>
           assert.equal(booked.length, 0);
         });
         await t.test(
-          'TODAY MISSING: an import has no undo; its ten are archived one by one',
+          'the older page has no undo: its ten are archived one by one',
           async () => {
             await assert.rejects(submit({ importAction: 'undo' }));
             assert.equal(await customers(), 10);

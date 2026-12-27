@@ -13,6 +13,7 @@ import { registerDocumentEmailWork } from '../../packages/postgres-provider/src/
 import { COMPANY } from '../agent/agent-world.js';
 import { put } from './hire-corrections.js';
 import { testSender } from './document-email-world.js';
+import { linkLaterPages } from './link-later-world.js';
 import { preparing } from './prepared-bills.js';
 import { when, words as allWords } from './proof-world.js';
 import {
@@ -23,7 +24,6 @@ import {
   HELD,
   HIRE,
   INVOICE,
-  INVOICE_STATE,
   JOB,
   MACHINE,
   PAYMENT,
@@ -219,7 +219,7 @@ export async function buyLoaders(r: Rental) {
           BILL_PAYMENT,
           payment,
           bill,
-          '14400',
+          '28800',
           uses.at(-1),
         ),
         'succeeded',
@@ -237,14 +237,19 @@ export async function buyLoaders(r: Rental) {
         [bill, EQUIPMENT],
       )
     ).rows;
-  const inService = async (bill: string, name: string) => {
+  const inService = async (bill: string, name: string, at: number) => {
     const lines = await equipment(bill);
-    assert.equal(lines.length, 1);
+    // ASSET-LINES-1: a journal line for each loader of the bill.
+    assert.deepEqual(
+      lines.map(({ cents }) => cents),
+      ['1440000', '1440000'],
+      'two loaders on one bill became one journal line',
+    );
     assert.equal(
       await books('fixed_asset_register', {
         description: name,
-        entryNumber: lines[0]!.entry,
-        lineNumber: lines[0]!.line,
+        entryNumber: lines[at]!.entry,
+        lineNumber: lines[at]!.line,
         inService: date(1),
         lifeMonths: '48',
       }),
@@ -253,31 +258,19 @@ export async function buyLoaders(r: Rental) {
     return String((numbers += 1));
   };
   await clock(moment(1));
-  // TODAY WRONG: two lines of 14,400.00 on Equipment are one line of 28,800.00
-  // in the entry of their bill, and the register takes a line: two loaders of
-  // one bill can only be one machine. Right: a line of the entry for each.
-  const together = await bought('Loader L-1', 'Loader L-2');
-  assert.deepEqual(await accounts(), {
-    ...START,
-    '1500': '28800.00',
-    '2000': '-28800.00',
-  });
-  assert.deepEqual(
-    (await equipment(together)).map(({ cents }) => cents),
-    ['2880000'],
-    'one bill gives each loader a line of its own now: use it here',
-  );
-  assert.equal(await nora.voided(BILL, together), 'succeeded');
-  assert.deepEqual(await accounts(), START);
-
-  // Another set-up with the same result: a bill for each loader.
+  // Both on one bill.
   const both = async () => {
-    const [one, two] = [await bought('Loader L-1'), await bought('Loader L-2')];
+    const bill = await bought('Loader L-1', 'Loader L-2');
+    assert.deepEqual(await accounts(), {
+      ...START,
+      '1500': '28800.00',
+      '2000': '-28800.00',
+    });
     return {
-      bills: [one, two],
+      bills: [bill],
       assets: [
-        await inService(one, 'Loader L-1'),
-        await inService(two, 'Loader L-2'),
+        await inService(bill, 'Loader L-1', 0),
+        await inService(bill, 'Loader L-2', 1),
       ],
     };
   };
@@ -370,12 +363,31 @@ export async function prices(r: Rental, d: Days) {
     await w.publish(HIRE, holder, FEE, { price: '30' });
     const list = await said(r, theo, MACHINE);
     assert.match(list, /2 matching records .*(?:L-1 .*L-2|L-2 .*L-1) /u);
-    // TODAY MISSING: a link of a saved record is never changed again, also not
-    // on a quote: a wrong customer means a new quote.
+    // A wrong customer on a quote is put right on its page, and back again
+    // (LINK-SET-LATER-S3); by an edit of the record it stays refused.
     assert.match(
       await nora.edit(HIRE, holder, {}, { customer: d.tamsin }),
       /MODULE_FIELD_UNSUPPORTED/u,
     );
+    const { entry, linkChanges } = w.app.runtime;
+    const pages = linkLaterPages({
+      run: (actor, body) =>
+        entry.run(
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          body,
+        ),
+      gateway: linkChanges,
+    });
+    for (const [customer, name] of [
+      [d.tamsin, /Tamsin Howe/u],
+      [d.aldo, /Aldo Reyes/u],
+    ] as const) {
+      const done = await pages.change(
+        pages.ask(HIRE, 'customer', holder, customer),
+      );
+      assert.equal(done.kind, 'done', JSON.stringify(done));
+      assert.match(await said(r, nora, HIRE, holder), name);
+    }
   });
 }
 
@@ -739,8 +751,8 @@ export async function delivery(r: Rental, d: Days) {
       undo.shown,
       /The hand-over of L-1 on 2027-07-08 09:00 never happened\. .* The booking stays confirmed/u,
     );
-    // TODAY MISSING: it does not name the delivery that handed it over.
-    assert.doesNotMatch(undo.shown, /Deliver L-1/u);
+    // CLOSED-WORDS-1: the delivery that handed it over is named, and stays.
+    assert.match(undo.shown, /Deliver L-1.* stays “Done”/u);
     assert.match(await undo.press(), /COMPOSITION_COMPLETE/u);
     assert.equal((await r.booking(h3))?.state, 'confirmed');
     // The job of the first press stays done: another job delivers it again.
@@ -923,12 +935,9 @@ export async function monthlyBill(r: Rental, d: Days) {
       checked,
       /Brightwater Farm Place 4 20 Jun to 20 Jul CAD 160\.00 .*Prepared by the system .* for price rule “Yard rent”/u,
     );
-    // TODAY WRONG, words only: the rule bills a month when it has ended, and
-    // did (nothing on day 19), yet the page says "is billed at its start".
-    assert.match(
-      checked,
-      /Its period began on 20 Jun and is billed at its start/u,
-    );
+    // The rule bills a month when it has ended, and did (nothing on day 19).
+    assert.match(checked, /is billed at its end/u);
+    assert.doesNotMatch(checked, /billed at its start/u);
     // Undo before the yes: the draft is removed, and stays away.
     for (const line of await w.linesOf(YARD_INVOICE, first[0]!.invoice))
       ok(
@@ -1135,9 +1144,20 @@ export async function machineIncome(r: Rental) {
       words(/data-report-chart[\s\S]*?<\/figure>/u.exec(html)?.[0] ?? ''),
       /Paid · CAD l-2 1230\.00 l-1 540\.00/u,
     );
-    // TODAY MISSING: a figure opens nothing; right: the invoices behind it.
-    assert.doesNotMatch(table, /<a\b/u);
-    // Another way to them: the list of the invoices has the machine on it.
+    // REPORT-OPENS-1: a figure opens the invoices behind it.
+    const opened = /<a\b[^>]*href="([^"]+)"[^>]*>\s*540\.00/u.exec(table)?.[1];
+    assert.ok(opened, `no figure opens: ${table.slice(0, 900)}`);
+    const behind = words(
+      await nora.page(new URL(opened.replaceAll('&amp;', '&'), w.app.baseUrl)),
+    );
+    assert.match(behind, /270\.00/u);
+    assert.match(behind, /540\.00/u);
+    assert.doesNotMatch(
+      behind,
+      /1,?230\.00/u,
+      'the records of another machine',
+    );
+    // The list of the invoices has the machine on it too.
     assert.match(
       words(await theo.page(listOf(r, INVOICE))),
       /Jul 17, 2027 1,230\.00 CAD 1,230\.00 CAD 1,230\.00 CAD 0\.00 CAD Settled .*?Brightwater Farm L-2/u,
@@ -1146,16 +1166,12 @@ export async function machineIncome(r: Rental) {
   });
   // The books say the same, with the yard place beside it.
   assert.equal((await r.accounts())['4000'], '-1930.00');
-  // TODAY WRONG: the form offers to keep the report to the issued invoices (its
-  // State), and the change is refused by the ID of that field.
-  const refused = await w.service.draft(
+  // What the form offers can be saved: the report by the State of its invoices.
+  const byState = await w.service.draft(
     stateReport(catalogDefinition(w.authored())),
     'visualBuilder',
   );
-  assert.deepEqual(
-    [refused.status, (refused as { message?: string }).message],
-    ['refused', INVOICE_STATE],
-  );
+  assert.equal(byState.status, 'drafted', JSON.stringify(byState));
 }
 
 /** The record's table names the tasks behind each of these. */

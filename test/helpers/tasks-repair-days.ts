@@ -10,6 +10,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { openStockDifferences } from './count-books-world.js';
 import { N, entity, field } from './proof-world.js';
 import {
   ARRIVAL,
@@ -214,11 +215,47 @@ export async function takeIn(s: Shop, n: Names) {
   same(await s.ledger(), before);
   return j1;
 }
-/** 15, its undo: what the files of a record can do, for anybody. */
-export const waysOfFiles = (s: Shop) =>
-  Object.keys(s.files.documents!).filter((one) =>
-    /remove|void|archive|delete|retire|withdraw/iu.test(one),
+/** 15, its undo: a photo is taken off by who added it, with a reason; one is
+ * left and the history says it; put back, there are two (FILE-OFF-1). */
+export async function photoTakenOff(s: Shop, j1: string) {
+  const { ilse, priya } = s;
+  await openStockDifferences(s.pool as never, true, 'takeOffFiles');
+  const documents = s.files.documents!;
+  const at = {
+    surfaceId: `${N}surface.${JOB}_detail`,
+    recordId: j1,
+    companyId: COMPANY,
+  };
+  const names = async (who: typeof ilse) =>
+    (await who.run((view) => documents.list(view, at)))
+      .map(({ fileName }) => fileName)
+      .sort();
+  const plate = (await ilse.run((view) => documents.list(view, at))).find(
+    ({ fileName }) => fileName === 'plate.png',
+  )!;
+  const turn = (off: boolean, seen: number) =>
+    ilse.run((view) =>
+      documents.turnFile!(view, at, {
+        linkId: plate.linkId,
+        off,
+        reason: off ? 'wrong machine' : '',
+        seen,
+      }),
+    );
+  await turn(true, 0);
+  assert.deepEqual(await names(priya), ['front.png']);
+  const told = await ilse.run((view) => documents.fileChanges!(view, at));
+  assert.deepEqual(
+    told!.files.map(({ fileName, off, turns }) => [
+      fileName,
+      off,
+      turns.at(-1)!.reason,
+    ]),
+    [['plate.png', true, 'wrong machine']],
   );
+  await turn(false, 1);
+  assert.deepEqual(await names(priya), ['front.png', 'plate.png']);
+}
 
 /** 17. */
 export async function pumpsForAJob(
@@ -273,9 +310,9 @@ export async function pumpsForAJob(
       },
       { purchase_order: order, location: n.main },
     );
-    // TODAY WRONG: the office may see items, by the tick of its role, and is
-    // told that the quantity or the unit is wrong. Nora types this line.
-    const received = [
+    // The office writes what arrived: the tick “Items” of its role lets the
+    // rule on the line read the unit of the pump (ROLE-LINE-1).
+    const came = await priya.create(
       `${ARRIVAL}_lines`,
       {
         line_number: '1',
@@ -290,12 +327,7 @@ export async function pumpsForAJob(
         origin: line,
         stock_location: n.main,
       },
-    ] as const;
-    assert.equal(
-      await refusal(priya.create(...received)),
-      "MODULE_VALIDATION_OPERAND_UNREADABLE Enter a positive quantity in the selected item's base unit.",
     );
-    const came = await s.nora.create(...received);
     await priya.move(ARRIVAL, arrival, 'mark_ready');
     await priya.post(`${ARRIVAL}_action_receive_stock`, arrival);
     assert.equal(await s.shelf(n.pump), '2 / 104.00');

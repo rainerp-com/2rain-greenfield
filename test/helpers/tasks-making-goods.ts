@@ -314,8 +314,7 @@ export async function inTwoParts(s: Shop, of: Things): Promise<Bought> {
     for (const [k, received] of counts.entries())
       if (received)
         made.push(
-          // Omar's own is refused (`receivedLineRefused`), so Nora types it.
-          await s.nora.create(
+          await omar.create(
             `${RECEIPT}_lines`,
             {
               line_number: String(k + 1),
@@ -376,8 +375,9 @@ export async function inTwoParts(s: Shop, of: Things): Promise<Bought> {
     seen: { day7, day9, undone, again },
   };
 }
-/** 16, as Omar is told when he types what arrived. */
-export async function receivedLineRefused(s: Shop, of: Things) {
+/** 16: what Omar is told when he types what arrived in another unit than the
+ * item's, and in the right one (ROLE-LINE-1). */
+export async function receivedLineTyped(s: Shop, of: Things) {
   await s.day(7);
   await s.works(FLOOR);
   const omar = s.other;
@@ -404,15 +404,15 @@ export async function receivedLineRefused(s: Shop, of: Things) {
     { name: 'Two bars', currency: 'CAD', received_at: s.moment() },
     { purchase_order: order, location: s.place },
   );
-  const typed = (who: typeof omar) =>
+  const typed = (unit: string) =>
     said(
-      who.create(
+      omar.create(
         `${RECEIPT}_lines`,
         {
           line_number: '1',
           description: 'Steel bar',
           received: '2',
-          unit: 'EA',
+          unit,
           unit_cost: '14',
         },
         {
@@ -423,11 +423,10 @@ export async function receivedLineRefused(s: Shop, of: Things) {
         },
       ),
     );
-  const refused = await typed(omar);
-  assert.equal(await typed(s.nora), 'done', 'the same line by the owner');
+  const told = [await typed('BOX'), await typed('EA')];
   // Nothing of it is wanted: the order is cancelled, nothing came.
   await omar.move(ORDER, order, 'cancel');
-  return refused;
+  return told;
 }
 /** What "Stock by item" says is still to come of an item. */
 export const onOrder = async (s: Shop, item: string) =>

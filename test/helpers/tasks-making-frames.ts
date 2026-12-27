@@ -133,85 +133,57 @@ export async function framesIntoStock(s: Shop, of: Things, work: string) {
   );
   await omar.post(`${OTHER}_action_issue`, bill);
   const billed = await stands();
-  /** "Finish" and "Put into stock": one frame and one number each time. */
-  const finish = async (number: string) => {
+  /** "Finish" and "Put into stock": the five frames with their numbers, typed
+   * by Omar and put into stock with one yes (NUMBERS-MANY-1, ROLE-LINE-1). */
+  const finish = async () => {
     const made = await omar.create(
       FINISHED,
-      { name: `Finished ${number}`, finished_at: s.moment() },
+      { name: 'Finished frames', finished_at: s.moment() },
       { made_on: work },
     );
-    const line = (who: typeof omar) =>
-      who.create(
+    for (const [k, number] of NUMBERS.entries())
+      await omar.create(
         `${FINISHED}_lines`,
         {
-          line_number: '1',
+          line_number: String(k + 1),
           quantity: '1',
           unit: 'EA',
           lot_or_serial_number: number,
         },
         { parent: made, item: of.frame, stock_location: s.place },
       );
-    const own = await said(line(omar));
-    if (own !== 'done') await line(s.nora);
     await omar.move(FINISHED, made, 'mark_ready');
     await omar.post(local(FINISH.finish), made);
-    return { made, own };
-  };
-  let one = '';
-  const all = async () => {
-    const made = [];
-    for (const number of NUMBERS) {
-      made.push(await finish(number));
-      if (made.length === 1) one = await s.shelf(of.frame);
-    }
     return made;
   };
-  // All five in one press is not taken; the words are the test's.
-  const five = await omar.create(
-    FINISHED,
-    { name: 'All five', finished_at: s.moment() },
-    { made_on: work },
-  );
-  for (const [k, number] of NUMBERS.entries())
-    await s.nora.create(
-      `${FINISHED}_lines`,
-      {
-        line_number: String(k + 1),
-        quantity: '1',
-        unit: 'EA',
-        lot_or_serial_number: number,
-      },
-      { parent: five, item: of.frame, stock_location: s.place },
-    );
-  await omar.move(FINISHED, five, 'mark_ready');
-  const together = await said(omar.post(local(FINISH.finish), five));
-  const made5 = await all();
+  const made = await finish();
   const finished = await stands();
-  for (const { made } of [...made5].reverse()) {
-    const [line] = await s.lines(FINISHED, made);
+  /** Some of them out of stock again, with one yes. */
+  const takeOut = async (lines: readonly { readonly recordId: string }[]) => {
     const undo = await omar.create(
       UNDONE,
       { name: 'Taken out again', taken_out_at: s.moment() },
       { finish: made },
     );
-    const typed = (who: typeof omar) =>
-      who.create(
+    for (const [k, line] of lines.entries())
+      await omar.create(
         `${UNDONE}_lines`,
-        { line_number: '1', quantity: '1', unit: 'EA' },
-        { parent: undo, finished_line: line!.recordId },
+        { line_number: String(k + 1), quantity: '1', unit: 'EA' },
+        { parent: undo, finished_line: line.recordId },
       );
-    if ((await said(typed(omar))) !== 'done') await typed(s.nora);
     await omar.move(UNDONE, undo, 'mark_ready');
     await omar.post(local(FINISH.undoFinish), undo);
-  }
+  };
+  const [last, ...others] = [...(await s.lines(FINISHED, made))].reverse();
+  await takeOut([last!]);
+  const four = await s.shelf(of.frame);
+  await takeOut(others);
   const undone = await stands();
-  await all();
+  await finish();
   return {
     before,
     billed,
-    together,
-    own: made5[0]!.own,
-    first: one,
+    four,
     finished,
     undone,
     again: await stands(),

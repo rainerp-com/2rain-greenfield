@@ -2,11 +2,9 @@
 /**
  * TASKS-REPAIR: tasks 7, 15, 17, 19, 20, 21, 24, 26, 27 and 29 of the forty,
  * one after the other in one company that starts blank, each done, undone and
- * done once more with the amounts of the text. A name with “TODAY WRONG” or
- * “TODAY MISSING” asserts what the program does today; the cure turns it over.
+ * done once more with the amounts of the text.
  * The record is `docs/execution/packets/TASKS-REPAIR.md`.
  */
-import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as days from '../helpers/tasks-repair-days.js';
@@ -28,11 +26,11 @@ test('the ten repair tasks', { timeout: 1_500_000 }, (t) =>
       },
     );
     await t.test(
-      '15 TODAY MISSING: a photo cannot be removed again, by anybody',
-      () => assert.deepEqual(days.waysOfFiles(s), []),
+      '15 a photo is taken off with a reason: one is left; put back: two',
+      () => days.photoTakenOff(s, j1),
     );
     await t.test(
-      '17 2 pumps at 52.00 for J-1, received, billed and paid; TODAY WRONG: the office cannot type what arrived',
+      '17 2 pumps at 52.00 for J-1, received by the office, billed and paid',
       () => days.pumpsForAJob(s, n, j1),
     );
     await t.test('19 three hours on J-1 with a note, taken off, again', () =>

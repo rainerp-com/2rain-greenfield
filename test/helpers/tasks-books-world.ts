@@ -496,11 +496,56 @@ export async function openTasksWorld(
       );
     });
 
+  /** IMPORT-FILE-1: a file checked on the page of a list, and its good rows
+   * saved by the button the check offers. */
+  const fromFile = async (
+    list: string,
+    file: { readonly name: string; readonly text: string },
+    more: Readonly<Record<string, string>> = {},
+  ) => {
+    const at = `/?${new URLSearchParams({
+      importFile: `${N}surface.${list}_list`,
+      importCompany: COMPANY,
+    }).toString()}`;
+    const sent = {
+      artifact: Buffer.from(file.text).toString('base64'),
+      fileName: file.name,
+    };
+    const read = await visit(at, OWNER, { ...sent, importAction: 'match' });
+    const columns = Object.fromEntries(
+      [
+        ...read.html.matchAll(
+          /<select id="(column-\d+)"[^>]*>([\s\S]*?)<\/select>/gu,
+        ),
+      ].map(([, name, options]) => [
+        name!,
+        /value="([^"]+)" selected/u.exec(options!)?.[1] ?? 'ignore',
+      ]),
+    );
+    const form = { ...sent, ...columns, ...more };
+    const check = await visit(at, OWNER, { ...form, importAction: 'check' });
+    const token = /name="confirmToken" value="([^"]*)"/u.exec(check.html)?.[1];
+    assert.ok(token, check.text);
+    const done = await visit(at, OWNER, {
+      ...form,
+      confirmToken: token,
+      importAction: 'confirm',
+    });
+    const importId = /name="importId" value="([^"]*)"/u.exec(done.html)?.[1];
+    assert.ok(importId, done.text);
+    return {
+      check: check.text,
+      done: done.text,
+      takeBack: async () =>
+        (await visit(at, OWNER, { importAction: 'takeBack', importId })).text,
+    };
+  };
+
   /** Whether a page of the live design takes a file of records. */
   const takesFiles = () =>
     runtime.entry.run(as(OWNER), (view) =>
       Promise.resolve(
-        /"recordImport"/u.test(
+        /"fileImports"/u.test(
           JSON.stringify(
             Object.values(view.projections).map(({ payload }) => payload),
           ),
@@ -659,6 +704,7 @@ export async function openTasksWorld(
     bankLines,
     statement,
     takesFiles,
+    fromFile,
     books,
     entries,
     shelf,

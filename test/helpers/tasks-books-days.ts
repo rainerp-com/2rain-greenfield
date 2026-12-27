@@ -158,6 +158,8 @@ function office(w: TasksWorld) {
       item: string;
       amount: string;
       account?: 'expense' | 'fixed_asset';
+      /** The number of its account, where the company has several. */
+      code?: string;
       from?: string;
       months?: string;
     }[],
@@ -177,6 +179,7 @@ function office(w: TasksWorld) {
           item: line.item,
           amount: String(Number(line.amount)),
           posting_role: `northstar.ledger:role.${line.account ?? 'expense'}`,
+          ...(line.code && { account_number: line.code }),
           ...(line.from && {
             cost_from: line.from,
             number_of_months: line.months,
@@ -636,7 +639,7 @@ async function otherShops(w: TasksWorld, shop: Shop) {
 
 async function thirty(t: TestContext, w: TasksWorld, shop: Shop) {
   const o = office(w);
-  await t.test('task 30: a bill that is higher than the order', async (s) => {
+  await t.test('task 30: a bill that is higher than the order', async () => {
     await w.clock(day(19));
     const supplier = await w.create('party', {
       number: 'S-3',
@@ -648,16 +651,8 @@ async function thirty(t: TestContext, w: TasksWorld, shop: Shop) {
       { item: shop.filter, name: 'Oil filters', count: '10', cost },
     ];
     const ordered = await o.order(shop, supplier, 'Filters', ten('8'), STAFF);
-    await s.test(
-      'TODAY WRONG: the office cannot write what arrived, and the words speak of the quantity',
-      async () => {
-        assert.equal(
-          await said(o.arrive(shop, ordered, day(19), ten('8'), STAFF)),
-          "Enter a positive quantity in the selected item's base unit.",
-        );
-      },
-    );
-    const arrived = await o.arrive(shop, ordered, day(19), ten('8'));
+    // The office writes what arrived itself (ROLE-LINE-1).
+    const arrived = await o.arrive(shop, ordered, day(19), ten('8'), STAFF);
     assert.equal(await w.shelf(shop.filter), '10 / 80.00');
     assert.deepEqual(changes(before, await w.books()), {
       '1200': '80.00',
@@ -822,22 +817,57 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
     );
   });
   await t.test('task 4: the old customer list', async (s) => {
+    const entries = await w.entries();
+    /** The live customers by their names. */
+    const customers = async () =>
+      Object.fromEntries(
+        (await w.world.list(`${N}query.party_list`)).flatMap((one) => {
+          const name = String(one.values[`${N}field.party_name`]);
+          return (CUSTOMERS as readonly string[]).includes(name)
+            ? [[name, one.recordId]]
+            : [];
+        }),
+      );
     await s.test(
-      'TODAY MISSING: no page takes a file, and no form of Customize makes one',
+      'twelve rows from a file: rows 7 and 11 are named, ten are saved; taken back in one press, and again',
       async () => {
-        const { status, text } = await w.visit(w.listUrl('party'));
-        assert.equal(status, 200);
-        assert.doesNotMatch(text, /import/iu);
-        assert.equal(await w.takesFiles(), false);
+        const list = await w.visit(w.listUrl('party'));
+        assert.equal(list.status, 200);
+        assert.match(list.text, /Import from a file/u);
+        assert.equal(await w.takesFiles(), true);
+        // Row 7 has no name; row 11 has the number of row 3.
+        const rows = [
+          ...CUSTOMERS.slice(0, 6).map((name, at) => [at + 1, name]),
+          [12, ''],
+          ...CUSTOMERS.slice(6, 9).map((name, at) => [at + 7, name]),
+          [3, 'Casey Lund'],
+          [10, CUSTOMERS[9]],
+        ];
+        const file = {
+          name: 'customers.csv',
+          text: [
+            'Party number,Party name',
+            ...rows.map(
+              ([number, name]) => `C-${String(number)},${String(name)}`,
+            ),
+            '',
+          ].join('\n'),
+        };
+        const kind = { [`kind:${N}option.customer`]: 'yes' };
+        const first = await w.fromFile('party', file, kind);
+        assert.match(first.check, /10 of 12 rows are good/u);
+        assert.match(first.check, /8 Party name This value is required/u);
+        assert.match(first.check, /12 Party number /u);
+        assert.match(first.done, /Added 10 records/u);
+        assert.equal(Object.keys(await customers()).length, 10);
+        assert.match(await first.takeBack(), /10 records archived/u);
+        assert.deepEqual(await customers(), {});
+        await w.fromFile('party', file, kind);
+        Object.assign(shop.parties, await customers());
+        assert.equal(CUSTOMERS.filter((name) => shop.parties[name]).length, 10);
       },
     );
-    // Until then they are typed; nothing is in the books.
-    const entries = await w.entries();
-    for (const [at, name] of CUSTOMERS.entries())
-      shop.parties[name] = await w.create('party', {
-        number: `C-${String(at + 1)}`,
-        name,
-      });
+    // Nothing is in the books.
     // The same number twice is refused; the same name twice is not.
     const typed = (number: string, name: string) =>
       w.tried('party_create', {
@@ -897,13 +927,26 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
     const before = await w.books();
     const rented = [{ item: 'Yard rent of January', amount: '850' }];
     await s.test(
-      'TODAY MISSING: with a second account for costs no bill can be issued',
+      'with a second account for costs the bill says which: 850.00 on Rent',
       async () => {
         await o.account('6050', 'expense', 'Rent');
-        assert.equal(
+        assert.match(
           await said(o.bill(landlord, 'Rent', day(2), rented, STAFF)),
-          'More than one active account matches this posting. Ask your bookkeeper to check the account assignment before you try again.',
+          /^Line 1 says no account, and this company has more than one of the kind “Expense”/u,
         );
+        const { id } = await o.bill(
+          landlord,
+          'Rent',
+          day(2),
+          [{ ...rented[0]!, code: '6050' }],
+          STAFF,
+        );
+        assert.deepEqual(changes(before, await w.books()), {
+          '2000': '-850.00',
+          '6050': '850.00',
+        });
+        assert.equal(await w.voided(BILL, id, STAFF), 'succeeded');
+        assert.deepEqual(await w.books(), before);
         await o.account('6050', 'expense', 'Rent', 'no', {
           label: 'Rent',
           active: 'yes',
@@ -1228,14 +1271,14 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
         fixed_asset_register_residual: '0',
       });
     await s.test(
-      'TODAY WRONG: two machines on one bill are one line of the journal, so the second has no line of its own',
+      'two machines on one bill are two lines of the journal, and the second goes in service by its own',
       async () => {
         const { id } = await o.bill(shop.parties.machines!, 'Two', LAST, [
           { item: 'Machine A', amount: '100', account: 'fixed_asset' },
           { item: 'Machine B', amount: '100', account: 'fixed_asset' },
         ]);
         const [entry] = await w.entriesOf(id);
-        const second = await w.task('fixed_asset_register', {
+        await w.did('fixed_asset_register', {
           fixed_asset_register_description: 'Machine B',
           fixed_asset_register_entry_number: entry!,
           fixed_asset_register_line_number: '2',
@@ -1243,10 +1286,9 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
           fixed_asset_register_life_months: '48',
           fixed_asset_register_residual: '0',
         });
-        assert.match(
-          second.review,
-          /No such line: type the journal entry number and the line number of a debit on a fixed asset account\./u,
-        );
+        await w.did('fixed_asset_register', {
+          fixed_asset_register_withdraw_asset_number: '3',
+        });
         assert.equal(await w.voided(BILL, id), 'succeeded');
         assert.deepEqual(await w.books(), before);
       },
@@ -1284,27 +1326,47 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
         '6100': ['14.50', 'No budget', ''],
         '6200': ['600.00', 'No budget', ''],
       },
+      // BUDGET-GROUPS-1: the same figures, by the kind of their account.
       whole: {
-        Revenue: ['5188.00', '5500.00', '-312.00, less income than budgeted'],
-        Expenses: [
-          '2047.20',
-          '1500.00',
-          '547.20 over budget; 3 posted accounts have no budget',
+        Income: ['5188.00', '5500.00', '-312.00, less income than budgeted'],
+        'Cost of sales': [
+          '462.70',
+          '500.00',
+          '37.30 under budget; 23.10 without a budget (5200)',
         ],
-        'Net result': [
+        'Gross result': [
+          '4725.30',
+          '5000.00',
+          '-274.70, worse than budgeted; costs 23.10 without a budget (5200)',
+        ],
+        'Operating expenses': [
+          '1584.50',
+          '1000.00',
+          '584.50 over budget; 614.50 without a budget (6100; 6200)',
+        ],
+        Result: [
           '3140.80',
           '4000.00',
-          '-859.20, worse than budgeted; 3 posted accounts have no budget',
+          '-859.20, worse than budgeted; costs 637.60 without a budget (5200; 6100; 6200)',
         ],
       },
     };
     assert.deepEqual(await compared(), month);
     await s.test(
-      'TODAY MISSING: no line for a group of accounts, so 37.30 under and 584.50 over are added up by hand',
+      'a line for each group of accounts: 37.30 under and 584.50 over',
       async () => {
-        const text = JSON.stringify(await compared());
+        const { whole } = await compared();
         // 439.60 + 23.10 against 500.00; 970.00 + 14.50 + 600.00 against 1,000.00.
-        assert.doesNotMatch(text, /462\.70|37\.30|1584\.50|584\.50/u);
+        assert.deepEqual(whole['Cost of sales'], [
+          '462.70',
+          '500.00',
+          '37.30 under budget; 23.10 without a budget (5200)',
+        ]);
+        assert.deepEqual(whole['Operating expenses'], [
+          '1584.50',
+          '1000.00',
+          '584.50 over budget; 614.50 without a budget (6100; 6200)',
+        ]);
       },
     );
     // Undo: a line of the budget changed; only the comparison moves.
@@ -1318,7 +1380,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
       '1200.00',
       '230.00 under budget',
     ]);
-    assert.equal(whole['Net result']![1], '3800.00');
+    assert.equal(whole.Result![1], '3800.00');
     assert.deepEqual(await w.books(), books);
     await w.edit(BUDGET, row.recordId, { amount: '1000' });
     assert.deepEqual(await compared(), month);
@@ -1392,13 +1454,14 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
       ...(prior && { books_close_prior: prior }),
     });
     await s.test(
-      'TODAY WRONG: on its last day the month cannot be closed, and the page does not say why',
+      'on its last day the month cannot be closed, and the page says why',
       async () => {
         const { done } = await w.task('books_close', close());
         assert.match(
           done,
-          /Save unavailable The semantic operation could not be completed safely\. .* Earlier steps may have committed\. The latest operation could not be verified\./u,
+          /A month can be closed from the day after its last day\./u,
         );
+        assert.doesNotMatch(done, /Earlier steps may have committed/u);
       },
     );
     await w.clock('2026-02-01', '09:00');
@@ -1419,7 +1482,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
       { parent: late },
     );
     await s.test(
-      'TODAY WRONG: the bill is refused, and the page does not name the closed month',
+      'the bill is refused, and the page names the closed month',
       async () => {
         const at = w.urlOf(BILL, late);
         const pressed = await w.visit(
@@ -1430,9 +1493,8 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
         assert.equal(pressed.status, 422);
         assert.match(
           pressed.text,
-          /Save unavailable The semantic operation could not be completed safely\./u,
+          /The books are closed through 31 January 2026\. Use a later date, or ask who may reopen them\./u,
         );
-        assert.doesNotMatch(pressed.text, /clos|2026/iu);
       },
     );
     assert.deepEqual(await w.books(), end);
@@ -1457,12 +1519,12 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     await w.did('books_close', close('2025-12-31'));
     assert.match(
       await said(w.post(`${BILL}_action_issue`, late)),
-      /closedBooks: 2026-01-31/u,
+      /The books are closed through 31 January 2026\./u,
     );
     assert.deepEqual(await w.books(), end);
   });
 
-  await t.test('task 4, its undo: the typed customers go again', async () => {
+  await t.test('task 4, at the end: a customer nobody used goes', async () => {
     const gone = async (name: string) =>
       w.tried('party_archive', await w.onRecord('party', shop.parties[name]!));
     assert.equal(await gone('North Marina'), 'succeeded');
