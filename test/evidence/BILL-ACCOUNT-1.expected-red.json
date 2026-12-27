@@ -201,6 +201,21 @@
           "file": "test/postgres/line-accounts-credit-months.test.ts",
           "name": "30.00 credited in February: 60.00 of Hire",
           "expected": "the credit note took the money from another account than the months"
+        },
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "a credit that says another account is refused",
+          "expected": "a credit note lowered another account than the months"
+        },
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "months on two accounts: refused in words",
+          "expected": "a credit note chose one of two accounts"
+        },
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "switched off since: refused by name, and good again after",
+          "expected": "a credit note passed an account that is switched off"
         }
       ]
     }

@@ -91,6 +91,7 @@ test(
             assert.equal(
               await w.said(other.review()),
               'The months of this invoice go to account 4010 Hire, and a line of the credit note goes somewhere else. Clear “Account number” on that line, or choose that account, and let the line be of its kind. Nothing was booked.',
+              'a credit note lowered another account than the months',
             );
             assert.equal(await w.entries(owner), before);
             // The account of the months, said out loud, is the same as silence.
@@ -124,6 +125,7 @@ test(
           assert.equal(
             await w.said(credit.review()),
             'The months of this invoice go to more than one account, so a credit note cannot say whose income it takes back. Void the invoice and issue it again with the right amounts, or correct it with a journal entry. Nothing was booked.',
+            'a credit note chose one of two accounts',
           );
           assert.equal(await w.entries(owner), before);
         });
@@ -142,6 +144,7 @@ test(
             assert.match(
               await w.said(credit.review()),
               /booked on account 4010 Hire, which is no longer in use/u,
+              'a credit note passed an account that is switched off',
             );
             await w.active(owner, '4010', true);
             await w.ok(credit.issue());
