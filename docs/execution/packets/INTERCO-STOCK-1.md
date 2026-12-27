@@ -2,7 +2,7 @@
 
 **Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
 
-Status: BUILDING
+Status: CODE FINAL, waits for the read of the entry
 CI tier: pending full
 Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with the named contract commit 6c459ef95d of BUTTON-ACTS-1 (BATCH-281 below it) merged in. Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional.
 Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
@@ -34,6 +34,14 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 3. **A later cost** (freight, a bill at another price) stays with the sender: said by the engine before the yes (`told`). The undo is refused while one stands in either company.
 4. **Amounts** only for who reads costs in BOTH companies, also on the two documents; else the "withheld" digest.
 5. **One right function at all doors**; it knows no assistant, robot or automation.
+
+## The code review (ACCEPT at d212284b4): what it asked for
+- The yes asks "did this form already do it?" right after the right: an answer that was lost is given again, also when the yes ran out or the act was closed since.
+- A movement dated ahead in EITHER company is refused at the review, in words. A lock wait that ran out says that nothing was done.
+- The seven owed tests: six in `company-moves-owed.test.ts` (stock closed in the receiver only; the lost answer; dated ahead; costs readable in the sender only; held goods in the receiver; a lot past its date, and a place for damaged goods), the bill at 5.90 for 12 pieces in `company-moves-bill.test.ts`.
+- Meant, and now written down: an expired lot moves and is expired there too; goods in a place for damaged ones move at their cost like any other.
+- What a yes is bound to no longer holds an ID made from the form's key, and cents are shared out in the order of the lines: a look and the yes always agree.
+- Every refusal code of this lane has its sentence in the one list of the web (`refusal-words.ts`), also where no name is at hand.
 Tax: `north_star_internal.companies_taxed` (0379), one function with INTERCO-BILL-1.
 
 ## Refused in words, nothing moved
@@ -57,7 +65,16 @@ INTERCO-REPORT-1: balance sheet accounts of the pair only, nothing to add to its
 
 ## Not in it, and filed
 - Not in it: goods on the way for days, a rental unit that is equipment, a price above cost, the later cost following the goods.
-- Filed: the moment of a move is shown in UTC; goods that arrive do not serve lines that wait for stock until the next arrival; places are shared by all companies, so none is "not used here".
+- Filed: goods that arrive do not serve lines that wait for stock until the next arrival; places are shared by all companies, so none is "not used here".
 
-## Controls, gates
-@@GATES@@
+## Controls (22, each run red and restored in the sandbox)
+receiver-takes-an-average · half-a-move-stands · one-company-is-enough · assistant-may · tax-not-asked · tax-one-side · one-side-in-books · other-day · changed-figures · undo-with-later-cost · undo-after-they-left · lock-late · books-late · amounts-shown · amounts-on-the-document · closed-here · lot-two-dates · currency · booked-unseen · other-account · lost-answer · unseen-change (all `ics-`).
+Four control files of other packets name pages the contract commit deleted (CLOCK-FIX-1, LOOSE-ENDS-271, NUMBER-OWN-1, PARTS-BY-SECTION-1): BUTTON-ACTS-1's to re-point. Until then `check:expected-red` is red as a whole; mine ran in a throwaway copy without those four.
+
+Not run: the seventeen older controls that now name 0380; their test files are green and their texts are found.
+
+## Gates (sandbox, Node 22.22.2, PostgreSQL 16; no CI run)
+- Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; compiler; unit parts 5 and compile-perf; the lane's nine PostgreSQL files (59 tests); 20 older ones of the functions and files touched (transfer-in-books, stock-books-receive, count-books and its four, merge-stock, merge-records, ledger-intercompany and its gateway, unit-stock-books, document-stock-issue, builder-line-billing, inventory-posting, inventory-reconciliation-shipments, parts-by-section-button, own-numbering and its clicks, clock-corrections).
+- Red here AND on the untouched contract commit 6c459ef95d, so BUTTON-ACTS-1's or its base's: unit "stage 1 grows by at most 2 kB" (16,596 B), "an older runtime refuses…", "every button in the shell renderers…", "no reader of a change document…", "every kind of field Customize knows…", "every obligation kind…"; integration "SECTION-BLOCKS-s1"; architecture "every migration-targeted control…" (0378), "a stale language-coverage digest…", the two SurfaceRuntime scans (`step-button.ts`) and four of the test lock (shared or exclusive lease).
+- Red in this sandbox only: four architecture tests that plant containers or wait for a busy lock (no docker here); three of them checked on BATCH-279, red there as well. `check:schema` differs in nothing but the order of the two overloads of `attest_booking_approval`, which this sandbox sorts the other way round. Unit part 2 lost `language-conformance-ledger` to a lack of memory; run alone it is green (24).
+- Customer B's pins moved in the offers, the assistant's text and one kind's words: the two new acts, told once.

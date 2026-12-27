@@ -54,10 +54,12 @@ export const companyMoveHalfSaid = (
 };
 
 const day = (date: string) =>
-  new Intl.DateTimeFormat('en-GB', {
-    dateStyle: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(`${date}T00:00:00Z`));
+  !date
+    ? 'that day'
+    : new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+      }).format(new Date(`${date}T00:00:00Z`));
 
 /** The sentence for a refusal of the database (`companyMove.*`), or null. */
 export function companyMoveSentence(
@@ -116,6 +118,12 @@ export function companyMoveSentence(
   })();
   return `${said} ${NOTHING_MOVED}`;
 }
+/** For whoever has only the refusal and none of the names. */
+export const NO_NAMES: CompanyMoveNames = {
+  from: 'the company the goods leave',
+  to: 'the company they come to',
+  line: () => 'one of these products',
+};
 
 /** The sentence for a refusal of the posting kernel, by its code. */
 export function companyMoveStockSentence(
