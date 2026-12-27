@@ -1,6 +1,6 @@
 # LEDGER-FILE-1 — an accountant takes the ledger along
 
-Status: BUILDING (code final; the code review is asked for)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-27, `packet/LEDGER-FILE-1` from `packet/BATCH-277` `b0bd41a23` (after `0242b9823`). Critical by content only in what it shows. Migration 0353 (provisional; INTERCO-REPORT-1 may take the number too). No new role, permission, ledger role, account or tax rule. Nothing posts. No question is open.
 
@@ -38,7 +38,11 @@ Rental company: 105.00, 7.00 in, 112.00, on the page's file and in the whole led
 - BUDGET-GROUPS-1: its group rows are rows of the report's own tables, so they stand in the file at the join without a change here. The "Difference" column holds words, as on the page.
 - INTERCO-REPORT-1: its page can use `inquiryCsv` for its tables. Both may take 0353: one is renumbered.
 
+## Review and join
+Code review: ACCEPT at `9c7c79897` (`origin/claude/review-LEDGER-FILE-1`, `e18585512`), nothing blocking. For the join: 0353 becomes the next free number, also in the four controls and the snapshot; INTERCO-REPORT-1's `section.statement` stands before `if (!open) continue;`; "Account totals" stays the first table of the ledger with its columns in this order; whatever hides an account or a line on a ledger page must do so in the two functions of 0353 too.
+
 ## Filed
+- From the review: the two places for a whole-ledger file are for the whole process, one for each person before it opens in the real sign-in; a text with a semicolon is not quoted for spreadsheets that separate by it (all older files too); account code 0100 reads as 100 in a spreadsheet.
 - An account with more than about 3,300 lines in the chosen days says "Narrow the filter" on its page, as before, and has no file; the whole ledger holds it.
 - Bank deposits and other entries without a document have no words of their own in the file; the page shows a dash.
 - A company with accounts that never moved: they have no currency and are not in the whole ledger.
