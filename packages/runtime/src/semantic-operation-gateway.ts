@@ -660,7 +660,7 @@ export interface SemanticOperationExecutionRequest {
   readonly recordCompanyId?: string;
   /** ROLE-SHARED-1: this press on a shared record is allowed by a tick alone,
    * for this company. The writer asks once the press is decided, has the
-   * database ask it again and keeps the company with the press. */
+   * provider ask it again and keeps the company with the press. */
   readonly rolePress?: () =>
     Readonly<{ tick: PressTick; companyId: string }> | undefined;
   /**
