@@ -420,6 +420,16 @@ company's never). A design that gives such a name another shape is refused.
 Nothing is converged over or dropped. Every lock inside a go-live waits five
 seconds; a busy step releases the storage lock and is tried four times.
 
+*Amended 2026-12-27 (ROLLBACK-DRIFT-2).* Such a plan also explains the check of a
+date-time field, and the choices (a lifecycle's stages among them) it added to a
+list a live design has: the shared check holds the union, exactly rendered, of
+what live and past plans name, and a widening keeps it. A choice no stored plan
+names, and a check without a live choice, stay refused. The application, not the
+check, refuses a choice the live design does not have. A step that still meets a
+busy table after four tries leaves the change approved: it is waiting, never
+counted as a failure. What a change brings back is found once, when it is
+drafted, and stored beside it as `returning`.
+
 ## Consequences
 
 - P2a proves deterministic representability and compiler rejection only; it

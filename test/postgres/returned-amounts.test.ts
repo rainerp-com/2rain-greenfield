@@ -98,7 +98,15 @@ test('a rate typed in CAD never comes back in USD', async () => {
           'visualBuilder',
         );
         assert.equal(other.status, 'drafted', JSON.stringify(other));
-        await publish(await drafted('CAD'));
+        // Drafted again it is the change saved first; its review says what
+        // comes back (ROLLBACK-DRIFT-2).
+        const same = await drafted('CAD');
+        assert.equal(same, cad);
+        assert.match(
+          (await service.reviewChange(same)).renderedDiff,
+          /comes back, because this was here and was taken away: “Own hourly rate” on Party\.$/u,
+        );
+        await publish(same);
         assert.equal(Number(await held()), 85);
         const { rows } = await pool.query<{ mb: number }>(
           'SELECT (pg_database_size(current_database())/1048576)::int mb',

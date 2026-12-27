@@ -3937,6 +3937,10 @@ export class PostgresCustomizationService {
     const pinnedTooLarge = oversizedChange(patch, payload.length);
     if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
+    // The same change drafted before it was ever taken back keeps its bytes.
+    const plainDigest = createHash('sha256')
+      .update(canonicalize(patch))
+      .digest('hex');
     // APPROVAL-FORM-2 (S2): a draft stored with the default written out is
     // this same change, so it is found again and no second one is made.
     const older = olderApprovalSpelling(patch);
@@ -4020,7 +4024,7 @@ export class PostgresCustomizationService {
             `SELECT authored_by, patch_id, resulting_release_id, resulting_revision_id
                FROM platform.customization_patches
               WHERE tenant_id = $1 AND environment_id = $2
-                AND parent_revision_id = $3 AND payload_digest IN ($4, $5)
+                AND parent_revision_id = $3 AND payload_digest IN ($4, $5, $6)
               ORDER BY payload_digest = $4 DESC`,
             [
               context.tenantId,
@@ -4028,6 +4032,7 @@ export class PostgresCustomizationService {
               active.revisionId,
               payloadDigest,
               olderDigest ?? payloadDigest,
+              plainDigest,
             ],
           );
         },
@@ -4181,7 +4186,9 @@ export class PostgresCustomizationService {
         ),
         reuse,
       ),
-      returning,
+      recorded.reused
+        ? await this.#returningOf(context, recorded, prepared.live, candidate)
+        : returning,
     );
     return Object.freeze({
       canonicalDiffDigest: step.diff.canonicalDiffDigest,
@@ -4487,7 +4494,12 @@ export class PostgresCustomizationService {
         patch && (await this.#countedAtZero(context, active, patch)),
         patch,
       ),
-      await this.#storedReturning(context, record.patchId),
+      await this.#returningOf(
+        context,
+        { patchId: record.patchId, releaseId: record.resultingReleaseId },
+        parent,
+        candidate,
+      ),
     );
     return {
       status: 'drafted' as const,
@@ -5458,7 +5470,12 @@ export class PostgresCustomizationService {
             stored && (await this.#countedAtZero(context, active, stored)),
             stored,
           ),
-          returning,
+          await this.#returningOf(
+            context,
+            { patchId: record.patchId, releaseId: record.resultingReleaseId },
+            parent,
+            candidate,
+          ),
         ),
         record.assistantHelped === true,
       );
@@ -6141,7 +6158,12 @@ export class PostgresCustomizationService {
       if ('kind' in record)
         binding = withWhatReturns(
           binding,
-          await this.#storedReturning(context, record.patchId),
+          await this.#returningOf(
+            context,
+            { patchId: record.patchId, releaseId: record.resultingReleaseId },
+            parent,
+            candidate,
+          ),
         );
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
@@ -7660,6 +7682,40 @@ export class PostgresCustomizationService {
         returnedNameProblem(from, to, earlier),
       names: returningNames(from, to, earlier),
     };
+  }
+
+  /**
+   * What a saved change brings back, for its review: what was found when it was
+   * drafted, or everything it adds when this very change was live before and
+   * was taken back (drafted again, it is that same stored change).
+   */
+  async #returningOf(
+    context: TrustedRequestContext,
+    saved: { readonly patchId: string; readonly releaseId: string },
+    parent: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: { readonly normalizedDefinitionBytes: Uint8Array },
+  ): Promise<readonly string[]> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ live: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM ${verifiedGenerationsSql} AS swap
+              WHERE swap.tenant_id = $1 AND swap.environment_id = $2
+                AND swap.activated_release_id = $3) AS live`,
+          [context.tenantId, context.environmentId, saved.releaseId],
+        ),
+    );
+    if (!rows[0]!.live) return this.#storedReturning(context, saved.patchId);
+    const to = parseNormalizedApplicationPackageJson(
+      candidate.normalizedDefinitionBytes,
+    );
+    return returningNames(
+      parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+      to,
+      [to],
+    );
   }
 
   /** What was found to come back when this change was drafted. */
