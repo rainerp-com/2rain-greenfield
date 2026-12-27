@@ -79,6 +79,57 @@
           "expected": "is open where people sign in"
         }
       ]
+    },
+    {
+      "name": "ta1-move-without-its-warning",
+      "claim": "A ticked move says before the yes what the record’s own page says: the owner’s warnings, money still held, what is not billed (silent harm: an order with 500.00 held is closed and nobody was told).",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "                  ...(first?.length && { first }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ticked-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-moves.test.ts",
+          "name": "what the owner wants looked at stands on the review; it goes away meanwhile: asked again",
+          "expected": "the review leaves out"
+        }
+      ]
+    },
+    {
+      "name": "ta1-warning-outside-the-yes",
+      "claim": "The yes covers the warnings that were read: another one is asked again (silent harm: an order goes over a limit nobody read of).",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "          result.first ?? [],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ticked-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-moves.test.ts",
+          "name": "what the owner wants looked at stands on the review; it goes away meanwhile: asked again",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "ta1-posting-move-unsaid",
+      "claim": "A move that a posting rule posts on says that it posts to the books, to the approver and before the yes (silent harm: 20 entries nobody was told of).",
+      "file": "packages/canonical-model/src/tick-actions.ts",
+      "original": "          ...STEP_CATALOG[kind],\n          ...(posts && { posts }),\n",
+      "replacement": "          ...STEP_CATALOG[kind],\n",
+      "test": {
+        "files": ["test/postgres/ticked-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-moves.test.ts",
+          "name": "a move a posting rule posts on: said to approver and presser, one entry for each row, never all in one",
+          "expected": "deep-equal"
+        }
+      ]
     }
   ]
 }
