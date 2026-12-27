@@ -29,6 +29,7 @@ import {
   customizationTargets,
   CustomizationPatchSchema,
   layoutCommand,
+  renderReleaseDiff,
   type LayoutTarget,
 } from '../../packages/customization/src/index.js';
 import { DRAFTER_SELECTION_SCHEMAS } from '../../packages/customization/src/ai-draft-kinds.js';
@@ -264,6 +265,50 @@ test('an arranged page never changes by itself: an engine turned on later is off
   // Nor when the last part is gone.
   assert.deepEqual(defaultPartsFor({ parts: [], composed: true }), []);
   assert.ok(defaultPartsFor({ composed: true }).length > 0);
+});
+
+test('whoever approves reads the parts, and on which arranged page a new engine is not seen', () => {
+  const said = (from: unknown, to: unknown) =>
+    renderReleaseDiff({
+      diff: {
+        changes: [
+          {
+            constructKind: 'surfaceDefinition',
+            changeKind: 'changed',
+            subjectId: PAGE,
+          },
+        ],
+      } as never,
+      from: from as never,
+      to: to as never,
+      storage: [],
+    }).lines.join('\n');
+  const add = () =>
+    ({
+      action: 'addPart',
+      part: { label: 'Water', entries: [tides()] },
+    }) as const;
+  assert.match(
+    said(authored, arranged(add)),
+    /Now .*Notices with a button of their own → Pictures, files and inquiries → Water \(what the system knows: Tides as a table: Ebb, High water\)/u,
+  );
+  const empty = arranged(add, (target) => ({
+    action: 'removePart',
+    member: target.body.parts![0]!.id,
+  }));
+  // The changes of a visit are kept from now on; its page is arranged.
+  const later = applyCustomizationPatches(empty as never, [
+    CustomizationPatchSchema.parse({
+      kind: 'declareChangeHistory',
+      entity: VISIT,
+      show: true,
+    }),
+  ]);
+  assert.ok(later.status === 'applied');
+  assert.match(
+    said(empty, later.authored),
+    /is arranged by your company and does not change by itself: “Changes” can be shown there now, and is not on it until somebody adds it in Customize\./u,
+  );
 });
 
 test('what is not offered for the record is refused, and the assistant says the same member', () => {

@@ -402,7 +402,7 @@ test(
           });
           await without(JOB + '_read', async () => {
             const blind = await page(BILL, invoice);
-            assert.match(blind, /<li>A record you cannot open<\/li>/u);
+            assert.match(blind, />A record you cannot open<\/p>/u);
             assert.doesNotMatch(
               blind,
               /Job 1/u,

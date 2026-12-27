@@ -19,7 +19,10 @@ import {
   CREDIT_INVOICE_LINES,
   STAFF_CREDIT_ROLES,
 } from '../../canonical-model/src/record-members.js';
-import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
+import {
+  ConditionPredicateSchema,
+  ConditionSchema,
+} from '../../canonical-model/src/schemas.js';
 import {
   STAFF_LINE_FORMATS,
   STAFF_LINE_VALUE_TYPES,
@@ -524,7 +527,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"), or { link, field, values, except } for a stage or choice listed as Linked: only the rows whose linked record has one of the values, or with except: true all rows but those ("open tasks, without those of jobs still in Draft"; a row without a link then stays). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"), or { link, field, values, except } for a stage or choice listed as Linked: only the rows whose linked record has one of the values, or with except: true all rows but those ("open tasks, without those of jobs still in Draft"; a row without a link then stays). To go by days, numbers, amounts, choices or what is filled in, set conditions: one node, as the conditionOnRecord trigger line states them, over the operands listed as Condition value under that list (copy the operand as listed; it goes on the left), and with one operand more on the right: { kind: "today", schemaVersion: "v6", of: "day" | "week" | "month", add } is the first day of that day, week or month of the company, moved by add of them. "Late" is all of: due lessThan today add 0, and what is left greaterThan the literal decimal 0 with its currency. "More than 30 days ago" is lessThan today add -30. "This month" is greaterThanOrEqual month add 0 and lessThan month add 1. Empty is not of required. An amount is compared with a literal in its own listed currency. "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -780,7 +783,12 @@ function jsonSchema(schema: z.ZodType): Json {
     // the conditionOnRecord trigger line; the patch parser still checks every
     // node against the member's own schema.
     override: (context) => {
-      if ((context.zodSchema as unknown) !== ConditionPredicateSchema) return;
+      // SMART-LIST-1: the one language of conditions has the same nodes.
+      if (
+        (context.zodSchema as unknown) !== ConditionPredicateSchema &&
+        (context.zodSchema as unknown) !== ConditionSchema
+      )
+        return;
       for (const key of Object.keys(context.jsonSchema))
         delete (context.jsonSchema as Json)[key];
       Object.assign(context.jsonSchema, {

@@ -7,6 +7,14 @@ import {
   linkedListQueryId,
   type LinkedViewFilter,
   MAXIMUM_LINKED_FILTERS,
+  bindCondition,
+  comparedFieldIds,
+  engineCatalogue,
+  linkedReadsOf,
+  listConditionProblem,
+  listConditionValues,
+  type BoundCondition,
+  type Condition,
   RUNNING_CHARGE_PAGE_LIMIT,
   isViewerOperand,
 } from '@north-star/canonical-model';
@@ -363,6 +371,10 @@ export function saveListView(
   );
   if ('refusal' in resolved) return resolved.refusal;
   const { filters, linked } = resolved;
+  const compared = patch.conditions
+    ? boundConditions(authored, query!, surface, patch.conditions)
+    : null;
+  if (compared && 'refusal' in compared) return compared.refusal;
 
   if (views.length === 0) {
     views.push({
@@ -403,9 +415,63 @@ export function saveListView(
     orderKey: nextOrder(views),
     filters,
     ...(linked.length && { linked }),
+    ...(compared && { conditions: compared.conditions }),
     layout: { columns: shown, sort },
   });
   return null;
+}
+
+/**
+ * SMART-LIST-1: the view's comparisons as they are stored, and what they read
+ * among what the list's query reads. Every refusal is a sentence.
+ */
+function boundConditions(
+  authored: Json,
+  query: Json,
+  surface: Json,
+  where: Condition,
+): { conditions: BoundCondition } | { refusal: Outcome } {
+  const entityId = String((query.sourceEntity as Json).targetId);
+  const values = listConditionValues(
+    authored as unknown as Parameters<typeof listConditionValues>[0],
+    entityId,
+    (surface.list as Json).columns as never,
+    engineCatalogue(authored),
+    // Of a record type the owner may change, its list can be made to read it.
+    (linked) => tierBoundary(linked) === null,
+  );
+  const conditions = bindCondition(where, values);
+  const problem = listConditionProblem(values, conditions, {
+    rowLabel: String(
+      list(authored, 'entities').find((e) => e.entityId === entityId)?.label ??
+        surface.label,
+    ),
+    ofCompany: query.legalEntityScope !== undefined,
+  });
+  if (problem !== null)
+    return { refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', problem) };
+  for (const field of comparedFieldIds(conditions))
+    readByList(authored, query, field);
+  for (const { queryId, fieldId } of linkedReadsOf(conditions))
+    readByList(
+      authored,
+      list(authored, 'queries').find((one) => one.queryId === queryId)!,
+      fieldId,
+    );
+  return { conditions };
+}
+
+/** Adds a field to what a list's query reads, once. */
+function readByList(authored: Json, query: Json, field: string): void {
+  const selections = query.selections as Json[];
+  if (selections.some((s) => (s.field as Json).targetId === field)) return;
+  selections.push({
+    kind: 'querySelection',
+    schemaVersion: version,
+    selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(field)}`,
+    field: { kind: 'fieldReference', schemaVersion: version, targetId: field },
+    orderKey: nextOrder(selections),
+  });
 }
 
 /** The label every charge so far column carries (BILLING-BINDINGS Q7). */
@@ -661,7 +727,6 @@ function resolveViewFilters(
           : [],
     };
   };
-  const selections = query.selections as Json[];
   const out: { field: string; value: string }[] = [];
   const linked: LinkedViewFilter[] = [];
   for (const entry of entries) {
@@ -739,22 +804,7 @@ function resolveViewFilters(
         `'${value}' is not ${choice.kind === 'status' ? 'a status' : `an option of ${choice.label}`} of ${recordLabel}. Choose one of: ${choice.options.map((option) => option.label).join(', ')}.`,
       );
     // The compared field must be one the list's query reads.
-    if (
-      !selections.some(
-        (selection) => (selection.field as Json).targetId === field,
-      )
-    )
-      selections.push({
-        kind: 'querySelection',
-        schemaVersion: version,
-        selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(field)}`,
-        field: {
-          kind: 'fieldReference',
-          schemaVersion: version,
-          targetId: field,
-        },
-        orderKey: nextOrder(selections),
-      });
+    readByList(authored, query, field);
     out.push({ field, value: match.value });
   }
   if (linked.length > MAXIMUM_LINKED_FILTERS)
@@ -816,19 +866,7 @@ function linkedViewFilter(
         entry.link,
       ),
   )!;
-  const selections = query.selections as Json[];
-  if (!selections.some((s) => (s.field as Json).targetId === entry.field))
-    selections.push({
-      kind: 'querySelection',
-      schemaVersion: version,
-      selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(entry.field)}`,
-      field: {
-        kind: 'fieldReference',
-        schemaVersion: version,
-        targetId: entry.field,
-      },
-      orderKey: nextOrder(selections),
-    });
+  readByList(authored, query, entry.field);
   return {
     linked: {
       relation: entry.link,

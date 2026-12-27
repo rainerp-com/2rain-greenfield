@@ -20,7 +20,7 @@ export const REPLAYED_LAYOUT_READER = REPLAYED_LAYOUT_SURFACE_READER;
 export const LAYOUT_FILL_SURFACE_READER = 147;
 /** RECORD-PARTS-1: a record page that holds parts an engine fills. An older
  * runtime refuses the key. Provisional; renumbered at integration. */
-export const LAYOUT_PARTS_SURFACE_READER = 263;
+export const LAYOUT_PARTS_SURFACE_READER = 265;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',

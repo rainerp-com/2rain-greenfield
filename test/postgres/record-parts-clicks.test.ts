@@ -118,6 +118,7 @@ test(
             await button.click({ timeout: 180_000 });
             await page.waitForLoadState('load');
             const read = await o.text();
+            assert.doesNotMatch(read, /That did not work/u, read);
             await o.press('Approve', 180_000);
             await o.press('Activate now', 180_000);
             return read;

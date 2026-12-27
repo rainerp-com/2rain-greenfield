@@ -1,3 +1,4 @@
+import { ASKED_RECORD } from './engine-sources.js';
 import type {
   EngineColumnDeclaration,
   EngineSourceDeclaration,
@@ -55,7 +56,7 @@ export function sourceOfOneRecord(
     })
     .sort();
   if (!typeIds.length || !queryIds.length) return [];
-  const of = `${source.sourceId.split(':')[0]!}:column.of_record`;
+  const of = `${source.sourceId.split(':')[0]!}${ASKED_RECORD}`;
   return [
     {
       sourceId: source.sourceId,
@@ -76,7 +77,8 @@ export function sourceOfOneRecord(
           }),
         ),
       ],
-      narrowedBy: [{ columnId: of }],
+      narrowedBy: [of],
+      companies: 'one',
       judged: true,
       parts: [
         {

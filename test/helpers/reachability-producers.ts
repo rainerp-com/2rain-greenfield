@@ -538,6 +538,7 @@ export const reachabilityProducers = [
     'test/unit/ledger-groups.test.ts',
     'test/unit/bill-line-words.test.ts',
     'test/unit/bill-rules-draft.test.ts',
+    'test/unit/view-conditions.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',

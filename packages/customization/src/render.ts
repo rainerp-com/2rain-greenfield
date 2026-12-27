@@ -1,3 +1,8 @@
+import {
+  HAND_MADE_MEMBERS,
+  sourcesOf,
+} from '../../canonical-model/src/record-parts.js';
+import { knownForPages } from './known-for-page.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { ownLinesSentence } from './own-lines-words.js';
 import { resultMarkSentences } from './result-mark-words.js';
@@ -31,6 +36,16 @@ import {
   linkedFilterWords,
   type LinkedViewFilter,
 } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../canonical-model/src/engine-sources.js';
+import { conditionWords } from '../../canonical-model/src/condition.js';
+import type { BoundCondition } from '../../canonical-model/src/condition.js';
+import {
+  CONDITION_MEANING,
+  listConditionValues,
+} from '../../canonical-model/src/list-conditions.js';
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -574,6 +589,41 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
       entityId,
     ).map((one) => ({ ...one, type: entityId })),
   );
+}
+
+/**
+ * RECORD-PARTS-1: a page its company arranged never changes by itself, so
+ * whoever approves an engine reads on which pages it is not going to be seen.
+ * Each design is asked once for what its engines know, and only when such a
+ * page stands in it.
+ */
+function unseenOnArrangedPages(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const arranged = (surface: unknown) =>
+    (
+      (surface as Json | undefined)?.layouts as SurfaceLayout[] | undefined
+    )?.find(({ body }) => body.parts)?.body.parts;
+  const pages = to.surfaces.filter(arranged);
+  if (!pages.length) return [];
+  const [before, after] = [knownForPages(from), knownForPages(to)];
+  return pages.flatMap((page) => {
+    const was = from.surfaces.find((one) => one.surfaceId === page.surfaceId);
+    // A page arranged in this very change is described with its parts.
+    if (!was || !arranged(was)) return [];
+    const knew = new Set(before(was).sources.map(({ sourceId }) => sourceId));
+    const shown = sourcesOf(arranged(page)!);
+    const fresh = after(page).sources.filter(
+      ({ sourceId }) => !knew.has(sourceId) && !shown.has(sourceId),
+    );
+    const one = fresh.length === 1;
+    return fresh.length
+      ? [
+          `${String(page.label)} is arranged by your company and does not change by itself: ${fresh.map(({ label }) => `“${label}”`).join(', ')} can be shown there now, and ${one ? 'is' : 'are'} not on it until somebody adds ${one ? 'it' : 'them'} in Customize.`,
+        ]
+      : [];
+  });
 }
 
 const paperStages = (definition: DiffDefinition, entityId: string) =>
@@ -2717,6 +2767,7 @@ export function renderReleaseDiff(input: {
   // Line references live on the child dataset. Name each owning record
   // for links between lines, or the target record itself for a direct link.
   const lineReferences = new Map<unknown, string>();
+  lines.push(...unseenOnArrangedPages(from, to));
   for (const surface of to.surfaces) {
     const composition = surface.composition as Json | undefined;
     for (const child of (composition?.children ?? []) as Json[]) {
@@ -2838,6 +2889,7 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  let catalogue: EngineCatalogue | undefined;
   for (const change of changed('surfaceDefinition')) {
     const before = from.surfaces.find((s) => s.surfaceId === change.subjectId);
     const after = to.surfaces.find((s) => s.surfaceId === change.subjectId);
@@ -2930,7 +2982,12 @@ export function renderReleaseDiff(input: {
           const part = body.parts?.find((one) => one.id === id);
           if (part) return partInWords(part, definition);
           const section = body.sections.find((s) => s.id === id);
-          if (!section) return body.blocks.find((b) => b.id === id)!.label.text;
+          if (!section)
+            return (
+              body.blocks.find((b) => b.id === id)?.label.text ??
+              HAND_MADE_MEMBERS.find((one) => one.id === id)?.label ??
+              id
+            );
           const fields = arrangeableLayoutFields(body, section).map(
             (f) => f.label.text,
           );
@@ -3057,6 +3114,29 @@ export function renderReleaseDiff(input: {
             viewerOperandLabel(value) !== undefined
               ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
               : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+          );
+        }
+        // SMART-LIST-1: by the values it compares.
+        if (view.conditions) {
+          const listed = String(
+            (
+              (to as unknown as { queries: Json[] }).queries.find(
+                (query) =>
+                  query.queryId === (after.dataSource as Json).targetId,
+              )?.sourceEntity as Json
+            ).targetId,
+          );
+          const values = listConditionValues(
+            to as never,
+            listed,
+            list!.columns as never,
+            (catalogue ??= engineCatalogue(to)),
+          );
+          lines.push(
+            `  It keeps only records where ${conditionWords(
+              (view.conditions as BoundCondition).where,
+              values,
+            )}. ${CONDITION_MEANING}`,
           );
         }
         // SMALL-GAPS-271: by the records its rows link to.

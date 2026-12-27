@@ -1,3 +1,4 @@
+import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
@@ -144,6 +145,7 @@ import {
   requireSharedListResult,
   SharedListContractError,
   sharedListSupplyReads,
+  type SharedListQueryRequest,
   type AuthorizedSharedListFigures,
   type AuthorizedSharedListProgress,
   type AuthorizedSharedListRelatedFilter,
@@ -762,6 +764,27 @@ export class NoSuchRegisteredQueryError extends Error {
 export class UnsupportedSemanticAggregateQueryError extends Error {
   readonly code = 'SEMANTIC_AGGREGATE_UNSUPPORTED' as const;
   override readonly name = 'UnsupportedSemanticAggregateQueryError';
+}
+
+/** The most rows of a source on one page, and in one file. */
+const SOURCE_LIST_PAGE = 100;
+const SOURCE_LIST_EXPORT = 10_000;
+/** SMART-LIST-1: reads a list over an engine's source. */
+export interface SourceListReader {
+  /** Null: the person may be told nothing of it. */
+  read(
+    view: IssuedRequestRuntimeView,
+    request: {
+      readonly queryId: string;
+      readonly company: string;
+      readonly query: SharedListQueryRequest;
+    },
+  ): Promise<SemanticQueryResultEnvelope | null>;
+  withheldColumns(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<ReadonlySet<string>>;
 }
 
 /** Sole application read ingress for the request-pinned semantic contract. */
@@ -1925,6 +1948,64 @@ export class SemanticQueryGateway {
     }
   }
 
+  #sources: SourceListReader | undefined;
+  /** SMART-LIST-1: who reads lists over an engine's source. */
+  listSourcesWith(reader: SourceListReader): void {
+    this.#sources = reader;
+  }
+
+  /** The columns of a source that are kept from the person; every column when
+   * the source is. A page leaves out what would show or go by one of them. */
+  async previewSourceColumns(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.#sources?.withheldColumns(view, sourceId, company)) ??
+      new Set<string>()
+    );
+  }
+
+  async #listSource(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredQueryDefinition,
+    argumentsValue: ImmutableJsonValue,
+  ): Promise<SemanticQueryResultEnvelope> {
+    const query = parseSharedListArguments(argumentsValue, {
+      declaredParameterIds:
+        definition.parameters?.map((parameter) => parameter.parameterId) ?? [],
+      exportMaximumResultCount: SOURCE_LIST_EXPORT,
+      maximumResultCount: SOURCE_LIST_PAGE,
+      queryId: definition.queryId,
+    });
+    const companies = definition.legalEntityScope
+      ? acceptedLegalEntityScopeSelection(
+          definition,
+          definition.legalEntityScope,
+          argumentsValue,
+        )
+      : null;
+    if (!this.#sources || !query?.source || companies?.length !== 1)
+      throw new NoSuchRegisteredQueryError(definition.queryId, view);
+    const result = await this.#sources.read(view, {
+      queryId: definition.queryId,
+      company: companies[0]!,
+      query,
+    });
+    if (!result) {
+      await this.#recordDenied(
+        view,
+        definition.queryId,
+        view.entryPolicyVersion,
+      );
+      throw new SemanticQueryPolicyDeniedError(definition.queryId, view);
+    }
+    requireSharedListEcho(query, requireSharedListResult(result).listCoverage);
+    return result;
+  }
+
   async #answer(
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
@@ -1960,6 +2041,16 @@ export class SemanticQueryGateway {
       view,
       request.queryId,
     );
+    // SMART-LIST-1: rows of an engine's source. The query says in which company
+    // and how the request is spelled; what may be told is asked of everything
+    // the source rests on, by whoever reads it, and never of this query.
+    if (
+      registered?.queryType === 'list' &&
+      isRecord(request.arguments) &&
+      isRecord(request.arguments.list) &&
+      request.arguments.list.source !== undefined
+    )
+      return this.#listSource(view, registered, request.arguments);
     if (!registered || !this.executor) {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
@@ -4274,6 +4365,10 @@ async function authorizeSharedListProjection(
   for (const linked of [
     ...(query.linkedFilters ?? []),
     ...(query.viewCounts ?? []).flatMap((count) => count.linkedFilters ?? []),
+    // SMART-LIST-1: and by any other value of it that a condition compares.
+    ...[query, ...(query.viewCounts ?? [])].flatMap(({ conditions }) =>
+      conditions ? linkedReadsOf(conditions) : [],
+    ),
   ]) {
     const target = listed(view, linked.queryId);
     if (

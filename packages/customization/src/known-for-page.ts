@@ -1,5 +1,7 @@
 import {
+  engineCatalogue,
   shownColumns,
+  type EngineCatalogue,
   sourcesByRecordType,
 } from '../../canonical-model/src/engine-sources.js';
 import {
@@ -16,8 +18,9 @@ import type { KnownForPage } from './layout-revision.js';
  */
 export function knownForPages(
   definition: unknown,
+  catalogue: EngineCatalogue = engineCatalogue(definition),
 ): (surface: Json) => KnownForPage {
-  const byType = sourcesByRecordType(definition);
+  const byType = sourcesByRecordType(catalogue);
   const typeOf = new Map(
     rows(definition, 'queries').map((query) => [
       String(query.queryId),

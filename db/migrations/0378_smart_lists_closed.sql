@@ -1,6 +1,6 @@
--- RECORD-PARTS-1: a part of a record page that an engine fills stays closed to a member of
--- staff who signs in, until its own review. staff_member_closed_part is 0372's text, three
--- lines more. STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same. No table, no grant and no other function changes.
+-- SMART-LIST-1: a saved view that compares days, numbers and amounts is a new part of a kind that may be
+-- opened in the real sign-in. It stays closed there until its own review: staff_member_closed_part (0372's
+-- text), one line more. No table, no permission, no role and no grant.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -119,9 +119,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('extendLifecycle','$.**.itemLater'),
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
       ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
-      -- RECORD-PARTS-1: what an engine knows of a record, placed on its page.
-      ('addLayoutRevision','$.**.kind ? (@ == "arrangeParts")'),
-      ('addLayoutRevision','$.**.kind ? (@ == "placePart")'),
-      ('addLayoutRevision','$.**.kind ? (@ == "removePart")')
+      -- SMART-LIST-1: a view that compares days, numbers and amounts.
+      ('saveListView','$.**.conditions')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

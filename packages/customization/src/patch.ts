@@ -85,6 +85,7 @@ import {
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
+  ConditionSchema,
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
@@ -660,6 +661,10 @@ const saveListView = z.strictObject({
       ]),
     )
     .max(3),
+  // SMART-LIST-1: a condition in the one language (`condition.ts`): days
+  // against the company's own day, numbers, amounts, choices, what is filled
+  // in, and values of the record a link names. Apply adds what it rests on.
+  conditions: ConditionSchema.optional(),
   // RUNNING-CHARGE-2: the view also shows "Charge so far (before tax)" per
   // row: what the record type's price rules have billed and would bill now.
   // The record type needs a price rule that drafts onto an invoice; apply

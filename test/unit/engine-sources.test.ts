@@ -2,17 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  engineFigures,
-  engineFiguresOf,
-  engineSources,
+  engineCatalogue,
   registerEngineSourceProvider,
   type EngineFigureDeclaration,
   type EngineSourceDeclaration,
 } from '../../packages/canonical-model/src/engine-sources.js';
+import { listConditionValues } from '../../packages/canonical-model/src/list-conditions.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
 import {
   engineSourceReader,
   registerEngineSourceReader,
 } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import { authoredWith } from '../helpers/view-condition-fixture.js';
 
 const rests = { queryIds: ['acme.test:query.kiln_list'], fieldIds: [] };
 const figure: EngineFigureDeclaration = {
@@ -32,6 +33,7 @@ const figure: EngineFigureDeclaration = {
   ],
   rests,
   known: 'every',
+  speaksOf: 'now',
   limits: { rows: 100 },
 };
 const source: EngineSourceDeclaration = {
@@ -53,6 +55,8 @@ const source: EngineSourceDeclaration = {
   standsFor: { columnId: 'acme.test:column.kiln' },
   parts: [{ partId: 'acme.test:part.firings', label: 'Firings', rests }],
   speaksOf: 'now',
+  companies: 'one',
+  narrowedBy: ['acme.test:column.kiln'],
   order: [{ columnId: 'acme.test:column.day', direction: 'ascending' }],
   limits: { rows: 100 },
 };
@@ -61,74 +65,117 @@ type Declared = {
   readonly figures?: readonly EngineFigureDeclaration[];
   readonly sources?: readonly EngineSourceDeclaration[];
 };
+let asked = 0;
 registerEngineSourceProvider({
   provider: 'acme.test',
-  figures: (revision) => (revision as Declared).figures ?? [],
+  figures: (revision) => {
+    asked += 1;
+    return (revision as Declared).figures ?? [];
+  },
   sources: (revision) => (revision as Declared).sources ?? [],
 });
 
-test('a revision without the part declares nothing; with it, each entry says who answers', () => {
-  assert.deepEqual(engineFigures({}), []);
-  assert.deepEqual(engineSources({}), []);
-  assert.deepEqual(engineFigures({ figures: [figure] }), [
+test('a design without the part declares nothing; with it, each entry says who answers', () => {
+  const none = engineCatalogue({});
+  assert.equal(none.figures.size + none.sources.size, 0);
+  const { figures, figuresOf, sources, problems } = engineCatalogue({
+    figures: [figure],
+    sources: [source],
+  });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    [...figures.values()],
+    [{ ...figure, provider: 'acme.test' }],
+  );
+  assert.deepEqual(figuresOf.get('acme.test:entity.kiln'), [
     { ...figure, provider: 'acme.test' },
   ]);
-  assert.deepEqual(
-    engineFiguresOf({ figures: [figure] }, 'acme.test:entity.other'),
-    [],
-  );
-  assert.deepEqual(engineSources({ sources: [source] }), [
-    { ...source, provider: 'acme.test' },
-  ]);
+  assert.equal(figuresOf.get('acme.test:entity.other'), undefined);
+  assert.deepEqual(sources.get('acme.test:source.firings'), {
+    ...source,
+    provider: 'acme.test',
+  });
 });
 
 test('entries stand in the order of their IDs, however an engine lists them', () => {
   const later = { ...figure, figureId: 'acme.test:figure.zz' };
   assert.deepEqual(
-    engineFigures({ figures: [later, figure] }).map((one) => one.figureId),
+    [...engineCatalogue({ figures: [later, figure] }).figures.keys()],
     ['acme.test:figure.kiln_left', 'acme.test:figure.zz'],
   );
 });
 
-test('an entry that rests on no right, has no limit or no currency is refused', () => {
-  const refused = (declared: Declared, why: RegExp) => {
-    assert.throws(() => {
-      engineFigures(declared);
-      engineSources(declared);
-    }, why);
+test('an entry that is not well formed is missing alone, and says why', () => {
+  const said = (declared: Declared, why: RegExp) => {
+    const other = { ...figure, figureId: 'acme.test:figure.sound' };
+    const { figures, sources, problems } = engineCatalogue({
+      figures: [other, ...(declared.figures ?? [])],
+      sources: declared.sources ?? [],
+    });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0]!, why);
+    assert.ok(figures.has('acme.test:figure.sound'), 'the others stand');
+    assert.equal(sources.size, 0);
   };
-  refused(
-    {
-      figures: [{ ...figure, rests: { queryIds: [], fieldIds: [] } }],
-    },
+  said(
+    { figures: [{ ...figure, rests: { queryIds: [], fieldIds: [] } }] },
     /rests on no right/u,
   );
-  refused({ figures: [{ ...figure, limits: { rows: 0 } }] }, /has no limit/u);
-  refused(
+  said({ figures: [{ ...figure, limits: { rows: 0 } }] }, /has no limit/u);
+  said(
     { figures: [{ ...figure, beside: [] }] },
     /goes with a text column that is not there/u,
   );
-  refused({ figures: [figure, figure] }, /declared twice/u);
-  refused({ sources: [{ ...source, parts: [] }] }, /rests on no right/u);
-  refused(
+  said({ figures: [figure, figure] }, /declared twice/u);
+  said({ sources: [{ ...source, parts: [] }] }, /rests on no right/u);
+  const none = { columnId: 'acme.test:column.none' };
+  said(
     {
       sources: [{ ...source, standsFor: { columnId: 'acme.test:column.day' } }],
     },
     /stands for a record that no column names/u,
   );
-  refused(
+  said(
+    { sources: [{ ...source, order: [{ ...none, direction: 'ascending' }] }] },
+    /ordered by a column it does not have/u,
+  );
+  said(
+    { sources: [{ ...source, narrowedBy: [none.columnId] }] },
+    /narrowed or held together by a column it does not have/u,
+  );
+  said(
     {
       sources: [
         {
           ...source,
-          order: [
-            { columnId: 'acme.test:column.none', direction: 'ascending' },
-          ],
+          columns: source.columns.map((column) => ({
+            ...column,
+            known: 'shown' as const,
+          })),
         },
       ],
     },
-    /ordered by a column it does not have/u,
+    /known for one page only/u,
   );
+});
+
+test('a change asks each engine once, however many views and fields it has', () => {
+  const VIEWS = 8;
+  const TYPES = 100;
+  const plain = authoredWith(false);
+  const entities = Array.from({ length: TYPES }, (_, n) => ({
+    entityId: `acme.test:entity.t${String(n)}`,
+  }));
+  asked = 0;
+  const catalogue = engineCatalogue(plain);
+  for (const { entityId } of entities)
+    for (let view = 0; view < VIEWS; view += 1)
+      listConditionValues(plain as never, entityId, [], catalogue);
+  assert.equal(asked, 1, 'the design was walked once for each view');
+  // What Customize offers for every list of a real design.
+  asked = 0;
+  customizationTargets(plain as never);
+  assert.ok(asked <= 1, `asked ${String(asked)} times for one design`);
 });
 
 test('one provider and one reader a key; a declaration nobody reads is an error', () => {

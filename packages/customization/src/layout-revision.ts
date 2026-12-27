@@ -22,7 +22,7 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
-import { engineSources } from '../../canonical-model/src/engine-sources.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { rows } from '../../canonical-model/src/record-fact.js';
 
 const id = z.string().min(1).max(512);
@@ -1059,7 +1059,7 @@ function catalogueWords(definition: unknown) {
 function readWords(definition: unknown) {
   return {
     sources: new Map(
-      engineSources(definition).map((source) => [
+      [...engineCatalogue(definition).sources.values()].map((source) => [
         source.sourceId,
         {
           label: source.label,
