@@ -5,7 +5,7 @@ CI tier: pending full
 
 **Which blocks make this, and can a company build the same in Customize without us?** The button block with the general form and review, a fact on the record page, and an ordinary list with a filter: yes, as soon as those blocks carry what is named below. Until then no: so only the ENGINE is built, and the hand-made page, panel and list the brief asked for are taken out again (RULE ZERO, 27 December).
 
-Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279`, all pieces joined (84d8e8e21). Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule. **Nothing of it is to be seen in the app yet.**
+Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279`, all pieces joined (d1d391b08). Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule. **Nothing of it is to be seen in the app yet.**
 
 ## Questions
 - **Owner (A):** may a person who holds only the buying company read that the invoice was voided or credited? Until the answer: no, only who holds both.
@@ -45,10 +45,14 @@ Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279`, all pieces joined (84d8e
 Migrations 0363, 0364; operation reader 268; shards 787 to 790.
 
 ## Proof
-GATES
+On the tree with 279 at d1d391b08. **The figures**, by hand: 314.00 = 200.00 + 114.00, owed on both sides and 0.00 together; paid on both; a credit of 114.00 named with both papers until the other company enters its own, then 200.00 on both.
+- PostgreSQL: `own-company-bills` 17, `-match` 8, `-again` 11, `companies-taxed` 1, all green. The tests of the pages were moved to the engine: same amounts, rights and refusals. One of them runs on types a company made up in another trade (Berth charge into Harbour cost), which no code names (RULE ZERO, 11).
+- Neighbours, before the last merge of 279: opening-bills 18, docgen-raise 27 (after it), merge-records 15, open-accounts 22, ledger-intercompany 12, ledger-intercompany-gateway 10.
+- Controls: 11 entries, each red and restored with the runner: once, replaced, tax, currency, compared, digest, other papers, the right to create, the right to name, the other company not told, merge.
+- Quick: typecheck, lint, format, boundaries, regen-shared, schema picture (364 migrations), expected-red validate; kind 7, words 6, descriptors 238, pairs 1659 (every part with this one), parity 50, company rule 18, language ledger 24, upgrade 143. The pins of customer B grew by this kind's own words only (compared as text).
 
 ## Not held, not run
-- Not run here: the whole suites (GitHub). Red on the base too, not mine: `link-start` 1 (`declareClockStart`).
+- Not run here: the whole suites (GitHub). `repository-hygiene` 12 of 13: one test needs a real Docker. Red on the base too, not mine: `link-start` 1 (`declareClockStart`).
 - No control of its own, because two walls hold it (provider and database): reading the invoice, reading the bill. Two presses at one moment: the lock, the buyer's row and a unique index. "May not read every invoice" cannot be tested: Customize refuses such a role for a type with open amounts.
 - The test rows "assessed at 0.00", "registered" and "total above its lines" are written past the forms.
 
