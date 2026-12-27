@@ -19,6 +19,10 @@ import {
   parseCustomizationPatch,
   returnedAmountProblem,
   returnedNameProblem,
+  returningNames,
+  storedReturning,
+  withReturning,
+  withReturningSentence,
   type CustomizationPatch,
   type LabelKeyInput,
 } from '../../packages/customization/src/index.js';
@@ -646,6 +650,55 @@ test('EXT-FIELDS-1: an amount never comes back as another currency, wherever the
 
 // ROLLBACK-DRIFT-2 slice 4: an ID is the letters and digits of a name, so two
 // names can share one; what was kept under the first never reads as the second.
+test('what comes back with old values is named once and stored beside the change', () => {
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const field = (label: string, more: object = { type: 'text' }) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field: { label, ...more },
+  });
+  const grade = (...options: string[]) =>
+    field('Grade', { type: 'choice', options });
+  const type = {
+    kind: 'addRecordType',
+    label: 'Plate',
+    fields: [{ label: 'Name', type: 'text' }],
+  };
+  const live = release();
+  assert.deepEqual(
+    returningNames(live, release(type, field('Memo'), field('New')), [
+      live,
+      release(type, field('Memo')),
+    ]),
+    ['“Plate”', '“Memo” on Party'],
+  );
+  assert.deepEqual(
+    returningNames(release(grade('A')), release(grade('A', 'B', 'C')), [
+      release(grade('A', 'B')),
+    ]),
+    ['“B” in “Grade”'],
+  );
+  // What is live is not coming back, and a new name never was here.
+  const now = release(field('Memo'));
+  assert.deepEqual(returningNames(now, now, [now]), []);
+  assert.deepEqual(returningNames(live, now, [live]), []);
+
+  // Stored beside the change; the change itself reads as it was sent.
+  const change = field('Memo');
+  const stored = withReturning(change, ['“Memo” on Party']);
+  assert.deepEqual(storedReturning(stored), ['“Memo” on Party']);
+  assert.equal(withReturning(change, []), change);
+  assert.deepEqual(
+    parseCustomizationPatch(stored),
+    parseCustomizationPatch(change),
+  );
+  assert.equal(
+    withReturningSentence('Text', storedReturning(stored)),
+    'Text\n\nWhat was typed before comes back, because this was here and was taken away: “Memo” on Party.',
+  );
+});
+
 test('a field, a choice or a stage never comes back under another name', () => {
   const release = (...changes: unknown[]) =>
     normalizeApplicationPackage(applied(...changes));

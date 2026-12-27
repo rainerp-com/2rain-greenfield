@@ -150,6 +150,7 @@ import {
   RecordTypeReuseListSchema,
   ReuseReportListSchema,
 } from './record-type-reuse-schema.js';
+import { withoutReturning } from './returning.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -1383,8 +1384,9 @@ export type ParsedCustomizationPatch =
  * issue listed. Nothing is ever approximated.
  */
 export function parseCustomizationPatch(
-  input: unknown,
+  sent: unknown,
 ): ParsedCustomizationPatch {
+  const input = withoutReturning(sent);
   const kind = patchKind(input);
   if (
     typeof kind !== 'string' ||

@@ -141,6 +141,10 @@ import {
   addedNameIds,
   returnedAmountProblem,
   returnedNameProblem,
+  returningNames,
+  storedReturning,
+  withReturning,
+  withReturningSentence,
   draftStarterSteps,
   releaseAuthored as starterDesign,
   starterProgress,
@@ -3807,7 +3811,7 @@ export class PostgresCustomizationService {
       prepared;
     // EXT-FIELDS-1: asked after the label keys are chosen, of the identity
     // that is recorded.
-    const returned = await this.#returnedAmounts(
+    const { problem: returned, names: returning } = await this.#returned(
       context,
       prepared.live,
       candidate,
@@ -3926,7 +3930,10 @@ export class PostgresCustomizationService {
         client.release();
       }
     }
-    const payload = new TextEncoder().encode(canonicalize(patch));
+    // ROLLBACK-DRIFT-2: what comes back is stored with the change, once.
+    const payload = new TextEncoder().encode(
+      canonicalize(withReturning(patch, returning)),
+    );
     const pinnedTooLarge = oversizedChange(patch, payload.length);
     if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
@@ -4166,12 +4173,15 @@ export class PostgresCustomizationService {
       };
     });
     if (recorded.status === 'refused') return recorded;
-    const rendered = withReuseReport(
-      withZeroLimits(
-        withWorkflowReview(step.rendered.text, workflowReview).renderedText,
-        patch,
+    const rendered = withWhatReturns(
+      withReuseReport(
+        withZeroLimits(
+          withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+          patch,
+        ),
+        reuse,
       ),
-      reuse,
+      returning,
     );
     return Object.freeze({
       canonicalDiffDigest: step.diff.canonicalDiffDigest,
@@ -4471,10 +4481,13 @@ export class PostgresCustomizationService {
       patch?.kind === 'changeSet',
     );
     const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
-    const binding = withStoredSharingReport(
-      releaseDiffBinding(parent, candidate),
-      patch && (await this.#countedAtZero(context, active, patch)),
-      patch,
+    const binding = withWhatReturns(
+      withStoredSharingReport(
+        releaseDiffBinding(parent, candidate),
+        patch && (await this.#countedAtZero(context, active, patch)),
+        patch,
+      ),
+      await this.#storedReturning(context, record.patchId),
     );
     return {
       status: 'drafted' as const,
@@ -5268,6 +5281,7 @@ export class PostgresCustomizationService {
       // and every draft-time check that applies to stored form passes.
       const [stored] = await this.#readPatches(context, [record]);
       if (!stored || stored.kind !== record.kind) return 'NOT_REPRODUCIBLE';
+      const returning = await this.#storedReturning(context, record.patchId);
       const parentDefinition = parseNormalizedApplicationPackageJson(
         parent.normalizedDefinitionBytes,
       );
@@ -5280,8 +5294,9 @@ export class PostgresCustomizationService {
       if (!repinned || canonicalize(repinned) !== canonicalize(stored))
         return 'POSTING_CONFLICT';
       if (
-        createHash('sha256').update(canonicalize(stored)).digest('hex') !==
-        record.payloadDigest
+        createHash('sha256')
+          .update(canonicalize(withReturning(stored, returning)))
+          .digest('hex') !== record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
       // BATCH-267: a stock part, on whichever form it stands.
@@ -5437,10 +5452,13 @@ export class PostgresCustomizationService {
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withAssistantNote(
-        withStoredSharingReport(
-          releaseDiffBinding(parent, candidate),
-          stored && (await this.#countedAtZero(context, active, stored)),
-          stored,
+        withWhatReturns(
+          withStoredSharingReport(
+            releaseDiffBinding(parent, candidate),
+            stored && (await this.#countedAtZero(context, active, stored)),
+            stored,
+          ),
+          returning,
         ),
         record.assistantHelped === true,
       );
@@ -6120,6 +6138,11 @@ export class PostgresCustomizationService {
           patch,
         );
       }
+      if ('kind' in record)
+        binding = withWhatReturns(
+          binding,
+          await this.#storedReturning(context, record.patchId),
+        );
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
         if (patch?.kind !== 'saveWorkflow')
@@ -7586,6 +7609,18 @@ export class PostgresCustomizationService {
     live: { readonly normalizedDefinitionBytes: Uint8Array },
     candidate: { readonly normalizedDefinitionBytes: Uint8Array },
   ): Promise<string | null> {
+    return (await this.#returned(context, live, candidate)).problem;
+  }
+
+  /** That question, and the names of what comes back with what was typed. */
+  async #returned(
+    context: TrustedRequestContext,
+    live: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: { readonly normalizedDefinitionBytes: Uint8Array },
+  ): Promise<{
+    readonly problem: string | null;
+    readonly names: readonly string[];
+  }> {
     const from = parseNormalizedApplicationPackageJson(
       live.normalizedDefinitionBytes,
     );
@@ -7594,7 +7629,7 @@ export class PostgresCustomizationService {
     );
     // A field added is there by its name already, whatever it holds.
     const added = addedNameIds(from, to);
-    if (added.length === 0) return null;
+    if (added.length === 0) return { problem: null, names: [] };
     const { rows } = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -7619,10 +7654,32 @@ export class PostgresCustomizationService {
     const earlier = rows.map((row) =>
       parseNormalizedApplicationPackageJson(new Uint8Array(row.desired_state)),
     );
-    return (
-      returnedAmountProblem(from, to, earlier) ??
-      returnedNameProblem(from, to, earlier)
+    return {
+      problem:
+        returnedAmountProblem(from, to, earlier) ??
+        returnedNameProblem(from, to, earlier),
+      names: returningNames(from, to, earlier),
+    };
+  }
+
+  /** What was found to come back when this change was drafted. */
+  async #storedReturning(
+    context: TrustedRequestContext,
+    patchId: string,
+  ): Promise<readonly string[]> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ payload: Buffer }>(
+          `SELECT payload FROM platform.customization_patches
+            WHERE tenant_id = $1 AND environment_id = $2 AND patch_id = $3`,
+          [context.tenantId, context.environmentId, patchId],
+        ),
     );
+    return rows[0]
+      ? storedReturning(JSON.parse(rows[0].payload.toString('utf8')))
+      : [];
   }
 
   #materializer(): PostgresModuleStorageMaterializer {
@@ -8516,6 +8573,19 @@ export function withStoredSharingReport<
         ...withReuseReport(binding.renderedText, patch.reuseReport),
       }
     : binding;
+}
+
+/** The reviewed text, its digest over the sentence about what comes back too. */
+function withWhatReturns<
+  B extends { readonly renderedText: string; readonly renderedDigest: string },
+>(binding: B, names: readonly string[]): B {
+  if (names.length === 0) return binding;
+  const renderedText = withReturningSentence(binding.renderedText, names);
+  return {
+    ...binding,
+    renderedText,
+    renderedDigest: renderedDiffDigest(renderedText),
+  };
 }
 
 const withZeroLimits = (text: string, patch: CustomizationPatch | undefined) =>

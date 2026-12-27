@@ -27,6 +27,7 @@ import {
 import { currencyBindingOf } from '../../canonical-model/src/line-totals.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { relationLabels } from './relation-labels.js';
 import {
   TENANT_LOCAL_PREFIX,
   isTenantId,
@@ -123,14 +124,16 @@ type Choice = { readonly optionId: string; readonly label: string };
 const choicesOf = (field: Definition['fields'][number]): readonly Choice[] =>
   field.fieldType.kind === 'enumFieldType' ? field.fieldType.options : [];
 
-/** The fields and choices `next` declares and `live` does not, by ID. A stage
- * of a lifecycle is a choice of its status field. */
+/** The fields, choices and links `next` declares and `live` does not, by ID. A
+ * stage of a lifecycle is a choice of its status field. */
 export function addedNameIds(live: unknown, next: unknown): string[] {
-  const ids = (def: Definition) =>
-    def.fields.flatMap((field) => [
+  const ids = (def: Definition) => [
+    ...def.fields.flatMap((field) => [
       field.fieldId as string,
       ...choicesOf(field).map((choice) => choice.optionId),
-    ]);
+    ]),
+    ...def.relations.map((relation) => relation.relationId as string),
+  ];
   const held = new Set(ids(live as Definition));
   return ids(next as Definition).filter((id) => !held.has(id));
 }
@@ -182,6 +185,48 @@ export function returnedNameProblem(
     }
   }
   return null;
+}
+
+/**
+ * What `next` adds that one of the `earlier` releases had and `live` has not,
+ * in words: a record type by itself, else its field, choice or link. What was
+ * typed there then shows again (`withReturningSentence`).
+ */
+export function returningNames(
+  live: unknown,
+  next: unknown,
+  earlier: readonly unknown[],
+): string[] {
+  const def = next as Definition;
+  const added = new Set(addedNameIds(live, next));
+  const past = earlier as readonly Definition[];
+  const had = new Set(past.flatMap((one) => addedNameIds(live, one)));
+  const back = (id: string) => added.has(id) && had.has(id);
+  const held = new Set((live as Definition).entities.map((e) => e.entityId));
+  const pastTypes = new Set(
+    past.flatMap((one) => one.entities.map((e) => e.entityId)),
+  );
+  const labels = new Map(def.entities.map((e) => [e.entityId, e.label]));
+  const on = (entityId: string) =>
+    ` on ${String(labels.get(entityId as never))}`;
+  const linkLabel = relationLabels(next);
+  return [
+    ...def.entities
+      .filter((e) => !held.has(e.entityId) && pastTypes.has(e.entityId))
+      .map((e) => `“${e.label}”`),
+    ...def.fields
+      .filter((field) => held.has(field.entity.targetId))
+      .flatMap((field) =>
+        back(field.fieldId)
+          ? [`“${field.label}”${on(field.entity.targetId)}`]
+          : choicesOf(field)
+              .filter((choice) => back(choice.optionId))
+              .map((choice) => `“${choice.label}” in “${field.label}”`),
+      ),
+    ...def.relations
+      .filter((r) => held.has(r.sourceEntity.targetId) && back(r.relationId))
+      .map((r) => `“${linkLabel(r.relationId)}”${on(r.sourceEntity.targetId)}`),
+  ];
 }
 
 /** The field ID `addField` gives a label (or key) on a record type. */

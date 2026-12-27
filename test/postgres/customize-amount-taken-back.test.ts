@@ -16,7 +16,6 @@ import { field, twoCompanies, ZORBLE } from '../helpers/taken-back-world.js';
 const money = (label: string, code: string): Json => ({
   label,
   type: 'money',
-  scale: 2,
   currency: { kind: 'fixed', code },
 });
 const deposit = (code: string): Json => ({
@@ -73,7 +72,24 @@ test(
           'an old amount returns in another currency',
         );
       // The same currency is the same field: the amount is there again.
-      await a.ship(deposit('CAD'), 'the same amount does not come back');
+      // Whoever reviews it reads that old values return; it is stored with the
+      // change, so the review says what the draft said.
+      const again = await a.service.draft(deposit('CAD'), 'visualBuilder');
+      assert.ok(again.status === 'drafted', JSON.stringify(again));
+      assert.match(
+        again.renderedDiff,
+        /\n\nWhat was typed before comes back, because this was here and was taken away: “Deposit” on Zorble\.$/u,
+      );
+      const review = await a.service.reviewChange(again.patchId);
+      assert.equal(review.renderedDiff, again.renderedDiff);
+      const whole = await a.service.draft(bond('CAD'), 'visualBuilder');
+      assert.ok(whole.status === 'drafted', JSON.stringify(whole));
+      assert.match(whole.renderedDiff, /was taken away: “Quandle”\.$/u);
+      // Another company never had it, and reads nothing of this one's.
+      const theirs = await b.service.draft(deposit('USD'), 'visualBuilder');
+      assert.ok(theirs.status === 'drafted', JSON.stringify(theirs));
+      assert.doesNotMatch(theirs.renderedDiff, /comes back/u);
+      await a.publish(again.patchId, 'the same amount does not come back');
       assert.equal(
         Number((await a.read(kept)).values[id('field', 'zorble_deposit')]),
         500,

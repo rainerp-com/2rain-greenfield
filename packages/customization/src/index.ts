@@ -70,6 +70,7 @@ export { plainWords, refusedWords } from './refused-words.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './label-key.js';
+export * from './returning.js';
 export * from './record-type-reuse.js';
 export * from './record-type-reuse-schema.js';
 export * from './signature-slot-draft.js';
