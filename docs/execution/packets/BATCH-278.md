@@ -1,8 +1,8 @@
 # BATCH-278 — LINK-SET-LATER-S3 and LOST-SAYS-1 joined on top of batch 277
 
-Status: BUILDING (both pieces joined; the quick checks are running)
+Status: BUILT (both pieces joined; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-278` from `packet/BATCH-277` `f86d54c5e`, its later heads merged up to `0242b9823`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions.
+Branch `packet/BATCH-278` from `packet/BATCH-277` `f86d54c5e`, its later heads merged up to `37eb2cf5e`, and main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -11,6 +11,10 @@ Branch `packet/BATCH-278` from `packet/BATCH-277` `f86d54c5e`, its later heads m
 | LOST-SAYS-1 | `40f5ae2ff`, BUILT (all points accepted at `5ab1c7c55` but one; its cure `fb5778677` is read with this join) | 0354, none | A list of steps says what really happened: the true reason of a refusal, who was first and when, in the company's own day. A loss can always be taken back, and the page names beforehand what stays as it is. |
 
 The join itself adds migration 0355 (`lock_records_allocations`): locks only, no table, no right for a person.
+
+**Join review: ACCEPT at `5201e4258`** (`origin/claude/review-BATCH-278`), LOST-SAYS-1's last point included. Two small product changes came after it, each said in its commit's first line:
+- `af86201d14`: a record page reads the company's zone only where a run of a step is told. The page budget found it: LOST-SAYS-1 read it on every record page, so the purchase order asked 39 statements of 38 and the sales order 59 of 56. Now 36 and 56, as on 277. Nothing that is told changes.
+- `3c1878e461`: the page that changes a link knows the tables on a server without files too (one line of ONE-SHOP-ROLE-1, by the orchestrator's note); before, it offered a change and always refused. Test in `link-later`, red without the line.
 
 ## The notes for LINK-SET-LATER-S3, answered
 1. **Rights.** `contact_version_allowed` in 0353 is 0349's text, names of linked records included, plus the line for papers of a former customer. `batch-278-paper-later` holds both: a name without its right does not go out, before and after the change, and the old customer's paper is not opened.
@@ -38,18 +42,23 @@ The join itself adds migration 0355 (`lock_records_allocations`): locks only, no
 - LOST-SAYS-1: no compile check changes.
 
 ## Migrations, readers, shards
-0353 to 0355; operation reader 261, no page reader. Shards 729 to 734 are new, two files moved, three jobs of 245, 245 and 244.
+0353 to 0355; operation reader 261, no page reader. Shards 733 to 735 are new, a few files moved; three jobs of 245 each.
 
 ## Controls to run on GitHub
 44, two of them the join's own (`BATCH-278.expected-red.json`). None takes a new file above ten minutes alone; those of `lost-says*`, `paper-names-issued` and `customer-link-views` come near it.
 - **New:** `b278-diaries-one-by-one`, `b278-make-holds-its-source-first`; the 19 of LINK-SET-LATER-S3 and the 9 of LOST-SAYS-1, all entries of their two files.
 - **Another file only (0353):** `paper-names-undisclosed`, `papers-linked-figure-undisclosed`, `x14-field-disclosure`.
 - **Another text, same claim:** `b277-followed-customer`, `step-edges-diaries-first`, `start-costs-the-save`, `start-cleared-link-keeps`, `lsl-c5-required`, `papers-linked-part-offered`, `taken-notes-in-refusal`, `lu1b-undo-forgets-the-rent-alone`, `lu1b-repeated-press-called-changed`, `lu1b-changed-steps-unseen`, `lu2-who-was-first-under-own-read`.
-- Red here for their reason and restored so far: the two new ones, `ls1-the-diary-before-the-unit`, `ls1-charges-before-diaries`, `ls1-the-unit-before-the-company`, `paper-names-undisclosed`, `papers-linked-figure-undisclosed`.
-- **For batch 277:** eight entries of its own file declare `ERR_ASSERTION` as the reason. The runner compares the message, which does not hold that word, so it will call them "a different reason"; the one this join touches is put right.
+- Red here for their reason and restored: the two new ones, `ls1-the-diary-before-the-unit`, `ls1-charges-before-diaries`, `ls1-the-unit-before-the-company`, the three of 0353, `b277-followed-customer`, `step-edges-diaries-first`, `start-costs-the-save`, `start-cleared-link-keeps`, `lu1b-changed-steps-unseen`, `hold-` and `raise-beside-a-change-of-customer`. The other 29 were red in their lanes, not on this tree.
 
 ## Gates on the joined tree
-Types, eslint and prettier on touched files, `regen-shared --check`, 8,105 control texts: green. The rest is running.
+Node 22.22.2, 0 failed unless said. The sandbox ran them side by side, partly on the rehearsed join; its product code is the joined one, but for the two changes above and 277's last heads, after which the files they touch ran again.
+- Types; the real production build; eslint and prettier on all 458 files that differ from main; `regen-shared --check`; 8,106 control texts; `git diff --check origin/main...HEAD`: green on the last tree. Migrations and the schema picture on a `C.utf8` cluster: 10.
+- Agent 110, integration 483 (2 skipped), compiler 241 (1 skipped), `test:contracts` 93, walkthroughs 512, compile-perf 5. Unit, all seven parts: 855, 881 and the language ledger's 24, 1,033, 1,124, 1,016, 1,100, 991.
+- Page budget ("SPEED-1 page budget"): green after the cure, no ceiling raised.
+- PostgreSQL and browser: 108 files, 773 tests, 0 failed, counting the last run of each: every file of LINK-SET-LATER-S3 and nearly all of LOST-SAYS-1's, those the notes and the review name, the three `batch-278-*`, and neighbours.
+- Architecture: 460 of 466. **The six this sandbox cannot run:** three container tests of `dependency-boundaries`, `matrix lock and legacy-process waits` of `repository-hygiene` (real Docker), and two of `test-lock-observability` (a user that is not root).
+- **Not verified:** the PostgreSQL and browser files that are not among those 108; the 29 controls above; the time of `customer-link-views` on GitHub (368 s here, limit 600 s).
 
 ## Filed
 - An action that archives a line and also has steps takes the line's own diary after those of its list (as before): its coverage has to come first there.
