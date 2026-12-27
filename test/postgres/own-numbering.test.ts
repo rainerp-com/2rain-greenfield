@@ -15,12 +15,12 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import {
-  numbersForm,
   JOBS,
   NUMBERED,
   NUMBER_SETUP,
   VISITS,
 } from '../helpers/own-numbering-fixture.js';
+import { listPress } from '../helpers/engine-press.js';
 import { refusal } from '../helpers/proof-hire-stock.js';
 import {
   field,
@@ -109,44 +109,12 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
         { length: last - 100 },
         (_, at) => `J-${String(101 + at).padStart(4, '0')}`,
       );
-    const listPage = async () => {
-      const url = new URL('/', w.app.baseUrl);
-      url.searchParams.set('surface', `${N}surface.${JOBS}_list`);
-      return (await fetch(url, { headers: MANAGER })).text();
-    };
-    const giveUrl = (company: string = COMPANY) => {
-      const url = new URL('/', w.app.baseUrl);
-      url.searchParams.set('numbers', `${N}entity.${JOBS}`);
-      url.searchParams.set('company', company);
-      return url;
-    };
-    const offered = async (company?: string) =>
-      words(await (await fetch(giveUrl(company), { headers: MANAGER })).text());
-    let form: Record<string, string> = {};
-    const give = async (key: string = randomUUID(), company?: string) => {
-      // A page with nothing to give has no form: then the last one is sent
-      // again, as from a second tab.
-      const shown = numbersForm(
-        await (await fetch(giveUrl(company), { headers: MANAGER })).text(),
-      );
-      if (shown.numbersRelease) form = shown;
-      return words(
-        await (
-          await fetch(giveUrl(company), {
-            method: 'POST',
-            headers: {
-              ...MANAGER,
-              origin: w.app.baseUrl,
-              'content-type': 'application/x-www-form-urlencoded',
-            },
-            body: new URLSearchParams({
-              ...form,
-              numbersKey: key,
-            }).toString(),
-          })
-        ).text(),
-      );
-    };
+    const mine = listPress(w.app.baseUrl, MANAGER, JOBS, COMPANY);
+    const theirList = listPress(w.app.baseUrl, MANAGER, JOBS, other);
+    const listPage = mine.page;
+    const offered = async () => words((await mine.open()).html);
+    const give = async (key: string = randomUUID(), of = mine) =>
+      words((await of.yes({ engineKey: key })).html);
     const blank = (ids: readonly string[]) =>
       w.pool.query(
         `UPDATE north_star_module."${place.name}" SET "${place.column}" = NULL WHERE record_id = ANY($1::uuid[])`,
@@ -178,7 +146,7 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
         assert.match(await w.page(VISITS, visit), /Job Gate/u);
         const list = await listPage();
         assert.match(list, /<a [^>]*>[^<]*Gate/u);
-        assert.match(list, /Give numbers to the 3 records without one/u);
+        assert.match(list, />Give numbers \(3\)<\/button>/u);
       },
     );
 
@@ -187,7 +155,7 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
       async () => {
         assert.match(
           await offered(),
-          /3 records of “Jobs” have no number\. They get J-0102 to J-0104, the oldest record first\./u,
+          /3 records of “Jobs”.*Number none J-0102 to J-0104, the oldest record first/u,
         );
         assert.deepEqual(await numbers(), ['J-0101', null, null, null]);
         const before = await w.revision(JOBS, second);
@@ -226,12 +194,12 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
         );
         // The same press again, and another one: nobody gets a second number.
         for (const again of [key, randomUUID()])
-          assert.match(await give(again), /No record got a number\./u);
+          assert.match(await give(again), /Every record has its number\./u);
         assert.match(await offered(), /Every record has its number\./u);
-        assert.doesNotMatch(await listPage(), /without one<\/a>/u);
+        assert.doesNotMatch(await listPage(), />Give numbers/u);
         assert.deepEqual(await numbers(), upTo(104));
         assert.match(
-          await give(randomUUID(), other),
+          await give(randomUUID(), theirList),
           /1 record got its number: J-0102\./u,
         );
         assert.equal(await numberOf(second), 'J-0103');

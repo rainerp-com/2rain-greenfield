@@ -24,9 +24,10 @@ import {
   AGREEMENTS,
   JOBS,
   NUMBERED,
-  numbersForm,
   NUMBER_SETUP,
 } from '../helpers/own-numbering-fixture.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { listPress, numbersOf } from '../helpers/engine-press.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -315,45 +316,40 @@ test(
               await pool.query(
                 `INSERT INTO north_star_module."${table}" (${list})
                SELECT ${columns.map(({ name }) => (name === 'record_id' ? 'gen_random_uuid()' : `one."${name}"`)).join(', ')}
-                 FROM north_star_module."${table}" one, generate_series(1, 57)
+                 FROM north_star_module."${table}" one, generate_series(1, 82)
                 WHERE one.record_id = $1`,
                 [ids[0]],
               );
-              const url = `${app.baseUrl}/?numbers=${N}entity.${JOBS}&company=${of}`;
-              const press = async (more: Record<string, string> = {}) =>
-                (
-                  await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                      cookie: 'northstar-demo-actor=manager',
-                      origin: app.baseUrl,
-                      'content-type': 'application/x-www-form-urlencoded',
-                    },
-                    body: new URLSearchParams({
-                      ...numbersForm(
-                        await (
-                          await fetch(url, {
-                            headers: { cookie: 'northstar-demo-actor=manager' },
-                          })
-                        ).text(),
-                      ),
-                      numbersKey: randomUUID(),
-                      ...more,
-                    }).toString(),
-                  })
-                ).text();
-              // Forty at first: three, then 37 in two transactions.
-              const give = (most: number) =>
+              const page = listPress(
+                app.baseUrl,
+                { cookie: 'northstar-demo-actor=manager' },
+                JOBS,
+                of,
+              );
+              const numbers = numbersOf(app.runtime, JOBS, of);
+              const asManager = <T>(
+                run: (view: RequestRuntimeView) => Promise<T>,
+              ) =>
                 app.runtime.entry.run(
                   { headers: { cookie: 'northstar-demo-actor=manager' } },
-                  (view) =>
-                    app.runtime.recordNumbers.give(view, {
-                      entityId: `${N}entity.${JOBS}`,
-                      company: of,
-                      requestKey: randomUUID(),
-                      most,
-                    }),
+                  run,
                 );
+              // 85 at first. The time of a press is used up at every look at
+              // the clock, so a press ends after one part, or after two.
+              const parts = async <T>(many: 1 | 2, run: () => Promise<T>) => {
+                const now = performance.now.bind(performance);
+                let late = 0;
+                const clock = t.mock.method(
+                  performance,
+                  'now',
+                  () => now() + (late += 4_000 / many),
+                );
+                try {
+                  return await run();
+                } finally {
+                  clock.mock.restore();
+                }
+              };
               // An answer that does not show the number, as for somebody who
               // may not see the field, still moves on to the next number.
               const gateway = app.runtime.operationGateway;
@@ -372,24 +368,24 @@ test(
                   };
                 },
               );
-              const unseen = await give(3);
+              const unseen = await parts(1, () => asManager(numbers.give));
               blind.mock.restore();
-              assert.ok(typeof unseen === 'object');
+              assert.ok(unseen && typeof unseen === 'object');
               assert.deepEqual(
                 [unseen.given, unseen.first, unseen.last, unseen.leftOut],
-                [3, null, null, {}],
+                [25, null, null, {}],
                 'numbers nobody was shown were not counted',
               );
-              const first = await give(37);
-              assert.ok(typeof first === 'object');
+              const first = await parts(2, () => asManager(numbers.give));
+              assert.ok(first && typeof first === 'object');
               assert.deepEqual(
                 [first.given, first.first, first.last, first.leftOut],
-                [37, 'J-0104', 'J-0140', {}],
+                [50, 'J-0126', 'J-0175', {}],
               );
               assert.ok(first.next && !first.stopped);
-              const numbers = [];
+              const oldest = [];
               for (const id of ids)
-                numbers.push(
+                oldest.push(
                   (
                     await pool.query<{ number: string }>(
                       `SELECT "${number.name}" AS number FROM north_star_module."${table}" WHERE record_id = $1`,
@@ -398,7 +394,7 @@ test(
                   ).rows[0]!.number,
                 );
               assert.deepEqual(
-                numbers,
+                oldest,
                 ['J-0101', 'J-0102', 'J-0103'],
                 'not the oldest first',
               );
@@ -409,31 +405,40 @@ test(
                   WHERE legal_entity_id = $1 AND "${number.name}" IS NULL ORDER BY record_id::text COLLATE "C"`,
                 [of],
               );
-              assert.equal(blank.length, 20);
+              assert.equal(blank.length, 10);
               await pool.query(
                 `CREATE FUNCTION public.fault() RETURNS trigger LANGUAGE plpgsql AS $f$
                  BEGIN RAISE EXCEPTION 'a fault'; END $f$;
                  CREATE TRIGGER fault BEFORE UPDATE ON north_star_module."${table}"
-                   FOR EACH ROW WHEN (OLD.record_id = '${blank[12]!.id}') EXECUTE FUNCTION public.fault()`,
+                   FOR EACH ROW WHEN (OLD.record_id = '${blank[6]!.id}') EXECUTE FUNCTION public.fault()`,
               );
-              const place = {
-                numbersMade: first.next.made,
-                numbersAfter: first.next.recordId,
-              };
-              const stopped = await press(place);
+              // The yes of the first part goes on, over the page.
+              const goOn = () =>
+                page.post({
+                  engineAction: page.actionId,
+                  engineStep: 'confirm',
+                  engineCarry: first.next!.carry,
+                  engineDigest: first.next!.digest,
+                  engineKey: randomUUID(),
+                });
+              const stopped = (await goOn()).html;
               assert.match(
                 words(stopped),
-                /12 records got their number: J-0141 to J-0152\. It stopped there because of a fault\. What was given stays; press again to go on\. 8 records of “Jobs” have no number\. They get J-0153 to J-0160/u,
+                /56 records got their number: J-0126 to J-0181\. It stopped there because of a fault\. What was given stays; press again to go on\./u,
               );
-              assert.doesNotMatch(stopped, /<form[^>]*data-numbers-go-on/u);
+              assert.doesNotMatch(stopped, /data-engine-go-on/u);
+              assert.match(
+                words((await page.open()).html),
+                /4 records of “Jobs”.*Number none J-0182 to J-0185/u,
+              );
               await pool.query(
                 `DROP TRIGGER fault ON north_star_module."${table}"`,
               );
               assert.match(
-                words(await press(place)),
-                /8 records got their number: J-0153 to J-0160\. Every record has its number\./u,
+                words((await page.yes()).html),
+                /4 records got their number: J-0182 to J-0185\. Every record has its number\./u,
               );
-              assert.equal((await job(of)).number, 'J-0161');
+              assert.equal((await job(of)).number, 'J-0186');
             },
           );
         } finally {

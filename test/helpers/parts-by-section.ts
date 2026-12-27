@@ -12,6 +12,13 @@ import { COMPANY } from '../agent/agent-world.js';
 import { PROJECT } from './parts-by-section-steps.js';
 import { OUTSIDE, PART, SECTION } from './proof2-make-build.js';
 import type { Workshop } from './proof2-make-world.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { ENGINE_ACTIONS } from '../../packages/canonical-model/src/step-catalog.js';
+import type {
+  EngineActionAnswer,
+  EngineActionValue,
+} from '../../packages/postgres-provider/src/engine-actions.js';
+import { engineGateway, N, placedButton } from './engine-press.js';
 import { entity } from './proof-names.js';
 
 export {
@@ -165,32 +172,74 @@ export function sectionWorld(w: Workshop) {
         throw new Error(`stray ${JSON.stringify(after[0]!.stray)}`);
       await place();
     });
-  const moves = w.app.runtime.lineCostMoves;
-  const asManager = <T>(run: (view: never) => Promise<T>) =>
+  const gateway = engineGateway(w.app.runtime);
+  const asManager = <T>(run: (view: RequestRuntimeView) => Promise<T>) =>
     w.app.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=manager' } },
-      (view) => run(view as never),
+      run,
     );
-  const ask = (lineId: string, to: string | null) => ({
-    entityId: entity(PART),
-    lineId,
-    to,
+  const press = (lineId: string) => ({
+    surfaceId: `${N}surface.${PART}_detail`,
+    actionId: placedButton('moveLine', PART, 'detail'),
+    company: COMPANY,
+    recordId: lineId,
+    on: null,
   });
-  /** What the page of the move shows. */
-  const lookAt = (lineId: string, to: string | null) =>
-    asManager((view) => moves.preview(view, ask(lineId, to)));
+  const told = (value: EngineActionValue) =>
+    typeof value === 'string' ? null : value;
+  /** The answer's words read back as what they are about. */
+  const readBack = (answer: EngineActionAnswer | null) => {
+    if (answer?.kind === 'refused') {
+      const { reason, sentence } = answer;
+      return {
+        kind: 'refused' as const,
+        reason,
+        ...(sentence !== ENGINE_ACTIONS.moveLine.refusals[reason] && {
+          sentence,
+        }),
+      };
+    }
+    if (answer?.kind === 'ask')
+      return { kind: 'choose' as const, choices: answer.asks[0]!.choices! };
+    if (answer?.kind === 'done')
+      return { kind: 'moved' as const, says: answer.says };
+    assert.ok(answer?.kind === 'review', JSON.stringify(answer));
+    const [change] = answer.changes;
+    const [cost] = answer.follows;
+    const day = /counts from (.+? \d{4})\./u.exec(
+      answer.follows.join(' '),
+    )![1]!;
+    return {
+      kind: 'preview' as const,
+      from: told(change!.now),
+      to: told(change!.becomes)!,
+      day: new Date(`${day} UTC`).toISOString().slice(0, 10),
+      cost: cost!.includes('not shown to you')
+        ? null
+        : [...cost!.matchAll(/([A-Z]{3}) ([\d.]+\d)/gu)].map((one) => ({
+            currency: one[1]!,
+            amount: one[2]!,
+          })),
+      confirmation: { digest: answer.digest, proof: answer.proof },
+    };
+  };
+  /** What the button of the line shows. */
+  const lookAt = async (lineId: string, to: string | null) =>
+    readBack(
+      await asManager((view) =>
+        gateway.read(view, press(lineId), to === null ? null : { to }),
+      ),
+    );
   /** The yes to what was shown. */
-  const agree = (
+  const agree = async (
     lineId: string,
     to: string,
-    seen: { readonly token: string; readonly digest: string },
+    seen: { readonly digest: string; readonly proof: string | null },
   ) =>
-    asManager((view) =>
-      moves.confirm(view, {
-        ...ask(lineId, to),
-        ...seen,
-        requestKey: randomUUID(),
-      }),
+    readBack(
+      await asManager((view) =>
+        gateway.agree(view, press(lineId), { to }, seen),
+      ),
     );
   /** Looked at and agreed to; what was shown. */
   const moveLine = async (lineId: string, to: string) => {

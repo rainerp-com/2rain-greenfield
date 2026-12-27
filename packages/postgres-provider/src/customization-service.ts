@@ -3321,12 +3321,21 @@ export class PostgresCustomizationService {
     const permitted =
       options.length && roles.length
         ? await this.#popupGrants(context, active.releaseId, [
-            ...new Set(options.map((o) => o.target.operationId)),
+            ...new Set(
+              options
+                .filter(({ engine }) => !engine)
+                .map((o) => o.target.operationId),
+            ),
           ])
         : new Set();
     const available = {
       ...targets,
-      popupActions: options.filter((o) => permitted.has(o.target.operationId)),
+      // BUTTON-ACTS-1: a button of an engine's action gives nobody a right, and
+      // who designs may not hold it (Correct time is held by name only): the
+      // press asks for it.
+      popupActions: options.filter(
+        (o) => o.engine || permitted.has(o.target.operationId),
+      ),
     };
     const base = definition as unknown as Record<string, unknown>;
     if (!roles.length)
@@ -4289,6 +4298,7 @@ export class PostgresCustomizationService {
     if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
+      change.target.kind !== 'engineAction' &&
       !(
         await this.#popupGrants(context, active.releaseId, [
           change.target.operationId,

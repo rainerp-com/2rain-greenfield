@@ -206,6 +206,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    addPopupActionRevision: ['kind=engineAction'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],

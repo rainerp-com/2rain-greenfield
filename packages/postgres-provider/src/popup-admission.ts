@@ -2,8 +2,11 @@ import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import {
   compiledPopups,
+  ENGINE_ACTION_SURFACE_READER,
+  hasEngineButton,
   POPUP_READER,
 } from '../../canonical-model/src/popup-actions.js';
+import { ENGINE_ACTIONS } from '../../canonical-model/src/step-catalog.js';
 import { CompiledPopupSchema } from '../../runtime/src/popup-actions.js';
 type Row = Record<string, unknown>;
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value : []);
@@ -24,6 +27,8 @@ export function popupDeclarationProblem(
     (!declared.length && floor === POPUP_READER)
   )
     return 'The pop-up declaration and reader floor disagree.';
+  if (hasEngineButton(declared) && floor < ENGINE_ACTION_SURFACE_READER)
+    return 'The button of an engine action needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
     if (
@@ -52,7 +57,14 @@ export function popupBindingsProblem(
   for (const s of declaring) {
     const parsed = CompiledPopupSchema.array().min(1).safeParse(s.popupActions);
     if (!parsed.success) return 'Invalid record action.';
-    for (const { revision: r, task } of parsed.data) {
+    if (
+      parsed.data.some(
+        ({ revision }) => revision.target.kind === 'engineAction',
+      ) &&
+      floor < ENGINE_ACTION_SURFACE_READER
+    )
+      return 'The button of an engine action needs a newer reader.';
+    for (const { revision: r, task, engine } of parsed.data) {
       const query = rows(object(queries).queries).find(
         (q) => q.queryId === s.dataSourceQueryId,
       );
@@ -60,11 +72,37 @@ export function popupBindingsProblem(
         !query ||
         r.surface !== s.surfaceId ||
         !rows(s.slots).some(
-          (slot) => slot.slot === 'commandBar' && slot.slotId === r.slot,
+          (slot) =>
+            slot.slot ===
+              (r.target.kind === 'engineAction' && s.surfaceRole === 'list'
+                ? 'title'
+                : 'commandBar') && slot.slotId === r.slot,
         )
       )
         return 'The record action has no bound page or slot.';
-      if (r.status === 'retired' && !task) continue;
+      if (r.status === 'retired' && !task && !engine) continue;
+      if (r.target.kind === 'engineAction') {
+        // Without its engine on this type the button is idle.
+        if (r.status === 'active' && !engine && !task) continue;
+        const aim = r.target;
+        const op = rows(object(operations).operations).find(
+          (o) => o.operationId === aim.operationId,
+        );
+        if (
+          r.status !== 'active' ||
+          task ||
+          !engine ||
+          !op ||
+          op.lifecycle !== 'active' ||
+          engine.action !== aim.action ||
+          engine.on !== ENGINE_ACTIONS[aim.action].on ||
+          engine.entityId !== query.sourceEntityId ||
+          (engine.on === 'list') !== (s.surfaceRole === 'list')
+        )
+          return 'The button has no bound engine action.';
+        continue;
+      }
+      if (engine) return 'The record action has no bound operation.';
       const op = rows(object(operations).operations).find(
         (o) => o.operationId === r.target.operationId,
       );

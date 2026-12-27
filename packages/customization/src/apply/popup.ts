@@ -2,7 +2,12 @@
  * Customize patch application, popup (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import type { PopupRevision } from '../../../canonical-model/src/popup-actions.js';
+import {
+  boundPopupOption,
+  popupOptions,
+  type PopupRevision,
+} from '../../../canonical-model/src/popup-actions.js';
+import type { LayoutDefinition } from '../../../canonical-model/src/layout.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -29,6 +34,13 @@ export function addPopupActionRevision(
     refusal('CUSTOMIZE_POPUP_CONFLICT', message);
   if (!surface) return fail('The record page is unavailable.');
   const { kind, ...revision } = patch;
+  // Without its engine a button of its action is idle; it is never added so.
+  if (
+    revision.target.kind === 'engineAction' &&
+    revision.status === 'active' &&
+    !boundPopupOption(popupOptions(asDefinition(authored), surface), revision)
+  )
+    return fail('The engine action is not there for this page.');
   const revisions = (surface.popupActions ?? []) as PopupRevision[];
   const prior = revisions.find((r) => r.actionId === patch.actionId);
   if (
@@ -69,3 +81,6 @@ export function addPopupActionRevision(
   }
   return null;
 }
+
+const asDefinition = (authored: Json) =>
+  authored as unknown as LayoutDefinition;

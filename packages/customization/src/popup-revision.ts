@@ -9,6 +9,7 @@ import {
   boundPopupOption,
   popupOptions,
   PopupRevisionSchema,
+  resolveEngineButton,
   resolvePopup,
   type PopupOption,
 } from '../../canonical-model/src/popup-actions.js';
@@ -16,11 +17,17 @@ import {
 export const popupOptionId = (o: PopupOption) =>
   [
     o.surface,
-    o.target.kind === 'update' ? o.target.operationId : o.target.taskId,
+    o.target.kind === 'update'
+      ? o.target.operationId
+      : o.target.kind === 'engineAction'
+        ? o.target.action
+        : o.target.taskId,
   ].join('/');
 const entry = z.strictObject({
   binding: z.string(),
   source: z.literal('entry'),
+  /** BUTTON-ACTS-1: the company's own words for what is asked. */
+  label: z.string().optional(),
 });
 const selection = z.discriminatedUnion('source', [
   entry,
@@ -84,15 +91,21 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
                 contractVersion: o.sources.find((s) => s.id === i.fieldId)
                   ?.contractVersion,
               };
+      const words = i.label?.trim();
       return {
         schemaVersion,
         binding: f.id,
         contractVersion: f.contractVersion,
         source,
+        // A Task's questions are named where the Task is made.
+        ...(o.engine &&
+          words &&
+          words !== f.label && { label: { schemaVersion, text: words } }),
       };
     }),
   });
-  resolvePopup([o], revision);
+  if (o.engine) resolveEngineButton([o], revision, '');
+  else resolvePopup([o], revision);
   return { ...revision, kind: 'addPopupActionRevision' as const };
 }
 

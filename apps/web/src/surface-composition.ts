@@ -32,18 +32,21 @@ import {
 import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
+  correctedRecordWords,
   correctionNotes,
-  correctionWords,
   TIME_VERSION_WORDS,
+  timeEntriesQuery,
   timeSpanWords,
-  wallMinute,
+  correctTimeOperation,
   type CorrectedEntryView,
-  type CorrectedRecordWords,
-  type TimeCorrectionForm,
-} from './time-correction.js';
+} from '../../../packages/runtime/src/time-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
-import { lineMoveHref, lineMoveLabel } from './line-cost-move.js';
+import {
+  engineButton,
+  type EngineActionButton,
+  type EngineActionPageGateway,
+} from './engine-action.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -472,7 +475,15 @@ type Row = {
   record: SemanticRecordDto;
   cells: Readonly<Record<string, string>>;
 };
+/** Buttons that stand beside each time entry, and the page they post to. */
+interface EntryButtons {
+  readonly url: string;
+  readonly buttons: readonly EngineActionButton[];
+}
+
 export interface CompositionData {
+  /** BUTTON-ACTS-1: the buttons beside each line, by the type of the line. */
+  lineButtons?: ReadonlyMap<string, readonly EngineActionButton[]>;
   record: SemanticRecordDto;
   fields: Row;
   fieldsFailed: boolean;
@@ -574,8 +585,8 @@ export interface CompositionData {
     readonly rows: readonly TimeEntryRowView[] | null;
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
-    /** CLOCK-FIX-1: the page that corrects an entry, for who may. */
-    readonly correct?: string;
+    /** BUTTON-ACTS-1: the company's buttons beside each entry, for who may. */
+    readonly buttons?: EntryButtons;
     readonly corrected?: readonly CorrectedEntryView[];
     /** The zone in which added time is read now. */
     readonly zone?: string;
@@ -1399,7 +1410,7 @@ async function clockOpenWork(
           work: found.slice(0, CLOCK_WORK_NAMED).map((one) => ({
             href: linePageHref(view, page, one.recordId, scope),
             name: lineName(view, page, one),
-            move: null,
+            buttons: [],
           })),
           more: more || found.length > CLOCK_WORK_NAMED,
         }
@@ -1760,7 +1771,10 @@ export async function loadSurfaceComposition(
     data.timeEntries = {
       ...timeEntries,
       ...(await loadCorrections(view, record, scope, gateways)),
+      ...(await entryButtons(view, surface, data.url, record, scope, gateways)),
     };
+  const lineButtons = await buttonsOfLines(view, composition, scope, gateways);
+  if (lineButtons.size) data.lineButtons = lineButtons;
   const payRates = await loadPayRates(
     view,
     record,
@@ -2393,30 +2407,6 @@ const usesTimeClockValues = (composition: SurfaceComposition) =>
         step.bindings.some((b) => b.value.source === 'timeClock'),
       ),
   );
-/** The record type's Time list read, when its type declares a time block. */
-function timeEntriesQuery(view: RequestRuntimeView, entityId: string) {
-  const queries = (
-    view.projections.query.payload as {
-      queries?: readonly {
-        queryId: string;
-        sourceEntityId: string;
-        label?: string;
-        lifecycle?: string;
-        readModel?: { binding: string; resultFields: Record<string, string> };
-        legalEntityScope?: {
-          cardinality: string;
-          operand: { parameterId: string };
-        };
-      }[];
-    }
-  ).queries;
-  return queries?.find(
-    (query) =>
-      query.lifecycle !== 'retired' &&
-      query.sourceEntityId === entityId &&
-      query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
-  );
-}
 export async function loadTimeEntries(
   view: RequestRuntimeView,
   record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
@@ -2457,85 +2447,6 @@ export async function loadTimeEntries(
     return { label, rows: null };
   }
 }
-/** CLOCK-FIX-1: the Correct time operation of a record type, or undefined. */
-export const correctTimeOperation = (
-  view: RequestRuntimeView,
-  entityId: string,
-) =>
-  parsePinnedOperationCatalog(view.projections.operation.payload).find(
-    (op) =>
-      op.lifecycle === 'active' &&
-      'timeClock' in op &&
-      op.timeClock?.operation === 'correct' &&
-      op.timeClock.entityId === entityId,
-  );
-/** CLOCK-FIX-1: the record whose time is put right, in words: its stage, that
- * it is over, and whether its time waits for an approval. */
-export function correctedRecordWords(
-  view: RequestRuntimeView,
-  entityId: string,
-  values: SemanticRecordDto['values'],
-): CorrectedRecordWords {
-  const payload = view.projections.operation.payload;
-  const operation = correctTimeOperation(view, entityId);
-  const field = compiledStateField(payload, entityId);
-  const presented = field ? presentedField(view, field) : undefined;
-  const label =
-    field && presented?.kind === 'enumFieldType'
-      ? presented.options.find((option) => option.optionId === values[field])
-          ?.label
-      : undefined;
-  const ended = endedAs(parsePinnedOperationCatalog(payload), entityId, values);
-  const { documentGenerations = [] } = view.projections.surface.payload as {
-    readonly documentGenerations?: readonly {
-      readonly sourceEntityId: string;
-      readonly target: {
-        readonly lines?: {
-          readonly kind?: string;
-          readonly approvedStateIds?: readonly string[];
-        };
-      };
-    }[];
-  };
-  const stage = field && values[field];
-  /** The stages at which each button that bills time counts it as approved. */
-  const approvals = documentGenerations.flatMap(({ sourceEntityId, target }) =>
-    sourceEntityId === entityId &&
-    target.lines?.kind === 'time' &&
-    target.lines.approvedStateIds?.length
-      ? [target.lines.approvedStateIds]
-      : [],
-  );
-  return {
-    typeLabel: entityWords(entityId),
-    stage: label
-      ? `${label}${ended && ended !== label.toLowerCase() ? `, so it is ${ended}` : ''}`
-      : null,
-    day:
-      operation !== undefined &&
-      'timeClock' in operation &&
-      operation.timeClock?.operation === 'correct' &&
-      operation.timeClock.day === true,
-    withDay:
-      dayStartOf({
-        operations: parsePinnedOperationCatalog(
-          view.projections.operation.payload,
-        ),
-      }) !== undefined,
-    approval: !approvals.length
-      ? null
-      : approvals.some((approved) =>
-            approvableAgain(
-              parsePinnedOperationCatalog(payload),
-              entityId,
-              typeof stage === 'string' ? stage : null,
-              approved,
-            ),
-          )
-        ? 'again'
-        : 'never',
-  };
-}
 /** Whether an action states recorded time (Add time): its times are then the
  * company's wall clock, typed to the minute, as the writer reads them. */
 const statesTime = (view: RequestRuntimeView, action: Action): boolean => {
@@ -2547,7 +2458,7 @@ const statesTime = (view: RequestRuntimeView, action: Action): boolean => {
       op.timeClock?.operation === 'correct',
   );
 };
-/** Whether this person may correct time here, and what was put right. Nothing
+/** What was put right here. Nothing
  * is asked of a release without the block. */
 async function loadCorrections(
   view: RequestRuntimeView,
@@ -2555,10 +2466,7 @@ async function loadCorrections(
   scope: string | null,
   gateways: CompositionGateways,
 ): Promise<
-  Pick<
-    NonNullable<CompositionData['timeEntries']>,
-    'correct' | 'corrected' | 'zone'
-  >
+  Pick<NonNullable<CompositionData['timeEntries']>, 'corrected' | 'zone'>
 > {
   const operation = correctTimeOperation(view, record.entityId);
   if (!operation) return {};
@@ -2569,19 +2477,64 @@ async function loadCorrections(
       companyId: scope,
     })
     .catch(() => null);
-  const eligible = await gateways.operationGateway
-    .previewTaskEligibility(view, [operation.operationId], scope)
-    .catch(() => 'denied');
-  const query = new URLSearchParams({
-    type: record.entityId,
-    record: record.recordId,
-    ...(scope && { company: scope }),
-  }).toString();
   return {
     ...(put?.corrected.length && { corrected: put.corrected }),
     ...(put?.zone && { zone: put.zone }),
-    ...(eligible === 'eligible' && { correct: `/?${query}` }),
   };
+}
+/** Whether a page has a button that starts an engine's action. */
+const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
+  surface.popupActions?.some(({ engine }) => engine) === true;
+/** BUTTON-ACTS-1: the page's buttons that stand beside each time entry. */
+async function entryButtons(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  url: string,
+  record: SemanticRecordDto,
+  company: string | null,
+  gateways: CompositionGateways,
+): Promise<{ readonly buttons?: EntryButtons }> {
+  if (!gateways.engineActions || !hasEngineButtons(surface)) return {};
+  const buttons = await gateways.engineActions
+    .offered(view as never, {
+      surfaceId: surface.surfaceId,
+      company,
+      recordId: record.recordId,
+    })
+    .catch(() => []);
+  const beside = buttons.filter(({ on }) => on === 'timeEntry');
+  return beside.length ? { buttons: { url, buttons: beside } } : {};
+}
+/** The buttons of a line's own page that act on it, for every kind of line of
+ * this page: they stand beside each line too. */
+async function buttonsOfLines(
+  view: RequestRuntimeView,
+  composition: SurfaceComposition,
+  company: string | null,
+  gateways: CompositionGateways,
+): Promise<ReadonlyMap<string, readonly EngineActionButton[]>> {
+  const found = new Map<string, readonly EngineActionButton[]>();
+  if (!gateways.engineActions) return found;
+  for (const child of composition.children) {
+    const entityId =
+      isLineTable(child) &&
+      registeredSemanticQueryFromPinnedView(view, child.query.targetId)
+        ?.sourceEntityId;
+    const page = entityId && lineRecordPage(view, entityId);
+    if (!page || found.has(entityId) || !hasEngineButtons(page)) continue;
+    const buttons = await gateways.engineActions
+      .offered(view as never, {
+        surfaceId: page.surfaceId,
+        company,
+        recordId: null,
+      })
+      .catch(() => []);
+    found.set(
+      entityId,
+      buttons.filter(({ on }) => on === 'line'),
+    );
+  }
+  return found;
 }
 /** The active Add a pay rate operation of a record type, or undefined. */
 function payRateOperation(view: RequestRuntimeView, entityId: string) {
@@ -3493,8 +3446,8 @@ function lineName(
 interface LineLink {
   readonly href: string;
   readonly name: string | null;
-  /** PARTS-BY-SECTION-1: to another record its parts are for. */
-  readonly move: { readonly href: string; readonly label: string } | null;
+  /** BUTTON-ACTS-1: the company's buttons that act on this line. */
+  readonly buttons: readonly EngineActionButton[];
 }
 
 /**
@@ -3506,6 +3459,7 @@ function lineLinks(
   view: RequestRuntimeView,
   child: LineChild,
   company: string | null,
+  buttons?: CompositionData['lineButtons'],
 ): ((line: SemanticRecordDto) => LineLink) | null {
   if (!isLineTable(child)) return null;
   const list = registeredSemanticQueryFromPinnedView(
@@ -3518,17 +3472,10 @@ function lineLinks(
     page && registeredSemanticQueryFromPinnedView(view, page.dataSourceQueryId);
   if (!page || get?.permissionId !== list.permissionId) return null;
   const entityId = list.sourceEntityId;
-  const label = lineMoveLabel(view, entityId);
   return (line) => ({
     href: linePageHref(view, page, line.recordId, company),
     name: lineName(view, page, line),
-    move:
-      label && !line.archived
-        ? {
-            href: lineMoveHref({ entityId, lineId: line.recordId, to: null }),
-            label,
-          }
-        : null,
+    buttons: line.archived ? [] : (buttons?.get(entityId) ?? []),
   });
 }
 
@@ -3669,11 +3616,14 @@ async function loadLineRecord(
 
 /** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
  * may have an action of that name beside its lines. */
-const lineLink = ({ href, name, move }: LineLink) =>
+const lineLink = ({ href, name, buttons }: LineLink) =>
   `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>` +
-  (move
-    ? ` <a class="line-open" data-line-move href="${h(move.href)}"${name ? ` aria-label="${h(`${move.label}, line ${name}`)}"` : ''}>${h(move.label)}</a>`
-    : '');
+  buttons
+    .map(
+      (button) =>
+        ` ${engineButton(href, button, { described: name && `line ${name}` })}`,
+    )
+    .join('');
 
 function renderPresentedChild(
   child: CompositionData['children'][number],
@@ -3754,7 +3704,7 @@ function renderPresentedChild(
       .join('');
   // LINE-HOST-1: a record's own line opens its page, where its clock, its
   // work log and its bookings are.
-  const openLine = lineLinks(view, definition, data.scope);
+  const openLine = lineLinks(view, definition, data.scope, data.lineButtons);
   const hasActions =
     definition.presentation?.selection !== 'none' ||
     rowActions.length > 0 ||
@@ -4123,7 +4073,7 @@ export function renderCompositionChildren(
         columnPriority,
       );
       const openLine = view
-        ? lineLinks(view, child.definition, data.scope)
+        ? lineLinks(view, child.definition, data.scope, data.lineButtons)
         : null;
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
@@ -9812,6 +9762,8 @@ interface CompositionGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   readonly pressTold?: Pick<PressToldGateway, 'zoneOf'>;
   readonly timeClock?: TimeClockPageGateway;
+  /** BUTTON-ACTS-1: every engine action behind a company's own button. */
+  readonly engineActions?: EngineActionPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -10449,65 +10401,29 @@ export function renderCorrections(
   return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
-const correctionFields = (values: Readonly<Record<string, string>>) =>
-  Object.entries(values)
-    .map(
-      ([name, value]) =>
-        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
-    )
-    .join('');
-
-export function renderCorrectionForm(
-  action: string,
-  back: string,
-  row: TimeEntryRowView,
-  form: TimeCorrectionForm | null,
-  problem: string | null,
-): string {
-  const typed = form ?? {
-    act: 'correct',
-    startedAt: wallMinute(row.startedAt, row.zone),
-    endedAt: row.endedAt ? wallMinute(row.endedAt, row.zone) : '',
-    reason: '',
-  };
-  const open = row.state === 'open';
-  return `<section class="panel" data-correct-time><p>${h(row.personName)}: ${h(timeSpanWords(row.startedAt, row.endedAt, row.zone, row.seconds))}</p>${problem ? `<div role="alert"><p>${h(problem)}</p></div>` : ''}<form method="post" action="${h(action)}">${correctionFields({ stage: 'review', revision: String(row.revision) })}<label class="field">From<input type="datetime-local" step="60" name="startedAt" value="${h(typed.startedAt)}"></label><label class="field">To<input type="datetime-local" step="60" name="endedAt" value="${h(typed.endedAt)}"></label>${row.zone ? `<small class="form-hint">Times are in ${h(row.zone)}, the business calendar.</small>` : ''}<label class="field">Reason<input name="reason" maxlength="200" value="${h(typed.reason)}" required></label><button name="act" value="correct">Review correction</button>${open ? '' : ' <button class="secondary-action" name="act" value="remove">Review removal</button>'} <a href="${h(back)}">Leave it as it is</a></form></section>`;
-}
-
-export function renderCorrectionReview(
-  action: string,
-  row: TimeEntryRowView,
-  form: TimeCorrectionForm,
-  about: Parameters<typeof correctionWords>[2],
-  key: string,
-): string {
-  const { rows, notes } = correctionWords(row, form, about);
-  const values = { ...form, revision: String(row.revision) };
-  return `<section class="panel" data-correct-time-review><dl>${rows.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>${notes.map((note) => `<p>${h(note)}</p>`).join('')}<form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'confirm', key })}<button>${form.act === 'remove' ? 'Remove this time' : 'Correct this time'}</button></form><form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'edit' })}<button class="secondary-action">Edit</button></form></section>`;
-}
-
 /** The record page's Time list (§6.3), rendered from the read's rows. */
 export function renderTimeEntries(
   label: string,
   rows: readonly TimeEntryRowView[] | null,
-  /** CLOCK-FIX-1: the way to correct an entry, and what was put right. */
+  /** The company's buttons beside an entry, and what was put right. */
   put: {
-    readonly correct?: string;
+    readonly buttons?: EntryButtons;
     readonly corrected?: readonly CorrectedEntryView[];
   } = {},
 ): string {
   if (rows === null)
     return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
+  const beside = put.buttons?.buttons ?? [];
   const body = rows
     .map(
       (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${put.correct ? `<td><a href="${h(`${put.correct}&correctTime=${row.entryId}`)}" aria-label="${h(`Correct the time of ${row.personName}, ${row.workDay}`)}">Correct</a></td>` : ''}</tr>`,
+        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${beside.map((button) => `<td>${engineButton(put.buttons!.url, button, { on: row.entryId, described: `${row.personName}, ${row.workDay}` })}</td>`).join('')}</tr>`,
     )
     .join('');
   return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
     rows.length === 0
       ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${put.correct ? '<th scope="col">Correct</th>' : ''}</tr></thead><tbody>${body}</tbody></table>`
+      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${beside.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`
   }${renderCorrections(put.corrected ?? [])}</section>`;
 }
 

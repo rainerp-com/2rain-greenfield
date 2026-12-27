@@ -17,7 +17,7 @@ import {
   costPlanHosts,
   costPlanSentences,
 } from '../../packages/customization/src/apply/declare-cost-plan.js';
-import { lineMoveEffects } from '../../apps/web/src/line-cost-move.js';
+import { lineMoveEffects } from '../../packages/postgres-provider/src/line-cost-move.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   applyCustomizationPatches,
@@ -329,20 +329,14 @@ test('the assistant is never offered it', () => {
 });
 
 test('the yes names both sections, the day and what moves', () => {
-  const side = (label: string) => ({ recordId: label, label });
   const told = (more: object) =>
     lineMoveEffects({
-      kind: 'preview',
-      line: '1',
-      company: 'c',
-      record: { entityId: 'e', ...side('W-1') },
-      partEntity: 'p',
-      from: side('Frame'),
-      to: side('Gate'),
+      record: 'W-1',
+      from: 'Frame',
+      to: 'Gate',
       day: '2026-06-03',
       cost: [{ currency: 'CAD', amount: '21.75' }],
       waiting: 0,
-      confirmation: { token: 't', digest: 'd' },
       ...more,
     });
   assert.deepEqual(told({}).slice(0, 2), [

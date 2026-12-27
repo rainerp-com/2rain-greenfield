@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { renderGiveNumbers } from '../../apps/web/src/surface-runtime.js';
+import { engineActionPage } from '../../apps/web/src/engine-action.js';
+import { numbersOf } from '../helpers/engine-press.js';
 import {
   roleChoiceGrants,
   type RoleChoice,
@@ -170,15 +171,11 @@ async function open() {
     );
   const offer = (who: Person, type: string) =>
     w.run(who.actor, (view) =>
-      w.world.runtime.recordNumbers.offer(view, entity(type), COMPANY),
+      numbersOf(w.world.runtime, type, COMPANY).offer(view),
     );
   const give = (who: Person, type: string) =>
     w.run(who.actor, (view) =>
-      w.world.runtime.recordNumbers.give(view, {
-        entityId: entity(type),
-        company: COMPANY,
-        requestKey: randomUUID(),
-      }),
+      numbersOf(w.world.runtime, type, COMPANY).give(view),
     );
   return {
     ...w,
@@ -334,13 +331,13 @@ test('who sees only their own jobs gives no numbers and is told of nobody else�
   );
   const first = await w.give(w.ana, JOB);
   denied.mock.restore();
-  assert.ok(typeof first === 'object');
+  assert.ok(first && typeof first === 'object');
   assert.deepEqual(
     [first.given, first.leftOut, first.stopped],
     [2, { refused: 1 }, undefined],
   );
   const rest = await w.give(w.ana, JOB);
-  assert.ok(typeof rest === 'object');
+  assert.ok(rest && typeof rest === 'object');
   assert.equal(rest.given, 1);
   assert.equal(new Set(await numbers()).size, 3);
   assert.ok((await numbers()).every((one) => /^J-\d+$/u.test(String(one))));
@@ -363,30 +360,29 @@ test('a number hidden from the role: two old records get two numbers, and neithe
     [2, null, null],
     'the offer tells a hidden number',
   );
+  const { press } = numbersOf(w.world.runtime, VISIT, COMPANY);
   const page = (who: Person) =>
     w.run(who.actor, async (view) =>
       words(
-        (
-          await renderGiveNumbers(
-            view,
-            new URL(
-              `http://shop.test/?numbers=${entity(VISIT)}&company=${COMPANY}`,
-            ),
-            { recordNumbers: w.world.runtime.recordNumbers },
-            null,
-          )
+        engineActionPage(
+          (await w.world.runtime.engineActions.read(view, press, null))!,
+          { on: null, values: {} },
+          { url: '/', link: () => null, requestKey: randomUUID() },
         ).html,
       ),
     );
-  assert.match(await page(w.ana), /They get VI-\d+ to VI-\d+, the oldest/u);
+  assert.match(
+    await page(w.ana),
+    /Number none VI-\d+ to VI-\d+, the oldest record first/u,
+  );
   const told = await page(w.ben);
   assert.match(
     told,
-    /2 records of “Visits” have no number\. They get the next/u,
+    /2 records of “Visits”.*Number none the next ones, the oldest record first/u,
   );
   assert.doesNotMatch(told, /VI-\d/u);
   const done = await w.give(w.ben, VISIT);
-  assert.ok(typeof done === 'object');
+  assert.ok(done && typeof done === 'object');
   assert.deepEqual(
     [done.given, done.first, done.last, done.leftOut, done.stopped],
     [2, null, null, {}, undefined],

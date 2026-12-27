@@ -1215,6 +1215,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               option: popupOptionId(o),
               page: o.page,
               operation: o.label,
+              ...(o.engine && { does: o.engine.does, on: o.engine.on }),
               inputs: o.fields.map((f) => ({
                 binding: f.id,
                 label: f.label,
