@@ -919,7 +919,8 @@ export function ownCompanyBills(
           )
         ).rows[0]!.ids,
     );
-  /** What this form made of the invoice before; null when it made nothing. */
+  /** What this person's form made of the invoice before; null when it made
+   * nothing. */
   const didOf = async (
     view: RequestRuntimeView,
     company: string,
@@ -1018,7 +1019,8 @@ export function ownCompanyBills(
       }
     },
 
-    /** What the form with this key did already; null where it did nothing. */
+    /** What this person's form with this key did already, however things stand
+     * now; null where it did nothing. */
     did: didOf,
 
     /**
@@ -1033,10 +1035,11 @@ export function ownCompanyBills(
       key: string,
       digest: string,
     ): Promise<OwnBillPress | null> {
-      const shape = await shapeOf(view, record.entityId);
-      if (!shape || !(await readsInvoice(view, company, shape))) return null;
+      // First of all: it is this person's own, however their rights stand now.
       const did = await didOf(view, company, record, key);
       if (did) return { status: 'already', ...did };
+      const shape = await shapeOf(view, record.entityId);
+      if (!shape || !(await readsInvoice(view, company, shape))) return null;
       try {
         const done = await doneOn(view, company, shape, record.recordId);
         return {

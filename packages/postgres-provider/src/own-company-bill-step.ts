@@ -15,7 +15,7 @@ import {
   type OwnCompanyBills,
   type OwnCompanyChange,
 } from './own-company-bills.js';
-import { readRecordLabels } from './record-labels.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import type {
   StepAnswers,
   StepDone,
@@ -187,7 +187,11 @@ export function ownCompanyBillEngines({
     did: OwnBillDid,
     invoiceEntity: string,
   ): Promise<StepDone> => {
-    const buyer = await nameOf(view, invoiceEntity, did.buyer);
+    // It is told to who did it, also when a right went away since: then without
+    // the names.
+    const name = await nameOf(view, invoiceEntity, did.buyer);
+    const buyer = name === UNOPENABLE_RECORD ? 'the other company' : name;
+    const bill = did.over ? null : await billOf(view, did);
     return {
       kind: 'done',
       says: [
@@ -195,7 +199,7 @@ export function ownCompanyBillEngines({
           ? `The bill that was made in ${buyer} was removed, voided or replaced since.`
           : `The draft stands in ${buyer}. Nothing was posted.`,
       ],
-      ...(!did.over && { made: [await billOf(view, did)] }),
+      ...(bill && bill.label !== UNOPENABLE_RECORD && { made: [bill] }),
     };
   };
   /** What stops it, in words; what the platform itself refused is thrown on. */

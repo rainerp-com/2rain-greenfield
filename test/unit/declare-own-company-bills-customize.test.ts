@@ -149,7 +149,11 @@ test('the buttons are stored when the change is drafted; applying it copies them
   assert.equal(drafted.buttons.length, 2);
   // Prepared again at the publish it is the same.
   assert.deepEqual(
-    customization.preparePatchForRecording(drafted as never, normal(off)),
+    customization.withEngineButtons(
+      drafted as never,
+      normal(off),
+      normal(authored(drafted)),
+    ),
     drafted,
   );
   // A change that was stored without them writes none, whatever we offer now.

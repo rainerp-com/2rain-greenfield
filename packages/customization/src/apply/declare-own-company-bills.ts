@@ -7,7 +7,7 @@ import {
 } from '../../../canonical-model/src/own-company-bills.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
-import { placeStoredButtons } from '../own-company-bill-buttons.js';
+import { copyEngineButtons } from './engine-buttons.js';
 import { type Json, type Outcome, refusal } from './shared.js';
 
 type Patch = Extract<
@@ -61,6 +61,6 @@ export function applyOwnCompanyBills(
     : all.filter((one) => one.invoiceEntityId !== patch.invoice);
   if (left.length) authored.ownCompanyBills = left;
   else delete authored.ownCompanyBills;
-  if (patch.show) placeStoredButtons(authored, patch.buttons);
+  if (patch.show) copyEngineButtons(authored, patch.buttons);
   return null;
 }

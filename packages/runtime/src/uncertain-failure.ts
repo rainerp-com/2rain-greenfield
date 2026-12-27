@@ -6,7 +6,8 @@
  * resources (53xxx), a system or internal error (58xxx, XXxxx) -- and the
  * codes that wrap one: a stock posting lock timeout, a raw storage or
  * provider rejection, a retryable or busy write. An earlier attempt of the
- * step may still be holding the lock and commit.
+ * step may still be holding the lock and commit. A connection that broke has
+ * no SQLSTATE at all.
  */
 export const UNCERTAIN_SQLSTATE = /^(?:08|40|53|55P03|57|58|XX)/u;
 export const UNCERTAIN_CODES = new Set([
@@ -34,8 +35,12 @@ export function uncertainFailure(failure: unknown): boolean {
       return true;
     if (
       typeof carrier.code === 'string' &&
-      /(?:_TIMEOUT|_BUSY|_RETRYABLE)$/u.test(carrier.code)
+      /(?:_TIMEOUT|_BUSY|_RETRYABLE)$|^(?:ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT)$/u.test(
+        carrier.code,
+      )
     )
+      return true;
+    if (cause instanceof Error && /^Connection terminated/u.test(cause.message))
       return true;
     for (const state of [
       carrier.code,

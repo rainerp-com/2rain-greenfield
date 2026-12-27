@@ -568,7 +568,7 @@ import {
   type ReadyPage,
   type ReadyRow,
 } from './ready-to-bill.js';
-import { uncertainFailure } from './task-refusal-certainty.js';
+import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
   BILLS_KEY,
   BILLS_STEP,
@@ -15521,6 +15521,7 @@ async function submitStepButton(
           press,
           asked.step === 'open' ? null : asked,
           asked.step === 'edit',
+          asked.yes.requestKey ? asked.yes : undefined,
         );
   if (!answer) return missing();
   await loadShellMenu(view, gateways);
@@ -15532,7 +15533,11 @@ async function submitStepButton(
         selection.surfaces,
         own ?? company,
       )(entityId, recordId),
-    requestKey: randomUUID(),
+    // A form keeps its key until it has done its work, so that it is never done
+    // twice; the button on a page starts another one.
+    requestKey: UUID_PATTERN.test(asked.yes.requestKey)
+      ? asked.yes.requestKey
+      : randomUUID(),
   });
   return Object.freeze({
     html: shellDocument(

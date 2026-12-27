@@ -281,16 +281,17 @@ DECLARE b platform.intercompany_bills; BEGIN
     THEN RETURN NULL; END IF;
   RETURN north_star_internal.intercompany_link(b); END $$;
 
--- What the form with this key made of the invoice, also when that bill is over or was replaced since: a yes
--- whose answer was lost is told it. NULL when it made nothing, and to whoever may not read both papers.
+-- What THIS PERSON'S form with this key made of the invoice: a yes whose answer was lost is told it, also when
+-- that bill is over or was replaced, the part was taken off or a right went away since. Of anybody else's form
+-- nobody is told.
 CREATE FUNCTION platform.intercompany_bill_did(released uuid, company uuid, entity text, record uuid, request uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE b platform.intercompany_bills; BEGIN
   SELECT * INTO b FROM platform.intercompany_bills x
-    WHERE (x.tenant_id, x.environment_id, x.invoice_entity_id, x.invoice_record_id, x.selling_company_id, x.request_key)
-      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record, company, request);
-  IF NOT FOUND OR NOT north_star_internal.intercompany_pair_may(released, b.selling_company_id, b.invoice_entity_id, b.buying_company_id, b.bill_entity_id)
-    THEN RETURN NULL; END IF;
+    WHERE (x.tenant_id, x.environment_id, x.invoice_entity_id, x.invoice_record_id, x.selling_company_id, x.request_key, x.made_by)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record, company, request,
+         nullif(current_setting('north_star.principal_id', true), '')::uuid);
+  IF NOT FOUND THEN RETURN NULL; END IF;
   RETURN north_star_internal.intercompany_link(b) || jsonb_build_object('over', b.replaced_at IS NOT NULL
     OR north_star_internal.intercompany_bill_over(north_star_internal.intercompany_shape(released, b.bill_entity_id), b.bill_record_id)); END $$;
 
@@ -382,12 +383,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    WHERE s.shape IS NOT NULL AND north_star_internal.intercompany_may(released, c.id, s.shape, true)
 $$;
 
--- Whether the form with this key said something of this record before.
+-- Whether this person's form with this key said something of this record before, however rights stand now.
 CREATE FUNCTION platform.intercompany_party_did(entity text, record uuid, request uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.intercompany_parties p WHERE (p.tenant_id, p.environment_id, p.party_entity_id, p.party_record_id)
-      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record) AND request IN (p.named_request, p.ended_request)
-    AND north_star_internal.ledger_may(p.company_id, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books'))
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record)
+    AND (nullif(current_setting('north_star.principal_id', true), '')::uuid, request) IN ((p.named_by, p.named_request), (p.ended_by, p.ended_request)))
 $$;
 
 -- Says that in `company` this record is `counterparty`, or, without a record, that none is any more.

@@ -10,7 +10,7 @@ import {
   draftSettlement,
   draftSupplierSettlement,
   parseCustomizationPatch,
-  preparePatchForRecording,
+  withEngineButtons,
 } from '../../packages/customization/src/index.js';
 import { builderStarter } from '../../packages/customization/src/starter.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
@@ -44,15 +44,30 @@ export const becomesBill = (
   show,
 });
 
-/** As Save stores it: with what is written into a change when it is drafted. */
+/** As Save stores it: with the buttons that are written into a change when it is
+ * drafted. */
 export const asDrafted =
-  (input: unknown): Step['draft'] =>
+  (input: ReturnType<typeof becomesBill>): Step['draft'] =>
   (authored) => {
     const parsed = parseCustomizationPatch(input);
     assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
-    return preparePatchForRecording(
+    const others = (
+      (authored.ownCompanyBills ?? []) as { invoiceEntityId: string }[]
+    ).filter((one) => one.invoiceEntityId !== input.invoice);
+    return withEngineButtons(
       parsed.patch,
-      normalized(authored) as never,
+      normalized(authored),
+      normalized({
+        ...authored,
+        ownCompanyBills: [
+          ...others,
+          {
+            invoiceEntityId: input.invoice,
+            billEntityId: input.bill,
+            copies: [],
+          },
+        ],
+      }),
     );
   };
 

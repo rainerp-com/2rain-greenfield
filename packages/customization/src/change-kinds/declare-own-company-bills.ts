@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PopupRevisionSchema } from '../../../canonical-model/src/popup-actions.js';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import {
   ownCompanyBillsOf,
   type OwnCompanyBill,
@@ -25,9 +25,9 @@ export const OwnCompanyBillsPatch = z.strictObject({
   /** Each a listed cell of an invoice line and the cell it goes into. */
   cells: z.array(z.string().min(3).max(420)).max(24),
   show: z.boolean(),
-  /** Written when the change is drafted, never by its author: the two buttons
-   * as they were then (`own-company-bill-buttons.ts`). */
-  buttons: z.array(PopupRevisionSchema).max(32).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 /** What the form sends and the assistant drafts. */
 const OwnCompanyBillsDraft = OwnCompanyBillsPatch.omit({ buttons: true });

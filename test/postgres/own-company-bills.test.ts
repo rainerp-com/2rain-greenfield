@@ -239,7 +239,13 @@ test(
             { pairs: [], more: false },
             'it was told that there is something',
           );
-          assert.equal(await w.did(first.recordId, read.key), null);
+          // What this person's own form did is told whatever closed since.
+          const did = await w.did(first.recordId, read.key);
+          assert.equal(did?.bill, bill!.id);
+          assert.equal(
+            await w.did(first.recordId, '9d3c1a34-51f7-4a4b-9d41-6f1f3a5e2c11'),
+            null,
+          );
           assert.equal(await w.owed(w.shop, w.rental), null);
         });
         await w.worksOnlyIn(w.rental, async () => {
