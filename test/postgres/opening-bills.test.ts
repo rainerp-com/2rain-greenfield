@@ -377,21 +377,28 @@ test(
           });
 
           await t.test('two of one name, a hundred between', async () => {
-            await w.party('E-0', 'Elm', '00000000-0000-4000-8000-000000000001');
+            const low = '00000000-0000-4000-8000-000000000001';
+            const high = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+            await w.party('E-0', 'Elm Yard', low);
             for (let at = 0; at < 120; at += 1)
-              await w.party(`E-${String(at + 1)}`, `Big Elm ${String(at + 1)}`);
-            // Other capitals, behind the names of the first page: only the walk
-            // of the whole list finds it.
-            await w.party('E-Z', 'ELM', 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+              await w.party(
+                `E-${String(at + 1)}`,
+                `Elm Yard ${String(at + 1)}`,
+              );
+            await w.party('E-Z', 'Elm Yard', high);
+            // Two spaces: only the walk of the whole list finds the name.
             const page = await w.read(INVOICE, [
-              ['Elm', 'E-1', '2025-11-01', '', '1'],
+              ['Elm  Yard', 'E-1', '2025-11-01', '', '1'],
             ]);
             assert.doesNotMatch(
               page.html,
               /confirmToken/u,
               'the second of the name was missed',
             );
-            assert.match(page.text, /More than one Customer is called "Elm"/u);
+            assert.match(
+              page.text,
+              /More than one Customer is called "Elm {1,2}Yard"/u,
+            );
           });
 
           await t.test('fifty at one press, and no other door', async () => {
