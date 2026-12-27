@@ -204,6 +204,36 @@ test('a company draws its own machines by clicking, opens one from the picture, 
     await o.visit(url);
     assert.equal(await page.locator('iframe').count(), 0);
     assert.equal(await page.locator('tr[data-record-id]').count(), 4);
+
+    // A list of ours whose columns nobody wrote down: they go into the change
+    // when it is drafted, and it is applied, approved and live like any other.
+    await page.goto(`${app.baseUrl}/?customize`);
+    await start
+      .getByLabel('View')
+      .selectOption({ label: 'Customers and suppliers' });
+    await start.getByRole('button', { name: 'Start a drawing' }).click();
+    await page.getByRole('button', { name: 'Draft drawing' }).click();
+    assert.match(
+      await page.locator('[data-customize-diff]').innerText(),
+      /Adds drawing “Drawing of Customers and suppliers”/u,
+    );
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByRole('button', { name: 'Activate now' }).click();
+    await page.locator('[data-customize-result="activated"]').waitFor();
+    const { rows } = await w.admin.query<{ columns: number }>(
+      `SELECT jsonb_array_length(convert_from(payload, 'UTF8')::jsonb #> '{arranged,columns}') AS columns
+         FROM platform.customization_patches
+        WHERE patch_kind = 'saveLogicBlock'
+          AND convert_from(payload, 'UTF8')::jsonb ? 'arranged'`,
+    );
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0]!.columns > 0);
+    await page.goto(`${app.baseUrl}/?customize`);
+    assert.equal(await page.locator('[data-drawing-idle]').count(), 0);
+    assert.equal(
+      await page.locator('[data-customize-form="removeDrawing"]').count(),
+      1,
+    );
   } finally {
     await close();
     await app.close();
