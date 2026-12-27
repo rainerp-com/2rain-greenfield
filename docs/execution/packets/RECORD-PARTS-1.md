@@ -31,13 +31,11 @@ None stops the work.
 - Every record page can be arranged, a line's too; where fields are not the company's (`closed`) only the parts and their place.
 - `page/notices` and `page/files`: what is still made by hand (table below), members the parts keep their place around; the change that arranges a
   page names them itself, so no later word or list of ours is read when a stored change is applied (point 32; replay test in `record-parts`).
-
 ## Doors that changed
 `layout.ts` (parts, `pageLayout`, reader rung 265), `layout-admission.ts`, `projections.ts` (pins the placed `engineFigures` and
 `engineSources`), `customize-screen.ts`, `ai-draft*.ts`, `render.ts` (the approver reads parts, and on which arranged pages a new engine
 is not), `popup-actions.ts` (`STANDING_PLACES`), `staff_member_closed_part` (0380; 0378 and 0379 are the other lanes'),
 `apps/web/src/engine-answers/*` (one file an engine), `page-part-answers.ts`, `component-registry.ts` (one renderer).
-
 ## Hand-made panels of section B: 48 at the start, 41 after slice 1, 37 after slice 2, 19 after slice 3
 Slice 1: 44, 52, 53, 54, 60, and 88, 89 (a record's own). Slice 2: 41 with all its tables, 64, 68, 69. Slice 3: 45 to 50, 55 to 58, 84, 92, and
 43, 77 to 81. In lists and on Today 43, 48, 84 and 88 still stand: a note or a column there is SMART-LIST-1's.
@@ -53,7 +51,6 @@ itself they are two entries for BUTTON-ACTS-1's catalogue (`orderFor`, `letGo`).
 
 What reads otherwise than before on a page nobody arranged: corrected time stands open under the hours, not folded; a hand-over that was taken
 back is said under "Linked steps"; how to undo a press is numbered text.
-
 ## Protective notices, and the press that says it
 | Notice | Said at |
 |---|---|
@@ -65,13 +62,16 @@ back is said under "Linked steps"; how to undo a press is numbered text.
 | 78 held above the price; 79 not to be billed | refused, or both figures before the yes (`held-worth.ts`); the billing sentences |
 | 81 how to undo | advice; Void and Put back each have a review of their own |
 | 45 due before this booking ends; 84 more asked for than there is | NO press says it yet: the part STAYS (named and moved, not taken off or hidden) and Customize says why |
-
 ## Proof and gates
 Figures by hand: 120.00 + 80.00 − 150.00 = result -50.00; the technician reads 2.00 h and "not shown to you"; two units out, two rows "Still with
 the customer"; 10 days and 1 day late, each on its own page. Clicked (`record-parts-made-up`): a harbour and a pottery, an engine of the test,
 added, named, narrowed, conditioned, moved, taken off, a button in a part, a person without the right. `record-parts-budget`: every part placed
 costs no more statements or transactions than before. The page budget has one line over on the base itself (sales order detail 57 for 56).
-GATES
+Gates: typecheck, lint, format, `regen-shared --check` clean. Unit 7,811 green (counted before the last cure; every file it touches ran again); compiler 246,
+integration 482, contract 202; PostgreSQL about 45 files, those the last cure touches ran again after it. Expected red: 6 controls of ours and 4 moved, each red and
+restored. NOT green, not ours: 5 kinds of `language-coverage`, the refusal words `SOURCE_LIST_*`, G16-S2 and one wording of `semantic-gateways` (SMART-LIST-1);
+the markup of `step-button.ts` in the seam test (cured at BUTTON-ACTS-1's head); on the base as well: stage-1 size, `owner-clicks-role-technician`, the
+Docker tests, architecture 164, 191, 199, 200, 203. Not run: the whole PostgreSQL suite, and the join with the two lanes' newer heads.
 ## Where other lanes meet
 SCREENS-UPGRADE-1 changes how a list or form LOOKS in the same files; this packet WHAT stands on a record page. SMART-LIST-1's own "Due" list
 (`northstar.due`) stands beside this one's `northstar.reminders` (one record, words of the page); a part can show either.
