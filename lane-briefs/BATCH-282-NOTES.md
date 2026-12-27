@@ -16,3 +16,8 @@ LEDGER-FILE-1 ACCEPT 9c7c79897, BUILT f0171c9f6 (e18585512). Next free migration
 - Filed: after a move and its undo an earlier added cost can no longer be taken back, nor an earlier bill with a price difference voided (refused in words).
 
 FROM THE CODE REVIEW OF INTERCO-BILL-1 (claude/review-INTERCO-BILL-1-code): join only after P1. Keep one 0363 (the same file as INTERCO-STOCK-1), renumber both 0364. In the combined report an answer of null reads "not taken out", never 0.00. Test 314.00 with a draft bill, an issued bill and after a credit of 14.00.
+
+## 27 December, 07:50Z
+- INTERCO-BILL-1 accepted at 3b1593fff (f1a5dfb8c). Both INTERCO-STOCK-1 and INTERCO-BILL-1 carry 0379_companies_taxed (the old 0363, same bytes): keep ONE; renumber one of the two 0380, above everything of 280 and 281 (which end at 0379).
+- `owedOnDay` null reads "not taken out", never 0.00.
+- INTERCO-REPORT-1 is ENGINE BUILT at 4e5ca7b30, without a page; its screen is a source of BOOKS-REPORT-1 (batch 283).
