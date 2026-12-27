@@ -129,6 +129,21 @@ test(
               company: owner,
               kind: 'shop',
             };
+
+            {
+              const timedOnce = async (label: string, work: () => Promise<unknown>) => {
+                const took: number[] = [];
+                for (let n = 0; n < 5; n += 1) { const start = performance.now(); await work(); took.push(performance.now() - start); }
+                tt.diagnostic(`PROBE ${label} ${String(Math.round(took.sort((a, b) => a - b)[2]!))} ms`);
+              };
+              await timedOnce('empty view', () => own.run(async () => null));
+              await timedOnce('offered', () => own.run((view) => (w.app as never as { ownResult: { offered(v: unknown): Promise<unknown> } }).ownResult.offered(view)));
+              await timedOnce('read', () => own.run((view) => (w.app as never as { ownResult: { read(...v: unknown[]): Promise<unknown> } }).ownResult.read(view, owner, 'shop', { from: TWO_YEARS.from, through: TWO_YEARS.asOf })));
+              for (const family of ['query-catalog', 'storage-target'])
+                await timedOnce(`parse ${family}`, () => w.pool.query(`WITH s AS MATERIALIZED (SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true))
+                  SELECT jsonb_typeof(north_star_internal.ledger_release_projection(p.release_id,$3)) FROM s CROSS JOIN platform.active_release_pointers p WHERE (p.tenant_id::text,p.environment_id::text)=($1,$2)`, [...w.scope, `northstar.compiler:projection-family.${family}`]));
+              await timedOnce('page', () => own.page(at));
+            }
             const mine = await own.page(at);
             assert.match(
               words(mine.html),
