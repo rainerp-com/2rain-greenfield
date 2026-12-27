@@ -24,7 +24,10 @@ import {
   hasBillingTiming,
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
-import type { PlannedUse } from '../../canonical-model/src/billing-running-charge.js';
+import type {
+  DatesPriceRequest,
+  PlannedUse,
+} from '../../canonical-model/src/billing-running-charge.js';
 import {
   engagementsWithUse,
   SERVICE_USE_EARLIEST,
@@ -366,7 +369,7 @@ export interface PlannedDates {
   /** The last use as a correction would leave it; null when none is left. */
   readonly use?: PlannedUse | null;
   /** RENT-STOPS-1: one stop or collection of it as it would be put right. */
-  readonly moment?: { readonly id: string; readonly start: string | null };
+  readonly moment?: DatesPriceRequest['dates'][number]['moment'];
   /** What was billed before this change of the record was for a booking whose
    * every hand-over was taken back (`ofEarlierBooking`). */
   readonly since?: string | undefined;
