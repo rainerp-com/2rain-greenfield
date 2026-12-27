@@ -1,6 +1,7 @@
 # ROLLBACK-DRIFT-2 — after taking a change back, every company can go on
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: IN PROGRESS (cure of the code review)
+**Where this stands (27 December):** the lines' stored key, the names of record types and lines, their tests and controls are pushed. Open: the last gates, then CODE FINAL.
 CI tier: pull request
 Base `packet/BATCH-281` 97765582f, a1bc7d4e4 merged. Critical: the storage checker (`module-storage-materializer.ts`), what an old value means. No migration, role, right, grant, page or block.
 **Which blocks make this, and can a company build it itself?** None: it is the platform under Customize and its review text. Every test uses record types the code never names (Zorble, Quandle, the module fixture).
