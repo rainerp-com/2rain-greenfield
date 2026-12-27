@@ -1,9 +1,9 @@
 # APPROVED-AMOUNT-1 — an approved amount changes only after the approval is taken back
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/APPROVED-AMOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money, permissions, one migration. Names and amounts are invented. No new role, right, ledger role, account or tax rule. No question is open; the choices the owner may change stand under "Choices".
-Review: REVISE at 0e79f79b0 (one point, B1), answered below; the difference since then waits for its verdict.
+Review (`reviews/APPROVED-AMOUNT-1.md` on `claude/review-APPROVED-AMOUNT-1`, read from the code, nothing run): REVISE at 0e79f79b0 (one point, B1, answered below); ACCEPT at 87a80b355.
 
 ## Before
 - An estimate without lines, approved at 980.00 by somebody whose limit is 999.99, stayed open for editing: 1,020.00 was saved and it stayed Approved. The approval was used up by the move and nothing looked at it again.
@@ -57,6 +57,8 @@ Node 22.22.2, PostgreSQL 16 of the sandbox (en_US.UTF-8), vendored zone data.
 - Collect with a price read through a link, and Bill time and Generate, bill by their own rates and not by the approved amount.
 - A record type shared by all companies names no moves: there the stage it stands in decides.
 - No live automation was run: an automation's write is the interpreter's, as every other.
+- The approval goes by the amount, not by the quantities: of two lines approved at 1,000.00, one closed short and the other amended to give exactly 1,000.00 again is saved (review, round 2). The approval of changes holds quantities.
+- The neighbour tests ran before the cure of B1, except two files; the batch's full run covers the rest.
 
 ## Test it yourself
 1. As the owner, on a record type without lines, let “Approve” go by its amount: above 500.00 a role, above 999.99 the owner; add an action back to the first stage.
