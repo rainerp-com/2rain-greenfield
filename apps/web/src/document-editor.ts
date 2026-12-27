@@ -3855,6 +3855,7 @@ async function editorResponse(
       const role = accounts?.roleFieldId && draft.values[accounts.roleFieldId];
       const asked =
         accounts?.fieldId === field.fieldId &&
+        accounts.asks &&
         !locked &&
         !String(draft.values[field.fieldId] ?? '').trim()
           ? accountsAsked(

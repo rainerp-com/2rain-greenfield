@@ -4,7 +4,10 @@ import {
   suggestedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
-import type { LineAccountOffer } from '../../canonical-model/src/said-account.js';
+import {
+  creditsMonths,
+  type LineAccountOffer,
+} from '../../canonical-model/src/said-account.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { datedOwner, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
@@ -3322,6 +3325,8 @@ export class SemanticOperationGateway {
     readonly fieldId: string;
     readonly roleFieldId: string | undefined;
     readonly roleId: string;
+    /** False where a line may take the account of what it credits. */
+    readonly asks: boolean;
     readonly offers: readonly LineAccountOffer[];
   } | null> {
     const found = await this.#saysAccount(
@@ -3335,6 +3340,7 @@ export class SemanticOperationGateway {
       fieldId,
       roleFieldId: role.lineRoleFieldId,
       roleId: role.defaultRoleId,
+      asks: !creditsMonths(role.recognition),
       offers:
         (await executor?.lineAccounts?.({
           view,

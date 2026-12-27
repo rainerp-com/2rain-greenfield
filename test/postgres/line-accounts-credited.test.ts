@@ -188,6 +188,17 @@ test('a credit goes back to the account its line said, with tax and after a new 
         '6050 C 5000',
       ]);
 
+      // Tax that was not claimed back in full is never given back here, on one
+      // account or on two: refused in words, and nothing is posted.
+      await w.supplierRefused(
+        await w.supplierCredit(cost, [
+          [cost.lines[0]!, '50'],
+          [cost.lines[1]!, '20'],
+        ]),
+        /was not claimed back in full, so it cannot be given back here/u,
+        'a credit gave back a tax that was not claimed',
+      );
+
       // ---- the usual account of a supplier fills the line in
       await f.pool.query(
         `UPDATE north_star_module.${USUAL.table} SET ${USUAL.column}='6050' WHERE record_id=$1`,

@@ -18,6 +18,7 @@ import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-pr
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from './customization-fixture.js';
 import { openItemApplication } from './open-item-fixture.js';
@@ -45,8 +46,9 @@ export interface Line {
 export async function saidAccountWorld(
   slug: string,
   run: (world: Awaited<ReturnType<typeof bench>>) => Promise<void>,
-  /** A customer's invoice with income over months, and its credit note. */
-  sold = false,
+  /** A bill with costs over months; a customer's invoice with income over
+   * months and its credit note; or a bill without months. */
+  kind: 'spread' | 'sold' | 'plain' = 'spread',
 ): Promise<void> {
   await withEphemeralPostgres(slug, async ({ connection: c, pool }) => {
     const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
@@ -59,9 +61,14 @@ export async function saidAccountWorld(
       ],
       compiledApplication: openItemApplication({
         posting: true,
-        ...(sold
-          ? { recognition: 'endDate' }
-          : { payable: true, spreadCosts: 'prepaid_expense' }),
+        ...(kind === 'sold'
+          ? { recognition: 'endDate' as const }
+          : {
+              payable: true as const,
+              ...(kind === 'spread' && {
+                spreadCosts: 'prepaid_expense' as const,
+              }),
+            }),
         lineAccounts: true,
       }),
       databaseUrl,
@@ -74,7 +81,14 @@ export async function saidAccountWorld(
     });
     try {
       await run(
-        await bench(app, pool, String(c.database), databaseUrl, slug, sold),
+        await bench(
+          app,
+          pool,
+          String(c.database),
+          databaseUrl,
+          slug,
+          kind === 'sold',
+        ),
       );
     } finally {
       await app.close();
@@ -417,6 +431,57 @@ async function bench(
         [issue, ...scope, owner, record],
       ]);
       return row!.plans;
+    },
+    /** What becomes of a yes while somebody saves a line of that bill: the line
+     * is held, the header not yet, as the save takes them. */
+    whileSaving: async (
+      record: string,
+      confirm: () => Promise<{ readonly outcome: string }>,
+    ) => {
+      const lines = physicalNameFor(
+        'table',
+        `${NS}entity.custom_fee_note_lines`,
+      );
+      const header = physicalNameFor('table', `${NS}entity.custom_fee_note`);
+      const parent = physicalNameFor(
+        'column',
+        `${NS}relation.custom_fee_note_lines_parent/target-record-id`,
+      );
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const held = await client.query(
+          `SELECT FROM north_star_module.${lines} WHERE ${parent}=$1 FOR NO KEY UPDATE`,
+          [record],
+        );
+        assert.ok(held.rowCount, 'no line was held');
+        let over = false;
+        const done = confirm().then(
+          ({ outcome }) => outcome,
+          (error: unknown) => (error as Error).message,
+        );
+        const waits = async () => {
+          while (!over) {
+            const { rows } = await client.query<{ n: number }>(
+              "SELECT count(*)::integer AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND datname=current_database()",
+            );
+            if (rows[0]!.n > 0) return 'waits for the line';
+            await new Promise((go) => setTimeout(go, 25));
+          }
+          return done;
+        };
+        const seen = await Promise.race([done, waits()]);
+        over = true;
+        await client.query(
+          `SELECT FROM north_star_module.${header} WHERE record_id=$1 FOR SHARE`,
+          [record],
+        );
+        await client.query('ROLLBACK');
+        await done;
+        return seen;
+      } finally {
+        client.release();
+      }
     },
     /** Net debit of each account, in cents; one that is even is left out. */
     byAccount: async (owner: string) =>

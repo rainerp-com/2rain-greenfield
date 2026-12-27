@@ -40,20 +40,43 @@ RETURNS SETOF platform.ledger_accounts LANGUAGE sql STABLE SET search_path = pg_
       AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id,d.environment_id,d.company_id)
           =(a.tenant_id,a.environment_id,a.company_id) AND a.account_id IN (d.due_from_account_id,d.due_to_account_id)) $$;
 
+-- The account the months of the invoice stand on that a credit note names. The next
+-- run lowers those months on that account, so the credit note has to take the money
+-- there too. NULL where no month was given one: then all is as before.
+CREATE FUNCTION north_star_internal.open_item_months_account(binding jsonb, storage jsonb, item_id uuid, company uuid)
+RETURNS platform.ledger_accounts LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  link text := binding#>>'{item,posting,counterRole,recognition,creditsRelationId}'; stood uuid[]; a platform.ledger_accounts; BEGIN
+  IF link IS NULL THEN RETURN NULL; END IF;
+  -- One line that says an account gives every line of its paper one, so a month
+  -- without one beside a month with one is another account, never silence.
+  SELECT array_agg(DISTINCT s.account_id) INTO stood FROM platform.ledger_recognition_schedule s
+    WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company) AND (s.entity_id,s.record_id)=
+      (SELECT p.entity,p.record_named FROM north_star_internal.open_item_linked_paper(storage,binding#>>'{item,entityId}',link,company,item_id) p);
+  IF stood IS NULL OR stood = ARRAY[NULL::uuid] THEN RETURN NULL; END IF;
+  IF cardinality(stood) > 1 THEN RAISE EXCEPTION 'recognition.creditAccounts'; END IF;
+  SELECT * INTO STRICT a FROM platform.ledger_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=(t,e,company,stood[1]);
+  IF NOT a.active THEN RAISE EXCEPTION 'openItemPost.creditAccountRetired: % %', a.account_code, a.label; END IF;
+  RETURN a; END $$;
+
 -- Each line with the account it says. Once one line says one, a silent line gets the
 -- account it would go to anyway, so both stand in one amount where that is the same;
--- where there is no such account the plan refuses it as before.
+-- where there is no such account the plan refuses it as before. A credit note on an
+-- invoice with months takes theirs, and may say no other.
 CREATE FUNCTION north_star_internal.open_item_line_accounts(binding jsonb, storage jsonb, item_id uuid, company uuid, facts jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   item jsonb := binding->'item'; field text := binding#>>'{item,posting,counterRole,lineAccountFieldId}'; names jsonb; said jsonb;
-  line jsonb; code text; a platform.ledger_accounts; account uuid; candidates uuid[]; lines jsonb := '[]'; BEGIN
-  IF field IS NULL OR NOT item ? 'lines' THEN RETURN facts; END IF;
+  line jsonb; code text; a platform.ledger_accounts; account uuid; candidates uuid[]; lines jsonb := '[]'; months platform.ledger_accounts; BEGIN
+  IF NOT item ? 'lines' THEN RETURN facts; END IF;
+  months := north_star_internal.open_item_months_account(binding, storage, item_id, company);
+  IF field IS NULL AND months.account_id IS NULL THEN RETURN facts; END IF;
   names := north_star_internal.open_item_credit_names(storage, item#>>'{lines,entityId}');
-  EXECUTE format('SELECT coalesce(jsonb_object_agg(record_id::text, btrim(%1$I)), ''{}'') FROM north_star_module.%2$I
+  IF field IS NULL THEN said := '{}';
+  ELSE EXECUTE format('SELECT coalesce(jsonb_object_agg(record_id::text, btrim(%1$I)), ''{}'') FROM north_star_module.%2$I
       WHERE (tenant_id,environment_id,%3$I,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL AND btrim(%1$I) <> ''''',
-    names#>>ARRAY['at', field], names->>'table', names#>>ARRAY['at', item#>>'{lines,relationId}']) INTO said USING t, e, item_id, company;
-  IF said = '{}' THEN RETURN facts; END IF;
+    names#>>ARRAY['at', field], names->>'table', names#>>ARRAY['at', item#>>'{lines,relationId}']) INTO said USING t, e, item_id, company; END IF;
+  IF said = '{}' AND months.account_id IS NULL THEN RETURN facts; END IF;
   FOR line IN SELECT l FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n) ORDER BY n LOOP
     -- A kind the line may not use is refused by the plan, in its own words.
     IF NOT coalesce(binding#>'{item,posting,counterRole,allowedRoleIds}' ? (line->>'role'), false) THEN
@@ -68,6 +91,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       IF NOT EXISTS (SELECT FROM north_star_internal.open_item_accounts_offered(company, jsonb_build_array(line->'role')) o WHERE o.account_id = a.account_id) THEN
         RAISE EXCEPTION 'openItemPost.lineAccountReserved: % % %', line->>'lineId', line->>'role', code; END IF;
       account := a.account_id;
+    ELSIF months.account_id IS NOT NULL THEN account := months.account_id;
     ELSE
       SELECT b.account_id INTO account FROM platform.ledger_account_bindings b
         WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,line->>'role') AND b.qualifier IS NULL
@@ -76,6 +100,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         SELECT array_agg(x.account_id) INTO candidates FROM platform.ledger_accounts x
           WHERE (x.tenant_id,x.environment_id,x.company_id,x.kind_role_id)=(t,e,company,line->>'role') AND x.active;
         IF cardinality(candidates) = 1 THEN account := candidates[1]; END IF; END IF; END IF;
+    IF months.account_id IS NOT NULL AND (account IS DISTINCT FROM months.account_id OR months.kind_role_id IS DISTINCT FROM line->>'role') THEN
+      RAISE EXCEPTION 'recognition.creditAccount: % %', months.account_code, months.label; END IF;
     lines := lines || jsonb_build_array(line || CASE WHEN account IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('account', account) END); END LOOP;
   RETURN facts || jsonb_build_object('lines', lines); END $$;
 
@@ -575,6 +601,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   ORDER BY s.schedule_id $$;
 
 -- 0326's post: keeps the account of each line beside the entry, and in the months.
+-- The lines are locked only where they have months, as before: the header's lock holds
+-- the others still, and whoever saves a line takes the line before the header.
 CREATE OR REPLACE FUNCTION platform.open_item_post(grant_key uuid, released uuid, operation text, item_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -604,9 +632,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT r INTO STRICT rel FROM jsonb_array_elements(storage->'relations') r WHERE r->>'relationId'=item#>>'{lines,relationId}'
       AND r->>'ownership'='parentScopedChild';
     SELECT c INTO STRICT child FROM jsonb_array_elements(storage->'entities') c WHERE c->>'entityId'=rel->>'sourceEntityId' AND c ? 'legalEntity';
+    IF binding#>'{item,posting,counterRole,recognition}' IS NOT NULL THEN
     EXECUTE format('SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,%I,legal_entity_id)=($1,$2,$3,$4)
       AND archived_at IS NULL ORDER BY record_id FOR SHARE', child->>'physicalTableName', rel#>>'{relationColumn,physicalName}')
-      USING t, e, item_id, company;
+      USING t, e, item_id, company; END IF;
     facts := north_star_internal.open_item_post_facts(binding, storage, item_id, company);
     schedule := north_star_internal.ledger_recognition_lines(binding, facts); END IF;
   IF facts ? 'credits' THEN
@@ -724,6 +753,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.open_item_accounts_offered(uuid,jsonb),
+  north_star_internal.open_item_months_account(jsonb,jsonb,uuid,uuid),
   north_star_internal.open_item_line_accounts(jsonb,jsonb,uuid,uuid,jsonb),
   north_star_internal.ledger_recognition_account(uuid,text,text,uuid)
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;

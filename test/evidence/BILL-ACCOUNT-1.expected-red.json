@@ -186,6 +186,23 @@
           "expected": "lineAccounts"
         }
       ]
+    },
+    {
+      "name": "ba1-credit-where-the-months-stand",
+      "claim": "A credit note on an invoice with months takes the money from the account the months stand on.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "  IF link IS NULL THEN RETURN NULL; END IF;\n  -- One line that says",
+      "replacement": "  IF true THEN RETURN NULL; END IF;\n  -- One line that says",
+      "test": {
+        "files": ["test/postgres/line-accounts-credit-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "30.00 credited in February: 60.00 of Hire",
+          "expected": "the credit note took the money from another account than the months"
+        }
+      ]
     }
   ]
 }

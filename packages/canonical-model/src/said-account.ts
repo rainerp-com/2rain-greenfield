@@ -19,6 +19,12 @@ const kindOf = (roleId: string) => {
   return `“${words.charAt(0).toUpperCase()}${words.slice(1)}”`;
 };
 
+/** A credit note that names an invoice whose income is booked over months. */
+export const creditsMonths = (recognition: unknown): boolean =>
+  typeof recognition === 'object' &&
+  recognition !== null &&
+  'creditsRelationId' in recognition;
+
 /** The accounts a line that says nothing is asked for; none where one is the
  * usual one, or where there is no choice. */
 export function accountsAsked(
@@ -68,6 +74,11 @@ export function lineAccountSentence(
   const retired = /^recognition\.accountRetired: (.*)$/su.exec(message)?.[1];
   if (retired)
     return `A month that is due goes to account ${retired}, as its line said, and that account is switched off. Switch it on again, then book the months. Nothing was booked.`;
+  const months = /^recognition\.creditAccount: (.*)$/su.exec(message)?.[1];
+  if (months)
+    return `The months of this invoice go to account ${months}, and a line of the credit note goes somewhere else. Clear ${FIELD} on that line, or choose that account, and let the line be of its kind. Nothing was booked.`;
+  if (message === 'recognition.creditAccounts')
+    return 'The months of this invoice go to more than one account, so a credit note cannot say whose income it takes back. Void the invoice and issue it again with the right amounts, or correct it with a journal entry. Nothing was booked.';
   if (message === 'openItemPost.lineAccountGoods')
     return `A line says an account, but this bill is for goods that came in: they are booked where those goods wait, and no account is chosen for them. Clear ${FIELD} on its lines, then issue it again. Nothing was issued.`;
   const [, why, , roleId = '', code = ''] = REFUSED.exec(message) ?? [];

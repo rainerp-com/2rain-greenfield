@@ -9,6 +9,7 @@ import {
   lineAccountsMissing,
   lineOfAccountRefusal,
   type LineAccountOffer,
+  creditsMonths,
 } from '../../canonical-model/src/said-account.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
@@ -2637,7 +2638,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | null> {
     const bound = request.definition.openItem;
     const issue = bound && 'issue' in bound ? bound.issue : bound;
-    if (!isOpenItemIssue(issue)) return null;
+    // A credit note on months takes theirs; only Issue knows whether it does.
+    if (
+      !isOpenItemIssue(issue) ||
+      creditsMonths(issue.item.posting?.counterRole.recognition)
+    )
+      return null;
     const lines = await this.#saidAccounts(request, issue);
     return lines ? this.#accountsMissing(request, issue, lines) : null;
   }
@@ -2723,8 +2729,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: OpenItemIssueBinding,
   ): Promise<string | undefined> {
     const role = binding.item.posting?.counterRole;
-    if (!(error instanceof Error) || !role?.lineAccountFieldId)
-      return undefined;
+    if (!(error instanceof Error)) return undefined;
+    // A credit note on months may have no such field of its own.
+    if (!role?.lineAccountFieldId) return lineAccountSentence(error.message);
     const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];
     const about = lineOfAccountRefusal(error.message);
     if (!about && !(open && role.allowedRoleIds.includes(open)))

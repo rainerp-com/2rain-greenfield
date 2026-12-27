@@ -204,5 +204,13 @@ test('every refusal of the database has its words, and nothing else does', () =>
     lineAccountSentence('recognition.accountRetired: 6050 Rent')!,
     /account 6050 Rent, as its line said/u,
   );
+  assert.match(
+    lineAccountSentence('recognition.creditAccount: 4010 Hire')!,
+    /go to account 4010 Hire/u,
+  );
+  assert.match(
+    lineAccountSentence('recognition.creditAccounts')!,
+    /more than one account/u,
+  );
   assert.equal(lineAccountSentence('ledger.accountInactive'), undefined);
 });
