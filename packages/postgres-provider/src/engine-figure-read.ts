@@ -81,7 +81,11 @@ export function figuresOfRecord(options: {
     }[] = [];
     for (const figure of figures) {
       const may = await ask(figure.rests);
-      if (may) allowed.push({ figure, ...may });
+      // Its currency or unit goes with it: an amount without one is half told.
+      let whole = true;
+      for (const { rests } of figure.beside ?? [])
+        if (rests && !(await ask(rests))) whole = false;
+      if (may && whole) allowed.push({ figure, ...may });
     }
     const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
     const remaining = () => Math.max(1, Math.floor(end - performance.now()));

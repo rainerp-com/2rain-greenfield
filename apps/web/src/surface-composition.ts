@@ -781,6 +781,8 @@ export const presentCells = async (
   scope: string | null,
   record: SemanticRecordDto,
   fieldIds: readonly string[],
+  /** The record of a line, which may store the currency of its amounts. */
+  header?: SemanticRecordDto,
 ): Promise<Readonly<Record<string, string>>> =>
   (
     await present(
@@ -794,6 +796,9 @@ export const presentCells = async (
         label: '',
         orderKey,
       })),
+      undefined,
+      undefined,
+      header,
     )
   ).cells;
 

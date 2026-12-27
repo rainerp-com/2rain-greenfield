@@ -73,10 +73,27 @@ async function cellsOf(
   gateways: PagePartGateways,
   record: SemanticRecordDto,
   fieldIds: readonly string[],
+  header?: SemanticRecordDto,
 ): Promise<Record<string, PartCell>> {
-  const texts = await presentCells(view, gateways, company, record, fieldIds);
+  const texts = await presentCells(
+    view,
+    gateways,
+    company,
+    record,
+    fieldIds,
+    header,
+  );
   return Object.fromEntries(
     fieldIds.map((fieldId) => {
+      // An amount whose currency is kept from the person goes with it.
+      const currency = presentedField(view, fieldId)?.logical?.currency;
+      if (
+        currency?.kind === 'stored' &&
+        (currency.via ? header : record)?.withheldFieldIds?.includes(
+          currency.fieldId,
+        )
+      )
+        return [fieldId, CELL_NOT_SHOWN];
       const value = record.values[fieldId];
       return [
         fieldId,
@@ -115,6 +132,8 @@ function valueText(
   }
 }
 
+/** SMART-LIST-1's sentence for every list, report and page (point 46). */
+const NOT_ALL_SHOWN = 'Not everything is shown to you';
 const firstRows = `The first ${String(PAGE_ROWS)} are shown. There are more in their own list.`;
 
 async function figures(
@@ -196,7 +215,13 @@ async function rows(
     ...base,
     rows: await Promise.all(
       read.records.map(async (record) => {
-        const cells = await cellsOf(at, gateways, record, fieldIds);
+        const cells = await cellsOf(
+          at,
+          gateways,
+          record,
+          fieldIds,
+          asked.kind === 'lines' ? at.record : undefined,
+        );
         const first = fieldIds[0]!;
         const { entityId, recordId } = record;
         return {
@@ -269,9 +294,7 @@ async function engineRows(
     say: [
       ...(found.more ? [firstRows] : []),
       // The same words whether something of this record is behind it or not.
-      ...(found.leftOut
-        ? ['A part of what is known here is not shown to you.']
-        : []),
+      ...(found.leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
     ],
   };
 }

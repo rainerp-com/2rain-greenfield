@@ -1,7 +1,7 @@
 # RECORD-PARTS-1 — a part of a record page that an engine fills and the company places
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 
 RULE ZERO, the test: the block is the page layout a company already arranges, with one more kind of member, "What the system
 knows"; yes, a company adds, names, narrows, moves, conditions and takes off such a part in Customize without us, on a type it made.
@@ -26,7 +26,7 @@ None stops the work.
   its columns and links in order, with the company's own words. Sources: an engine's answer for one record; any engine's list that can be
   narrowed to one record (`rowsOfRecord`, e.g. "Due by a day"); `page:facts`, `page:figures`, `page:lines/…` and `page:linked/…`
   (`page-entries.ts`): the record's own facts, engines' figures of it, its lines, the records that link to it, by the list's own read.
-- Never told as nothing: "Not shown to you.", "could not be read", "A part of what is known here is not shown to you.", the same words
+- Never told as nothing: "Not shown to you.", "could not be read", "Not everything is shown to you.", the same words
   whether something is there or not; also where the condition goes by a value the person may not see. Notes are said with any columns.
 - Every record page can be arranged, a line's too; where fields are not the company's (`closed`) only the parts and their place.
 - `page/notices` and `page/files`: what is still made by hand (table below), members the parts keep their place around; the change that arranges a
