@@ -1,9 +1,10 @@
-// postgres-suite: postgres-782 (estimate 200 s)
+// postgres-suite: postgres-782 (estimate 300 s)
 /**
  * BATCH-280: READ-LINK-90-1 with LINK-SET-LATER-S3. A link that is readable for
  * 90 days shows its paper as it was sent, also when a line is gone. When the
  * record goes to another customer it is dead at the next press, with its page
- * open or answered, and stays dead when the first customer is put back.
+ * open, and stays dead when the first customer is put back. A quote that was
+ * answered keeps its customer.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -111,28 +112,29 @@ test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
     });
 
     await t.test(
-      'an answered link ends with its customer as well',
+      'a quote he answered stays his, and his link still reads',
       async () => {
         const q = await w.quote('Answered before');
         const sent = await w.send(q.record, q.version, ASK);
         const handle = (await w.open(sent))!;
         assert.ok(await w.answer(sent, handle));
         assert.ok(await w.seen(handle));
-        // What was answered stands: first the office takes the answer back.
-        const early = await pages.look(
-          pages.ask(TYPE, 'approver', q.record, f.taylor, company),
-        );
-        assert.equal(reasonOf(early), 'stage');
+        // What he answered stands, so the quote stays his: while it is
+        // approved, and also when the office has taken the answer back.
+        const change = async () =>
+          reasonOf(
+            await pages.look(
+              pages.ask(TYPE, 'approver', q.record, f.taylor, company),
+            ),
+          );
+        assert.equal(await change(), 'stage');
         const reopened = await f.world.invoke(TYPE + '_action_reopen', {
           recordId: q.record,
           expectedRevision: await w.revisionOf(TYPE, q.record),
         });
         assert.equal(reopened.outcome, 'succeeded', JSON.stringify(reopened));
-        assert.ok(await w.seen(handle), 'his receipt is gone with the answer');
-        await giveTo(q.record, f.taylor);
-        assert.equal(await w.seen(handle), null, 'read after his time');
-        await giveTo(q.record, f.morgan);
-        assert.equal(await w.seen(handle), null, 'read after his time');
+        assert.equal(await change(), 'signed');
+        assert.ok(await w.seen(handle), 'his receipt is gone');
       },
     );
 
