@@ -1,6 +1,6 @@
 # WRITTEN-AT-APPLY-1, the design: a change is proved once
 
-Status: design, slice 0. Base `packet/BATCH-281` b0d18ddb2. Critical.
+Status: design, slice 0, read at 0c08b1ad7: REVISE with two points, both rulings built in (sections 1 and 5a). Base `packet/BATCH-281` b0d18ddb2. Critical.
 Which blocks make this, and can a company build it itself? None: no page, block, button or right is made. It is how a stored design is proved, the platform the blocks run on.
 
 **In short.** Today every save makes all recorded changes again with today's code, and one reworded button locks the company out. From now on the live, stored release is the starting point: its digests are checked against what was approved, and only the new change is applied to it.
@@ -16,6 +16,7 @@ Who may write: `app_package_revisions`, `tenant_releases` and `customization_pat
 | Another manifest or root on the release | The root must hash from the manifest's bytes, and be the root of the approval that put this release live (`release_approvals.target_manifest_root`). At save, review, publish, upgrade. |
 | A recorded change altered (`payload`) | Its digest, as today. |
 | A recorded change altered with its digest | **New:** the approval keeps the digest of each change it approved (`approved_changes`, written by the database itself in the approval's own insert, never by a caller). Before, only the replay saw this. |
+| A change altered before this migration ran | The migration fills the list once for every approval that exists. Where people signed, their signed terms hold each digest: what differs is not taken over, and its approval waits for reconciliation. Empty is never fine. |
 | A change planted beside the approved one | It is not in the approval, so it is never taken for the live one. Before: a lockout. |
 | The compiler changed | A release names its compiler profile (ADR-0047) and the next change compiles at it. That one profile keeps making the same bytes is proved before we ship: `check:app-release` makes the whole shipped lineage again, and `stored-release-reads` pins designs of companies. Before, a company found it out by being locked out. A draft made before the change and reviewed after it is still refused (section 2). |
 | A worker that lies, or a step that was approved but differs | The new change is still made twice, in two processes: when drafted, and again by the staff worker at review or by the server at publish; the roots must be equal. Nothing from the worker is believed about older changes: they are read from the store. |
@@ -33,7 +34,8 @@ Who may write: `app_package_revisions`, `tenant_releases` and `customization_pat
 ## 3. Upgrades
 - The OLD chain is no longer made. The source is the live release, loaded and proved.
 - The changes are replayed on the new base with today's code, as today. The person reads the difference between their live design and the result, so our newer words arrive there, visibly, and are approved.
-- At approval the replay is made again and must give the prepared root.
+- To find what no longer fits, the old designs are also made with today's code. A later change that needs our OLDER words there is given the design it was drafted on (`replayOnStoredParents`): old words of ours never stop an upgrade.
+- At approval the replay is made again and must give the prepared root, and its list must be the live design's changes.
 - Afterwards the approved upgrade is the live release like any other. The chain from before it is only history (what later changes ask about); it is not made again. Its changes must be the ones, in the order, that the upgrade's approval names.
 
 ## 4. Every caller of `#reproduce`
@@ -52,13 +54,17 @@ Who may write: `app_package_revisions`, `tenant_releases` and `customization_pat
 
 A set of changes is ONE recorded change and is applied whole. The live design after taking back is an older approved release; its own approval is the one asked.
 
+## 5a. Taking something off
+For three kinds a removal worked only because the whole chain was made again and the declaration was passed over: a rule on a resource (status, plan, overbooking), a condition on a booking, a reservable class. From the stored design only the removal is applied, so it now takes off exactly what the declaration it names put there (`booking-take-off.ts`): the status and the plan on every booking action, the Overbook action (retired, never dropped), the place of a field made after the unit was booked, what a step says of who has the unit, the nine class actions. A fourth was found by the tests: a retired work plan left the booking reads it had added. On a chain that is made again nothing is found to take off, so such designs keep their bytes.
+One guard for all kinds (`REMOVALS` in `apply.ts`): a change that passes an earlier one over must be of a kind that says how it is taken off, and must change the design; else it is refused in words.
+
 ## 5. What stays
 - **Words that also make an ID.** Existing IDs stay. A test pins the IDs, field types and binding versions each kind writes (slice 1): rewording such a word is red, and the writer then gives the old word as the field's `key` (FIELD-ID-CHOICE-1), so the name changes and the ID does not.
 - **A stored change today's parser refuses.** Row 71 stays for the parser: it may never get stricter about what is stored. The same fixture holds one recorded change of each kind as stored; it must still parse to its own bytes.
 - **A later change that must equal what we wrote** (retiring a button). Ruling 32 of batch 283 stays: what a change writes is stored when it is drafted. At a save it now compares with the stored words, which are the ones it was drafted from.
 
 ## 6. Does it give the same design? Measured before anything was switched
-Applying to the stored design against applying to the replayed chain, for one worked case of each of the 104 kinds with the changes before it (114 steps), and for the chains of 63, 88, 30 and 7 changes the tests hold: the same design, byte for byte, at all 302 steps. Two differences were found, both cured in one place (`authoredOfStored`): the stored form carries the field a lifecycle keeps its stage in, which would be taken for a person's own field; and it sorts fields by ID, so a new page would list "Currency" before "Name". The field is left out (it is made from the lifecycle each time) and fields stand in the order they were made in.
+Applying to the stored design against applying to the replayed chain, for one worked case of each of the 104 kinds with the changes before it (114 steps), for the chains of 63, 88, 30 and 7 changes the tests hold, and for every kind with a removal or a later revision (made, taken off, made again, also in one set): the same design, byte for byte. The worker asks at every start that the stored design converts back to its own bytes. Two differences were found, both cured in one place (`authoredOfStored`): the stored form carries the field a lifecycle keeps its stage in, which would be taken for a person's own field; and it sorts fields by ID, so a new page would list "Currency" before "Name". The field is left out (it is made from the lifecycle each time) and fields stand in the order they were made in.
 
 ## 7. Speed
 One more change on the largest chain of the speed tests (63 changes, 71 record types), in this sandbox (4 cores), the same root both ways:

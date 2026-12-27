@@ -1,4 +1,4 @@
-// postgres-suite: postgres-549 (estimate 240 s)
+// postgres-suite: postgres-549 (estimate 420 s)
 /**
  * WRITTEN-AT-APPLY-1, the platform upgrade: a company whose live design an
  * older version of ours worded gets the upgrade, reads our newer words in it,
@@ -51,16 +51,35 @@ test(
           ...options,
           sandboxLaunch: olderWords,
         });
-        let crane: string;
+        const published: string[] = [];
+        let waiting: string;
         try {
-          const drafted = await older.service.draft(
+          for (const change of [
             recordType('Crane'),
+            {
+              kind: 'narrowPermission',
+              target: {
+                kind: 'operation',
+                id: 'northstar.app:operation.item_update',
+              },
+              roleKey: 'local-demo-manager',
+            },
+          ]) {
+            const drafted = await older.service.draft(
+              change,
+              'declarativeEditor',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await older.service.approve(drafted.patchId);
+            await older.service.activate(drafted.patchId);
+            published.push(drafted.patchId);
+          }
+          const draft = await older.service.draft(
+            recordType('Crate'),
             'declarativeEditor',
           );
-          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-          await older.service.approve(drafted.patchId);
-          await older.service.activate(drafted.patchId);
-          crane = drafted.patchId;
+          assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+          waiting = draft.releaseId;
         } finally {
           await older.close();
           await first.close();
@@ -103,6 +122,32 @@ test(
           const found = await service.prepareUpgrade();
           assert.ok(found.status === 'drafted');
           assert.equal(found.upgradeId, prepared.upgradeId);
+
+          // A row the ERP's login may write: an upgrade that leaves out the
+          // narrowed right. Its list is not the live design's.
+          const { rows: forged } = await pool.query<{ upgrade_id: string }>(
+            `WITH body AS (
+               SELECT u.*, gen_random_uuid() AS id, r.release_id, r.app_package_revision_id AS revision,
+                      jsonb_build_object('version','northstar.customization-upgrade/v1','sourceReleaseId',u.source_release_id,
+                        'baseReleaseId',u.base_release_id,'candidateReleaseId',r.release_id,
+                        'candidateRevisionId',r.app_package_revision_id,'patchIds',jsonb_build_array($2::text)) AS says
+                 FROM platform.customization_upgrades u, platform.tenant_releases r
+                WHERE u.upgrade_id = $1 AND r.release_id = $3)
+             INSERT INTO platform.customization_upgrades (tenant_id, environment_id, upgrade_id, source_release_id,
+               base_release_id, candidate_release_id, candidate_revision_id, payload, payload_digest, authored_by, compiler_acknowledgement)
+             SELECT tenant_id, environment_id, id, source_release_id, base_release_id, release_id, revision,
+                    convert_to(says::text,'UTF8'), encode(sha256(convert_to(says::text,'UTF8')),'hex'), authored_by, compiler_acknowledgement
+               FROM body RETURNING upgrade_id`,
+            [prepared.upgradeId, published[0], waiting],
+          );
+          await assert.rejects(
+            service.approve(forged[0]!.upgrade_id),
+            {
+              code: 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+              message: /patch chain differs from its source release/u,
+            },
+            'an upgrade that leaves out a narrowed right was approved',
+          );
 
           await service.approve(prepared.upgradeId);
           await service.activate(prepared.upgradeId);
@@ -160,7 +205,7 @@ test(
                FROM platform.release_approvals WHERE customization_upgrade_id = $1`,
             [prepared.upgradeId],
           );
-          assert.deepEqual(rows[0]?.patches, [crane]);
+          assert.deepEqual(rows[0]?.patches, published);
           const client = await pool.connect();
           try {
             await client.query('BEGIN');
@@ -172,7 +217,7 @@ test(
                   SET payload = convert_to(replace(convert_from(payload,'UTF8'),'Crane','Drone'),'UTF8'),
                       payload_digest = encode(sha256(convert_to(replace(convert_from(payload,'UTF8'),'Crane','Drone'),'UTF8')),'hex')
                 WHERE patch_id = $1`,
-              [crane],
+              [published[0]],
             );
             await client.query(
               'ALTER TABLE platform.customization_patches ENABLE RULE customization_patches_reject_update',

@@ -417,7 +417,7 @@ test(
                   if (
                     typeof args[0] === 'string' &&
                     args[0].startsWith(
-                      'SELECT desired_state FROM platform.app_package_revisions',
+                      'SELECT desired_state, content_hash FROM platform.app_package_revisions',
                     )
                   ) {
                     disclosureReads++;

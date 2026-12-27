@@ -1,4 +1,4 @@
-// postgres-suite: postgres-549 (estimate 240 s)
+// postgres-suite: postgres-549 (estimate 420 s)
 /**
  * WRITTEN-AT-APPLY-1: a company is never locked out of Customize because we
  * reworded something a change writes. A change is proved once, when it is

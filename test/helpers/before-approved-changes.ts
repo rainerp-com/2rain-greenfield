@@ -19,6 +19,11 @@ export async function beforeApprovedChanges(pool: pg.Pool): Promise<void> {
       ALTER TABLE platform.customization_patches DROP CONSTRAINT customization_patches_one_per_draft,
         ADD CONSTRAINT customization_patches_one_per_draft
           UNIQUE (tenant_id, environment_id, parent_revision_id, payload_digest);
+      -- Only this migration lets one upgrade be prepared twice.
+      ALTER TABLE platform.customization_upgrades DISABLE RULE customization_upgrades_reject_delete;
+      DELETE FROM platform.customization_upgrades u
+       WHERE NOT EXISTS (SELECT FROM platform.release_approvals a WHERE a.customization_upgrade_id = u.upgrade_id);
+      ALTER TABLE platform.customization_upgrades ENABLE RULE customization_upgrades_reject_delete;
       ALTER TABLE platform.customization_upgrades DROP CONSTRAINT customization_upgrades_one_per_pair,
         ADD CONSTRAINT customization_upgrades_one_per_pair
           UNIQUE (tenant_id, environment_id, source_release_id, base_release_id);`);
