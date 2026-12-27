@@ -6,7 +6,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { groupedReportHtml } from '../../apps/web/src/component-registry.js';
-import { barsAt, lineAt, namedPoints } from '../../apps/web/src/report-chart-geometry.js';
+import {
+  barsAt,
+  lineAt,
+  namedPoints,
+} from '../../apps/web/src/report-chart-geometry.js';
 import type { RegisteredReport } from '../../packages/canonical-model/src/declared-report.js';
 import type { GroupedRow } from '../../packages/canonical-model/src/grouped-aggregate.js';
 import {
@@ -198,7 +202,9 @@ test('a point that is two of the named ones is told once', () => {
     'Last and lowest: Mar',
     'Highest: Feb',
   ]);
-  assert.deepEqual(told(p('Jan', '5')), ['First, last, highest and lowest: Jan']);
+  assert.deepEqual(told(p('Jan', '5')), [
+    'First, last, highest and lowest: Jan',
+  ]);
   assert.deepEqual(told(p('Jan', null)), []);
 });
 

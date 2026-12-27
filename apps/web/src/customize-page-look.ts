@@ -226,15 +226,15 @@ function pageSizes(target: PresentationTarget, source: string): string {
       ),
     )
     .join('')}</div>${select(
-      'labels',
-      'Where each field’s name stands',
-      [
-        ['standard', 'As the application'],
-        ['above', 'Above the field'],
-        ['beside', 'Beside the field'],
-      ],
-      now?.labels ?? 'standard',
-    )}</details>
+    'labels',
+    'Where each field’s name stands',
+    [
+      ['standard', 'As the application'],
+      ['above', 'Above the field'],
+      ['beside', 'Beside the field'],
+    ],
+    now?.labels ?? 'standard',
+  )}</details>
 ${page.tables.map((table, at) => tableSizes(target, table, at)).join('')}
 <details open><summary>Buttons</summary><p>The application paints each button for what it does, so a careful one looks the same everywhere.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Button</th><th scope="col">What it is for</th><th scope="col">Picture</th><th scope="col">Where it stands</th><th scope="col">Also on the form</th></tr></thead><tbody>${page.buttons
     .map((one, at) => {

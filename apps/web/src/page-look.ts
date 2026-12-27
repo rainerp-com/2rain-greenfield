@@ -260,7 +260,9 @@ const activeRevision = (surface: CompiledSurfaceDefinition) =>
 
 /** Where this page's field names stand, when it has a place of its own; a
  * form follows its record's page. */
-export function labelsMark(page: CompiledSurfaceDefinition | undefined): string {
+export function labelsMark(
+  page: CompiledSurfaceDefinition | undefined,
+): string {
   const labels = page && activeRevision(page)?.labels;
   return labels ? ` data-labels="${labels}"` : '';
 }

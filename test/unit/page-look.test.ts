@@ -267,7 +267,10 @@ test('a drop-down leaves with its last button, and the rules stay when only size
 });
 
 test('a page puts its field names beside or above, whatever the application does', () => {
-  assert.equal(labelsMark(shown({ labels: 'beside' })), ' data-labels="beside"');
+  assert.equal(
+    labelsMark(shown({ labels: 'beside' })),
+    ' data-labels="beside"',
+  );
   assert.equal(labelsMark(shown({ labels: 'above' })), ' data-labels="above"');
   assert.equal(labelsMark(shown({ labels: 'standard' })), '');
   assert.equal(labelsMark(undefined), '');
