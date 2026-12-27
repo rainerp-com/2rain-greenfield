@@ -1,41 +1,31 @@
-Verdict: REVISE
-7bffff5e955be389a81a657e83db6d98082c7b0c
+Verdict: ACCEPT
+93ce2c3617ef9dea49eb92eb86c8e0c49718e73a
 
-LINES-FOLLOW-1, the one full code review, from base 0b441ccf4. Read with git show, diff and grep; nothing was run. The finding below comes from reading the code, not from a failing run. One blocking point; the rest stands.
+LINES-FOLLOW-1: the full code review was made at 7bffff5e9 (base 0b441ccf4), its one blocking point is read again here. Read with git show, diff and grep; nothing was run. Nothing blocks any more.
 
-## Blocking
+## P1 (from 7bffff5e9): cured. Only the difference 7bffff5e9..93ce2c361 was read this time
+What it was: with "hold follows the line" ticked on a design where no stage holds on every way in, today's refusal was gone and nothing settled the hold (line 6 to 4 kept 6 held).
+- `followsItsLine` is now also true when `host.linesFollow?.held === true`. That opens every place that asked it: the settling after a save, the stock keys before the rows, and the lines a button copies.
+- `savedRecordIdentities` asks the same condition, then `holdsByMove`, the question every save asks: a header edit that recalculates lines now takes the stock keys first.
+- Nothing new is opened. Without the tick both conditions read as before. Keys are taken earlier, in the known order, none later. Every read stays bound to the record's company. Whether THIS record holds is still asked of the record, so a design with the tick does not hold for a job that never held.
 
-### P1. With the tick on, one kind of design refuses nothing and settles nothing (stock, silent)
-Where: `packages/postgres-provider/src/line-stock-hold.ts` 2421, `followsItsLine`:
-`host.orderedOn !== undefined || (host.hold?.holdingStates?.length ?? 0) > 0`. It does not know `linesFollow.held`.
-- The refusal of today is skipped as soon as `linesFollow.held` is true (1366).
-- What should replace it all asks `followsItsLine`, itself or through `holdsArrivalsFor`: `settleHeldLines` (interpreter 13685, returns at once), `settleArrivedHolds` (2454), the stock keys taken before the rows (971 and interpreter 5303) and the lines a button copies (interpreter 2294).
-- `linesFollowProblem` asks only that a hold exists, so Customize and compile accept the design.
+Tests by hand, `test/postgres/lines-follow-ways.test.ts`, for a repair and a counter sale; the test first proves the design has no always-holding stage, no `takeIn` and no "ordered on":
 
-Which designs: "Hold follows the line" ticked; nothing ordered for a line (no "ordered on"); Take works in every step (no `takeIn`); no stage where the record holds on EVERY way in, so `holdingStates` is empty. Example: a repair shop's job goes Planned to Open by "Start" (leaves stock) or by "Reserve and start" (holds). Or "Let the parts go" (Open to Planned, releases) and "Back to work" (Planned to Open, leaves).
+| Case | here | held | free |
+|---|---|---|---|
+| 6 to 4 | 6 | 4 | 2 |
+| line removed | 6 | 0 | 6 |
+| shelf 8, 6 to 8 | 8 | 8 | 0 |
+| seal to gasket | 6 and 6 | 0 and 6 | 6 and 0 |
+| 5 of 6 out, to 3, 2 put back | 3 | 0 | 3 |
+| opened by "Start", 6 to 8 | 8 | 0 | 8 |
+| parts let go, started again, 6 to 8 | 8 | 0 | 8 |
 
-Example: 6 seals on the shelf, line of 6, "Reserve and start". Held 6, free 0.
-
-| What the person does | Now | Must be |
-|---|---|---|
-| line 6 to 4 | held 6, free 0 | held 4, free 2 |
-| line removed | held 6 for a removed line | held 0, free 6 |
-| shelf 8, line 6 to 8 | held 6, free 2 | held 8, free 0 |
-| item changed from seal to gasket | 6 seals held, no gasket | 0 seals, 6 gaskets if free |
-| 5 out, line to 3 with "Put 2 back" | the 2 stay held for the line, free 0 | held 0, free 2 |
-
-Nobody is told; the next job is refused parts that lie free. Before this piece the save was refused in words, so it is worse than today for such a company. The stock keys are not taken first either.
-
-Smallest cure: `followsItsLine` is also true when `host.linesFollow?.held === true`. Nothing else changes: whether THIS record holds is still asked by `holdsByMove`. The same condition belongs in `savedRecordIdentities` (about 1143): it asks only `holdingStates`, so an edit of the record that recalculates its lines takes the stock key after the row (a possible deadlock and retry, no wrong figure).
-The existing "second way" test keeps Open as an always-holding stage, so it cannot catch this.
-
-## Tests owed with the cure (figures by hand)
-1. The two-way design above, no `takeIn`, no "ordered on": every row of the table, read from the stored holds and the free figure; held + taken + free is the same before and after each row.
-2. The same design, job started by "Start" (never held): 6 to 8 holds nothing.
-3. One control: take the new condition out of `followsItsLine`; test 1 goes red on held 6 where 4 is asked.
+My first review said free 2 in the put-back row; 3 is right: the one never taken is free too.
+Control `lf-no-stage-always-holds` takes the condition out of `followsItsLine` and names the red of the lowered, item and put-back cases in both trades. That the tests are green and the control red is the lane's word and CI's; nothing was run here.
 
 ## My design rulings, read in the code: kept
-- B1 one wider question whether a record holds: kept, except P1. The memory of a removed last line (`FOLLOWED`) is settled by the next holding or releasing move.
+- B1 one wider question whether a record holds: kept. The memory of a removed last line (`FOLLOWED`) is settled by the next holding or releasing move.
 - B2 put back: needs returns by line and the held tick; "Send again: yes" for that slip; closed day, closed books, waiting slip and stage refuse, and nothing is written.
 - B3 billed line: any bill, claims less credits, asked in every line write and again under the locks; names the invoice and says credit it first.
 - B4 locks: stock keys, fence, rows deepest first, one entry plan for both returns, item rows. No circle found.
@@ -50,6 +40,7 @@ The existing "second way" test keeps Open as an always-holding stage, so it cann
 - A described line keeps its place in the waiting row from the day it was made, not from the day its item was chosen.
 - Labour lines without an item stop going on bills once "item later" is ticked, until an item is chosen; the approver sentence says so.
 - A new quantity and a chosen item are two writes; an edit of the record that lowers a line keeps today's refusal.
+- The new condition in `savedRecordIdentities` has no test or control of its own; without it the risk is a deadlock and retry, no wrong figure.
 - No test of a list step that moves a line for a role with only its own lines.
 
 ## For the join (277, 278, the rest of 279)
