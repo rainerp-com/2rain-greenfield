@@ -61,13 +61,14 @@ test('a drawing is written by the platform: parts, styles as classes, and a link
 
 test("a customer's name never becomes markup, and never turns the words around it", () => {
   const name =
-    'x</style><meta http-equiv=refresh content="0"></text></svg><script src="//out.example"></script>"\'&\u202E\u0000';
+    'x</style><meta http-equiv=refresh content="0"></text></svg><script src="//out.example"></script>"\'&\u202E\u0000\u200B\uFEFF';
   const drawn = page(
     { tag: 'div', attributes: { 'aria-label': name }, children: [name] },
     { tag: 'svg', children: [{ tag: 'text', children: [name] }] },
   );
   assert.doesNotMatch(drawn.html, /<(?!\/?(?:div|svg|text)[ >])/u);
-  assert.ok(!drawn.html.includes('\u202E') && !drawn.html.includes('\u0000'));
+  // eslint-disable-next-line no-control-regex
+  assert.doesNotMatch(drawn.html, /[\u202E\u0000\u200B\uFEFF]/u);
   assert.equal(drawn.html.split('<').length, 7);
 });
 
@@ -245,6 +246,20 @@ test('a style is written anew from numbers, colours and known words; nothing els
     faults({ tag: 'div', style: { transition: 'all 9s' } }).length,
     1,
   );
+  // Nor so many rows, columns or so wide a shadow that a browser stands still.
+  for (const [style, some] of [
+    [{ 'grid-template-rows': 'repeat(9999999, 1px)' }, 1],
+    [{ 'column-count': '5000' }, 1],
+    [{ 'grid-row': '1 / span 9999' }, 1],
+    [{ 'box-shadow': '0 0 9000px red' }, 1],
+    [{ 'grid-template-columns': 'repeat(12, minmax(2000px, 1fr))' }, 0],
+    [{ 'grid-row': '900', 'box-shadow': '0 2px 8px #998877' }, 0],
+  ] as const)
+    assert.equal(
+      faults({ tag: 'div', style }).length,
+      some,
+      JSON.stringify(style),
+    );
 });
 
 test('a long value is judged in time that grows with its length alone', () => {

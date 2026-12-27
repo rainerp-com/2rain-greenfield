@@ -15,6 +15,7 @@ import {
   JOB,
   MACHINE,
   releaseWithDrawings,
+  VISIT,
 } from '../helpers/drawing-rights-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
@@ -32,16 +33,18 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
   await machine('Loader');
   await machine('Crane');
   await machine('Machine of B', w.companyB);
-  await w.made(
+  const alpha = await w.made(
     JOB,
     { name: 'Alpha', value: '200' },
     { technician: w.ben.worker },
   );
-  await w.made(
+  const bravo = await w.made(
     JOB,
     { name: 'Bravo', value: '3000' },
     { technician: w.ana.worker },
   );
+  await w.made(VISIT, { name: 'First' }, { job: alpha });
+  await w.made(VISIT, { name: 'Second' }, { job: bravo });
   const app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
     port: 0,
@@ -101,6 +104,18 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
           .sort(),
       };
     };
+    // The look for the drawings itself fails: the list stands, as a table.
+    const moved = (from: string, to: string) =>
+      w.admin.query(`ALTER TABLE platform.${from} RENAME TO ${to}`);
+    await moved('customization_patches', 'away_for_now');
+    try {
+      const { page, frame } = await drawn(w.ana, MACHINE, 'yard');
+      assert.equal(frame, null);
+      assert.match(page, /data-record-id=/u);
+      assert.match(page, /Loader/u);
+    } finally {
+      await moved('away_for_now', 'customization_patches');
+    }
     // Ana: two machines with their price; nothing of the other company's.
     const hers = await drawn(w.ana, MACHINE, 'yard');
     assert.deepEqual(hers.names, ['Crane', 'Loader'], hers.frame ?? hers.page);
@@ -131,6 +146,14 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
     const all = await drawn(w.ana, JOB, 'board');
     assert.deepEqual(all.names, ['Alpha', 'Bravo']);
     assert.doesNotMatch(all.page + all.frame!, /Only your own records/u);
+    // Visits link to jobs. The job that is not Ben's is "not shown" to the
+    // program, in no way a job of that name.
+    const visits = await drawn(w.ben, VISIT, 'round');
+    assert.deepEqual(visits.names, ['First', 'Second'], visits.frame ?? '');
+    assert.match(visits.frame!, /Job: Alpha/u);
+    assert.match(visits.frame!, /Job: not shown/u);
+    assert.doesNotMatch(visits.frame!, /not visible to you|Bravo/u);
+    assert.match((await drawn(w.ana, VISIT, 'round')).frame!, /Job: Bravo/u);
     // His first page: two drawings, the table where he may not see what the
     // drawing needs, and the way to the third.
     const first = await (

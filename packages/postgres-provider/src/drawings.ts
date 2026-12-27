@@ -69,6 +69,25 @@ export function drawingsOf(
   return found;
 }
 
+/** The last day of each program. Read here and not by the database, which can
+ * refuse a text a program's example may hold; one that cannot be read leaves
+ * out its day alone. */
+export function changeDays(
+  changes: readonly { readonly payload: Buffer; readonly day: string }[],
+): ReadonlyMap<string, string> {
+  const days = new Map<string, string>();
+  for (const { payload, day } of changes)
+    try {
+      const { block } = JSON.parse(payload.toString('utf8')) as {
+        block: LogicBlockDefinition;
+      };
+      days.set(block.logicBlockId, day);
+    } catch {
+      continue;
+    }
+  return days;
+}
+
 const NONE: Drawings = new Map();
 const byRelease = new Map<string, Promise<Drawings>>();
 
@@ -97,9 +116,9 @@ async function read(pool: Pool, view: RequestRuntimeView): Promise<Drawings> {
     if (!design) return NONE;
     // The day of the approval of this company's own release that last changed
     // the program. A copied design brings neither a day nor a name with it.
-    const changes = await client.query<{ program: string; day: string }>(
-      `SELECT convert_from(patch.payload, 'UTF8')::jsonb #>> '{block,logicBlockId}' AS program,
-              to_char(max(approval.decided_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+    const changes = await client.query<{ payload: Buffer; day: string }>(
+      `SELECT patch.payload,
+              to_char(approval.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
          FROM platform.customization_patches AS patch
          JOIN platform.release_approvals AS approval
            ON approval.tenant_id = patch.tenant_id
@@ -107,12 +126,13 @@ async function read(pool: Pool, view: RequestRuntimeView): Promise<Drawings> {
           AND approval.target_release_id = patch.resulting_release_id
         WHERE patch.tenant_id = $1 AND patch.environment_id = $2
           AND patch.patch_kind = 'saveLogicBlock'
-        GROUP BY 1`,
+          AND position('"draws":{'::bytea IN patch.payload) > 0
+        ORDER BY approval.decided_at`,
       at.slice(0, 2),
     );
     return drawingsOf(
       JSON.parse(design.toString('utf8')),
-      new Map(changes.rows.map((row) => [row.program, row.day])),
+      changeDays(changes.rows),
     );
   });
 }

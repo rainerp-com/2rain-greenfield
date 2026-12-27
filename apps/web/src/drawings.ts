@@ -14,6 +14,7 @@ import {
   type Picture,
   type SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import { NOT_VISIBLE_TO_YOU } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   DRAWING_WORDS,
   type Drawing,
@@ -23,6 +24,7 @@ import {
   type DrawnRow,
   type DrawnRows,
 } from '../../../packages/runtime/src/drawings.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { escapeHtml } from './html.js';
 import {
@@ -72,6 +74,29 @@ export function drawingLine(drawing: Drawing, onlyOwn: boolean): string {
       : []),
     ...(onlyOwn ? [DRAWING_WORDS.onlyOwn] : []),
   ].join(' ');
+}
+
+/**
+ * The drawing of a view, or none: whatever goes wrong while looking for one is
+ * the log's to say, and the table stands there. A company's program never takes
+ * a page with it (BATCH-283 ruling 35).
+ */
+export async function drawingOfView(
+  drawings: DrawingGateway | undefined,
+  view: RequestRuntimeView,
+  surfaceId: string,
+  viewId: string | null,
+): Promise<Drawing | null> {
+  try {
+    return (await drawings?.of(view, surfaceId, viewId)) ?? null;
+  } catch (error) {
+    // Its kind alone: a message could hold something of a record.
+    console.error('DRAWINGS_NOT_FOUND_OUT', {
+      surfaceId,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return null;
+  }
 }
 
 export interface DrawingAddresses {
@@ -148,13 +173,15 @@ export function drawnRows(input: {
   readonly records: readonly SemanticRecordDto[];
   readonly withoutLabels: ReadonlySet<string>;
   readonly present: FieldPresenter;
-}): readonly DrawnRow[] | 'notShown' {
+}): readonly DrawnRow[] | 'notShown' | 'misfit' {
   const { drawing, whole, shown, withoutLabels } = input;
-  const columns = drawing.columns.map((one) => ({
-    ...one,
-    column: whole.columns.find(({ columnId }) => columnId === one.columnId)!,
-    kept: !shown.columns.some(({ columnId }) => columnId === one.columnId),
-  }));
+  const columns = drawing.columns.flatMap((one) => {
+    const column = whole.columns.find((has) => has.columnId === one.columnId);
+    const kept = !shown.columns.some((has) => has.columnId === one.columnId);
+    return column ? [{ ...one, column, kept }] : [];
+  });
+  // A draft written before the list lost the column.
+  if (columns.length < drawing.columns.length) return 'misfit';
   const title = shown.columns.find(({ role }) => role === 'title');
   const rows: DrawnRow[] = [];
   for (const record of input.records) {
@@ -169,7 +196,9 @@ export function drawnRows(input: {
         kept ||
         columnNameWithheld(column, withoutLabels) ||
         record.withheldFieldIds?.includes(column.field) === true ||
-        // A linked record the person may not see is not "no record".
+        // A linked record the person may not see is not "no record", and what
+        // the reader writes in its place is no name of one.
+        linked?.label === NOT_VISIBLE_TO_YOU ||
         (!!linked && linked.label === null && linked.recordId !== null);
       if (hidden && !canBeHidden) return 'notShown';
       cells[column.columnId] = hidden

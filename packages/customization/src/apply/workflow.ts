@@ -7,15 +7,20 @@ import {
   logicBlockUseFieldProblem,
   type LogicBlockUseField,
 } from '../../../canonical-model/src/logic-block-use.js';
-import { drawnListOf } from '../../../canonical-model/src/drawing-design.js';
 import {
   isCompanyRule,
   isDrawing,
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { arrangeLayout } from './list-view.js';
-import { type Json, type Outcome, list, refusal } from './shared.js';
+import { declareList } from './editor.js';
+import {
+  type Json,
+  type Outcome,
+  isListWithoutColumns,
+  list,
+  refusal,
+} from './shared.js';
 
 export function saveWorkflow(
   authored: Json,
@@ -30,6 +35,47 @@ export function saveWorkflow(
     patch.workflow,
   ];
   return null;
+}
+
+/**
+ * CODE-SCREEN-1: the columns a drawing's change holds for a list nobody
+ * arranged, copied. Whether the drawing goes with its list was asked when it
+ * was drafted (`drawing-draft.ts`): here a list that is gone or arranged by now
+ * is left alone, and so is a column of it that is gone, so that no upgrade ever
+ * stops at a drawing.
+ */
+export function declareArranged(
+  authored: Json,
+  {
+    block,
+    arranged,
+  }: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
+): void {
+  const surface = list(authored, 'surfaces').find(
+    (one) =>
+      block.draws !== undefined &&
+      isListWithoutColumns(one, block.draws.surfaceId),
+  );
+  if (!arranged || !surface || surface.layouts) return;
+  const query = list(authored, 'queries').find(
+    (one) => one.queryId === (surface.dataSource as Json).targetId,
+  );
+  const selected = new Set(
+    ((query?.selections ?? []) as Json[]).map(
+      (one) => (one.field as Json).targetId,
+    ),
+  );
+  const columns = arranged.columns.filter(({ field }) => selected.has(field));
+  if (!query || !columns.length) return;
+  const titled = columns.some(({ role }) => role === 'title');
+  declareList(
+    surface,
+    columns.map((column, index) => ({
+      ...structuredClone(column),
+      ...(titled || index !== 0 ? {} : { role: 'title' }),
+    })),
+    Math.min(arranged.pageSize, Number(query.maximumResultCount)),
+  );
 }
 
 /** SANDBOXED-LOGIC-1: a new block, or the next version of one with its ID. */
@@ -62,42 +108,7 @@ export function saveLogicBlock(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
       `“${patch.block.label}” looks records up. That is not open yet.`,
     );
-  // CODE-SCREEN-1: a drawing goes with the list it draws, and a view has one.
-  if (patch.block.draws) {
-    const { draws, logicBlockId } = patch.block;
-    // A list nobody arranged yet gets its columns written down, as a saved
-    // view of it does.
-    if (
-      list(authored, 'surfaces').some(
-        (one) =>
-          one.surfaceId === draws.surfaceId &&
-          one.surfaceRole === 'list' &&
-          !one.list,
-      )
-    ) {
-      const arranged = arrangeLayout(authored, {
-        kind: 'arrangeLayout',
-        surface: draws.surfaceId,
-      });
-      if (arranged) return arranged;
-    }
-    const drawn = drawnListOf(authored, patch.block);
-    if (typeof drawn === 'string')
-      return refusal('CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED', drawn);
-    const other = (
-      authored.logicBlocks as readonly LogicBlockDefinition[] | undefined
-    )?.find(
-      (one) =>
-        one.logicBlockId !== logicBlockId &&
-        one.draws?.surfaceId === draws.surfaceId &&
-        one.draws.viewId === draws.viewId,
-    );
-    if (other)
-      return refusal(
-        'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
-        `“${drawn.label}${drawn.view ? `, ${drawn.view}` : ''}” is drawn by “${other.label}” already. Change that drawing, or take it off first.`,
-      );
-  }
+  declareArranged(authored, patch);
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.
   for (const use of patch.block.uses ?? []) {
     if (

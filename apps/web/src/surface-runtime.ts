@@ -856,6 +856,7 @@ import {
   DRAWING_STYLES,
   drawingAddresses,
   drawingLine,
+  drawingOfView,
   drawingStand,
   drawingTableNote,
   drawingWall,
@@ -3206,7 +3207,8 @@ async function renderSurfaceRuntimeWithDataInContext(
           selection.selected.surfaceId,
           declaredList.state.viewId,
         )
-      : await gateways.drawings?.of(
+      : await drawingOfView(
+          gateways.drawings,
           view,
           selection.selected.surfaceId,
           declaredList.state.viewId,
@@ -3219,7 +3221,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       selection,
       binding,
       declaredList,
-      drawing ?? null,
+      drawing,
       url,
     );
   // Something it needs is kept from this person: the table, and a sentence.
@@ -12347,7 +12349,7 @@ async function drawingRows(
       figureBandLabel(list, fieldId, value) ??
       displayFieldValue(view, record, fieldId, value),
   });
-  if (rows === 'notShown') return answer({ handed: null, refused: 'notShown' });
+  if (typeof rows === 'string') return answer({ handed: null, refused: rows });
   const [company] = companies;
   const days =
     company === undefined
@@ -22127,7 +22129,8 @@ async function shownPart(
   }
   // CODE-SCREEN-1: a drawn view is drawn wherever it stands. Its rows are not
   // read as well; who may not see what it needs reads them as before.
-  const drawing = await gateways.drawings?.of(
+  const drawing = await drawingOfView(
+    gateways.drawings,
     view,
     surface.surfaceId,
     part.view ?? null,

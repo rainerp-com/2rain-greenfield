@@ -7,6 +7,7 @@ import type { LogicBlockDefinition } from '../../packages/canonical-model/src/in
 import {
   customizationTargets,
   customPermissionBindings,
+  draftedDrawing,
   drawingStart,
   logicBlockFromForm,
   type CustomizationPatch,
@@ -135,8 +136,10 @@ export async function startedDrawing(
   const check = await checkLogicBlock(block);
   if (check.status !== 'passed')
     throw new Error(logicBlockCheckIssues(check).join(' '));
-  return {
+  const drafted = draftedDrawing(authored as Row, {
     kind: 'saveLogicBlock',
     block: withCompiledLogicBlock(block, check),
-  } as CustomizationPatch;
+  });
+  if (drafted.status !== 'drafted') throw new Error(drafted.message);
+  return drafted.change;
 }

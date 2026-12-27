@@ -13,6 +13,7 @@ import {
   drawnRows,
   type FrameRequest,
 } from '../../apps/web/src/drawings.js';
+import { NOT_VISIBLE_TO_YOU } from '../../packages/canonical-model/src/role-reads.js';
 import type {
   Drawing,
   DrawingAnswer,
@@ -109,6 +110,60 @@ test('only our own page, putting the drawing into its frame, is answered with on
       false,
       'a drawing for somebody else than our own page',
     );
+});
+
+test('a link to a record that is not the person’s own is told as not shown, never as a name', () => {
+  // Exactly what the reader gives for it (READ-SCOPE-1), and for no link.
+  const list = {
+    ...(LIST as object),
+    columns: [
+      column(YARD.name, 'f:name', { role: 'title' }),
+      column(YARD.price, 'f:customer', {
+        relation: 'f:customer',
+        reference: { query: { targetId: 'q:customers' }, field: 'f:named' },
+      }),
+    ],
+  } as never;
+  const cellsOf = (label: string | null, canBeHidden: boolean) => {
+    const columns = [
+      { columnId: YARD.price, label: 'Customer', canBeHidden },
+    ] as const;
+    const rows = drawnRows({
+      drawing: { ...drawing, columns },
+      whole: list,
+      shown: list,
+      records: [
+        record(
+          'j-1',
+          { 'f:customer': null },
+          { relationLabels: { 'f:customer': { label, recordId: null } } },
+        ),
+      ] as never,
+      withoutLabels: new Set(),
+      present: (_record, _field, value) => String(value),
+    });
+    return typeof rows === 'string' ? rows : rows[0]!.cells[YARD.price];
+  };
+  assert.deepEqual(
+    cellsOf(NOT_VISIBLE_TO_YOU, true),
+    { hidden: true },
+    'a link kept from the person was handed on as a name',
+  );
+  assert.equal(cellsOf(NOT_VISIBLE_TO_YOU, false), 'notShown');
+  assert.notDeepEqual(cellsOf(null, true), { hidden: true });
+  assert.notEqual(cellsOf(null, false), 'notShown');
+});
+
+test('a drawing of a column the list has no more is told as one that does not fit', () => {
+  const rows = drawnRows({
+    drawing,
+    whole: without(YARD.state) as never,
+    shown: without(YARD.state) as never,
+    records: [record('m-1', {})] as never,
+    withoutLabels: new Set(),
+    present: (_record, _field, value) => String(value),
+  });
+  assert.equal(rows, 'misfit');
 });
 
 test('a value kept from the person is told apart from an empty one, or the drawing is not made', async () => {

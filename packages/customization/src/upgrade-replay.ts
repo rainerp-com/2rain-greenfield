@@ -106,7 +106,15 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
 // for that patch kind only; every other kind keeps the narrower list, so a
 // `description` or `examples` key elsewhere still counts for conflicts.
-const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+// CODE-SCREEN-1: nor what a drawing draws. When that is gone the drawing goes
+// idle and the table stands there; it never stops an upgrade.
+const logicBlockProseKeys = [
+  ...proseKeys,
+  'description',
+  'examples',
+  'draws',
+  'arranged',
+];
 
 function referencedIds(
   value: unknown,
@@ -1123,6 +1131,11 @@ export function replayCustomizationPatches(
             !(
               patch.kind === 'addRecordType' &&
               id.endsWith(':module.custom_record-types')
+            ) &&
+            // CODE-SCREEN-1: a list that has its columns by now keeps them.
+            !(
+              patch.kind === 'saveLogicBlock' &&
+              patch.arranged?.columns.some(({ columnId }) => columnId === id)
             )
           )
             conflicts.push({

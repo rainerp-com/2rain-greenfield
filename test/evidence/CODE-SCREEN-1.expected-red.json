@@ -127,6 +127,23 @@
       ]
     },
     {
+      "name": "drawing-hidden-link",
+      "file": "apps/web/src/drawings.ts",
+      "claim": "A link to a record that is not the person's own is told as not shown. The mutant hands on the words that stand in its place, so two hidden records are drawn as one.",
+      "original": "        linked?.label === NOT_VISIBLE_TO_YOU ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/drawing-frame.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a link to a record that is not the person’s own is told as not shown, never as a name",
+          "expected": "a link kept from the person was handed on as a name"
+        }
+      ]
+    },
+    {
       "name": "drawing-needs-what-is-hidden",
       "file": "apps/web/src/drawings.ts",
       "claim": "A drawing that cannot do without a value is not made for who may not see it. The mutant draws it.",

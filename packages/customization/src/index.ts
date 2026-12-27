@@ -290,6 +290,7 @@ export * from './tax-rules-draft.js';
 export * from './line-words-draft.js';
 export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';
+export * from './drawing-draft.js';
 export * from './drawing-start.js';
 export * from './logic-block-draft.js';
 export * from './logic-block-review.js';

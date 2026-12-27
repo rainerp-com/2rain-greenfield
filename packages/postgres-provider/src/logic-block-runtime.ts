@@ -5,6 +5,7 @@ import { Worker } from 'node:worker_threads';
 import {
   canonicalize,
   COMPANY_CODE_LIMITS,
+  isDrawing,
   logicBlockExamplePassed,
   logicBlockShown,
   LOGIC_BLOCK_LIMITS,
@@ -469,7 +470,9 @@ export async function evaluateApprovedLogicBlock(
  * program the serving process will run (never the compiler). The issues are
  * empty when every example returns exactly its declared output; a release
  * with any issue is not admitted, so a block that fails its own examples can
- * never go live, however it got there.
+ * never go live, however it got there. CODE-SCREEN-1: a drawing is left out.
+ * It is proved when it is drafted and approved and checked at every run, and
+ * what it may hold no more only makes it idle: a picture stops no release.
  */
 export async function releaseLogicBlockIssues(
   definition: object,
@@ -480,7 +483,7 @@ export async function releaseLogicBlockIssues(
       ? (definition.logicBlocks as readonly LogicBlockDefinition[] | undefined)
       : undefined) ?? [];
   const issues: string[] = [];
-  for (const block of blocks)
+  for (const block of blocks.filter((one) => !isDrawing(one)))
     for (const example of block.examples) {
       const evaluation = await evaluateApprovedLogicBlock(
         block,

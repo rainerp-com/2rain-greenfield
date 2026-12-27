@@ -137,7 +137,7 @@ const NUMBERS = /^[-\d., ]{1,4000}$/u;
 const PATH = /^[-\d., eMmZzLlHhVvCcSsQqTtAa]{1,20000}$/u;
 const TURNS =
   /^(?:(?:translate|rotate|scale|skewX|skewY|matrix)\([-\d., ]{1,120}\) ?){1,8}$/u;
-const COUNT = /^[1-9]\d{0,2}$/u;
+const COUNT = /^(?:[1-9]\d?|100)$/u;
 type Check = (value: string) => boolean;
 const like =
   (pattern: RegExp): Check =>
@@ -302,6 +302,16 @@ const slow = (property: string, value: string) =>
   [...value.matchAll(/([\d.]+)(m?s)\b/gu)].some(
     ([, count, unit]) => Number(count) * (unit === 's' ? 1_000 : 1) > 2_000,
   );
+/** Rows, columns and shadows so many or so large that a browser would stand
+ * still over them. Colours and numbers with a unit are no count. */
+const heavy = (property: string, value: string) => {
+  const above = (pattern: RegExp, most: number) =>
+    [...value.matchAll(pattern)].some(([, count]) => Number(count) > most);
+  return property.endsWith('-shadow')
+    ? above(/(?<![\w.#])(\d+(?:\.\d+)?)/gu, 200)
+    : /^(?:grid|column)/u.test(property) &&
+        above(/(?<![\w.#])(\d+(?:\.\d+)?)(?![\w.%])/gu, 1_000);
+};
 
 const CLASS = /^[a-z][a-z0-9-]{0,39}$/u;
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -330,7 +340,7 @@ export function pictureFaults(value: unknown): readonly string[] {
       if (!PROPERTIES.has(name)) fault(`has no style ${quoted(name)}`);
       else {
         const written = pictureValue(one);
-        if (written === null || slow(name, written))
+        if (written === null || slow(name, written) || heavy(name, written))
           fault(`has a value for ${quoted(name)} that may not stand there`);
       }
     }
@@ -445,12 +455,13 @@ export function pictureProblem(value: unknown): string | null {
   return faults.length ? faults.join('; ') : null;
 }
 
-/** Text as it stands in the page: no markup, and no mark that turns the
- * direction of what follows it. */
+/** Text as it stands in the page: no markup, no mark that turns the direction
+ * of what follows it, and none that cannot be seen. The two joiners stay:
+ * Persian and Hindi are not written without them. */
 const clean = (value: string): string =>
-  value.replace(/\r\n?/gu, '\n').replace(
+  value.replace(/\r\n?|[\u2028\u2029]/gu, '\n').replace(
     // eslint-disable-next-line no-control-regex
-    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFFFE\uFFFF]/gu,
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFFFE\uFFFF]/gu,
     '',
   );
 export const escapePictureText = (value: string): string =>

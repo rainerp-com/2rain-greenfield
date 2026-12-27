@@ -12,9 +12,10 @@ import {
   roleReadsRelease,
   shop,
   TECHNICIAN,
+  VISIT,
 } from './role-reads-fixture.js';
 
-export { hide, JOB, MACHINE, ownJobs, PRICE };
+export { hide, JOB, MACHINE, ownJobs, PRICE, VISIT };
 type Row = Record<string, unknown>;
 const listOf = (type: string) => `${NS}:surface.${type}_list`;
 const viewOf = (type: string, label: string) => (authored: Row) => ({
@@ -54,6 +55,7 @@ export async function releaseWithDrawings() {
     viewOf(MACHINE, 'Prices'),
     viewOf(MACHINE, 'Wall'),
     viewOf(JOB, 'Board'),
+    viewOf(VISIT, 'Round'),
   ];
   const { authored, said } = shop(...views);
   if (said) throw new Error(said);
@@ -62,6 +64,7 @@ export async function releaseWithDrawings() {
     await startedDrawing(authored, listOf(MACHINE), 'Prices', needsThePrice),
     await startedDrawing(authored, listOf(MACHINE), 'Wall'),
     await startedDrawing(authored, listOf(JOB), 'Board'),
+    await startedDrawing(authored, listOf(VISIT), 'Round'),
   ];
   // FIRST-PAGE-1: the technician meets all four views, in the company's order.
   const firstPage = (now: Row) => ({

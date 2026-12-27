@@ -508,7 +508,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Drawings of views (saveLogicBlock with draws), as they are now:',
           ...targets.drawings.map((block) =>
-            JSON.stringify({ ...block, compiled: undefined }),
+            JSON.stringify({ ...block, compiled: undefined, idle: undefined }),
           ),
           '',
         ]

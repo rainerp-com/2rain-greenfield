@@ -7,7 +7,8 @@ import {
  * CODE-SCREEN-1: whether a drawing goes with the design it stands in. Asked
  * when a drawing is saved, of the design as it is then; when a list later loses
  * a column or a view, the drawing goes idle and the table stands there
- * (`drawings.ts`), so no other change is ever refused because of a drawing.
+ * (`drawings.ts`) and Customize says why, so no other change, release or
+ * upgrade is ever refused because of a drawing.
  * Nothing here knows a record type: the list and its columns say it all.
  */
 type Row = Readonly<Record<string, unknown>>;

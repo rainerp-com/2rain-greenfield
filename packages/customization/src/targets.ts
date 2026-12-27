@@ -65,6 +65,7 @@ import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
 import {
   isDrawing,
   type LogicBlockDefinition,
@@ -782,7 +783,10 @@ export interface CustomizationTargets {
     };
   }[];
   /** CODE-SCREEN-1: the drawings of saved views, to change or take off. */
-  readonly drawings?: readonly LogicBlockDefinition[];
+  readonly drawings?: readonly (LogicBlockDefinition & {
+    /** Why it draws nothing now; its view is a table meanwhile. */
+    readonly idle?: string;
+  })[];
   readonly recordTypes: readonly {
     readonly parent?: {
       readonly entityId: string;
@@ -3134,11 +3138,14 @@ function postingRuleTargetsOf(
 
 /** CODE-SCREEN-1: nothing at all for a design without a drawing. */
 function drawingsOf(definition: object): {
-  readonly drawings?: readonly LogicBlockDefinition[];
+  readonly drawings?: NonNullable<CustomizationTargets['drawings']>;
 } {
   const { logicBlocks = [] } = definition as {
     logicBlocks?: readonly LogicBlockDefinition[];
   };
-  const drawings = logicBlocks.filter(isDrawing);
+  const drawings = logicBlocks.filter(isDrawing).map((block) => {
+    const list = drawnListOf(definition, block);
+    return typeof list === 'string' ? { ...block, idle: list } : block;
+  });
   return drawings.length ? { drawings } : {};
 }
