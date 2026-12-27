@@ -25,12 +25,16 @@ communicating between engines and blocks". Pre-made pages are fine, made from bl
    entry serves every block. No private wire. It does not fit? Widen the catalogue.
 7. **No excuse counts**: "a company chooses to add it", "it is small", "only for
    now", "the smallest version", "the brief asks for it", "others do it so".
-8. **Every record answers first**: which blocks make this, and can a company build
-   the same without us? If not, it is not built.
-9. **A reviewer answers a breach with REVISE**, however right the figures are.
-   `test/architecture/general-blocks.test.ts` refuses a new hand-made page; its
-   list of old ones only shrinks.
-10. **Only the owner allows an exception**, in their own words, with the date.
+8. **The owner's example is never the scope.** A block works the same on every form,
+   list and record, on those a company makes itself too. Slice by capability (lines,
+   linked records, files), never by document type: no "supplier bills first".
+9. **Every record answers first**: which blocks make this, and can a company build
+   the same without us? If not, it is not built. The proof is a test on a made-up
+   record type that the code never names.
+10. **A reviewer answers a breach with REVISE**, however right the figures are.
+    `test/architecture/general-blocks.test.ts` refuses a new hand-made page; its
+    list of old ones only shrinks.
+11. **Only the owner allows an exception**, in their own words, with the date.
 
 ## 1. What this repository is
 
