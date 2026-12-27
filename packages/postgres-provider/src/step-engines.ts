@@ -528,11 +528,12 @@ export const formReceipts =
  * work. An engine has no words of its own for this. */
 const NOT_KNOWN =
   'It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. Press again to find out. However often you press, it is done once at most.';
+const notSettled = (cause?: unknown) =>
+  Object.assign(new Error('step.notKnown', { cause }), { code: 'STEP_BUSY' });
 /** An engine that found out itself that it cannot know (it catches the errors of
  * the database) answers with the reason `notKnown`; every other one throws. */
 const settled = <T extends { readonly reason: string }>(why: T): T => {
-  if (why.reason === 'notKnown')
-    throw Object.assign(new Error('step.notKnown'), { code: 'STEP_BUSY' });
+  if (why.reason === 'notKnown') throw notSettled();
   return why;
 };
 const YES_RAN_OUT: ReadonlySet<string> = new Set([
@@ -735,9 +736,11 @@ export function createStepButtonGateway(options: {
       try {
         did = await engine.did(view, thing, requestKey);
       } catch (error) {
-        // What it says of the thing may be out of reach; whether it was done is
-        // asked below. Not knowing even that is an answer of its own.
+        // Under the form's own key the receipt below says whether it was done;
+        // only what is said of the thing is out of reach. Keys made from it are
+        // known to the engine alone: then a fault is never a "no".
         if (uncertainFailure(error)) throw error;
+        if (entry?.button.keys !== 'form') throw notSettled(error);
       }
     if (!did && (await options.receipts(view, operationIds, requestKey)))
       did = { kind: 'done', says: [] };
