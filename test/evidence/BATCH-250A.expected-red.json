@@ -218,6 +218,11 @@
           "file": "test/unit/approval-read-state.test.ts",
           "name": "review M2-b, M2-d: a waiting workflow step hides its summary and inputs and refuses the yes where the read gateway refuses",
           "expected": "the step summary was shown"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
+          "expected": "Raise Ben"
         }
       ]
     },
@@ -235,6 +240,11 @@
           "file": "test/unit/approval-read-state.test.ts",
           "name": "review M2-b, M2-d: a waiting workflow step hides its summary and inputs and refuses the yes where the read gateway refuses",
           "expected": "Approve reached the worker on a policy read"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
+          "expected": "withheld"
         }
       ]
     },
