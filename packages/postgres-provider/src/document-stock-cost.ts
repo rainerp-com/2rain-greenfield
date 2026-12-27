@@ -17,6 +17,7 @@ import {
   exact,
   fraction,
   itemCostFigures,
+  BILL_PRICE_ROLE,
   laterCostHeld,
   laterCostWords,
   multiply,
@@ -337,6 +338,8 @@ export interface AddedCost {
   currency: string;
   minorScale: number;
   minorDelta: string;
+  /** BILL-PRICE-1: the difference of the bill of these goods, not a later cost. */
+  billPrice?: true;
 }
 
 /** The added cents as entries of the same book: one movement of nothing with
@@ -357,7 +360,7 @@ export function addedCostEntries(added: readonly AddedCost[]): {
       sourceType: ADDED_COST_SOURCE,
       sourceId: a.addition,
       sourceLine: a.movement,
-      role: 'cost',
+      role: a.billPrice ? BILL_PRICE_ROLE : 'cost',
       reversal: null,
     })),
     facts: added.map((a) => [

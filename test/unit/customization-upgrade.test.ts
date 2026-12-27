@@ -1858,6 +1858,19 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: KEPT.links.entity,
   },
+  // LINK-SET-LATER S3: a retired record type identifies it.
+  declareLinkLater: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: {
+      kind: 'declareLinkLater',
+      entity: KEPT.while.entity,
+      links: [KEPT.while.link],
+      change: 'yes',
+    },
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
+  },
   // READ-SCOPE-1: a retired record type identifies it.
   declareRoleReads: {
     source: keptTypes,

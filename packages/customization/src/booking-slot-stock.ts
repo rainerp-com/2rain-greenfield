@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import { kindsNameTheirMembers } from '../../canonical-model/src/booking-kind.js';
 import { STOCK_TRANSFER_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -266,12 +267,10 @@ function roleProblem(source: unknown, role: TrackedRole): string | null {
       )
     )
       return SLOT_STOCK_SENTENCES.set(name);
-    if (
-      b?.bindingVersion === 'booking.class/v1' &&
-      b.memberEntity === role.resource
-    )
-      return SLOT_STOCK_SENTENCES.reservable(resource);
   }
+  // KIND-COUNT-1: a kind that books the picked one by name moves its stock.
+  if (!kindsNameTheirMembers(operations, role.resource))
+    return SLOT_STOCK_SENTENCES.reservable(resource);
   if (!stockLinks(source, role.resource, 'item').length)
     return SLOT_STOCK_SENTENCES.item(resource);
   if (stockLinks(source, role.resource, 'location').length < 2)

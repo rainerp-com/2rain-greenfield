@@ -62,8 +62,9 @@ export const pickListUrl = (
   baseUrl: string,
   asked: Readonly<Record<string, string | readonly string[]>> = {},
 ) => {
-  const query = new URLSearchParams({ pickList: '', company: COMPANY });
-  for (const [name, value] of Object.entries(asked))
+  const { company = COMPANY, ...rest } = asked;
+  const query = new URLSearchParams({ pickList: '', company: String(company) });
+  for (const [name, value] of Object.entries(rest))
     for (const one of [value].flat()) query.append(name, one);
   return `${baseUrl}/?${query.toString()}`;
 };
@@ -85,3 +86,47 @@ export const pickRows = (html: string) =>
           .map(([, cell]) => words(cell!).trim()),
       ]),
     );
+
+/** PICK-LIST-1. [place, what, needed, there, short, for] of every item shown. */
+export const sheetRows = (html: string) =>
+  html
+    .split('data-pick-place="')
+    .slice(1)
+    .flatMap((section) =>
+      [
+        ...section
+          .split('</section>')[0]!
+          .matchAll(/<tr data-pick-item[^]*?<\/tr>/gu),
+      ].map(([row]) => [
+        section.slice(0, section.indexOf('"')),
+        ...[...row.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)].map(([, cell]) =>
+          words(cell!).trim(),
+        ),
+      ]),
+    );
+
+/** The owner's choice for one record type, as its form on the page sends it. */
+export const choosePicks = (
+  baseUrl: string,
+  type: string,
+  choice: { readonly stages: readonly string[]; readonly by?: string } | null,
+  {
+    cookie = MANAGER.headers.cookie,
+    company = COMPANY,
+  }: { readonly cookie?: string; readonly company?: string } = {},
+) =>
+  fetch(pickListUrl(baseUrl, { choose: '1', company }), {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie, origin: baseUrl },
+    body: new URLSearchParams({
+      act: choice ? 'source' : 'sourceOff',
+      type,
+      ...(choice && {
+        by: choice.by ?? '',
+        ...Object.fromEntries(
+          choice.stages.map((stage) => [`stage:${stage}`, 'on']),
+        ),
+      }),
+    }),
+  });

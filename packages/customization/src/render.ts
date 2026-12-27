@@ -12,6 +12,12 @@ import {
   stagesOf,
   type PaperDefinition,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  isLinkedPlace,
+  linkedLabelOf,
+  printsLinkedNames,
+  type PaperVia,
+} from '../../canonical-model/src/linked-names.js';
 import { partlySeenFigures } from './linked-paper-words.js';
 import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
@@ -103,6 +109,7 @@ import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
+import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
@@ -201,6 +208,7 @@ import { openingBillsSentences } from './apply/opening-bills.js';
 import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
+import { linkLaterSentences } from './apply/declare-link-later.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
@@ -904,6 +912,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of askingActionSentences(from, to)) lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
+    ...slotKindChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
   ])
     lines.push(sentence);
@@ -945,6 +954,7 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   lines.push(
     ...costPlanSentences(from as unknown as Json, to as unknown as Json),
+    ...linkLaterSentences(from as unknown as Json, to as unknown as Json),
   );
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))
@@ -1049,6 +1059,8 @@ export function renderReleaseDiff(input: {
   const printedLabels = (
     definition: DiffDefinition,
     ids: readonly string[],
+    /** PAPER-NAMES-1: a paper says whose name it prints. */
+    paper?: Parameters<typeof linkedLabelOf>[0],
   ) => {
     const apart = (names: readonly string[], more: (id: string) => string) =>
       names.map((name, at) =>
@@ -1057,7 +1069,12 @@ export function renderReleaseDiff(input: {
           : name,
       );
     const typed = apart(
-      ids.map((id) => stageLabel(definition, id) ?? fieldLabel(definition, id)),
+      ids.map(
+        (id) =>
+          (paper && linkedLabelOf(paper, id)) ??
+          stageLabel(definition, id) ??
+          fieldLabel(definition, id),
+      ),
       (id) => {
         const owner = definition.fields.find((field) => field.fieldId === id)
           ?.entity as Json | undefined;
@@ -1626,11 +1643,11 @@ export function renderReleaseDiff(input: {
           : link.maximumLifetimeHours + ' hours.'),
       ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
       'The PDF shows the company name and ' +
-        printedLabels(to, purpose.disclosedFieldIds).join(', ') +
+        printedLabels(to, purpose.disclosedFieldIds, publication).join(', ') +
         '. The Record records each authorized read.',
       customerLinkAccess(
         link.label,
-        printedLabels(to, purpose.disclosedFieldIds),
+        printedLabels(to, purpose.disclosedFieldIds, publication),
       ),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision
@@ -1686,17 +1703,45 @@ export function renderReleaseDiff(input: {
       lines.push(
         'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
       );
+    if (printsLinkedNames(revision))
+      lines.push(
+        'Reads fields of linked records with the rights of the person who makes the paper. What that person may not see is named to them first and stays empty when they agree; that paper is for use inside the company. A paper already made, sent or signed keeps what stood there and never reads those records again. An issued invoice or bill prints them as they were when it was issued; every other paper as they are when it is made.',
+      );
+    /** PAPER-NAMES-1: whose field it is, link by link. */
+    const printed = (place: {
+      readonly label: string;
+      readonly fieldId: string;
+      readonly via?: PaperVia | undefined;
+    }) => {
+      const type = (relationId: string) =>
+        entityLabel(
+          to,
+          String(
+            (
+              to.relations?.find((one) => one.relationId === relationId)
+                ?.targetEntity as Json | undefined
+            )?.targetId ?? relationId,
+          ),
+        );
+      const links = (place.via ?? []).map(
+        ({ relationId, queryId }) =>
+          `${type(relationId)}, linked by ${relationId} and read through ${queryId}`,
+      );
+      return `“${place.label}” (${place.fieldId}${links.length ? ` of ${links.join('; then ')}` : ''})`;
+    };
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
-          `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}.` +
+          `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(printed).join(', ')}.` +
             (block.currencyFieldId
               ? ` Checks currency using ${block.currencyFieldId}.`
               : ''),
         );
       } else if (block.kind === 'field') {
         lines.push(
-          `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+          isLinkedPlace(block)
+            ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
+            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
         );
       } else if (block.kind === 'worked') {
         lines.push(
@@ -1737,7 +1782,7 @@ export function renderReleaseDiff(input: {
             (id) =>
               `“${stages?.states.find(({ stateId }) => stateId === id)?.label ?? id}”`,
           );
-          return `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
+          return `${columns.map(printed).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
             names.length
               ? `, without those in stage ${names.join(' or ')}`
               : stages
@@ -2326,6 +2371,25 @@ export function renderReleaseDiff(input: {
     ].filter((rule): rule is string => rule !== null);
     return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json, true)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a credit line (a negative amount) keeps its sign. A percent outside 0 to 100, a negative amount off or a discount larger than the line is refused when the line is saved. Rules apply to lines saved after they go live: they cannot be added or changed while lines of this type exist, so every document already saved, issued or posted keeps its amounts.${defaults(entry)}`;
   };
+  // PRICE-LIST-ANY-1: what was typed there until now, said beforehand. The
+  // engine works a value out again only when something it is made of changes.
+  const savedAmounts = (entry: Json): string => {
+    const field = from.fields.find(({ fieldId }) => fieldId === entry.fieldId);
+    const before = (from.derivedDecimals ?? []).some(
+      (old) => old.fieldId === entry.fieldId,
+    );
+    if (!field || before) return '';
+    const label = `“${valueLabel(String(entry.fieldId))}”`;
+    return `${
+      entry.keepsSaved === true
+        ? ` Saved records keep the ${label} they have until something it is made of is changed on them; then it is worked out, and what was typed is gone.`
+        : ''
+    }${
+      field.presence === 'required'
+        ? ` ${label} had to be filled in until now; it is empty while something it is made of is empty.`
+        : ''
+    }`;
+  };
   const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
     [
       'derivedDecimals',
@@ -2337,7 +2401,7 @@ export function renderReleaseDiff(input: {
               (entry.expression as Json).kind === 'shift'
                 ? 'a missing date or time leaves it blank'
                 : 'rounded half away from zero to its decimal places'
-            }; nobody types it in.${defaults(entry)}`,
+            }; nobody types it in.${savedAmounts(entry)}${defaults(entry)}`,
     ],
     [
       'rollups',
@@ -2352,7 +2416,7 @@ export function renderReleaseDiff(input: {
     [
       'createOnlyFields',
       (entry) =>
-        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.`,
+        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.${entry.keepsSaved === true ? ' Saved records keep the one they have, and it can no longer be changed on them either.' : ''}`,
     ],
   ];
   for (const [key, describe] of computedLines) {

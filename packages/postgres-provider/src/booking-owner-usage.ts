@@ -57,7 +57,7 @@ const answered = ({ answer, refused }: OwnerAnswer): ImmutableJsonValue => {
 /** `platform.booking_owner_page`: the use (or, without a period, the live
  * answer) of a page's records. The release is checked once; that a record is
  * there, its company and both rights are asked of each. */
-async function readOwnerPage(
+export async function readOwnerPage(
   pool: Pool,
   view: Parameters<SemanticQueryReadModelExecutor>[0]['view'],
   queryId: string,

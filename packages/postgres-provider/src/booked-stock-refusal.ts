@@ -18,6 +18,9 @@ export const BOOKED_STOCK_REFUSALS: Readonly<Record<string, string>> =
       'This stock is booked, or is out with somebody on a booking, so it is not free to take. Nothing was moved. Return it or cancel its booking first, then try again.',
     'stock.heldByBookingAndOrders':
       'What would be left of this stock is booked or reserved for an order, so this much is not free to take. Nothing was moved. Take less, or release a reservation or cancel a booking first, then try again.',
+    // KIND-COUNT-1
+    'stock.askedByKind':
+      'A booking asks for things of this kind without saying which ones, and without this stock there would not be enough. Nothing was moved. Take less, or cancel or lower that booking first, then try again.',
     'stock.bookingChanging':
       'A booking of a unit of this item is being changed right now. Nothing was moved. Try again.',
   });

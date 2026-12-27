@@ -28,7 +28,8 @@ export interface ComposedApplicationSeedRecord {
   readonly relations?: Readonly<Record<string, string>>;
 }
 
-export type ComposedApplicationSeedProfile = 'demo' | 'distributor';
+/** `blank` (STARTER-2): a company nothing is entered in yet. */
+export type ComposedApplicationSeedProfile = 'demo' | 'distributor' | 'blank';
 
 /**
  * The distributor profile's company (LOOK-1 round 2): the provisioned default
@@ -482,6 +483,7 @@ const distributorLocations = [
 export function composedApplicationSeed(
   profile: ComposedApplicationSeedProfile,
 ): readonly ComposedApplicationSeedRecord[] {
+  if (profile === 'blank') return [];
   const records = [
     ...demoParties.map(([number, name, contactSummary], index) =>
       partyRecord(index + 1, number, name, contactSummary),

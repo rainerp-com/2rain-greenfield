@@ -13,6 +13,7 @@ import type { TestContext } from 'node:test';
 
 import {
   applyCustomizationPatches,
+  builderStarter,
   createChainApplier,
   createdRecordTypes,
   draftLinkedDocument,
@@ -97,7 +98,7 @@ function application(credit: boolean) {
     authored = attempt(patch);
     patches.push(patch);
   };
-  for (const step of DISTRIBUTION_STARTER.steps) {
+  for (const step of builderStarter(DISTRIBUTION_STARTER).steps) {
     const choice = starterChoices(NS, step, starterNames(step), live);
     assert.ok(choice, step.id);
     const { document, charge, receipt } = choice;

@@ -565,10 +565,15 @@ async function docker(
       maxBuffer,
     });
   } catch (error) {
-    // The reporter prints no cause: the last words of docker stand in the message.
+    // The reporter prints no cause: docker's own reason stands in the message,
+    // never its closing hint ("Run 'docker run --help' for more information").
     const said =
       arguments_[0] === 'run' && error instanceof Error && 'stderr' in error
-        ? String(error.stderr).trim().split('\n').at(-1)
+        ? String(error.stderr)
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((line) => line && !line.startsWith("Run 'docker"))
+            .at(-1)
         : '';
     throw new Error(
       `docker ${arguments_[0] ?? ''} failed${said ? `: ${said.slice(0, 300)}` : ''}`,

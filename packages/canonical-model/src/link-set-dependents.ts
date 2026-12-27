@@ -477,6 +477,42 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'a value nobody typed over follows the new link when it is set',
   },
+  // PRICE-LIST-ANY-1: another customer, or another item: the price is asked
+  // again in the same transaction, on the record and on its lines.
+  'resolvedValues[].prices.party.relationId': {
+    class: 'emit',
+    reason: 'a price nobody typed over is asked again when the link is set',
+  },
+  // A line stays on its record; it is only the way to the customer.
+  'resolvedValues[].prices.party.via[]': {
+    class: 'emit',
+    reason: 'the parent of a line, which no action changes',
+  },
+  'resolvedValues[].prices.day.via[]': {
+    class: 'emit',
+    reason: 'the parent of a line, which no action changes',
+  },
+  'resolvedValues[].prices.currency.via[]': {
+    class: 'emit',
+    reason: 'the parent of a line, which no action changes',
+  },
+  // The lists, and what a supplier asks, are read at each save.
+  'resolvedValues[].prices.source.relationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
+  'resolvedValues[].prices.source.assignment.relationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
+  'resolvedValues[].prices.source.itemRelationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
+  'resolvedValues[].prices.source.partyRelationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
   'rollups[].relationId': {
     class: 'emit',
     reason: 'totals are computed on read (ADR-0094)',
@@ -667,6 +703,39 @@ export function collectLinkReferencePaths(
   return [...found].sort();
 }
 
+export type LinkReferencePaths = (relationId: string) => readonly string[];
+
+/**
+ * `collectLinkReferencePaths` for every link of a design in one walk, for a
+ * caller that asks about many. It holds for the design as it is now: a caller
+ * that goes on changing the design asks again.
+ */
+export function linkReferencePaths(definition: unknown): LinkReferencePaths {
+  const shape = definition as DefinitionShape | null;
+  const found = new Map(
+    (shape?.relations ?? []).map((one) => [
+      String(one.relationId),
+      new Set<string>(),
+    ]),
+  );
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === 'string') {
+      if (path !== DECLARATION_PATH) found.get(value)?.add(path);
+    } else if (Array.isArray(value))
+      for (const item of value) walk(item, `${path}[]`);
+    else if (value !== null && typeof value === 'object')
+      for (const [key, item] of Object.entries(value))
+        walk(item, path ? `${path}.${key}` : key);
+  };
+  walk(definition, '');
+  return (relationId) => {
+    const paths = found.get(relationId);
+    return paths
+      ? [...paths].sort()
+      : collectLinkReferencePaths(definition, relationId);
+  };
+}
+
 const RANK: Readonly<Record<LinkSetDecision, number>> = {
   emit: 0,
   confirm: 1,
@@ -685,15 +754,15 @@ export function classifyLinkDependents(
   registry: Readonly<
     Record<string, LinkDependentRule>
   > = LINK_DEPENDENT_REGISTRY,
+  pathsOf: LinkReferencePaths = (id) =>
+    collectLinkReferencePaths(definition, id),
 ): LinkSetClassification {
-  const references = collectLinkReferencePaths(definition, relationId).map(
-    (path): LinkReference => ({
-      path,
-      class: Object.hasOwn(registry, path)
-        ? registry[path]!.class
-        : 'unclassified',
-    }),
-  );
+  const references = pathsOf(relationId).map((path): LinkReference => ({
+    path,
+    class: Object.hasOwn(registry, path)
+      ? registry[path]!.class
+      : 'unclassified',
+  }));
   let decision: LinkSetDecision = 'emit';
   for (const reference of references)
     if (RANK[reference.class] > RANK[decision]) decision = reference.class;

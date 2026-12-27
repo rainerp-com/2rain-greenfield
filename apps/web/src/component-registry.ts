@@ -4,7 +4,13 @@ import {
   type TaxReasons,
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
-import { startsAsNote } from './starting-value-words.js';
+import {
+  LEAVE_EMPTY,
+  mayLeaveEmpty,
+  startsAsNote,
+  suggestedFrom,
+  SUGGESTION_SEEN,
+} from './starting-value-words.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -40,6 +46,12 @@ import {
   type HasNowLine,
   type HasNowPanel,
 } from '../../../packages/canonical-model/src/has-now-words.js';
+import {
+  kindShortRest,
+  kindShortTitle,
+  kindShortWords,
+  type KindShortPanel,
+} from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import {
   BILL_STAGES_HINT,
@@ -807,6 +819,8 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** KIND-COUNT-1: bookings by kind that can no longer be served. */
+      readonly kindShort?: KindShortPanel;
       /** SALES-TAX-T4A: why each line of this bill has its tax code. */
       readonly taxReasons?: TaxReasons;
       /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
@@ -839,6 +853,8 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
+        /** PICK-LIST-1: where the owner says what the pick list is made of. */
+        readonly pickChoice?: string | null;
         /** SIGNIN-KEY-1: these choices began as the assistant's. */
         readonly assisted?: true;
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -1046,6 +1062,14 @@ interface SurfaceValidationRefusal {
     readonly message: string;
     readonly proposedValues: Readonly<Record<string, unknown>>;
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
+    /** LINK-START-1: what was ticked "leave empty". */
+    readonly leftEmpty?: readonly string[];
+    /** LINK-START-1: links chosen for the person, each with where it is from. */
+    readonly suggested?: Readonly<Record<string, string>>;
+    /** The records that are suggested, where the list does not offer them. */
+    readonly suggestedOptions?: Readonly<
+      Record<string, SurfaceRelationPickerOption>
+    >;
   };
 }
 
@@ -1602,7 +1626,7 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     context.slot.slot === 'title' &&
     context.feedback &&
     'record' in context.feedback
-      ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} ${context.feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'completed'}.</p>${pressNotesHtml(context.feedback.press)}`
+      ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} ${context.feedback.press.takenBack ? 'was done before, and taken back since' : context.feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'completed'}.</p>${pressNotesHtml(context.feedback.press)}`
       : context.slot.slot === 'title' &&
           context.feedback &&
           'refusal' in context.feedback
@@ -3872,6 +3896,7 @@ const STARTER_STATES: Readonly<
   waiting: 'Waiting',
   decision: 'Ready on Decisions',
   refused: 'Did not go live',
+  passed: 'Left out',
   live: 'Live',
 };
 
@@ -3942,6 +3967,9 @@ function starterPanel(token: string, starter: StarterScreen): string {
       : waits
         ? '<p><a href="">Check progress</a></p>'
         : `<h3>Next step: ${escapeHtml(next.names.name)}</h3>${starterStepForm(token, next, next.names)}`) +
+    (starter.closed?.length
+      ? `<details data-starter-closed><summary>Not open here yet: ${String(starter.closed.length)} more steps</summary><p>The owner can ask whoever set this system up to open them.</p><ul>${starter.closed.map((step) => `<li><strong>${escapeHtml(step.name)}</strong><br>${escapeHtml(step.about)}</li>`).join('')}</ul></details>`
+      : '') +
     '</section>'
   );
 }
@@ -4882,7 +4910,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (data.fieldPreview.page
           ? '<a href="/?customize">All your changes</a> · '
           : '') +
-        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
+        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a>' +
+        (data.fieldPreview.pickChoice
+          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What the pick list is made of</a>`
+          : '') +
+        '</p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
@@ -6100,7 +6132,7 @@ function renderLayoutDetailSection(
 
 /** The record page of a type, for a link; none when the release has none. */
 function recordPageOf(
-  context: SurfaceComponentContext,
+  context: Pick<SurfaceComponentContext, 'surfaces' | 'view'>,
   entityId: string,
 ): CompiledSurfaceDefinition | undefined {
   return context.surfaces?.find(
@@ -6714,7 +6746,7 @@ function taxRates(page: TaxMain): string {
         ),
         version.counts ? 'Yes' : 'No: newer rates took its place',
         escapeHtml(
-          `${whoWords(version.enteredBy, page.principalId)}, ${whenWords(version.enteredAt)}`,
+          `${whoWords(version.enteredBy, page.principalId)}, ${whenWords(version.enteredAt, page.zone)}`,
         ),
       ]);
       return `<section data-tax-code="${escapeHtml(code.code)}"><h3>${escapeHtml(code.code)} · ${escapeHtml(code.label)}${code.active ? '' : ' · not in use'}</h3>${taxTable(['From', 'Rates', 'Last day', 'Counts', 'Entered by'], versions)}<p>${taxLink(page, 'code', 'Enter the rates again', { code: code.code }, code.code)} ${taxLink(page, 'codeName', 'Name, and in use or not', { code: code.code }, code.code)}</p></section>`;
@@ -6831,7 +6863,7 @@ function taxRules(page: TaxMain): string {
         : `from ${one.effectiveFrom}, but a newer rule took its place`,
     ),
     escapeHtml(
-      `${whoWords(one.enteredBy, page.principalId)}, ${whenWords(one.enteredAt)}`,
+      `${whoWords(one.enteredBy, page.principalId)}, ${whenWords(one.enteredAt, page.zone)}`,
     ),
     one.counts && one.until === null
       ? taxLink(
@@ -6970,7 +7002,7 @@ function taxHistory(page: TaxMain): string {
         escapeHtml(TAX_CHANGES[one.action] ?? 'Change'),
         escapeHtml(what),
         escapeHtml(whoWords(one.by, page.principalId)),
-        escapeHtml(whenWords(one.at)),
+        escapeHtml(whenWords(one.at, page.zone)),
       ];
     });
   return rows.length
@@ -7349,6 +7381,34 @@ export function renderHasNow(context: SurfaceComponentContext): string {
     ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
     : '';
   return who + has;
+}
+
+/** KIND-COUNT-1: the bookings that are short, each by its name. */
+export function renderKindShort(
+  context: Pick<
+    SurfaceComponentContext,
+    'data' | 'legalEntitySelection' | 'surfaces' | 'view'
+  >,
+): string {
+  const short =
+    context.data?.status === 'READY' ? context.data.kindShort : undefined;
+  if (!short) return '';
+  const lines = short.lines.map((line) => {
+    const page = recordPageOf(context, line.by.entityId);
+    const name = escapeHtml(line.by.name);
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, line.by.recordId, false, context))}">${name}</a>` : name}${escapeHtml(kindShortWords(line))}</li>`;
+  });
+  return `<section class="panel" role="status" data-kind-short="${String(short.lines.length)}"><h2>${escapeHtml(kindShortTitle(short))}</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}${kindShortRest(
+    short,
+    (entityId) => {
+      const page = recordPageOf(context, entityId);
+      return page
+        ? page.label.replace(/\s+(?:detail|form|list)$/iu, '')
+        : 'Records';
+    },
+  )
+    .map((said) => `<p>${escapeHtml(said)}</p>`)
+    .join('')}</section>`;
 }
 
 /** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
@@ -8118,6 +8178,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderSupply(context) +
         renderHeldInPart(context.data.heldInPart) +
         renderHasNow(context) +
+        renderKindShort(context) +
         renderPurposes(context) +
         renderTaxReasons(context) +
         renderDraftProofs(context) +
@@ -8405,14 +8466,74 @@ function renderRelationPicker(
   const first = picker.required
     ? `<option value="">Choose ${escapeHtml(label)}</option>`
     : '<option value="">None</option>';
-  const options = picker.options
+  const more =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation.suggestedOptions?.[picker.relationId]
+      : undefined;
+  const options = [
+    ...picker.options,
+    ...(more &&
+    !picker.options.some(({ recordId }) => recordId === more.recordId)
+      ? [more]
+      : []),
+  ]
     .map(
       (option) =>
         `<option value="${escapeHtml(option.recordId)}"${proposed === option.recordId ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,
     )
     .join('');
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label></div>`;
+  // LINK-START-1: a blank one is filled in; "none" is a box of its own.
+  const suggested =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation.suggested?.[picker.relationId]
+      : undefined;
+  const note =
+    suggested === undefined
+      ? startsAsNote(context.view, picker.relationId)
+      : suggestedFrom(suggested);
+  const seen =
+    suggested === undefined
+      ? ''
+      : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
+  const starts = note
+    ? `<p class="form-field__hint" data-starts-as>${escapeHtml(note)}</p>${leaveEmptyBox(
+        context.view,
+        picker.relationId,
+        label,
+        { checked: wasLeftEmpty(context, picker.relationId) },
+      )}${seen}`
+    : '';
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}</div>`;
 }
+
+/** "Leave this empty": blank is filled in, ticked is not. */
+export function leaveEmptyBox(
+  view: SurfaceComponentContext['view'],
+  fieldId: string,
+  label: string,
+  {
+    name = `${LEAVE_EMPTY}${fieldId}`,
+    checked = false,
+    locked = false,
+    form,
+  }: {
+    readonly name?: string;
+    readonly checked?: boolean;
+    readonly locked?: boolean;
+    readonly form?: string;
+  } = {},
+): string {
+  if (!mayLeaveEmpty(view, fieldId)) return '';
+  const of = form ? ` form="${escapeHtml(form)}"` : '';
+  return ` <label class="leave-empty"><input type="checkbox" name="${escapeHtml(name)}" value="yes"${of}${checked ? ' checked' : ''}${locked ? ' disabled' : ''}> ${escapeHtml(`Leave “${label}” empty`)}</label>`;
+}
+const wasLeftEmpty = (
+  { feedback }: Pick<SurfaceComponentContext, 'feedback'>,
+  id: string,
+): boolean =>
+  !!feedback &&
+  'validation' in feedback &&
+  feedback.validation.leftEmpty?.includes(id) === true;
 
 function renderRelationFreeze(
   context: SurfaceComponentContext,
@@ -8856,7 +8977,7 @@ function feedbackHtml(
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
-    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} ${feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.${pressNotesHtml(feedback.press)}</section>`
+    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} ${feedback.press.takenBack ? 'was done before, and taken back since' : feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.${pressNotesHtml(feedback.press)}</section>`
     : '';
 }
 
@@ -9443,7 +9564,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -12059,7 +12180,7 @@ export function mergedNoticeHtml(
   const name = href
     ? `<a href="${escapeHtml(href)}">${escapeHtml(into.label)}</a>`
     : escapeHtml(into.label);
-  return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
+  return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at, standing.zone ?? null))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
 }
 
 const mergeSideHtml = (
@@ -12145,7 +12266,7 @@ export function recordMergeBody(
       `<p role="alert" data-merge-refused="notFound">${escapeHtml(RECORD_MERGE_REFUSALS.notFound!)}</p>`,
     );
   const from = standing.from.length
-    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at))}</li>`).join('')}</ul>`
+    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at, standing.zone ?? null))}</li>`).join('')}</ul>`
     : '';
   const self = mergeSideHtml(standing.record, link, ask.entityId);
   if (!standing.mayMerge)

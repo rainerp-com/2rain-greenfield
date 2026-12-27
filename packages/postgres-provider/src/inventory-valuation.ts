@@ -333,6 +333,9 @@ export function landedCoverageSentence(
 /** FREIGHT-COST-1: the source of cents added to received goods after they
  * arrived; such an entry of the book has a value and no quantity. */
 export const ADDED_COST_SOURCE = 'stockCost';
+/** BILL-PRICE-1: one that is the bill's own price. Goods that go back to the
+ * supplier leave at that price, so it never "stays" behind them. */
+export const BILL_PRICE_ROLE = 'billPrice';
 
 /**
  * How much of what each item's stock is worth is cost added later, by
@@ -387,6 +390,7 @@ export function laterCostHeld(
       to.units = add(to.units, units);
       continue;
     }
+    if (m.role === BILL_PRICE_ROLE) continue;
     if (m.sourceType === ADDED_COST_SOURCE)
       onto(
         state.later,

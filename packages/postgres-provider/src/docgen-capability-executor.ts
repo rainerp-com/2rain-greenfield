@@ -1022,7 +1022,10 @@ function docgenExecutor(
       // per generation or line, so every button on one source serializes).
       // A retry of a made press replays the create's receipt before this
       // runs (P5); the key ends with the create's transaction (P4).
-      const serialize = async (client: PoolClient) => {
+      const serialize = async (
+        client: PoolClient,
+        lockCompany: (company: string) => Promise<unknown>,
+      ) => {
         // MANY-MAKERS-1: with the key of every linked record it makes one for,
         // all in one order, so the button on such a record waits here too.
         for (const key of [
@@ -1034,10 +1037,14 @@ function docgenExecutor(
             [JSON.stringify([...scope, company, key])],
           );
         await withModuleRuntimeRole(client, async () => {
+          await lockCompany(company);
+          // LINK-SET-LATER S3: held, as "Bill lines" holds it, so its customer
+          // and prices are those that were read until the new record stands.
           const current = await client.query<{ revision: string }>(
             `SELECT revision::text AS revision FROM ${sourceTable}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-                AND ${companyColumn}=$4 AND archived_at IS NULL`,
+                AND ${companyColumn}=$4 AND archived_at IS NULL
+                FOR SHARE`,
             [...scope, sourceId, company],
           );
           if (Number(current.rows[0]?.revision) !== expectedRevision)

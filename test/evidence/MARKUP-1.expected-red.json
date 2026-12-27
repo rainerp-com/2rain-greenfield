@@ -65,8 +65,8 @@
       "name": "mark-up-comes-off-the-draft",
       "claim": "A price a person empties on a drafted bill is worked out again, never billed as nothing.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      Object.hasOwn(input.patch, fieldId) &&\n      !fill?.staged;",
-      "replacement": "      Object.hasOwn(input.patch, fieldId) &&\n      fill?.staged === true;",
+      "original": "    const emptied = cleared && !fill?.staged;",
+      "replacement": "    const emptied = cleared && fill?.staged === true;",
       "test": {
         "files": ["test/postgres/proof2-repair-stock.test.ts"]
       },
