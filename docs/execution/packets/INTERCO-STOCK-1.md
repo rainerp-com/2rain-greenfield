@@ -47,17 +47,13 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 ## The last read (REVISE at c7dfec21a, two points)
 1. **One form pressed twice at once.** With BUTTON-ACTS-1's 12f3c69445 `did` is asked again after every refusal that is not the right. Tested through the button: 8 of 12, both answers say that the goods went, 19.60 and 39.20.
 2. **A wait that ran out is no refusal.** The engine has no words of its own for it any more and hands every fault of the machinery to the shared confirm (BUTTON-ACTS-1's e905e90596): "It is not known yet whether this was done", and the SAME yes under the same key. Tested through the button: the other company's books held past the wait, two posts of one form, both "not known yet"; then the same yes again, twice: moved once.
-3. **What this person's own form did** is told also when the act was closed or a right went away since (`platform.stock_company_move_did`): that the goods went, and nothing more.
-Also: a missing right no longer says that nothing was moved; a move that went and cannot be read says so; a yes that ran out is "read it again"; the review says to make no invoice for the same goods as well; a list kept per company gets its company in `record-choices.ts`; the page of an ordinary adjustment is read in `count-books-scrap.test.ts`.
-
-Tax: `north_star_internal.companies_taxed` (0383), one function with INTERCO-BILL-1.
+3. **What this person's own form did** is told also when the act was closed or a right went away since (`platform.stock_company_move_did`): that the goods went, and nothing more. Also: a missing right no longer says that nothing was moved; a move that went and cannot be read says so; a yes that ran out is "read it again"; the review says to make no invoice for the same goods as well; a list kept per company gets its company in `record-choices.ts`; the page of an ordinary adjustment is read in `count-books-scrap.test.ts`.
 
 ## Refused in words, nothing moved
 One of the two keeps no stock in its books · no pair accounts, or one switched off · sales tax in either · another currency · a closed month or stock period · two days · short, held, promised, booked · too much for one yes · number missing, not switched on, there already · a lot with two dates · figures changed. For an undo: left since, cost since, moved on, undone already.
 
 ## Functions stated again, from their last text
-`stock_books_reconcile_movements` (0348; seventeen older controls follow it) and `stock_difference_read` (0309). Found there: the page of every posted adjustment said "could not be read just now", because a moment nobody counted was asked for its day. Cured.
-Kernel: `postCompanyMoveHalf`; the ordinary doors do not know the new fields.
+`stock_books_reconcile_movements` (0348; seventeen older controls follow it) and `stock_difference_read` (0309). Found there: the page of every posted adjustment said "could not be read just now", because a moment nobody counted was asked for its day. Cured. Kernel: `postCompanyMoveHalf`; the ordinary doors do not know the new fields.
 
 ## Decided, one line each
 - Rights: to make AND to post a stock document, and `intercompany_post`, in both. Closed by the installer's word `companyMoves`; no change kind, so no row in the closed-part functions.
@@ -72,8 +68,7 @@ INTERCO-REPORT-1: balance sheet accounts of the pair only, nothing to add to its
 12 filters for 58.80 in the shop: move 5. Shop 34.30, rental 24.50, owed 24.50 on both sides. Take it back: 58.80 and 0.00.
 
 ## Not in it, and filed
-- Not in it: goods on the way for days, a rental unit that is equipment, a price above cost, the later cost following the goods.
-- Filed: goods that arrive do not serve lines that wait for stock until the next arrival; places are shared by all companies, so none is "not used here".
+- goods on the way for days, a rental unit that is equipment, a price above cost, the later cost following the goods. Filed: goods that arrive do not serve lines that wait for stock until the next arrival; places are shared by all companies, so none is "not used here".
 
 ## Controls (22, each run red and restored in the sandbox)
 receiver-takes-an-average · half-a-move-stands · one-company-is-enough · assistant-may · tax-not-asked · tax-one-side · one-side-in-books · other-day · changed-figures · undo-with-later-cost · undo-after-they-left · lock-late · books-late · amounts-shown · amounts-on-the-document · closed-here · lot-two-dates · currency · booked-unseen · other-account · lost-answer · unseen-change (all `ics-`).
