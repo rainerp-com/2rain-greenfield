@@ -79,23 +79,6 @@
       ]
     },
     {
-      "name": "ir1-unread-not-named",
-      "claim": "A company the person may not read is not offered or named.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": ".filter(({ recordId }) => readable.includes(recordId))",
-      "replacement": ".filter(() => true)",
-      "test": {
-        "files": ["test/postgres/companies-together-rights.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/companies-together-rights.test.ts",
-          "name": "a company they may not read is not offered, not named, and refuses the whole",
-          "expected": "the page names a company this person may not read"
-        }
-      ]
-    },
-    {
       "name": "ir1-one-currency",
       "claim": "Amounts of two currencies are never added.",
       "file": "db/migrations/0353_companies_together.sql",
@@ -261,30 +244,13 @@
       "original": "JSON.stringify([row.class, row.group, row.code, row.label])",
       "replacement": "JSON.stringify([row.class, row.code, row.label])",
       "test": {
-        "files": ["test/unit/companies-together-page.test.ts"]
+        "files": ["test/unit/companies-together-sums.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/companies-together-page.test.ts",
+          "file": "test/unit/companies-together-sums.test.ts",
           "name": "the same code with another name, or of another kind, is another line",
           "expected": "Expected values to be strictly deep-equal"
-        }
-      ]
-    },
-    {
-      "name": "ir1-closed-in-sign-in",
-      "claim": "The page is closed in the real sign-in.",
-      "file": "apps/api/src/composition-root.ts",
-      "original": "        ...(runtime.identityMode === 'LOCAL_DEMO' && {\n          companiesTogether: runtime.companiesTogether,\n        }),",
-      "replacement": "        companiesTogether: runtime.companiesTogether,",
-      "test": {
-        "files": ["test/unit/companies-together-page.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/companies-together-page.test.ts",
-          "name": "the page is closed in the real sign-in",
-          "expected": "the page is open outside the local demo"
         }
       ]
     }

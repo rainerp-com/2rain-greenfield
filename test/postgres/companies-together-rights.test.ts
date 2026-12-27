@@ -69,16 +69,6 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
           );
         const kind = async (...companies: (typeof north)[]) =>
           (await w.read(companies, undefined, 'buyer')).kind;
-        const page = async (path: string) => {
-          const answer = await fetch(app.baseUrl + path, {
-            headers: { cookie: 'northstar-demo-actor=buyer' },
-          });
-          return { status: answer.status, html: await answer.text() };
-        };
-        const address = (...companies: string[]) =>
-          `/?companiesTogether=&${companies.map((id) => `company=${id}`).join('&')}&from=2026-01-01&through=2026-12-31`;
-        const alert = (html: string) =>
-          /<p role="alert"[^>]*>[^<]*<\/p>/u.exec(html)?.[0];
         const inTwo = [
           [north.id, [ENGINE, REPORTS]],
           [south.id, [ENGINE, REPORTS]],
@@ -90,10 +80,9 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
           async () => {
             await w.holdsOnly(inTwo);
             assert.deepEqual(await offered(), [north.id, south.id]);
-            assert.equal(await kind(north, south), 'together');
-            const { status, html } = await page(address(north.id, south.id));
-            assert.equal(status, 200);
-            assert.match(html, /86\.42/u);
+            const answer = await w.read([north, south], undefined, 'buyer');
+            assert.ok(answer.kind === 'together', JSON.stringify(answer));
+            assert.equal(answer.income.income.together, '86.42');
           },
         );
         await t.test(
@@ -105,41 +94,11 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
               null,
               'the database gave figures of a company this person may not read',
             );
-            const shown = await page(address(north.id, east.id));
-            const none = await page(address(north.id, randomUUID()));
-            const odd = await page(address(north.id, 'x'));
-            assert.deepEqual(
-              [shown.status, none.status, odd.status],
-              [404, 404, 404],
+            // A company that is not there is refused in the same way.
+            assert.equal(
+              await w.asked([north.id, randomUUID()], 'buyer'),
+              null,
             );
-            assert.ok(alert(shown.html));
-            assert.equal(alert(shown.html), alert(none.html));
-            assert.equal(alert(shown.html), alert(odd.html));
-            const form = await page('/?companiesTogether=');
-            for (const { html } of [shown, none, form])
-              assert.doesNotMatch(
-                html,
-                /Hidden East/u,
-                'the page names a company this person may not read',
-              );
-            assert.match(form.html, /North Hire/u);
-          },
-        );
-        await t.test(
-          'a list that cannot be read is not told as a right that is missing',
-          async () => {
-            await w.holdsOnly(inTwo);
-            const gateway = app.runtime.companiesTogether;
-            const real = gateway.offered;
-            gateway.offered = () => Promise.reject(new Error('invented fault'));
-            try {
-              const shown = await page(address(north.id, south.id));
-              assert.equal(shown.status, 503);
-              assert.match(alert(shown.html) ?? '', /Try again/u);
-              assert.doesNotMatch(shown.html, /not available to you/u);
-            } finally {
-              gateway.offered = real;
-            }
           },
         );
         for (const [name, grants] of [
@@ -162,9 +121,6 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
                 null,
                 'half of the right opened a company',
               );
-              const form = await page('/?companiesTogether=');
-              assert.equal(form.status, 404);
-              assert.doesNotMatch(form.html, /South Works/u);
             },
           );
         await t.test(

@@ -70,7 +70,6 @@ import {
   pickChoiceFor,
 } from './daily-stock.js';
 import { LATE_PARAMETER } from './step-late.js';
-import { TOGETHER_PARAMETER } from './companies-together.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
@@ -137,7 +136,6 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderDue,
-  renderCompaniesTogether,
   renderTaxReport,
   renderDailyStock,
   renderLate,
@@ -1621,27 +1619,6 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderLineMove(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // INTERCO-REPORT-1: reads only.
-    if (
-      gateways?.companiesTogether &&
-      request.method === 'GET' &&
-      url.searchParams.has(TOGETHER_PARAMETER)
-    ) {
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderCompaniesTogether(view, url, gateways),
       );
       writeHtml(
         response,

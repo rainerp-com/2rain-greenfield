@@ -1,16 +1,10 @@
 /**
- * INTERCO-REPORT-1: the sums, the address and the words of "All companies
- * together". Every amount and name is invented.
+ * INTERCO-REPORT-1: the sums of the engine that puts several companies
+ * together. Every amount and name is invented.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import {
-  readTogetherAsk,
-  togetherHref,
-} from '../../apps/web/src/companies-together.js';
-import { companiesTogetherBody } from '../../apps/web/src/component-registry.js';
 import {
   addTogether,
   type TogetherFacts,
@@ -19,10 +13,6 @@ import { withoutTags } from '../helpers/visible-text.js';
 
 const id = (n: number) => `10000000-0000-4000-8000-00000000000${String(n)}`;
 const [NORTH, SOUTH] = [id(1), id(2)];
-const names = [
-  { recordId: NORTH, label: 'North' },
-  { recordId: SOUTH, label: 'South <b>' },
-];
 type Rows = TogetherFacts['companies'][number]['income']['rows'];
 const row = (
   account: number | null,
@@ -104,27 +94,23 @@ const apart = facts(
     ],
   },
 );
-const ask = {
-  companies: [NORTH, SOUTH],
-  from: '2026-01-01',
-  through: '2026-01-31',
-};
-const text = (answer: Parameters<typeof companiesTogetherBody>[1]) =>
-  withoutTags(companiesTogetherBody(ask, answer, names)).replace(/\s+/gu, ' ');
-
 test('North says 500.00, South says 450.00: 50.00 does not match, with its direction', () => {
-  const said = text(addTogether(apart));
-  assert.match(
-    said,
-    /North says South &lt;b&gt; owes it 500\.00; South &lt;b&gt; says 450\.00: 50\.00 CAD does not match\.|North says South <b> owes it 500\.00; South <b> says 450\.00: 50\.00 CAD does not match\./u,
+  const answer = addTogether(apart);
+  assert.deepEqual(answer.owed, [
+    {
+      owed: NORTH,
+      owing: SOUTH,
+      saysOwed: '500.00',
+      saysOwing: '450.00',
+      difference: '50.00',
+      signed: '50.00',
+      accounts: [true, true],
+    },
+  ]);
+  assert.deepEqual(
+    [answer.balance.left, answer.balance.balanced],
+    ['0.00', true],
   );
-  const html = companiesTogetherBody(ask, addTogether(apart), names);
-  assert.match(
-    html,
-    /Does not match: what South &lt;b&gt; owes North<\/th>(<td><\/td>){3}<td class="print-amount">50\.00<\/td>/u,
-  );
-  assert.match(html, /Balanced/u);
-  assert.doesNotMatch(html, /<b>/u);
 });
 
 test('the same code with another name, or of another kind, is another line', () => {
@@ -160,91 +146,17 @@ test('a sum is exact beyond what a number of the program holds', () => {
 
 test('accounts one side has not set: said, and nothing is guessed', () => {
   const one = addTogether({ ...apart, pairs: apart.pairs.slice(0, 1) });
-  assert.match(text(one), /says 0\.00: 500\.00 CAD does not match\. South/u);
-  assert.match(text(one), /has set no account for it\./u);
+  assert.deepEqual(
+    one.owed.map((row) => [row.saysOwed, row.saysOwing, row.accounts]),
+    [['500.00', '0.00', [true, false]]],
+  );
   const none = addTogether({ ...apart, pairs: [] });
   assert.deepEqual([none.owed, none.unset], [[], [[NORTH, SOUTH]]]);
   assert.equal(none.balance.assets.together, '500.00');
-  assert.match(
-    text(none),
-    /have set no accounts for what they owe each other/u,
-  );
 });
 
-test('nothing on the pair accounts: said as that, and no more', () => {
-  const said = text(addTogether(facts({}, {})));
-  assert.match(said, /Nothing is booked/u);
-  const quiet = text(
-    addTogether(
-      facts(
-        { income: [row(7, 'income', '4000', 'Sales', 100)] },
-        { income: [] },
-      ),
-    ),
-  );
-  assert.match(
-    quiet,
-    /on the accounts they set for each other ?Nothing stands on the accounts these companies set for each other\. Unpaid invoices and bills between them are not seen here/u,
-  );
-  assert.doesNotMatch(quiet, /owe each other nothing/u);
-});
-
-test('who may be chosen is said, and through when the books are closed', () => {
-  const sentence = /Only companies whose books you may read can be chosen\./u;
-  assert.match(text(null), sentence);
-  assert.match(text({ kind: 'unavailable' }), sentence);
+test('through when each company has closed its books comes with the figures', () => {
   const closed = structuredClone(apart);
   closed.companies[0]!.income.meta.closedThrough = '2025-12-31';
-  assert.match(
-    text(addTogether(closed)),
-    /Books closed through: North 2025-12-31; South.*not closed\./u,
-  );
-});
-
-test('the page says what it cannot know', () => {
-  assert.match(
-    text(addTogether(apart)),
-    /an invoice in one company and a bill in the other, entered as two ordinary papers, are not/iu,
-  );
-});
-
-test('another currency is refused by name, with the way out and without a figure', () => {
-  const said = text({
-    kind: 'currencies',
-    companies: [
-      { company: NORTH, currencies: ['CAD'] },
-      { company: SOUTH, currencies: ['USD'] },
-    ],
-  });
-  assert.match(
-    said,
-    /North: CAD\. South.*: USD\. Choose companies of one currency\./u,
-  );
-  assert.doesNotMatch(said, /\d\.\d\d/u);
-});
-
-test('the address: companies once each, one first and one last day', () => {
-  const href = togetherHref(ask);
-  assert.deepEqual(readTogetherAsk(new URL(href, 'http://x')), ask);
-  assert.deepEqual(
-    readTogetherAsk(new URL(`${href}&company=${NORTH}`, 'http://x')),
-    ask,
-  );
-  assert.equal(
-    readTogetherAsk(new URL(`${href}&from=2026-01-02`, 'http://x')),
-    null,
-  );
-});
-
-test('the page is closed in the real sign-in', () => {
-  assert.doesNotMatch(
-    readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8'),
-    /companiesTogether/u,
-    'the real sign-in composes the page',
-  );
-  assert.match(
-    readFileSync('apps/api/src/composition-root.ts', 'utf8'),
-    /\.\.\.\(runtime\.identityMode === 'LOCAL_DEMO' && \{[^}]*companiesTogether: runtime\.companiesTogether,/u,
-    'the page is open outside the local demo',
-  );
+  assert.deepEqual(addTogether(closed).closedThrough, ['2025-12-31', null]);
 });

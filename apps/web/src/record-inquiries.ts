@@ -17,13 +17,6 @@ export interface RecordInquirySection {
   links: { queryId: string; title: string }[];
   page?: { queryId: string; report: RecordInquiry };
   status?: string;
-  /**
-   * INTERCO-REPORT-1: a statement is among the reports, and the days of the one
-   * that is open. `together` is the address of the page beside them, for who
-   * may read the statements of two companies or more.
-   */
-  statement?: { from?: string; through?: string };
-  together?: string;
 }
 
 export async function recordInquirySection(
@@ -68,17 +61,6 @@ export async function recordInquirySection(
         continue;
       }
       section.links.push({ queryId: q.queryId, title: parsed.data.title });
-      const { resultFields } = q.readModel!;
-      if (resultFields.incomeStatement || resultFields.balanceSheet) {
-        const day = (name: string) =>
-          parsed.data.inputs.find((input) => input.name === name)?.value;
-        if (open)
-          section.statement = {
-            from: day('from') ?? '',
-            through: day('asOf') ?? '',
-          };
-        else section.statement ??= {};
-      }
       if (open) section.page = { queryId: q.queryId, report: parsed.data };
     } catch (error) {
       if (open) section.status = 'Report unavailable';

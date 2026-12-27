@@ -423,10 +423,6 @@ export async function startComposedApplication(
           draftProofs: runtime.draftProofs,
           taxReport: runtime.taxReport,
         }),
-        // INTERCO-REPORT-1: the local demo only, as the tax report.
-        ...(runtime.identityMode === 'LOCAL_DEMO' && {
-          companiesTogether: runtime.companiesTogether,
-        }),
         stockNumbers: runtime.stockNumbers,
         creditsWaiting: runtime.creditsWaiting,
         taskJournal: runtime.taskJournal,
