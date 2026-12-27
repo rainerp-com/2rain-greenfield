@@ -1,17 +1,15 @@
 # TICK-ACT-1 — Tick several rows, read once, one yes
 
-Status: CODE FINAL (runs named under "Controls" still going; the review's answer is next)
+Status: CODE FINAL (nothing left to run; the short read of the two cured points is next)
 CI tier: pull request
 Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by content: money, stock, rights.
 **RULE ZERO, the test:** the block "Action on ticked rows" (Customize, "Add a button", on any list) makes this; a company puts the same button on its own list, for its own record type, without us.
 
 ## Where this stands
 - **Done:** the block, its runner and its pages; made again from it, with the hand-made page deleted and its tests moved: Pay several bills, Ready to check, Reminders to send, Order from this list, Plan for made parts.
-- **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 c2f7ab6d5 (code final).
-- **Review (REVISE at 7e02a6143, two points on ticked moves):** both answered at 29228d879, see "Answer to the review". Next: SMART-LIST-1's code final merged, the last runs, `CODE FINAL` again.
-- Two sessions write on this branch since 27 December, 20:43Z: fetch before every push.
-- Who does what: the first session merges SMART-LIST-1's code final, does the last runs after it and writes `CODE FINAL`; the second ended its controls (see "Controls"), changed no code and has stopped.
-- **Red, not ours:** `customization-two-stage-draft` "size" (red on the base already); `semantic-gateways` "no prohibited capability seam" (the word `source` in `semantic-query-gateway.ts`, there on SMART-LIST-1's own branch). `document-pdf` "passes the upload scan" ran out of its time beside other runs; `performance-budget` 200 and 201 want an idle machine.
+- **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 c1122b140 (accepted at 7573d72eb).
+- **Review (REVISE at 7e02a6143, two points on ticked moves):** both answered at 29228d879, see "Answer to the review". Code changed since that review: `surface-runtime.ts`, `tick-actions.ts` (web and canonical), `ticked-button.ts`, `tick-run.ts`, `tick-engine.ts`, and SMART-LIST-1's merge. After 29228d879 only tests, controls and this record.
+- **Red, not ours:** `customization-two-stage-draft` "size" (red on the base already); `semantic-gateways` "no prohibited capability seam": the word `source` in `semantic-query-gateway.ts` (2119, 2180), there on SMART-LIST-1's own branch as well. It has to be cured before the join.
 
 ## The contract
 1. **Design:** one member, `addPopupActionRevision`, place `tickedRows`: the act, `all` or `each`, what is asked once and what in each row, the figure that is added up. A release without one keeps every byte. No list of acts stands in a design or a release: the server works out at load what a design uses (`view.engines`).
@@ -62,7 +60,8 @@ Tests: `ticked-moves` (types no code names: 2 entries, 80.00 each side; a warnin
 `test/evidence/TICK-ACT-1.expected-red.json`: once for one form, a box only with the right of that row, the prepared drafts and the plan never from a part, closed where people sign in. Moved to the new code, none dropped: 8 of BUY-FROM-LIST-1 and PRICE-LIST-ANY-1, 1 of MADE-PLAN-1, 2 of BOOKS-MONTH-1, 3 of REPEAT-BILL-1. Run red and restored: the first four ta1, all eight of the first two, mp-stage-forgotten, mp-right-not-asked, bm1-other-figures-paid. The second session ran the rest red and restored, before SMART-LIST-1's last merge (b54f8f965 to 5c36f9191): ta1-warning-unsaid, ta1-warning-not-covered, ta1-posting-move-unsaid, mp-company-forgotten, mp-finished-twice, bm1-review-pays, rb1-one-sum-of-two-currencies, rb1-later-period-first, rb1-stale-draft-ticked, rb1-drafts-read-by-anybody and all six of SEND-MAIL-1 over `document-email-reminders`; reminder-sent-twice ran after that merge. rb1-later-period-first and reminder-sent-twice declare the tests they turn red besides, for the same harm. No control is left to run.
 
 ## Gates
-On PostgreSQL, in this container: buying-orders 7, -safety 11, -counting 12, -clicks 1, made-plan 6, -yard 5, -edges 10, -clicks 1, line-prices-buying 6, ticked-rows 6, open-documents 5, ready-to-check 14, document-email-reminders 12, source-lists 9, starter-complete-trades 10, batch-270-joined 6, all green on the merged code or the commit before it. After them too: ticked-rows-clicks 3, payment-run 13, document-emails 13, document-email-kinds 8, staff-open-kinds 1. Typecheck, eslint, prettier, `regen-shared --check` clean. Unit files: all but `part-pairs-6` to `-9` and `part-pairs` (each takes many minutes here) ran; what was red is green now, but for the one named above. Compiler 246 of 249, integration 482 of 486, the reds named above, the rest skipped. No full CI run was made.
+On PostgreSQL, in this container. On the final code (SMART-LIST-1 merged): ticked-moves 4, ticked-rows 6, open-documents 6 (three rows ticked on page 2 of a source list, 3.00 paid), payment-run 13, board-held-money 1, ready-to-check 14, source-lists 12. On the code of the cure, before that last merge: ticked-rows-clicks 3, step-buttons-clicks 8, made-plan-edges 10, buying-orders 7, -safety 11, document-email-reminders 12, prepared-bills-safety 10, batch-271-joined 2. Before the cure: buying-orders-counting 12, -clicks 1, made-plan 6, -yard 5, -clicks 1, line-prices-buying 6, starter-complete-trades 10, batch-270-joined 6, document-emails 13, document-email-kinds 8, staff-open-kinds 1, prepared-bills 5, monthly-books-clicks 1, owner-clicks-ready-to-check 1.
+Unit: every file ran once before the cure; the 98 files that touch what changed ran on the final code, 1,141 green. Compiler 249 (the time budget alone on an idle machine), integration 486 less the red named above. Typecheck, eslint, prettier, `regen-shared --check`, the list of controls: clean. No full CI run was made.
 
 ## Test it yourself
 1. Local demo, Customize: "Save a list view", "New list: What must be ordered", press "Draft “What to order”", Approve, Activate now.
