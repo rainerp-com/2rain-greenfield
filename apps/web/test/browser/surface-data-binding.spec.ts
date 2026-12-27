@@ -1116,7 +1116,7 @@ for (const profile of [
       const form = page.locator('#surface-record-form');
       // Anatomy: a legend, the footer inside the form, one column.
       await expect(page.locator('[data-form-required-legend]')).toContainText(
-        'asterisk',
+        'Required',
       );
       await expect(
         page.locator('[data-platform-slot="record:commandBar"]'),

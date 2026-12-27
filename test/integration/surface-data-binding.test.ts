@@ -955,7 +955,7 @@ test('FORMS-UX-1: a record form carries a required legend and an id per field, a
   const html = await everyKindFormHtml(COMPILER_SEMANTIC_PROFILE_V2_VERSION);
   assert.match(
     html,
-    /<p class="form-legend" data-form-required-legend>Fields marked with an asterisk \(\*\) are required\.<\/p>/u,
+    /<p class="form-legend" data-form-required-legend>\* Required<\/p>/u,
   );
   const ids = [
     ...html.matchAll(

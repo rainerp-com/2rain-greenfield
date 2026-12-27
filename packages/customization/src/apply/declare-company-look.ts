@@ -12,7 +12,9 @@ export function applyCompanyLook(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareCompanyLook' }>,
 ): Outcome | null {
-  const { accent, brand, ground, corners, rows, mode, labels } = patch;
+  const { accent, brand, ground, corners, rows, mode } = patch;
+  // Not stated, where names stand stays as it is.
+  const labels = patch.labels ?? companyLookOf(authored)?.labels;
   const next: CompanyLook = {
     schemaVersion: version,
     accent,

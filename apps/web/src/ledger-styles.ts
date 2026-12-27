@@ -1528,6 +1528,10 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .form-fields label:has(>.field-unit),.field-off:has(>.field-unit){grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .form-fields label:has(>.field-unit)>span:first-child{grid-column:1/-1}
 .form-field>.form-empty-intent>summary::-webkit-details-marker{display:none}
+/* A second control of one field stands clear of the first. */
+.form-field [data-date-time-field]~select{margin-top:6px}
+.form-field label>[data-address-editor]~details::details-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px 18px;padding-top:6px}
+.form-field label>[data-address-editor]~details>label:has(textarea){grid-column:1/-1}
 .form-field>.form-empty-intent:not([open])>summary:not(:hover,:focus-visible){color:var(--muted)}
 .composition-rail>[data-composition-rail]{box-shadow:none}
 .composition-rail>[data-composition-rail][data-resolution=empty]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:10px}
@@ -1571,6 +1575,8 @@ ${BESIDE} .form-fields:not(table,[data-list-search],:has(>[data-span])),${BESIDE
 ${BESIDE} :is(#surface-record-form,.surface-slot) .form-fields:not(table):has(>[data-span]){--span:6}
 ${BESIDE} .form-fields>:is([data-span=third],[data-span=quarter]):nth-child(n){grid-column:span 6}
 ${BESIDE} .form-field{grid-template-columns:minmax(0,34%) minmax(0,1fr);column-gap:12px;align-items:start}
+/* A field as wide as the form starts its control where the others do. */
+${BESIDE} .form-fields>:is(.form-field--wide,[data-span=full],.form-field:not([data-span]):has(:is(textarea,[data-address-editor],.files-field))){grid-template-columns:minmax(0,calc((50% - 9px) * .34)) minmax(0,1fr)}
 ${BESIDE} .form-field:has(>label>.field-unit){grid-template-columns:minmax(0,34%) minmax(0,1fr) auto}
 ${BESIDE} .form-field>label:not(.form-field__label){display:contents}
 ${BESIDE} .form-field>*,${BESIDE} .form-field>label:not(.form-field__label)>*{grid-column:2/-1;min-width:0}

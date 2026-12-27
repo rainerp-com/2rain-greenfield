@@ -97,6 +97,7 @@ test('no change is refused, and so is a colour of its own', () => {
     { ...blue, accent: 'own', brand: 'red' },
     { ...blue, ground: '#FFFFFF' },
     { ...blue, corners: '3px' },
+    { ...blue, labels: 'left' },
     { ...blue, css: 'body{}' },
   ])
     assert.notEqual(
@@ -111,6 +112,21 @@ test('the approver reads what changes, by name', () => {
   assert.match(sentence!, /Colour from “Teal” to “Blue”/u);
   assert.match(sentence!, /colours of a status stay/u);
   assert.deepEqual(companyLookSentences(base, base), []);
+});
+
+test('field names stand beside their fields until somebody says above', () => {
+  const beside = { ...blue, labels: 'beside' };
+  assert.equal((made(beside).companyLook as Json).labels, 'beside');
+  // A change that does not speak of it leaves it where it is.
+  const plum = { ...blue, accent: 'plum' };
+  assert.equal((made(beside, plum).companyLook as Json).labels, 'beside');
+  const back = made(beside, { ...blue, labels: 'above' });
+  assert.equal('labels' in (back.companyLook as Json), false);
+  assert.equal(apply({ ...standard, labels: 'above' }).status, 'refused');
+  assert.match(
+    companyLookSentences(made(blue), made(beside)).join(),
+    /Field names from “Above the field” to “Beside the field”/u,
+  );
 });
 
 test('the compiled pages carry it, and an older reader refuses it', () => {
@@ -275,7 +291,7 @@ test('the form and the assistant propose the same look', async () => {
     companyLookKind.builder.fields!.flatMap((field) =>
       field.options ? [field.options(offer)[0]!.value] : [],
     ),
-    ['blue', 'grey', 'round', 'compact', 'dark'],
+    ['blue', 'grey', 'round', 'compact', 'dark', 'above'],
   );
   const form = {
     accent: 'plum',
@@ -285,9 +301,10 @@ test('the form and the assistant propose the same look', async () => {
     corners: blue.corners,
     rows: blue.rows,
     mode: blue.mode,
+    labels: 'above',
   };
   const input = customization.changeKindFormInput(companyLookKind, offer, form);
-  assert.deepEqual(input, { ...blue, accent: 'plum' });
+  assert.deepEqual(input, { ...blue, accent: 'plum', labels: 'above' });
   const [built] = customization.changeKindMembers(
     companyLookKind,
     input,

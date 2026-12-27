@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { groupedReportHtml } from '../../apps/web/src/component-registry.js';
-import { barsAt, lineAt } from '../../apps/web/src/report-chart-geometry.js';
+import { barsAt, lineAt, namedPoints } from '../../apps/web/src/report-chart-geometry.js';
 import type { RegisteredReport } from '../../packages/canonical-model/src/declared-report.js';
 import type { GroupedRow } from '../../packages/canonical-model/src/grouped-aggregate.js';
 import {
@@ -183,6 +183,23 @@ test('a long line shows the latest 24 months and says so', () => {
   assert.equal(points.length, 24);
   assert.equal(points[0]!.label, '2025-07');
   assert.match(notes.join(), /6 earlier ones are in the table/u);
+});
+
+test('a point that is two of the named ones is told once', () => {
+  const p = (label: string, value: string | null) => ({ label, value });
+  const told = (...points: ReturnType<typeof p>[]) =>
+    namedPoints(points).map(([name, point]) => `${name}: ${point.label}`);
+  assert.deepEqual(told(p('Jan', '5'), p('Feb', '7'), p('Mar', '9')), [
+    'First and lowest: Jan',
+    'Last and highest: Mar',
+  ]);
+  assert.deepEqual(told(p('Jan', '5'), p('Feb', '9'), p('Mar', '2')), [
+    'First: Jan',
+    'Last and lowest: Mar',
+    'Highest: Feb',
+  ]);
+  assert.deepEqual(told(p('Jan', '5')), ['First, last, highest and lowest: Jan']);
+  assert.deepEqual(told(p('Jan', null)), []);
 });
 
 test('bars stand on one zero, also below it', () => {

@@ -1,7 +1,7 @@
 {
   "packet": "SCREENS-UPGRADE-1",
   "rationale": {
-    "unobserved": "SCREENS-UPGRADE-1 adds companyLook (a company's colour, background, corners, row height and light or dark) and, on a surface's presentation, buttons, menus, states and a percentage bar; a layout's showWhen; and a timeline's progress and overlap. Each is one company's own choice in Customize, so no first-party package declares any and the coverage packages do not observe them. Their checks are called by Customize apply and the compiler, and each member raises the reader floor. test/unit/declare-company-look-customize.test.ts observes the company look present, absent and refused; test/unit/surface-presentation.test.ts and test/unit/page-look.test.ts the buttons, menus, states and bar; test/unit/layout-show-when.test.ts showWhen; test/unit/customization-timeline-view.test.ts progress and overlap; and test/postgres/presentation-list.test.ts a page with a look, served on PostgreSQL."
+    "unobserved": "SCREENS-UPGRADE-1 adds companyLook (a company's colour, background, corners, row height, light or dark and where field names stand) and, on a surface's presentation, where its field names stand, buttons, menus, states and a percentage bar; a layout's showWhen; and a timeline's progress and overlap. Each is one company's own choice in Customize, so no first-party package declares any and the coverage packages do not observe them. Their checks are called by Customize apply and the compiler, and each member raises the reader floor. test/unit/declare-company-look-customize.test.ts observes the company look present, absent and refused; test/unit/surface-presentation.test.ts and test/unit/page-look.test.ts the buttons, menus, states and bar; test/unit/layout-show-when.test.ts showWhen; test/unit/customization-timeline-view.test.ts progress and overlap; and test/postgres/presentation-list.test.ts a page with a look, served on PostgreSQL."
   },
   "obligationKinds": [
     "authoredLanguage:$.companyLook.$presence",
@@ -9,6 +9,8 @@
     "authoredLanguage:$.companyLook.brand.$presence",
     "authoredLanguage:$.companyLook.corners",
     "authoredLanguage:$.companyLook.ground",
+    "authoredLanguage:$.companyLook.labels",
+    "authoredLanguage:$.companyLook.labels.$presence",
     "authoredLanguage:$.companyLook.mode",
     "authoredLanguage:$.companyLook.rows",
     "authoredLanguage:$.companyLook.schemaVersion",
@@ -31,6 +33,8 @@
     "authoredLanguage:$.surfaces[].presentation.buttons[].purpose",
     "authoredLanguage:$.surfaces[].presentation.buttons[].purpose.$presence",
     "authoredLanguage:$.surfaces[].presentation.buttons[].schemaVersion",
+    "authoredLanguage:$.surfaces[].presentation.labels",
+    "authoredLanguage:$.surfaces[].presentation.labels.$presence",
     "authoredLanguage:$.surfaces[].presentation.menus.$presence",
     "authoredLanguage:$.surfaces[].presentation.menus[].icon",
     "authoredLanguage:$.surfaces[].presentation.menus[].icon.$presence",

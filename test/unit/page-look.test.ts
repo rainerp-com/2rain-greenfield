@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import {
   dressButton,
+  labelsMark,
   pageLook,
   rowButtonsHtml,
   type RowButton,
@@ -265,6 +266,40 @@ test('a drop-down leaves with its last button, and the rules stay when only size
   assert.equal(next.predecessor, first.revisionId);
 });
 
+test('a page puts its field names beside or above, whatever the application does', () => {
+  assert.equal(labelsMark(shown({ labels: 'beside' })), ' data-labels="beside"');
+  assert.equal(labelsMark(shown({ labels: 'above' })), ' data-labels="above"');
+  assert.equal(labelsMark(shown({ labels: 'standard' })), '');
+  assert.equal(labelsMark(undefined), '');
+  // It stays when something else of the page changes, until it is taken away.
+  const now = draft({ labels: 'beside' });
+  const on = (input: Json) =>
+    presentationMember(
+      targets.map((one) =>
+        one.surfaceId === order.surfaceId
+          ? { ...one, current: bare(now), revisionId: now.revisionId }
+          : one,
+      ),
+      { kind: 'addPresentationRevision', surface: order.surfaceId, ...input },
+    );
+  const width = { fields: [{ fieldId: parts.fields[0]!.id, width: 'half' }] };
+  assert.equal(on(width).labels, 'beside');
+  assert.equal('labels' in on({ labels: 'standard' }), false);
+  const list = targets.find((one) => !one.page)!;
+  assert.throws(
+    () =>
+      presentationMember(targets, {
+        kind: 'addPresentationRevision',
+        surface: list.surfaceId,
+        labels: 'beside',
+      }),
+    /of a record page/u,
+  );
+  const html = lookEditor(order);
+  assert.match(html, /Where each field’s name stands/u);
+  assert.match(html, /<option value="standard" selected>As the application/u);
+});
+
 test('the Customize form drafts what the assistant would, and refuses a page that changed', () => {
   const at = (of: readonly { readonly id: string }[], id: string) =>
     String(of.findIndex((one) => one.id === id));
@@ -274,6 +309,7 @@ test('the Customize form drafts what the assistant would, and refuses a page tha
     look: 'page',
     source: canonicalizeAndHash(order as never).contentHash,
     field0: 'half',
+    labels: 'beside',
     menu0: 'Money',
     menuicon0: 'invoice',
     [`place${n}`]: 'm0',
@@ -282,6 +318,7 @@ test('the Customize form drafts what the assistant would, and refuses a page tha
   };
   const made = lookSubmission(targets, form);
   const asked = draft({
+    labels: 'beside',
     fields: [{ fieldId: parts.fields[0]!.id, width: 'half' }],
     menus: [{ name: 'Money', icon: 'invoice' }],
     buttons: [{ button: pay, at: 'menu', menu: 'Money', onForm: true }],

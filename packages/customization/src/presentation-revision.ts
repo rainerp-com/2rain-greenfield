@@ -393,7 +393,7 @@ export function presentationMember(
     throw new Error(
       target.page
         ? 'A record page has fields, line tables and buttons to size, not list columns.'
-        : 'A list has columns and rows to present; fields, line tables, buttons and rules are of a record page.',
+        : 'A list has columns and rows to present; field names, fields, line tables, buttons and rules are of a record page.',
     );
   const namespace = target.surfaceId.split(':')[0]!;
   const active =
