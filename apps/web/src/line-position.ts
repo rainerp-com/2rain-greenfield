@@ -2,6 +2,7 @@ import {
   billsAsOrdered,
   decimalUnits,
   unitsDecimal,
+  type LineStockFigure,
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
@@ -111,6 +112,24 @@ export async function takenBillingCautions(
   );
 }
 
+const outOf = (line: LineStockFigure) =>
+  decimalUnits(line.taken) - decimalUnits(line.putBack);
+const owedCell = (owed: string) =>
+  owed.startsWith('-') ? `0 (${owed.slice(1)} to put back)` : owed;
+/** CANCELLED-ASKS-1: a cancelled record is owed nothing; what is out for it is
+ * to come back. */
+const toPutBack = (line: LineStockFigure) => unitsDecimal(-outOf(line));
+const cancelledSentence = (
+  lines: readonly LineStockFigure[],
+  /** Something here says what was billed. */
+  billed: boolean,
+) =>
+  `This record is cancelled: nothing more is to be taken for it.${
+    lines.some((line) => outOf(line) > 0n)
+      ? ` What is still out is to be put back${billed ? ', or billed by hand if the customer keeps it' : ''}.`
+      : ''
+  }`;
+
 /** One table's words; null when the record has no stock line to speak of. */
 export function linePositionWords(
   position: LineStockFigures,
@@ -128,7 +147,10 @@ export function linePositionWords(
     };
   if (!position.lines.length && !position.strays) return null;
   const billed = position.lines.some((line) => line.billed !== undefined);
-  const toBill = position.lines.some((line) => line.toBill !== undefined);
+  const { cancelled } = position;
+  const toBill =
+    (!cancelled || cancelled.billing) &&
+    position.lines.some((line) => line.toBill !== undefined);
   const notAgain = position.lines.some((line) => line.notAgain !== undefined);
   const onBill = position.lines.filter((line) => line.onBill);
   const credit = credits
@@ -162,9 +184,7 @@ export function linePositionWords(
         line.taken,
         line.putBack,
         ...(notAgain ? [line.notAgain ?? '0'] : []),
-        line.owed.startsWith('-')
-          ? `0 (${line.owed.slice(1)} to put back)`
-          : line.owed,
+        owedCell(cancelled ? toPutBack(line) : line.owed),
         ...(billed ? [line.billed ?? 'Whole line'] : []),
         // Billed whole, so no quantity of it is left to bill; or in another
         // unit than was taken, which a note says.
@@ -172,6 +192,7 @@ export function linePositionWords(
       ],
     })),
     notes: [
+      ...(cancelled ? [cancelledSentence(position.lines, billed)] : []),
       ...(position.waiting === null
         ? []
         : [
@@ -185,7 +206,7 @@ export function linePositionWords(
       ...(position.billing ?? []).flatMap((b) => b.unnamedTotal ?? []),
       // DROP-SHIP-1: what is owed of it never comes off a shelf.
       ...position.lines.flatMap((line) =>
-        line.direct && decimalUnits(line.owed) > 0n
+        line.direct && !cancelled && decimalUnits(line.owed) > 0n
           ? [
               `${lineName(line)}: the supplier delivers it straight to the customer. It counts as taken when that is received; it is never taken from the shelf.`,
             ]

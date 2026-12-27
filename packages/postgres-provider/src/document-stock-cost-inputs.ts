@@ -508,21 +508,21 @@ export async function readStockCosts(
   if (gathered) snapshot.gathered = gathered.digest;
   // The cost of a finish comes off in the same transaction, right before its
   // goods leave, as the ledger places it: they go at the nothing they came at.
-  if (gathered?.act === 'undo' && gathered.addition !== null) {
+  if (gathered?.act === 'undo' && gathered.additions.length) {
     const { item, effectiveAt, recordedAt } = proposed[0]!;
-    const off = addedCostEntries([
-      {
-        id: `undo:${gathered.addition}`,
-        addition: gathered.addition,
-        movement: gathered.addition,
+    const off = addedCostEntries(
+      gathered.additions.map(({ addition, amount }) => ({
+        id: `undo:${addition}`,
+        addition,
+        movement: addition,
         item,
         effectiveAt,
         recordedAt: new Date(Date.parse(recordedAt) - 1).toISOString(),
         currency: required(gathered.currency),
         minorScale: gathered.scale ?? 0,
-        minorDelta: `-${gathered.amount}`,
-      },
-    ]);
+        minorDelta: `-${amount}`,
+      })),
+    );
     inputsForBook.history = [...inputsForBook.history, ...off.movements];
     inputsForBook.facts = new Map([...inputsForBook.facts, ...off.facts]);
   }

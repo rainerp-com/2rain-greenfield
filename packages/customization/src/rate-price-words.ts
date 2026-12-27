@@ -435,6 +435,10 @@ export function nextDueWords(
     : `${period}: more time can still cost more. If it goes on, their price is reached on ${time(next.from)} and they can be billed from then; at the latest on ${time(next.end)}.`;
 }
 
+/** FEE-AT-28-1: a fee charged once that is not billed yet, on the record. */
+export const feeWaitsWords = (rule: string): string =>
+  `“${rule}” goes with the first bill of the time it belongs to.`;
+
 /**
  * FEE-28-1: what a percentage of the time was taken of, from the reviewed
  * quote itself: its rate and the time amount of the same occurrence, which is

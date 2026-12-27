@@ -196,7 +196,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // DEFERRED-REVENUE-1: mirrors a recognition entry (deferred revenue to
     // revenue roles only), never a fixed-asset-role debit.
     'recognition.reverse',
-    // INTERCO-STOCK-1 (0364): mirrors a half of a move between two own
+    // INTERCO-STOCK-1 (0380): mirrors a half of a move between two own
     // companies, whose lines are on Inventory and on the pair's own accounts,
     // other current asset and liability only (0185 designates no other kind).
     'stock.companyMoveMirror',

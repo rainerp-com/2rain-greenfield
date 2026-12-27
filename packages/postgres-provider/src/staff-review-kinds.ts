@@ -128,6 +128,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSlot',
   'declareBudget',
   'declareChangeHistory',
+  'declareFileImport',
   'declareClockStages',
   'declareClockStart',
   'declareDayClock',
@@ -205,6 +206,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    addPopupActionRevision: ['kind=engineAction'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
@@ -268,6 +271,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'within',
       'rhythm',
       'closingDay',
+      // FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+      'orWith',
     ],
     // SEVERAL-UNITS-1: lines billed together with their record.
     bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
@@ -291,8 +296,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart'],
-    addMeasureRevision: ['kind=chart'],
+    addReportRevision: ['kind=chart', 'raised', 'booked'],
+    addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
@@ -347,16 +352,23 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
  * hand in a company that keeps its stock in the books:
  *   stockTransfers
- * and INTERCO-STOCK-1, asked by its own functions (migration 0364): goods from
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0380): goods from
  * one of the customer's own companies to another at cost:
  *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
+ *   rolePapers     a role makes and opens papers of records it reads whole
+ * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
+ *   ownResult      that tick for the result of one's own shop, and the link of
+ *                  the list that says whose it is
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
+ * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
+ *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
  */
@@ -372,11 +384,34 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'companyMoves',
   'approvalAmount',
   'roleChoices',
+  'rolePapers',
+  'ownResult',
   'lotExpiry',
   'pickList',
   'directDelivery',
+  'takeOffFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+const ticksPapers = (role: unknown): boolean => {
+  const choices = (role as { choices?: unknown } | undefined)?.choices;
+  return Array.isArray(choices) && choices.includes('makePapers');
+};
+
+/** ONE-SHOP-ROLE-1: the tick, or the person of a “Result by...”, alone or in a set. */
+const namesOwnResult = (change: unknown): boolean => {
+  const { role, patches } = change as {
+    role?: { choices?: unknown };
+    patches?: unknown;
+  };
+  return (
+    (Array.isArray(role?.choices) && role.choices.includes('ownResult')) ||
+    (Array.isArray(patches) ? patches : [change]).some(
+      (one: { kind?: unknown; person?: unknown }) =>
+        one.kind === 'declareResultMark' && one.person !== undefined,
+    )
+  );
+};
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
@@ -412,6 +447,10 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
+    ...(ticksPapers((change as { role?: unknown }).role)
+      ? ['rolePapers' as const]
+      : []),
+    ...(namesOwnResult(change) ? ['ownResult' as const] : []),
   ];
 };
 
@@ -420,7 +459,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
- * drafts, a price on a line, a rhythm a customer or a record says, a bill's cost
+ * drafts, a price on a line, a rhythm a customer or a record says, a fee that goes
+ * with the first bill of its time (FEE-AT-28-1), a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276). No name opens them
@@ -467,17 +507,23 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
-        (one.kind === 'addRatePlanVersion' && carries(one, 'closingDay')) ||
+        (one.kind === 'addRatePlanVersion' &&
+          (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
+        // BILL-ACCOUNT-1: and lines that say which account they go to.
         (one.kind === 'declareOpenItemPosting' &&
-          (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||
+          (carries(one, 'spreadCosts') ||
+            carries(one, 'recognizeOverTime') ||
+            carries(one, 'lineAccounts'))) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
+        // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&
-          Number(
+          (Number(
             (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
-          ) > CUSTOMER_LINK_HOURS),
+          ) > CUSTOMER_LINK_HOURS ||
+            carries(one, 'readableDays'))),
     )
   );
 };

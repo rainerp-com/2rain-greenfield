@@ -62,7 +62,7 @@ import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.
  * INTERCO-STOCK-1: goods go from one of a person's own companies to another
  * with one press. In each company an ordinary stock document is made and
  * posted by the one posting kernel, both in one transaction, lower company
- * first; the database (0364) works out the cents, books both sides and holds
+ * first; the database (0380) works out the cents, books both sides and holds
  * the two to each other. This file asks, locks, writes and says it in words.
  */
 export interface CompanyMoveLineAsk {

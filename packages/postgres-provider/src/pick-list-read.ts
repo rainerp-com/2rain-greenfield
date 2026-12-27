@@ -61,7 +61,10 @@ import {
   UNOPENABLE_RECORD,
 } from './record-labels.js';
 import { datedItems } from './stock-lot-expiry.js';
+import { fieldLabel, linkLabel, surfacesOf } from './page-labels.js';
 import { moduleRead, stockNumbersRead } from './stock-numbers-read.js';
+
+export { linkLabel };
 
 type Row = Record<string, unknown>;
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -133,9 +136,6 @@ export interface PickList {
   }[];
 }
 
-const surfacesOf = (view: Pick<RequestRuntimeView, 'projections'>) =>
-  (view.projections.surface.payload as { readonly surfaces?: readonly Row[] })
-    .surfaces ?? [];
 const words = (id: string) => {
   const local = id
     .replace(/^.*:(?:entity|field)\./u, '')
@@ -144,22 +144,6 @@ const words = (id: string) => {
   return local.charAt(0).toUpperCase() + local.slice(1);
 };
 
-/** A field's own words, from any list or record page that shows it. */
-export function fieldLabel(
-  view: RequestRuntimeView,
-  fieldId: string,
-): string | null {
-  for (const surface of surfacesOf(view)) {
-    const { columns } = (surface.list ?? {}) as { columns?: readonly Row[] };
-    const { fields } = (surface.composition ?? {}) as {
-      fields?: readonly Row[];
-    };
-    for (const shown of [...(columns ?? []), ...(fields ?? [])])
-      if (shown.field === fieldId && typeof shown.label === 'string')
-        return shown.label;
-  }
-  return null;
-}
 export function typeLabel(
   view: Pick<RequestRuntimeView, 'projections'>,
   entityId: string,
@@ -169,21 +153,6 @@ export function typeLabel(
     (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,
   );
   return typeof list?.label === 'string' ? list.label : words(entityId);
-}
-
-/** What the pages call a link of a record type. */
-export function linkLabel(
-  view: RequestRuntimeView,
-  entityId: string,
-  relationId: string,
-): string {
-  const shown = fieldLabel(view, relationId);
-  if (shown) return shown;
-  const local = relationId
-    .replace(/^.*:relation\./u, '')
-    .replace(`${entityId.replace(/^.*:entity\./u, '')}_`, '')
-    .replaceAll('_', ' ');
-  return local.charAt(0).toUpperCase() + local.slice(1);
 }
 
 /** The record types that book something, each role with what it books. */

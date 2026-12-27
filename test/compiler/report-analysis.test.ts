@@ -848,7 +848,7 @@ test('local evening: a Vendor Bill posted in the Edmonton evening buckets by its
             outputs: [{ kind: 'table' }],
           }),
         ),
-      /Choose reportable operands/u,
+      /“Bill date” cannot be used here the way it was chosen/u,
     );
 });
 

@@ -196,6 +196,8 @@ export const reachabilityProducers = [
     'test/unit/batch-276-undo-line.test.ts',
     'test/unit/lot-expiry.test.ts',
     'test/unit/settled-plan.test.ts',
+    'test/unit/declare-file-import-customize.test.ts',
+    'test/unit/engine-sources.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-10.test.ts',
@@ -275,7 +277,10 @@ export const reachabilityProducers = [
     'test/unit/link-later.test.ts',
     'test/unit/facts-of-dates-count.test.ts',
     'test/unit/shop-several.test.ts',
-    'test/unit/bill-rules.test.ts',
+    'test/unit/linked-step-witness.test.ts',
+    'test/unit/approved-amount.test.ts',
+    'test/unit/file-import-plan.test.ts',
+    'test/unit/step-buttons.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -356,7 +361,10 @@ export const reachabilityProducers = [
     'test/unit/link-later-counted.test.ts',
     'test/unit/rent-stops-customize.test.ts',
     'test/unit/batch-279-named-work.test.ts',
-    'test/unit/bill-rules-draft.test.ts',
+    'test/unit/refusal-words.test.ts',
+    'test/unit/fee-with-time.test.ts',
+    'test/unit/role-line.test.ts',
+    'test/unit/role-papers.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -442,6 +450,9 @@ export const reachabilityProducers = [
     'test/unit/passing-cause.test.ts',
     'test/unit/declare-clock-start-customize.test.ts',
     'test/unit/lines-follow.test.ts',
+    'test/unit/cancelled-asks.test.ts',
+    'test/unit/numbers-many.test.ts',
+    'test/unit/own-result-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -524,6 +535,9 @@ export const reachabilityProducers = [
     'test/unit/company-time.test.ts',
     'test/unit/facts-of-dates-design.test.ts',
     'test/unit/work-plan-times.test.ts',
+    'test/unit/ledger-groups.test.ts',
+    'test/unit/bill-line-words.test.ts',
+    'test/unit/bill-rules-draft.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -607,6 +621,9 @@ export const reachabilityProducers = [
     'test/unit/lock-order.test.ts',
     'test/unit/when-then-design.test.ts',
     'test/unit/line-move.test.ts',
+    'test/unit/report-offers-saved.test.ts',
+    'test/unit/said-account.test.ts',
+    'test/unit/bill-rules.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -11,7 +11,7 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { refusalSentence } from './plain-refusals.js';
 import type { OrderedForGateway } from './ordered-for.js';
 
 /**
@@ -235,7 +235,7 @@ export async function takeOffOrders(
       );
     } catch (error) {
       notes.push(
-        `${place(line)} stays on the order, and ${afterTheEnd([line], 'what arrives is free stock')}. ${plainRefusalSentence(error) ?? 'The order did not take the change; open it to see why.'}`,
+        `${place(line)} stays on the order, and ${afterTheEnd([line], 'what arrives is free stock')}. ${refusalSentence(error) ?? 'The order did not take the change; open it to see why.'}`,
       );
     }
   }

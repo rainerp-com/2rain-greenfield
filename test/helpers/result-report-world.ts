@@ -129,7 +129,7 @@ export async function reportOf(w: MarksWorld) {
           0,
         );
         assert.equal(
-          cells[1] === 'Revenue' ? 0 - net : net,
+          /income$/iu.test(cells[1]!) ? 0 - net : net,
           cents(cells[column]!),
           `the entries behind ${found.tables[0]!.columns[column]!} are not its amount`,
         );

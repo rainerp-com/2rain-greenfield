@@ -1971,6 +1971,13 @@ part(
   { needs: ['stages', 'paper'] },
 );
 part(
+  'paper.readDays',
+  'The customer can read a paper for 90 days by a link',
+  'declareCustomerLink',
+  { ...shares('order_read_days', { kind: 'view' }), readableDays: 90 },
+  { needs: ['paper'] },
+);
+part(
   'paper.sign',
   'The customer signs by a link',
   'declareCustomerLink',
@@ -2501,6 +2508,16 @@ part(
   'An order’s page lists its changes',
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
+);
+part(
+  'view.fileImport',
+  'The list of places takes a file',
+  'declareFileImport',
+  {
+    kind: 'declareFileImport',
+    entity: 'northstar.app:entity.location',
+    take: true,
+  },
 );
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(

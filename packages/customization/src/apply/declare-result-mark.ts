@@ -1,8 +1,10 @@
 import { slug } from '../../../canonical-model/src/record-field.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../../canonical-model/src/ledger-document-posting.js';
 import { LEDGER_DIMENSION_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
+import { personLinks } from '../../../canonical-model/src/role-reads.js';
 import { goodsMarkSources } from '../../../canonical-model/src/ledger-dimension.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { relationLabels } from '../relation-labels.js';
 // Not from editor.js: it reads patch.ts, which reads this kind's schema while
 // it is made (as declare-journal-tax.ts says).
 import {
@@ -200,6 +202,10 @@ export interface ResultMarkList {
     readonly value: string;
     readonly label: string;
   }[];
+  /** ONE-SHOP-ROLE-1: its links to a person who can sign in, where it has any,
+   * and the one that says whose it is now. */
+  readonly people?: readonly { readonly id: string; readonly label: string }[];
+  readonly person?: string;
 }
 
 export function resultMarkLists(
@@ -234,7 +240,10 @@ export function resultMarkLists(
           ),
       ),
     ];
-    return open.length === 0
+    const links = personLinks(definition, entityId);
+    const chosen = kind?.personLink as string | undefined;
+    const nameOfLink = relationLabels(definition);
+    return open.length === 0 && !(kind && links.some((id) => id !== chosen))
       ? []
       : [
           {
@@ -246,6 +255,10 @@ export function resultMarkLists(
               value,
               label: of.map((s) => s.label).join('; '),
             })),
+            ...(links.length > 0 && {
+              people: links.map((id) => ({ id, label: nameOfLink(id) })),
+            }),
+            ...(chosen !== undefined && { person: chosen }),
           },
         ];
   });
@@ -293,7 +306,7 @@ export function applyResultMark(
 ): Outcome | null {
   const reject = (message: string) =>
     refusal('CUSTOMIZE_RESULT_MARK_INVALID', message);
-  const { entity, name, sources } = patch;
+  const { entity, name, sources, person } = patch;
   const target = pickable(authored, entity);
   const known = resultMarkSources(authored);
   if (!target || known.some((s) => s.scope !== 'goods' && s.paper === entity))
@@ -302,6 +315,10 @@ export function applyResultMark(
     );
   const kinds = (authored.ledgerDimensions ?? []) as Json[];
   let kind = kinds.find((k) => k.entityId === entity);
+  if (sources.length === 0 && (!kind || person === undefined))
+    return reject(
+      'Choose at least one thing that says which one an income or a cost belongs to.',
+    );
   if (kind && name !== undefined && name !== (kind.label ?? kind.dimensionId))
     return reject(
       `${target.label} already gives the result by “${String(kind.label ?? kind.dimensionId)}”. Leave the name empty, or type the same one.`,
@@ -361,6 +378,15 @@ export function applyResultMark(
             : markPaper(authored, source, dimensionId, label);
       if (outcome) return outcome;
     }
+  }
+  if (person !== undefined) {
+    if (!personLinks(authored, entity).includes(person))
+      return reject(
+        `Choose a link of ${target.label} to a person who can sign in (${person}). Without one, add a link to a contact first.`,
+      );
+    if (kind.personLink === person && sources.length === 0)
+      return reject(`This link already says whose ${label} it is.`);
+    kind.personLink = person;
   }
   return null;
 }

@@ -220,6 +220,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
     // shown, spent at the person's own yes.
     'packages/postgres-provider/src/company-moves.ts',
+    // IMPORT-FILE-1: "Take this import back" archives each record of one file
+    // by its own Archive, at the person's press and under their own right.
+    'packages/postgres-provider/src/file-import-return.ts',
     'packages/postgres-provider/src/give-numbers.ts',
     // PARTS-BY-SECTION-1: for the one move of a saved line whose two records,
     // day and cost the page showed, spent at the person's press.

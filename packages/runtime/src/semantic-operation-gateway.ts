@@ -4,6 +4,10 @@ import {
   suggestedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
+import {
+  creditsMonths,
+  type LineAccountOffer,
+} from '../../canonical-model/src/said-account.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { datedOwner, followedStop, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
@@ -116,6 +120,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   isOpenItemIssue,
+  type OpenItemTypeBinding,
   isOpenItemIssueApply,
   isOpenItemTargetIssue,
   type TargetIssueApplication,
@@ -162,6 +167,7 @@ import {
   finishesPiece,
   openedRecordKey,
   pieceComes,
+  type PieceLine,
   pieceGoes,
   pieceNotAllowed,
   undoesFinish,
@@ -1909,6 +1915,20 @@ export interface RegisteredCapabilityOperationExecutor {
    * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** BILL-ACCOUNT-1: read-only; null for who may not issue there. */
+  lineAccounts?(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'context' | 'definition' | 'company'
+    >,
+  ): Promise<readonly LineAccountOffer[] | null>;
+  /** The lines of a draft that must say one first, in words. */
+  lineAccountsToChoose?(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'context' | 'definition' | 'company' | 'recordId'
+    >,
+  ): Promise<string | null>;
   /** STEPS-2 (c): for whom and dated when, through the person's own reads.
    * Told and bound by a list that issues; it decides nothing. */
   describeIssued?(
@@ -2935,6 +2955,13 @@ export class SemanticOperationGateway {
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
     });
+    // STEP-REQUIRED-1: only release verification asks no rule. A list whose
+    // rules said nothing comes to no yes, whatever its steps would do.
+    if (ruled && !asked) {
+      const { linkedSteps: unasked, ...told } = review;
+      void unasked;
+      return { review: told };
+    }
     // COMPANY-RULES-1: with a rule always, also when it asks for nothing: what
     // the action itself changes is compared with what the rule read.
     if (
@@ -3515,6 +3542,107 @@ export class SemanticOperationGateway {
     return { apply, read };
   }
 
+  /**
+   * BILL-ACCOUNT-1: the lines of this type say their account: in which field,
+   * and the accounts of this company they may say. Null, with nothing read, for
+   * lines that do not; no accounts for a person who may not issue them here.
+   */
+  async lineAccountOffers(
+    view: IssuedRequestRuntimeView,
+    lineEntityId: string,
+    company: string,
+  ): Promise<{
+    readonly fieldId: string;
+    readonly roleFieldId: string | undefined;
+    readonly roleId: string;
+    /** False where a line may take the account of what it credits. */
+    readonly asks: boolean;
+    readonly offers: readonly LineAccountOffer[];
+  } | null> {
+    const found = await this.#saysAccount(
+      view,
+      company,
+      ({ lines }) => lines?.entityId === lineEntityId,
+    );
+    if (!found) return null;
+    const { role, fieldId, definition, executor } = found;
+    return {
+      fieldId,
+      roleFieldId: role.lineRoleFieldId,
+      roleId: role.defaultRoleId,
+      asks: !creditsMonths(role.recognition),
+      offers:
+        (await executor?.lineAccounts?.({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          company,
+        })) ?? [],
+    };
+  }
+
+  /** The issue of a document whose lines say their account, and its engine for
+   * a person who may issue it in this company. */
+  async #saysAccount(
+    view: IssuedRequestRuntimeView,
+    company: string,
+    wanted: (item: OpenItemTypeBinding) => boolean,
+  ) {
+    assertRequestRuntimeView(view);
+    for (const definition of readPinnedOperationCatalog(view)) {
+      if (
+        definition.lifecycle !== 'active' ||
+        !isRegisteredCapabilityOperation(definition)
+      )
+        continue;
+      const bound = definition.openItem;
+      const issue = bound && 'issue' in bound ? bound.issue : bound;
+      if (!isOpenItemIssue(issue) || !wanted(issue.item)) continue;
+      const role = issue.item.posting?.counterRole;
+      if (!role?.lineAccountFieldId) continue;
+      const eligible = await this.previewTaskEligibility(
+        view,
+        [definition.operationId],
+        company,
+      );
+      return {
+        role,
+        fieldId: role.lineAccountFieldId,
+        definition,
+        executor:
+          eligible === 'eligible'
+            ? this.#capabilityExecutors.get(
+                definition.effect.capability.targetId,
+              )
+            : undefined,
+      };
+    }
+    return null;
+  }
+
+  /** BILL-ACCOUNT-1: on the page of a draft, before anybody presses Issue:
+   * which lines must say their account first. Null where none must. */
+  async lineAccountsToChoose(
+    view: IssuedRequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    company: string,
+  ): Promise<string | null> {
+    const found = await this.#saysAccount(
+      view,
+      company,
+      ({ entityId }) => entityId === record.entityId,
+    );
+    return (
+      (await found?.executor?.lineAccountsToChoose?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition: found.definition,
+        company,
+        recordId: record.recordId,
+      })) ?? null
+    );
+  }
+
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -3630,7 +3758,7 @@ export class SemanticOperationGateway {
     const host = this.executor?.openedRecords;
     const step = definition.label ?? 'This step';
     if (host && definition.opens && finishesPiece(definition)) {
-      const { label, made, create } = await host.pieceAhead({
+      const { label, made, create, lines } = await host.pieceAhead({
         view,
         context: trustedContextForRequestRuntimeView(view),
         definition,
@@ -3648,7 +3776,7 @@ export class SemanticOperationGateway {
           'add',
           new SemanticOperationPolicyDeniedError(create, view),
         )!;
-      return [pieceComes(label, made)];
+      return [pieceComes(label, made, lines.length)];
     }
     if (!host || !undoesFinish(readPinnedOperationCatalog(view), definition))
       return [];
@@ -5539,20 +5667,56 @@ export class SemanticOperationGateway {
     // DELIVER-UNIT-1: a linked step's record and booking, as reviewed; the
     // action's own door verifies the token before anything is written.
     const reviewed = ReviewedLinkedSteps.safeParse(input.linkedSteps).data;
-    const asked = openings.flatMap((opening) => {
+    // NUMBERS-MANY-1: a finish of several lines opens a record of each piece.
+    const pieces = new Map<OpeningStep, readonly PieceLine[]>();
+    for (const opening of openings)
+      if (opening.stepId === undefined && finishesPiece(opening.step))
+        pieces.set(
+          opening,
+          (
+            await host.pieceAhead({
+              view,
+              context,
+              definition: opening.step,
+              opens: opening.opens,
+              recordId: String(input.recordId),
+            })
+          ).lines,
+        );
+    interface AskedOpening {
+      readonly opens: OpenedRecordDefinition;
+      readonly key: string;
+      readonly bookingRevision: unknown;
+      readonly of: Omit<
+        Parameters<OpenedRecordHost['plan']>[0],
+        'opens' | 'openedId' | 'createKey' | 'before'
+      >;
+    }
+    const asked = openings.flatMap((opening): readonly AskedOpening[] => {
       const { step: definition, opens, stepId, written } = opening;
       const base = { view, context, definition };
+      const lines = pieces.get(opening);
+      if (lines)
+        return lines.map(({ key, lineId }) => ({
+          opens,
+          // MADE-UNIT-1: one finish, one piece, whoever presses it.
+          key,
+          bookingRevision: undefined,
+          of: {
+            ...base,
+            recordId: String(input.recordId),
+            bookingId: null,
+            ...(lineId === undefined ? {} : { lineId }),
+          },
+        }));
       if (stepId === undefined) {
         const args = isRecord(input.arguments) ? input.arguments : {};
         return [
           {
             opens,
-            // MADE-UNIT-1: one finish, one piece, whoever presses it.
-            key: finishesPiece(definition)
-              ? String(input.recordId)
-              : written
-                ? exchangeRecordKey(request.idempotencyKey)
-                : request.idempotencyKey,
+            key: written
+              ? exchangeRecordKey(request.idempotencyKey)
+              : request.idempotencyKey,
             bookingRevision: args.bookingRevision,
             of: {
               ...base,
@@ -5587,7 +5751,8 @@ export class SemanticOperationGateway {
     // says which record and first move the person's yes covered.
     const named =
       LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
-      (asked.length === 1 && sameOpening(asked[0]!.opens, invocation.opening));
+      ((asked.length === 1 || pieces.size === openings.length) &&
+        asked.every(({ opens }) => sameOpening(opens, invocation.opening)));
     return this.#asOnePress(view, invocation, pressed.operationId, async () => {
       if (invocation.channel === 'AGENT' && !named)
         throw openedRecordRefusal(
@@ -5596,7 +5761,8 @@ export class SemanticOperationGateway {
       return host.together(context, async () => {
         // DELIVER-UNIT-1: the keys of all of them at once, in one order; each
         // is asked for again below and waits for nobody then.
-        if (asked.length > 1) await host.lockKeys(asked.map(({ of }) => of));
+        if (asked.length > 1 && !pieces.size)
+          await host.lockKeys(asked.map(({ of }) => of));
         const before: OpeningBefore[] = [];
         // A finished piece holds and passes on nothing: its stock comes first.
         for (const { of, bookingRevision } of asked)

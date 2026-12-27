@@ -84,6 +84,7 @@ const HISTORY: Answers = {
     fixed_asset_run_lines inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
+    open_item_line_accounts
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
     stock_clearing_entitlements
@@ -99,7 +100,9 @@ const HISTORY: Answers = {
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts ledger_journal_repeat_drafts ledger_journal_repeats
+    credit_limit_starts file_import_records file_import_returns file_imports
+    ledger_journal_repeat_drafts ledger_journal_repeats
+    ledger_journal_repeat_runs
     line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
@@ -112,7 +115,7 @@ const HISTORY: Answers = {
   'files, messages and addresses stay with the record they are on': words(`
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
-    communication_threads document_blobs document_upload_staging
+    communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
@@ -368,6 +371,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
+  fileImports:
+    'names a record type; which file a record came from stays with that record',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -381,6 +386,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'capabilityRequirements',
       'catalogPricing',
       'changeHistories',
+      'fileImports',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',

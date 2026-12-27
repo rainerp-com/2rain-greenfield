@@ -47,6 +47,7 @@ import {
   BillingQuoteEvidenceSchema,
   BillingReviewRefusal,
   type BillingQuoteEvidence,
+  type FeeTurn,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   beforeTakeBack,
@@ -255,6 +256,8 @@ export interface BillingPriorCoverage {
   readonly billedFrom?: readonly BilledStart[] | undefined;
   /** REPEAT-BILL-1: the quantity each invoiced day was charged for. */
   readonly billedQuantities?: readonly BilledQuantity[] | undefined;
+  /** FEE-AT-28-1: what the bills of its time say to a fee that goes with them. */
+  readonly withTime?: FeeTurn | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -869,6 +872,7 @@ async function reviewService(
       // a service-use review names the owner cursor it read (fix 2).
       const sideOf = (billedFrom: ReviewSide['billedFrom']): ReviewSide => ({
         checkpoint: prior !== undefined,
+        ...(prior?.withTime && { withTime: prior.withTime }),
         ...(billedFrom && { billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
         ...(comesTo.getStore() && { soFar: 'asked' as const }),
@@ -1114,6 +1118,7 @@ export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   readonly billedFrom?: readonly BilledStart[];
+  readonly withTime?: FeeTurn;
   use?: BillingUseFence;
   /** BOOKING-EDGES-1 (N5): when it was really out, for the words only. */
   period?: BilledUse;

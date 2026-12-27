@@ -1,4 +1,4 @@
-// postgres-suite: postgres-782 (estimate 200 s)
+// postgres-suite: postgres-622 (estimate 200 s)
 /**
  * STAGE-BILLS-1 on PostgreSQL, an order with two pumps: 540.00 of rent was
  * drafted, then 200.00 was agreed for the whole hire. Never 740.00: neither the

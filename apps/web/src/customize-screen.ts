@@ -265,7 +265,10 @@ import {
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
 import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
-import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  takesFrom,
+  type PopupOption,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
@@ -466,6 +469,9 @@ interface CustomizationTargets {
     ServiceTargets['journalCostObjectTargets']
   >;
   readonly postingTargets?: NonNullable<ServiceTargets['postingTargets']>;
+  readonly lineAccountTargets?: NonNullable<
+    ServiceTargets['lineAccountTargets']
+  >;
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
@@ -648,6 +654,7 @@ import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
 import {
+  CUSTOMER_LINK_READ_DAYS,
   customerLinksEndSentence,
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
@@ -2848,6 +2855,9 @@ export async function renderCustomizeScreen(
                         ),
                       }
                     : {}),
+                  ...(submission.readableDays
+                    ? { readableDays: Number(submission.readableDays) }
+                    : {}),
                   ...(submission.approveOperationId ||
                   submission.declineOperationId
                     ? {
@@ -3393,9 +3403,11 @@ function overviewGroups(
           <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Keep it open for days instead (1 to 14) <input name="maximumLifetimeDays" type="number" min="1" max="14" aria-describedby="link-days-${String(index)}"></label>
-          <p id="link-days-${String(index)}">Leave it empty to use the hours above. Days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
+          <p id="link-days-${String(index)}">Leave it empty to use the hours above. These days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
               : ''
           }
+          <label>Keep it readable for days (1 to 90) <input name="readableDays" type="number" min="1" max="${String(CUSTOMER_LINK_READ_DAYS)}" aria-describedby="read-days-${String(index)}"></label>
+          <p id="read-days-${String(index)}">Leave it empty and the link closes when its time above is over. With days, the recipient can still read the document as it was sent, counted from the day it is sent${target.moves?.length ? '; the time to approve or decline stays as above' : ''}. A change you publish ends it earlier; you can send it again. Not for a link that asks for a signature.</p>
           ${
             target.signatureSlots?.length
               ? `<label>Ask the recipient to sign <select name="signatureFieldId"><option value="">Do not ask for a signature</option>${options(target.signatureSlots.map((s) => [s.fieldId, s.label]))}</select></label>`
@@ -3904,8 +3916,17 @@ function postingForms(targets: CustomizationTargets): string {
           : t.creditLinks?.length
             ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
             : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}${t.lined ? '<label><input type="checkbox" name="lineAccounts"> Each line may say which account it goes to</label>' : ''}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
+    .join('');
+}
+/** BILL-ACCOUNT-1: the same for a type that posts already. */
+function lineAccountForms(targets: CustomizationTargets): string {
+  return (targets.lineAccountTargets ?? [])
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="lineAccounts"><fieldset class="panel"><legend>The account of each line of ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><input type="hidden" name="defaultRoleId" value="${escapeHtml(t.defaultRoleId)}">${t.chosen ? '<input type="hidden" name="lineChoosesAccount" value="on">' : ''}${t.roleIds.map((id) => `<input type="hidden" name="role:${escapeHtml(id)}" value="on">`).join('')}<input type="hidden" name="lineAccounts" value="on"><p>Its lines get an “Account number”. Where the company keeps several accounts of one kind, such as Rent beside Operating expenses, a person picks there which one the line goes to. To fill it in from the supplier or the item, use “What a field starts as” afterwards.</p><button class="primary-action">Review the account of each line</button></fieldset></form>`,
+    )
     .join('');
 }
 function fieldForm(targets: CustomizationTargets): string {
@@ -3919,6 +3940,7 @@ function fieldForm(targets: CustomizationTargets): string {
     journalCostObjectForms(targets) +
     costObjectForm(targets) +
     postingForms(targets) +
+    lineAccountForms(targets) +
     addFieldForm(options)
   );
 }
@@ -4710,6 +4732,7 @@ export function patchFromForm(
           ? { creditsInvoiceRelationId: form.creditsInvoiceRelationId }
           : {}),
         ...(form.spreadCosts ? { spreadCosts: String(form.spreadCosts) } : {}),
+        ...(form.lineAccounts === 'on' ? { lineAccounts: true } : {}),
       };
     }
     case 'addDateTimeField': {
@@ -6115,21 +6138,37 @@ function layoutSubmission(
   });
 }
 
+const POPUP_PLACES: Readonly<Record<string, string>> = {
+  record: 'on the page',
+  line: 'beside each line',
+  row: 'beside each row',
+  list: 'above the list',
+};
+const popupPlace = ({ place }: PopupOption) => place && POPUP_PLACES[place];
+
 function popupPicker(options: readonly PopupOption[]) {
   if (!options.length) return '';
+  const link = (o: PopupOption, actionId: string) =>
+    `/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(actionId)}`;
   const edit = options.flatMap((o) =>
     o.existing
       .filter(
         (r) =>
           r.status === 'active' &&
-          r.target.contractVersion === o.target.contractVersion,
+          (o.target.kind === 'engineAction' ||
+            r.target.contractVersion === o.target.contractVersion),
       )
-      .map(
-        (r) =>
-          `<li><a href="/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a></li>`,
-      ),
+      .map((r) => {
+        const changed =
+          o.idle ??
+          (r.target.contractVersion === o.target.contractVersion
+            ? null
+            : 'What it does changed since, so it is not shown to anybody. Open it, read it and draft it again.');
+        return `<li><a href="${link(o, r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a>${changed ? ` <small data-button-idle>${escapeHtml(changed)}</small>` : ''}</li>`;
+      }),
   );
-  return `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${options.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
+  const offered = options.filter(({ idle }) => !idle);
+  return `${offered.length ? `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${offered.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}${popupPlace(o) ? ` (${escapeHtml(popupPlace(o)!)})` : ''}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
 }
 
 function popupEditor(
@@ -6150,18 +6189,40 @@ function popupEditor(
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const choice = (val: string, label: string, selected: boolean) =>
     `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-  const fields = o.fields.map((f) => {
-    const source = prior?.inputs.find((i) => i.binding === f.id)?.source;
-    return `<fieldset class="panel"><legend>${escapeHtml(f.label)}</legend><label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
+  const engine = o.engine?.button;
+  const retire = prior
+    ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>'
+    : '';
+  const head = `${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}`;
+  if (o.idle)
+    return `${pageHeading(`${o.page} · ${prior?.label.text ?? o.label}`)}<p data-button-idle>${escapeHtml(o.idle)}</p><form class="panel" method="post">${head}${hidden('label', prior?.label.text ?? o.label)}${retire}</form>${backLink()}`;
+  const placeOf = (id: string, at: number) => {
+    const found = prior?.inputs.findIndex((i) => i.binding === id) ?? -1;
+    return found < 0 ? at + 1 : found + 1;
+  };
+  const fields = o.fields.map((f, at) => {
+    const input = prior?.inputs.find((i) => i.binding === f.id);
+    const source = input?.source;
+    const group = f.within && o.fields.find(({ id }) => id === f.within);
+    // BUTTON-ACTS-1: what an act asks for, in the company's words and order.
+    const own = engine
+      ? `<label>What it is called <input name="words:${escapeHtml(f.id)}" maxlength="80" value="${escapeHtml(input?.label?.text ?? f.label)}"></label><label>Place on the form <input type="number" min="1" max="${String(o.fields.length)}" name="place:${escapeHtml(f.id)}" value="${String(placeOf(f.id, at))}"></label>`
+      : '';
+    const legend = `<legend>${escapeHtml(group ? `${group.label}: ${f.label}` : f.label)}</legend>`;
+    if (engine && !f.automatic)
+      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}</fieldset>`;
+    const fits = engine
+      ? o.sources.filter((s) => takesFrom(f, s))
+      : o.sources.filter(
+          (s) =>
+            (s.maximumLength ?? Infinity) <= (f.maximumLength ?? Infinity) &&
+            (!f.required || s.required),
+        );
+    const fixed = engine ? 'Fixed value' : 'Fixed text';
+    return `<fieldset class="panel">${legend}${own}<label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
       f.automatic
-        ? choice('constant', 'Fixed text', source?.kind === 'constant') +
-          o.sources
-            .filter(
-              (s) =>
-                (s.maximumLength ?? Infinity) <=
-                  (f.maximumLength ?? Infinity) &&
-                (!f.required || s.required),
-            )
+        ? choice('constant', fixed, source?.kind === 'constant') +
+          fits
             .map((s) =>
               choice(
                 s.id,
@@ -6171,9 +6232,12 @@ function popupEditor(
             )
             .join('')
         : ''
-    }</select></label>${f.automatic ? `<label>Fixed text <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}</fieldset>`;
+    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>` : ''}</fieldset>`;
   });
-  return `${pageHeading(o.page + ' · ' + o.label)}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button class="primary-action">Draft button</button>${prior ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+  const words = engine
+    ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
+    : '';
+  return `${pageHeading(o.page + ' · ' + o.label)}${engine ? `<p data-button-does>${escapeHtml(engine.does)} It stands ${escapeHtml(popupPlace(o) ?? '')}.</p>` : ''}<form class="panel" method="post">${head}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${words}${fields.join('')}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
 }
 
 function popupSubmission(
@@ -6187,19 +6251,38 @@ function popupSubmission(
   );
   if (!o)
     throw new Error('The action contract changed. Reopen the button editor.');
-  const inputs = o.fields.flatMap(({ id }) => {
+  // The order of a button of a Task is the Task's own.
+  const place = (id: string, at: number) =>
+    (o.engine && Number(form['place:' + id])) || at + 1;
+  const ordered = o.fields
+    .map((field, at) => ({ id: field.id, place: place(field.id, at), at }))
+    .sort((a, b) => a.place - b.place || a.at - b.at);
+  const inputs = ordered.flatMap(({ id }) => {
     const source = form['source:' + id];
     if (!source) return [];
-    if (source === 'entry') return [{ binding: id, source }];
+    const label = form['words:' + id]?.trim();
+    const own = {
+      ...(label && { label }),
+      ...(source !== 'entry' && form['asked:' + id] === 'yes'
+        ? { asked: true }
+        : {}),
+    };
+    if (source === 'entry') return [{ binding: id, source, ...own }];
     return [
       source === 'constant'
-        ? { binding: id, source, value: form['constant:' + id] ?? '' }
-        : { binding: id, source: 'record', fieldId: source },
+        ? {
+            binding: id,
+            source,
+            value: form['constant:' + id] ?? '',
+            ...own,
+          }
+        : { binding: id, source: 'record', fieldId: source, ...own },
     ];
   });
   return popupCommand(options, {
     option: form.popup,
     label: form.label,
+    ...(o.engine && { title: form.title, yes: form.yes }),
     contract: form.contract,
     actionId: form.button,
     predecessor: form.predecessor,
@@ -6978,7 +7061,20 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+}
+
+/** REPORT-OPENS-1: money of papers leaves void ones out, unless ticked. */
+function voidPapersChoice(
+  target: ReportTarget,
+  body: ReportTarget['reports'][number]['revision']['body'] | undefined,
+) {
+  if (!target.voidPapers) return '';
+  const counted =
+    body &&
+    !('voidPapers' in body && body.voidPapers) &&
+    body.operands.some((o) => o.currency);
+  return `<label><input type="checkbox" name="voidPapers"${counted ? ' checked' : ''}>Count void papers too</label><p>Without this tick, a report of money leaves void papers out and says so. Whoever reads it can still ask for them on its page.</p>`;
 }
 
 /** BUDGET-CHARTS-1: a chart beside the table, of one of its measures. */

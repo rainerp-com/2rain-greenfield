@@ -665,6 +665,10 @@ function scanForBypass(
     // by surface-runtime.ts (app-server.ts takes only its parameter's name); no
     // surface authority of its own.
     'apps/web/src/link-change.ts',
+    // IMPORT-FILE-1: the page that brings a file into a list and the line that
+    // names the file on a record's page, imported only by surface-runtime.ts and
+    // component-registry.ts; no surface authority of its own.
+    'apps/web/src/file-import-page.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

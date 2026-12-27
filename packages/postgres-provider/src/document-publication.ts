@@ -4,6 +4,7 @@ import {
   documentAttachOperation,
   documentAttachPermission,
   documentGenerateOperation,
+  documentPaperPermission,
 } from '../../canonical-model/src/documents.js';
 import {
   DocumentRequestError,
@@ -31,6 +32,8 @@ interface StagedPublication {
   readonly query: RegisteredQueryDefinition;
   readonly companyId: string | null;
   readonly generated?: true;
+  /** ROLE-PDF-1: a paper made by the tick of a role, not by "Adds files". */
+  readonly byTick?: true;
   readonly uploadId: string;
   readonly commit: () => Promise<DocumentMetadata>;
   receipt?: DocumentMetadata;
@@ -84,7 +87,10 @@ export class PostgresDocumentPublication implements RegisteredCapabilityOperatio
       return;
     return {
       operationId,
-      permissionId: documentAttachPermission(stage.record.entityId),
+      permissionId:
+        stage.generated && stage.byTick
+          ? documentPaperPermission(stage.record.entityId)
+          : documentAttachPermission(stage.record.entityId),
       lifecycle: 'active',
       tier: 'o1',
       confirmation: 'none',

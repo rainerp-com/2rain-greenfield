@@ -10,6 +10,10 @@ import {
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
 import {
+  bindFileImports,
+  declaresFileImport,
+} from '../../canonical-model/src/file-import.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -271,6 +275,10 @@ import {
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
 import {
+  readsPapers,
+  REPORT_PAPERS_SURFACE_READER,
+} from '../../canonical-model/src/report-papers.js';
+import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
@@ -280,6 +288,8 @@ import {
 } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
+  ENGINE_ACTION_SURFACE_READER,
+  hasEngineButton,
   POPUP_READER,
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
@@ -363,8 +373,10 @@ import { requiredFormulaValidationOperationReader } from '../../canonical-model/
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   staysOpenForDays,
+  staysReadableForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -904,6 +916,7 @@ export function lowerBaseProjectionPayloads(
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
+      readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1084,6 +1097,9 @@ export function lowerBaseProjectionPayloads(
               customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
               documents.customerLinks?.some(staysOpenForDays)
                 ? CUSTOMER_LINK_DAYS_SURFACE_READER
+                : 0,
+              documents.customerLinks?.some(staysReadableForDays)
+                ? CUSTOMER_LINK_READ_SURFACE_READER
                 : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
@@ -1373,6 +1389,16 @@ export function lowerBaseProjectionPayloads(
         verificationPackageRevision,
         laterLinks(verificationPackageRevision).map((one) => one.entityId),
       ),
+    };
+  }
+  // IMPORT-FILE-1: the types whose list takes a file of records.
+  if (declaresFileImport(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      fileImports: bindFileImports(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
@@ -2556,6 +2582,8 @@ function surfaceManifestPayload(
     )
       ? POPUP_READER
       : 0,
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),

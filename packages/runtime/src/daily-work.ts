@@ -9,8 +9,8 @@
  * then its own item, under its own lease: one that fails never stops the rest, and
  * a second run, worker or day finds the first one's work.
  *
- * Built switched off: no `DailyWork` exists outside the tests, no page offers one
- * and no process starts one (test/unit/daily-work.test.ts).
+ * Built switched off: only the local demo can start the two kinds there are, and
+ * no page offers to (test/unit/daily-work.test.ts).
  */
 import { createHash } from 'node:crypto';
 
@@ -84,6 +84,9 @@ export interface DailyWork {
   readonly step: DailyStep;
   /** A refusal of this kind of work in its own words, or null. */
   readonly refusal?: (error: unknown) => string | null;
+  /** JOURNAL-READY-1: carries the step out where one operation is not all of it;
+   * else the host's own. The database holds what it writes to the item. */
+  readonly act?: DailyAct;
 }
 const operationOf = ({ step }: DailyWork, payload: unknown) =>
   typeof step.operationId === 'string'
@@ -167,6 +170,8 @@ export type DailyAct = (
   },
 ) => Promise<{
   readonly succeeded: boolean;
+  /** Why there was nothing to do after all, in words. */
+  readonly nothing?: string;
   readonly result: Readonly<Record<string, string>>;
 }>;
 
@@ -443,11 +448,15 @@ async function carryOut(
         input = await port.request(item, prepared.input, idempotencyKey);
         if (input === null) return null;
       }
-      const { succeeded, result } = await options.act(view, {
-        operationId: item.step,
-        input,
-        idempotencyKey,
-      });
+      const { succeeded, nothing, result } = await (work.act ?? options.act)(
+        view,
+        {
+          operationId: item.step,
+          input,
+          idempotencyKey,
+        },
+      );
+      if (nothing) return { state: 'nothing', reason: nothing, result: null };
       return succeeded
         ? { state: 'done', reason: null, result }
         : {

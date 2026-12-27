@@ -3,11 +3,32 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 
 import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
-import { scoped } from '../../apps/api/src/staff-identity.js';
+import {
+  scoped,
+  type StaffIdentity,
+} from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withDecisionAccount } from './staff-decision-checks.js';
+
+type RoleSelection = {
+  kind: 'grant' | 'revoke';
+  outcome: 'grant' | 'revoke';
+  company: string;
+  targets: string[];
+};
+export interface SignedInOwner {
+  readonly identity: StaffIdentity;
+  readonly handle: string;
+  /** The signature: the terms are read again and must be the reviewed ones. */
+  sign(selection: RoleSelection): Promise<MintedUuid>;
+  /** The verifier's step: what became of it. */
+  apply(
+    selection: RoleSelection,
+    proof: MintedUuid,
+  ): ReturnType<typeof applyStaffDecision>;
+}
 
 /**
  * A seated owner (0192) who gives and takes published staff roles the way the
@@ -22,6 +43,8 @@ export async function withStaffOwner<T>(
   work: (staff: {
     readonly owner: string;
     readonly erpHandle: string;
+    /** SOLE-GIVER-1: the owner's sign-in, and the two halves of a decision. */
+    readonly signedIn: SignedInOwner;
     /** An active staff account called `name`; its principal. */
     account(name: string, principal?: string): Promise<string>;
     /** The owner gives `person` the published role labelled `roleLabel`. */
@@ -70,11 +93,14 @@ export async function withStaffOwner<T>(
         targets: string[],
       ) => {
         const selection = { kind, outcome: kind, company, targets };
+        await apply(selection, await sign(selection));
+      };
+      const sign = async (selection: RoleSelection) => {
         const { digest: binding } = await a.identity.review(
           selection,
           a.handle,
         );
-        const proof = await scoped(
+        return scoped(
           a.identity.pool,
           a.realm,
           async (client) =>
@@ -87,24 +113,26 @@ export async function withStaffOwner<T>(
                   environmentId,
                   digest(a.handle),
                   owner,
-                  company,
-                  kind,
-                  targets,
+                  selection.company,
+                  selection.kind,
+                  selection.targets,
                   binding,
-                  kind,
+                  selection.outcome,
                 ],
               )
             ).rows[0]!.proof,
         );
-        await applyStaffDecision(a.verifier, a.realm, {
-          proof_id: proof,
-          company_id: company,
-          decision_kind: kind,
-        });
       };
+      const apply = (selection: RoleSelection, proof: MintedUuid) =>
+        applyStaffDecision(a.verifier, a.realm, {
+          proof_id: proof,
+          company_id: selection.company,
+          decision_kind: selection.kind,
+        });
       return work({
         owner,
         erpHandle: a.erpHandle,
+        signedIn: { identity: a.identity, handle: a.handle, sign, apply },
         account,
         async give(person, roleLabel, company = COMPANY) {
           const version = (

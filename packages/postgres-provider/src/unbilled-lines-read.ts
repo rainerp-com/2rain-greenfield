@@ -33,6 +33,7 @@ import { timeSupplyKeyPrefix } from '../../canonical-model/src/time-billing.js';
 import {
   billButtonsOf,
   collectButtonsOf,
+  billStop,
   stageFieldOf,
 } from '../../runtime/src/bill-stages.js';
 import {
@@ -53,7 +54,11 @@ import {
 } from './billed-shares-read.js';
 import type { RestAsked } from '../../canonical-model/src/billed-moves.js';
 import { agreedPriceOf, opensEach, restAsked } from './billed-stands.js';
-import { liveStagesIn } from './first-stage.js';
+import {
+  cancelledStagesIn,
+  firstStageOf,
+  liveStagesIn,
+} from './first-stage.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -771,6 +776,28 @@ export function unbilledLinesRead(
           lines,
         );
         if (!billed) return null;
+        const storage = await storageOf(pool, view);
+        const stateFieldId = stageFieldOf(view, sourceEntityId);
+        const stage = stateFieldId && record.values[stateFieldId];
+        const cancelled =
+          typeof stage === 'string' &&
+          cancelledStagesIn(view, storage, sourceEntityId).includes(stage) &&
+          // Every button that bills these lines, as each is asked by itself.
+          billButtonsOf(view, sourceEntityId).every(
+            (one) =>
+              one.target.kind !== 'bill' ||
+              one.target.lines.kind !== 'relation' ||
+              one.target.lines.relationId !== relationId ||
+              billStop(
+                view,
+                one,
+                stage,
+                firstStageOf(
+                  storage.entities.find((e) => e.entityId === sourceEntityId),
+                  stateFieldId,
+                ),
+              ) !== null,
+          );
         const number = docgenLineNumberFieldId(lineEntityId);
         return lines.map((line, index) => {
           const deposit =
@@ -795,6 +822,7 @@ export function unbilledLinesRead(
             depositMinor: deposit === null ? null : minorOf(deposit),
             bills: billed.bills.get(line.recordId) ?? [],
             whole: billed.whole.get(line.recordId) ?? [],
+            ...(cancelled && { cancelled: true as const }),
           };
         });
       } catch {

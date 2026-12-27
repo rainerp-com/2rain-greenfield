@@ -25,6 +25,7 @@ import {
   NUMBERED,
   NUMBER_SETUP,
 } from '../helpers/own-numbering-fixture.js';
+import { numbersOf } from '../helpers/engine-press.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -80,12 +81,7 @@ test(
             );
             const offer = await app.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) =>
-                app.runtime.recordNumbers.offer(
-                  view,
-                  `northstar.app:entity.${JOBS}`,
-                  COMPANY,
-                ),
+              (view) => numbersOf(app.runtime, JOBS, COMPANY).offer(view),
             );
             assert.ok(offer && offer !== 'notAllowed');
             assert.equal(offer.count, 12_001);
