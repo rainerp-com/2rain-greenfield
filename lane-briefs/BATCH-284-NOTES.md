@@ -7,3 +7,4 @@ Pieces: CODE-READ-1 (ACCEPT at 6bf116ab4, review 4a9c716c6), CODE-SCREEN-1, CODE
 5. The new start after `prepare` and `workedOut` survives the merge with SMART-LIST-1 (`const end`, engine-source-list.ts:204).
 6. A drawing over a query shows the query's mark as well.
 7. In the real sign-in the staff worker proves changed queries before `saveLogicBlock` is opened there; until then it stays a closed part.
+8. CODE-SCREEN-1 is ACCEPT at 814abbad5 (57996168c); CODE-READ-1 is BUILT at 3823d77c2. The join takes the tips and proves two things besides: a drawing over more than 100 rows runs its query once; a row whose record the reader may not see gives no link and no name.
