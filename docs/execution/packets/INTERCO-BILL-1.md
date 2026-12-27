@@ -4,7 +4,7 @@
 
 Status: BUILT
 CI tier: pull request
-Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-ACTS-1 (accepted at 9b66081c6, contract 3; BATCH-281 below it) merged in: **it cannot join without them.** Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule.
+Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-ACTS-1 (68f899dfe with a5dc4abd3, contract 3 and point 49; BATCH-281 below it) merged in: **it cannot join without them.** Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule.
 
 ## Questions
 - **Owner (A):** may a person who holds only the buying company read that the invoice was voided or credited? Until the answer: no, only who holds both.
@@ -38,7 +38,7 @@ Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-
 - **Product code changed after the ACCEPT; the reviewer has not read this difference (3b1593fff to here):**
   1. `0380`, rights once for each pair: the planner could ask them below the DISTINCT again, for every link (`owedOnDay` 1.2 to 25 s for 200 links). The pairs are formed first (`MATERIALIZED`): 0.2 s, with old and with fresh statistics.
   2. The lock key is the whole text the database hashes, and comes before every row (point 28). Tested: a press waits for exactly the lock the act names.
-  3. One form pressed twice at once: both say it was done. `did` answers what THIS PERSON'S form did, also when a right or the part went away since, and nothing of anybody else's (points 27 and 41). A lock wait that ran out reads "not known yet"; the same yes then goes through once.
+  3. One form pressed twice at once: both say it was done. `did` answers what THIS PERSON'S form did, also when a right or the part went away since, and nothing of anybody else's (points 27 and 41). A lock wait that ran out reads "not known yet"; the same yes then goes through once. Point 49 is merged and tried with a bill: made, the answer lost, and the question itself failing reads "not known yet", then "done already", with one bill.
   4. The buttons are stored when drafted (point 32), saved, approved and published in a test.
 
 ## Numbers (provisional)
@@ -46,9 +46,9 @@ Migrations 0379 (`companies_taxed`, the same bytes as in INTERCO-STOCK-1: keep o
 
 ## Proof
 On this tree. **The figures**, by hand: 314.00 = 200.00 + 114.00, owed on both sides and 0.00 together; paid on both; a credit of 114.00 is told with both papers until the other company enters its own, then 200.00 on both. On types a company made up in another trade, which no code names (Berth charge into Harbour cost): 96.00 + 7.50 by the engine, 64.00 by its button, on its pages.
-- PostgreSQL: `own-company-bills` 21, `-match` 8, `-again` 17, `-published` 1. Shared drafting: step-buttons-clicks 8, own-numbering-clicks 6, parts-by-section-button 9. With 281, before contract 3: companies-taxed 1, merge-records 15, docgen-raise 27, open-accounts 22, opening-bills 18. Before 281: ledger-intercompany 12, its gateway 10.
-- Controls: 15 entries, each red and restored with the runner at 7a119ec79 (no code since): once, replaced, tax, currency, compared, digest, links whole, pairs more, list ends, other papers, right to create, right to name, naming changed, other company not told, merge.
-- Quick: typecheck, lint, format, regen-shared, schema picture (380 migrations), expected-red validate; customization-upgrade 144, step-buttons 25, kind 8, words 6, company rule 18, descriptors 244, parity 50, language ledger 24, staff kinds 12, part pairs 115 and four of its ten large files 646 (all ten green before contract 3; this part with every other, none refused). The pins of customer B grew by this kind's own words only (compared as text).
+- PostgreSQL: `own-company-bills` 21, `-match` 8, `-again` 18, `-published` 1. Shared drafting: step-buttons-clicks 8, own-numbering-clicks 6, parts-by-section-button 9. With 281, before contract 3: companies-taxed 1, merge-records 15, docgen-raise 27, open-accounts 22, opening-bills 18. Before 281: ledger-intercompany 12, its gateway 10.
+- Controls: 15 entries, each red and restored with the runner at 7a119ec79 (since then only point 49 in the shared path): once, replaced, tax, currency, compared, digest, links whole, pairs more, list ends, other papers, right to create, right to name, naming changed, other company not told, merge.
+- Quick: typecheck, lint, format, regen-shared, schema picture (380 migrations), expected-red validate; customization-upgrade 144, step-buttons 26, kind 8, words 6, company rule 18, descriptors 244, parity 50, language ledger 24, staff kinds 12, part pairs 115 and four of its ten large files 646 (all ten green before contract 3; this part with every other, none refused). The pins of customer B grew by this kind's own words only (compared as text).
 - 200 links on this machine: `pairs` 0.2 s, `owedOnDay` 0.2 s.
 
 ## Not held, not run
@@ -58,7 +58,7 @@ On this tree. **The figures**, by hand: 314.00 = 200.00 + 114.00, owed on both s
 
 ## Filed
 - Where no books hold any currency yet, any one passes. A bill typed by hand for the same invoice is not found. A draft whose supplier was changed stays linked.
-- Point 49 (a fault of `did` read as "not done") is being cured in BUTTON-ACTS-1's shared path and is not here: merge that commit when it is there and try it with a bill. Every page of an invoice asks the whole offer to draw its button: to measure on a large design. 100 lines in one press: no time measured.
+- Every page of an invoice asks the whole offer to draw its button: to measure on a large design. 100 lines in one press: no time measured.
 
 ## Test it yourself
 1. Customize, "Bills between your own companies": choose your invoice and your bill, tick what is copied, publish. Two buttons come with it; name them as you like.

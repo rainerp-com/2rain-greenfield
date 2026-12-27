@@ -472,6 +472,39 @@ test(
         },
       );
 
+      await t.test(
+        'the bill is made, and whether it was cannot be asked: not “no”',
+        async () => {
+          const invoice = await w.invoiceTo(customer);
+          const button = w.button(
+            'makeBillThere',
+            INVOICE,
+            invoice.recordId,
+            w.shop,
+          );
+          const read = await button.review({ company: w.rental });
+          assert.match((await button.yes(read)).html, /The draft stands in/u);
+          // The answer was lost, and the question itself fails now.
+          const asked =
+            'platform.intercompany_bill_did(uuid,uuid,text,uuid,uuid)';
+          await w.pool.query(`ALTER FUNCTION ${asked} RENAME TO bill_did_away`);
+          try {
+            const { html } = await button.yes(read);
+            assert.match(html, /not known yet whether this was done/u);
+            assert.doesNotMatch(html, /Nothing was made/u);
+          } finally {
+            await w.pool.query(
+              `ALTER FUNCTION ${asked.replace('intercompany_bill_did', 'bill_did_away')} RENAME TO intercompany_bill_did`,
+            );
+          }
+          assert.match(
+            (await button.yes(read)).html,
+            /done already by this very form/u,
+          );
+          assert.equal((await standing(invoice.recordId)).length, 1);
+        },
+      );
+
       await t.test('inside a list that is written as a whole', async () => {
         const invoice = await w.invoiceTo(customer);
         const own = w.app.runtime.ownCompanyBills;
