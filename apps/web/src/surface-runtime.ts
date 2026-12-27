@@ -12036,19 +12036,55 @@ async function exportDeclaredList(
       : undefined;
   if (!list.export || exportMaximumResultCount === undefined)
     return renderApplicationDiagnostic(404, { code: 'QUERY_UNSUPPORTED' });
-  const whole = await wholeDeclaredList(
-    view,
-    binding,
-    list,
-    state,
-    url,
-    queryGateway,
-    now,
-    exportMaximumResultCount,
-  );
-  if ('code' in whole)
-    return renderApplicationDiagnostic(422, { code: whole.code });
-  const { result, withheld } = whole;
+  const exported = (withheld: WithheldFigures) =>
+    queryGateway.invoke(view, {
+      arguments: declaredListArguments(list, state, {
+        exportMaximumResultCount,
+        mode: 'export',
+        now,
+        queryId: binding.query.queryId,
+        scopeArguments: legalEntityScopeArguments(binding, url),
+        ...withoutWithheld(withheld),
+      }),
+      queryId: binding.query.queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+  let result: SemanticQueryResultEnvelope | undefined;
+  let withheld: WithheldFigures = {
+    labels: await withheldListNames(
+      view,
+      queryGateway,
+      list,
+      legalEntitySelectionForSurface(binding, url),
+    ),
+    progress: null,
+    supply: null,
+  };
+  if (!viewServes(list, withheld, state, state.viewId, true))
+    return renderApplicationDiagnostic(422, {
+      code: 'QUERY_PERMISSION_DENIED',
+    });
+  try {
+    while (result === undefined) {
+      try {
+        result = await exported(withheld);
+      } catch (error) {
+        // Supplementary figures withheld: the file keeps their columns empty,
+        // as the page reads "—"; a view only they judge refuses.
+        const next = withholding(list, withheld, error, binding.query.queryId);
+        if (next === null || !viewServes(list, next, state, state.viewId, true))
+          throw error;
+        withheld = next;
+      }
+    }
+  } catch (error) {
+    return renderApplicationDiagnostic(422, { code: queryMessageCode(error) });
+  }
+  const coverage = result.listCoverage;
+  if (!coverage || coverage.outputMode !== 'export')
+    return renderApplicationDiagnostic(422, { code: 'QUERY_UNAVAILABLE' });
+  if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
+    return renderApplicationDiagnostic(422, { code: 'LIST_EXPORT_OVER_LIMIT' });
   return Object.freeze({
     download: Object.freeze({
       body: declaredListCsv(
@@ -12084,43 +12120,31 @@ async function exportDeclaredList(
     statusCode: 200,
   });
 }
+
 /**
- * Every row a view holds, as this person reads it, in one statement; or the
- * reason there is no whole. Never a part, whatever it is read for.
+ * CODE-SCREEN-1: every row a view holds, as this person reads it, in the one
+ * snapshot of the request; or why there is no whole. It reads a list the way
+ * its pages do, so any list can be drawn, one a company made among them.
  */
-async function wholeDeclaredList(
+async function drawnRecords(
   view: RuntimeViewContract.RequestRuntimeView,
   binding: CompiledSurfaceDataBinding,
-  list: SurfaceList,
+  shown: SurfaceList,
   state: DeclaredListState,
   url: URL,
   queryGateway: SemanticQueryGateway,
   now: Date,
-  most: number,
 ): Promise<
   | {
-      readonly result: SemanticQueryResultEnvelope;
-      readonly withheld: WithheldFigures;
+      readonly records: readonly SemanticRecordDto[];
+      readonly withoutLabels: ReadonlySet<string>;
     }
-  | {
-      readonly code:
-        ReturnType<typeof queryMessageCode> | 'LIST_EXPORT_OVER_LIMIT';
-    }
+  | { readonly refused: 'tooManyRows' | 'unreadable' }
 > {
-  const exported = (withheld: WithheldFigures) =>
-    queryGateway.invoke(view, {
-      arguments: declaredListArguments(list, state, {
-        exportMaximumResultCount: most,
-        mode: 'export',
-        now,
-        queryId: binding.query.queryId,
-        scopeArguments: legalEntityScopeArguments(binding, url),
-        ...withoutWithheld(withheld),
-      }),
-      queryId: binding.query.queryId,
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    });
-  let result: SemanticQueryResultEnvelope | undefined;
+  const list = {
+    ...shown,
+    pageSize: Math.min(100, binding.query.maximumResultCount),
+  };
   let withheld: WithheldFigures = {
     labels: await withheldListNames(
       view,
@@ -12131,30 +12155,43 @@ async function wholeDeclaredList(
     progress: null,
     supply: null,
   };
-  if (!viewServes(list, withheld, state, state.viewId, true))
-    return { code: 'QUERY_PERMISSION_DENIED' };
-  try {
-    while (result === undefined) {
-      try {
-        result = await exported(withheld);
-      } catch (error) {
-        // Supplementary figures withheld: the file keeps their columns empty,
-        // as the page reads "—"; a view only they judge refuses.
-        const next = withholding(list, withheld, error, binding.query.queryId);
-        if (next === null || !viewServes(list, next, state, state.viewId, true))
-          throw error;
-        withheld = next;
-      }
+  const page = (pageOffset: number) =>
+    queryGateway.invoke(view, {
+      arguments: declaredListArguments(list, state, {
+        mode: 'page',
+        now,
+        pageOffset,
+        queryId: binding.query.queryId,
+        scopeArguments: legalEntityScopeArguments(binding, url),
+        ...withoutWithheld(withheld),
+      }),
+      queryId: binding.query.queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+  const records: SemanticRecordDto[] = [];
+  for (;;) {
+    if (!viewServes(list, withheld, state, state.viewId, true))
+      return { refused: 'unreadable' };
+    let result: SemanticQueryResultEnvelope;
+    try {
+      result = await page(records.length);
+    } catch (error) {
+      const next = withholding(list, withheld, error, binding.query.queryId);
+      if (next === null) return { refused: 'unreadable' };
+      withheld = next;
+      records.length = 0;
+      continue;
     }
-  } catch (error) {
-    return { code: queryMessageCode(error) };
+    const total = result.listCoverage?.totalCount;
+    if (total === undefined) return { refused: 'unreadable' };
+    if (total > MOST_DRAWN_ROWS) return { refused: 'tooManyRows' };
+    records.push(...result.records);
+    if (records.length === total)
+      return { records, withoutLabels: withheld.labels };
+    // A page that brings nothing more would never end; a part is no whole.
+    if (!result.records.length || records.length > total)
+      return { refused: 'unreadable' };
   }
-  const coverage = result.listCoverage;
-  if (!coverage || coverage.outputMode !== 'export')
-    return { code: 'QUERY_UNAVAILABLE' };
-  if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
-    return { code: 'LIST_EXPORT_OVER_LIMIT' };
-  return { result, withheld };
 }
 
 /** CODE-SCREEN-1: what stands in the address of a list, whoever draws it. */
@@ -12232,7 +12269,7 @@ async function drawingRows(
   // The page was opened before a change went live: say so, draw nothing.
   if (url.searchParams.get(DRAWING_PROGRAM) !== drawing.digest)
     return answer({ handed: null, refused: 'changed' });
-  const whole = await wholeDeclaredList(
+  const whole = await drawnRecords(
     view,
     binding,
     list,
@@ -12240,14 +12277,9 @@ async function drawingRows(
     url,
     gateways.queryGateway,
     now,
-    MOST_DRAWN_ROWS,
   );
-  if ('code' in whole)
-    return answer({
-      handed: null,
-      refused:
-        whole.code === 'LIST_EXPORT_OVER_LIMIT' ? 'tooManyRows' : 'unreadable',
-    });
+  if ('refused' in whole)
+    return answer({ handed: null, refused: whole.refused });
   const declared = readCompiledSurfaceManifest(view).surfaces.find(
     ({ surfaceId }) => surfaceId === selected.surfaceId,
   );
@@ -12255,8 +12287,8 @@ async function drawingRows(
     drawing,
     whole: declared!.list!,
     shown: list,
-    records: whole.result.records,
-    withoutLabels: whole.withheld.labels,
+    records: whole.records,
+    withoutLabels: whole.withoutLabels,
     present: (record, fieldId, value) =>
       figureBandLabel(list, fieldId, value) ??
       displayFieldValue(view, record, fieldId, value),

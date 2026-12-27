@@ -13,8 +13,6 @@ import {
 type Row = Readonly<Record<string, unknown>>;
 const rows = (value: unknown): readonly Row[] =>
   Array.isArray(value) ? (value as Row[]) : [];
-const target = (value: unknown) =>
-  String((value as Row | undefined)?.targetId ?? '');
 
 const NUMBERS = new Set([
   'integerFieldType',
@@ -49,21 +47,15 @@ export function drawnListOf(
   design: unknown,
   block: Pick<LogicBlockDefinition, 'inputs' | 'draws'>,
 ): DrawnList | string {
-  const { surfaces, queries, fields } = design as Row;
+  const { surfaces, fields } = design as Row;
   const draws = block.draws!;
   const surface = rows(surfaces).find(
     (one) => one.surfaceId === draws.surfaceId && one.lifecycle !== 'retired',
   );
   const list = surface?.list as
-    | { readonly columns: unknown; readonly views: unknown; export?: unknown }
-    | undefined;
+    { readonly columns: unknown; readonly views: unknown } | undefined;
   if (!surface || !list) return 'Choose a list to draw.';
   const label = String(surface.label);
-  const query = rows(queries).find(
-    (one) => one.queryId === target(surface.dataSource),
-  );
-  if (!list.export || query?.exportMaximumResultCount === undefined)
-    return `“${label}” cannot be read as a whole, so it cannot be drawn: it is a list without a CSV.`;
   const views = rows(list.views);
   const view = views.find((one) => one.viewId === draws.viewId);
   if (draws.viewId === undefined ? views.length > 0 : !view)

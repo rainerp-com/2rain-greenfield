@@ -17,6 +17,7 @@ import {
 import {
   DRAWING_WORDS,
   type Drawing,
+  type DrawingGateway,
   type DrawingRefusal,
   type DrawnCell,
   type DrawnRow,
@@ -204,7 +205,7 @@ export interface FrameRequest {
 
 /** The platform's style of the frame's page, ahead of the drawing's own. A
  * drawing's rules name only `.s1` and `.u-...`, never a part of this. */
-const FRAME_STYLE = `:root{color-scheme:light dark}
+const FRAME_STYLE = `:root{color-scheme:light dark;background:Canvas;color:CanvasText}
 body{margin:0;font:16px/1.4 system-ui,sans-serif}
 body>p{margin:0;padding:6px 8px;font-size:13px}
 #drawing{position:relative;overflow:hidden;contain:paint;isolation:isolate}
@@ -307,6 +308,36 @@ export function drawnFrame(
   return Buffer.byteLength(answer.html) > PICTURE_LIMITS.sentBytes
     ? refusedFrame(request, 'tooMuch')
     : answer;
+}
+
+/**
+ * One answer for one frame, and nothing of it is kept. In this order, always:
+ * a place while nothing is held, then the reading as the person looking, which
+ * is closed when it returns, and only then the program.
+ */
+export async function answerFrame(
+  drawings: Pick<DrawingGateway, 'draw'>,
+  steps: {
+    place(): Promise<(() => void) | null>;
+    read(): Promise<FrameRequest | undefined>;
+    readonly url: URL;
+  },
+): Promise<FrameAnswer> {
+  const leave = await steps.place();
+  if (!leave) return plainFrame(steps.url, 'busy');
+  try {
+    const frame = await steps.read();
+    // Not theirs to read, or no such view: one sentence for all of it.
+    if (!frame) return plainFrame(steps.url, 'unreadable');
+    const { handed } = frame;
+    if (!handed) return refusedFrame(frame, frame.refused ?? 'unreadable');
+    const drawn = await drawings.draw(handed);
+    return drawn.outcome === 'drawn'
+      ? drawnFrame({ ...frame, handed }, drawn.picture)
+      : refusedFrame(frame, drawn.reason);
+  } finally {
+    leave();
+  }
 }
 
 const heights = Object.entries(DRAWING_HEIGHTS);

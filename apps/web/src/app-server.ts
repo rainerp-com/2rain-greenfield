@@ -1,12 +1,4 @@
-import {
-  asksFromOurFrame,
-  DRAWING,
-  drawnFrame,
-  plainFrame,
-  refusedFrame,
-  type FrameAnswer,
-} from './drawings.js';
-import type { DrawingGateway } from '../../../packages/runtime/src/drawings.js';
+import { answerFrame, asksFromOurFrame, DRAWING } from './drawings.js';
 import {
   isStaffFieldType,
   isStaffLineValueType,
@@ -2440,21 +2432,32 @@ async function handleRequest(
       url.searchParams.get(DRAWING) === 'frame' &&
       asksFromOurFrame(request.method, request.headers)
     ) {
-      await answerDrawing(
-        response,
-        drawings,
-        (read) => entry.run({ headers: request.headers }, read),
-        () =>
-          readSnapshot((finishReads) =>
-            entry.run({ headers: request.headers }, (view) =>
-              renderSurfaceRuntimeWithData(view, url.href, pageGateways, null, {
-                finishReads,
-                drawing: true,
-              }),
-            ),
+      const answer = await answerFrame(drawings, {
+        place: () =>
+          entry.run({ headers: request.headers }, (view) =>
+            drawings.place(view),
           ),
+        read: async () =>
+          (
+            await readSnapshot((finishReads) =>
+              entry.run({ headers: request.headers }, (view) =>
+                renderSurfaceRuntimeWithData(
+                  view,
+                  url.href,
+                  pageGateways,
+                  null,
+                  { finishReads, drawing: true },
+                ),
+              ),
+            )
+          ).drawing,
         url,
-      );
+      });
+      response.setHeader('content-security-policy', answer.policy);
+      response.setHeader('referrer-policy', 'no-referrer');
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      response.statusCode = answer.statusCode;
+      response.end(answer.html);
       return;
     }
     const rendered = pageGateways
@@ -2596,40 +2599,6 @@ async function handleRequest(
       ),
     );
   }
-}
-
-/** CODE-SCREEN-1: one answer for one frame; nothing of it is kept. */
-async function answerDrawing(
-  response: ServerResponse,
-  drawings: DrawingGateway,
-  asPerson: <T>(read: (view: RequestRuntimeView) => Promise<T>) => Promise<T>,
-  read: () => Promise<SurfaceRuntimeResponse>,
-  url: URL,
-): Promise<void> {
-  const place = await asPerson((view) => drawings.place(view));
-  let answer: FrameAnswer;
-  try {
-    const frame = place ? (await read()).drawing : undefined;
-    // Not theirs to read, or no such view: one sentence for all of it.
-    if (!frame) answer = plainFrame(url, place ? 'unreadable' : 'busy');
-    else if (!frame.handed)
-      answer = refusedFrame(frame, frame.refused ?? 'unreadable');
-    else {
-      const { handed } = frame;
-      const drawn = await drawings.draw(handed);
-      answer =
-        drawn.outcome === 'drawn'
-          ? drawnFrame({ ...frame, handed }, drawn.picture)
-          : refusedFrame(frame, drawn.reason);
-    }
-  } finally {
-    place?.();
-  }
-  response.setHeader('content-security-policy', answer.policy);
-  response.setHeader('referrer-policy', 'no-referrer');
-  response.setHeader('content-type', 'text/html; charset=utf-8');
-  response.statusCode = answer.statusCode;
-  response.end(answer.html);
 }
 
 export function runtimeViewRefusalMessage(

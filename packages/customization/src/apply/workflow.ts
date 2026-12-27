@@ -14,6 +14,7 @@ import {
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { arrangeLayout } from './list-view.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
 export function saveWorkflow(
@@ -64,9 +65,25 @@ export function saveLogicBlock(
   // CODE-SCREEN-1: a drawing goes with the list it draws, and a view has one.
   if (patch.block.draws) {
     const { draws, logicBlockId } = patch.block;
-    const list = drawnListOf(authored, patch.block);
-    if (typeof list === 'string')
-      return refusal('CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED', list);
+    // A list nobody arranged yet gets its columns written down, as a saved
+    // view of it does.
+    if (
+      list(authored, 'surfaces').some(
+        (one) =>
+          one.surfaceId === draws.surfaceId &&
+          one.surfaceRole === 'list' &&
+          !one.list,
+      )
+    ) {
+      const arranged = arrangeLayout(authored, {
+        kind: 'arrangeLayout',
+        surface: draws.surfaceId,
+      });
+      if (arranged) return arranged;
+    }
+    const drawn = drawnListOf(authored, patch.block);
+    if (typeof drawn === 'string')
+      return refusal('CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED', drawn);
     const other = (
       authored.logicBlocks as readonly LogicBlockDefinition[] | undefined
     )?.find(
@@ -78,7 +95,7 @@ export function saveLogicBlock(
     if (other)
       return refusal(
         'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
-        `“${list.label}${list.view ? `, ${list.view}` : ''}” is drawn by “${other.label}” already. Change that drawing, or take it off first.`,
+        `“${drawn.label}${drawn.view ? `, ${drawn.view}` : ''}” is drawn by “${other.label}” already. Change that drawing, or take it off first.`,
       );
   }
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.

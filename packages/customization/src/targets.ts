@@ -65,6 +65,10 @@ import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
+import {
+  isDrawing,
+  type LogicBlockDefinition,
+} from '../../canonical-model/src/logic-block.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import {
   paperFieldIds,
@@ -777,6 +781,8 @@ export interface CustomizationTargets {
       readonly chargeSoFar?: true;
     };
   }[];
+  /** CODE-SCREEN-1: the drawings of saved views, to change or take off. */
+  readonly drawings?: readonly LogicBlockDefinition[];
   readonly recordTypes: readonly {
     readonly parent?: {
       readonly entityId: string;
@@ -2389,6 +2395,7 @@ export function customizationTargets(definition: {
       : {}),
     ...(approvedMoves.length ? { approvedMoves } : {}),
     lists,
+    ...drawingsOf(definition),
     recordTypes,
     ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
@@ -3123,4 +3130,15 @@ function postingRuleTargetsOf(
       ];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+}
+
+/** CODE-SCREEN-1: nothing at all for a design without a drawing. */
+function drawingsOf(definition: object): {
+  readonly drawings?: readonly LogicBlockDefinition[];
+} {
+  const { logicBlocks = [] } = definition as {
+    logicBlocks?: readonly LogicBlockDefinition[];
+  };
+  const drawings = logicBlocks.filter(isDrawing);
+  return drawings.length ? { drawings } : {};
 }
