@@ -3,6 +3,7 @@ import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.
 import {
   applyCostPlan,
   costPlanHosts,
+  costPlanMover,
   type CostPlanHost,
 } from '../apply/declare-cost-plan.js';
 import { defineChangeKind } from './descriptor.js';
@@ -45,6 +46,15 @@ export const costPlanKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'costPlanOffers', offers: costPlanOffers },
+  brings: (patch, design) => {
+    const mover = costPlanMover(design, patch.entity);
+    return (
+      mover && {
+        entityId: mover.lineEntity,
+        acts: [{ action: 'moveLine', label: mover.label }],
+      }
+    );
+  },
   apply: applyCostPlan,
   drafter: {
     input: CostPlanDraft,

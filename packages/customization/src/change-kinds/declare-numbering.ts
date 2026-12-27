@@ -60,6 +60,10 @@ export const numberingKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'numberingOffers', offers: numberingOffers },
+  brings: (patch) => ({
+    entityId: patch.entity,
+    acts: [{ action: 'giveNumbers' }],
+  }),
   apply: applyNumbering,
   drafter: {
     input: NumberingDraft,
