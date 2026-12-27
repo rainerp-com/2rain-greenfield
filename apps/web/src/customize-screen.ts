@@ -439,6 +439,9 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  /** CODE-READ-1: the company's own calculations and queries. */
+  readonly programs?: readonly LogicBlockDefinition[] | undefined;
+  readonly idlePrograms?: readonly string[] | undefined;
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -761,6 +764,12 @@ import {
 } from '../../../packages/customization/src/rhythm-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
+  COMPANY_CODE_WORDS,
+  type CompanyAnswer,
+} from '../../../packages/canonical-model/src/company-code.js';
+import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
+import {
+  logicBlockForm,
   logicBlockFromForm,
   type LogicBlockForm,
 } from '../../../packages/customization/src/logic-block-draft.js';
@@ -910,6 +919,11 @@ export interface CustomizeScreenService {
     block: unknown,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockCheckView>;
+  /** CODE-READ-1: the query a recorded change holds. */
+  recordedQuery?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockDefinition | null>;
 }
 
 const FIELD_ROWS = 6;
@@ -935,6 +949,9 @@ export async function renderCustomizeScreen(
   /** The runtime stylesheet's route, handed in by the app server. */
   stylesheetHref = '',
   actor?: TrustedRequestContext,
+  /** CODE-READ-1: a query's first rows, as the person looking at the form sees
+   * them now. They are drawn and kept nowhere. */
+  tryQuery?: QueryTrial,
 ): Promise<CustomizeScreenResponse> {
   // CODE-FLOW-1: one press beside a live workflow drafts that it is taken off.
   const submission: CustomizeScreenSubmission | null =
@@ -1147,8 +1164,44 @@ export async function renderCustomizeScreen(
               'This link is no longer available. Choose a linked record with stages.',
             );
       }
-      if (url.searchParams.get('logicBlock') !== null)
-        return page('Add a calculation', logicBlockEditor() + backLink());
+      // CODE-READ-1: whoever reviews a query sees their own first rows of it.
+      const recorded = url.searchParams.get('queryRows');
+      if (recorded && service.recordedQuery) {
+        const block = await service.recordedQuery(recorded, actor);
+        return page(
+          'First rows of a query',
+          pageHeading(block?.label ?? 'First rows of a query') +
+            (!block
+              ? trialRefused('This change holds no query, so it has no rows.')
+              : tryQuery
+                ? queryTrialRows(await tryQuery(block))
+                : trialRefused(
+                    'Trying a query with your records is not set up here.',
+                  )) +
+            backLink(),
+        );
+      }
+      const program = url.searchParams.get('logicBlock');
+      if (program !== null) {
+        const found = (await loadTargets()).programs?.find(
+          ({ logicBlockId }) => logicBlockId === program,
+        );
+        const copy = url.searchParams.get('copy') !== null;
+        return page(
+          found && !copy ? found.label : 'Add a calculation',
+          logicBlockEditor(
+            found
+              ? {
+                  ...logicBlockForm(found),
+                  ...(copy && {
+                    id: '',
+                    label: `${found.label} (copy)`.slice(0, 80),
+                  }),
+                }
+              : {},
+          ) + backLink(),
+        );
+      }
       // UNIVERSAL-CALCULATIONS-1: the formula editor.
       const formula = url.searchParams.get('formula');
       if (formula)
@@ -1181,6 +1234,19 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // CODE-READ-1: a query is taken off as any change is made.
+        if (submission.kind === 'removeCompanyRule')
+          return drafted(
+            await service.draft(
+              {
+                kind: 'removeCompanyRule',
+                logicBlockId: String(submission.logicBlockId ?? ''),
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         // SANDBOXED-LOGIC-1: a calculation; "Run examples" records nothing.
         if (submission.kind === 'saveLogicBlock') {
           const member = logicBlockFromForm(submission);
@@ -1189,15 +1255,30 @@ export async function renderCustomizeScreen(
               'Add a calculation',
               logicBlockEditor(submission, undefined, member) + backLink(),
             );
-          if (submission.intent === 'check') {
+          if (submission.intent === 'check' || submission.intent === 'try') {
             if (!service.checkLogicBlock)
               return failure('Running examples is not set up here.');
+            const check = await service.checkLogicBlock(member.block, actor);
+            const rows =
+              submission.intent === 'check'
+                ? ''
+                : !member.block.looksUp || !tryQuery
+                  ? trialRefused(
+                      member.block.looksUp
+                        ? 'Trying a query with your records is not set up here.'
+                        : 'A calculation looks nothing up, so it has no rows.',
+                    )
+                  : check.status !== 'passed' || !check.executable
+                    ? trialRefused('Its examples have to pass first.')
+                    : queryTrialRows(
+                        await tryQuery({
+                          ...member.block,
+                          compiled: { executable: check.executable },
+                        }),
+                      );
             return page(
               'Add a calculation',
-              logicBlockEditor(
-                submission,
-                await service.checkLogicBlock(member.block, actor),
-              ) + backLink(),
+              logicBlockEditor(submission, check, undefined, rows) + backLink(),
             );
           }
           return drafted(
@@ -3240,6 +3321,12 @@ async function overview(
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
             : '';
+      const rowsOf =
+        patch.kind === 'saveLogicBlock' &&
+        ['drafted', 'approved'].includes(patch.state) &&
+        service.recordedQuery
+          ? ` <a href="/?customize&amp;queryRows=${encodeURIComponent(patch.patchId)}">First rows, if it is a query</a>`
+          : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
@@ -3257,7 +3344,7 @@ async function overview(
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
               : ''),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
-          action,
+          action + rowsOf,
         ],
       };
     });
@@ -3394,7 +3481,7 @@ function overviewGroups(
         calculatedDisplaySelector(targets),
         formulaSelector(targets.validationTargets),
         ratioSelector(targets),
-        logicBlockSelector(),
+        logicBlockSelector(targets),
         structureSelector(targets),
       ].join(''),
     },
@@ -4377,8 +4464,26 @@ function ratioTargets(targets: CustomizationTargets) {
 }
 
 /** SANDBOXED-LOGIC-1: the way into the calculation form. */
-function logicBlockSelector(): string {
-  return '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>';
+function logicBlockSelector({
+  programs = [],
+  idlePrograms = [],
+}: CustomizationTargets): string {
+  const own = programs
+    .map(({ logicBlockId, label, looksUp }) => {
+      const at = `/?customize&amp;logicBlock=${encodeURIComponent(logicBlockId)}`;
+      return `<li data-program="${escapeHtml(logicBlockId)}">${escapeHtml(label)} (${looksUp ? 'query' : 'calculation'})${idlePrograms.includes(logicBlockId) ? ` <strong data-program-idle>Idle: ${escapeHtml(COMPANY_CODE_WORDS.idle)}</strong>` : ''} <a href="${at}">Open</a> <a href="${at}&amp;copy">Copy</a>${
+        looksUp
+          ? ` <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form>`
+          : ''
+      }</li>`;
+    })
+    .join('');
+  return (
+    (own
+      ? `<section class="panel"><h4>Your calculations and queries</h4><ul>${own}</ul></section>`
+      : '') +
+    '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, or a question across your records that no list or report answers, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>'
+  );
 }
 
 function ratioSelector(targets: CustomizationTargets): string {
@@ -5589,7 +5694,7 @@ function describe(patch: PatchSummary): string {
     case 'narrowPermission':
       return `Action restriction for "${label}"`;
     case 'removeCompanyRule':
-      return `Company rule "${label}" taken off`;
+      return `Company rule or query "${label}" taken off`;
     case 'unNarrowPermission':
       return `Removed action restriction for "${label}"`;
     // BOOKING-SLOT-1: the release diff of a resource alone is empty (§3.1).
@@ -10216,6 +10321,8 @@ export type LogicBlockCheckView =
   | {
       readonly status: 'passed' | 'failed';
       readonly examples: readonly LogicBlockExampleView[];
+      /** What the code compiled to; a trial with real rows runs it. */
+      readonly executable?: string;
     }
   | { readonly status: 'refused'; readonly message: string };
 
@@ -10228,7 +10335,65 @@ const EMPTY: LogicBlockForm = {
   body: '',
   examples: '',
   uses: '',
+  looksUp: '',
 };
+
+/** CODE-READ-1: what a trial gives: rows as the person sees them, or why not. */
+export type QueryTrial = (block: LogicBlockDefinition) => Promise<{
+  readonly answer: CompanyAnswer;
+  /** The one company it was tried in, by name. */
+  readonly company: string;
+}>;
+const TRIAL_ROWS = 10;
+const trialRefused = (words: string) =>
+  `<section class="panel" aria-label="First rows" data-query-trial="refused"><p role="alert">${escapeHtml(words)}</p></section>`;
+/** The first ten rows, drawn by the platform. A record is a link by its name. */
+export function queryTrialRows({
+  answer,
+  company,
+}: Awaited<ReturnType<QueryTrial>>): string {
+  if (answer.outcome === 'refused') return trialRefused(answer.words);
+  const { columns, rows, about } = answer;
+  const cell = (
+    row: (typeof rows)[number],
+    { key, value }: (typeof columns)[number],
+  ): string => {
+    const one = row.values[key] ?? null;
+    if (one === null) return '';
+    if (value.kind === 'record')
+      return escapeHtml(row.titles[key] ?? 'A record without a name');
+    if (typeof one === 'boolean') return one ? 'Yes' : 'No';
+    const beside =
+      value.kind === 'money'
+        ? typeof value.currency === 'string'
+          ? value.currency
+          : row.values[value.currency.column]
+        : value.kind === 'quantity'
+          ? typeof value.unit === 'string'
+            ? value.unit
+            : row.values[value.unit.column]
+          : value.kind === 'count'
+            ? value.unit
+            : null;
+    return escapeHtml(
+      typeof beside === 'string'
+        ? value.kind === 'money'
+          ? `${beside} ${one}`
+          : `${one} ${beside}`
+        : one,
+    );
+  };
+  const table = rows.length
+    ? `<table><thead><tr>${columns.map(({ label }) => `<th>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows
+        .slice(0, TRIAL_ROWS)
+        .map(
+          (row) =>
+            `<tr>${columns.map((column) => `<td>${cell(row, column)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table>`
+    : '<p>No rows now.</p>';
+  return `<section class="panel" aria-label="First rows" data-query-trial="done"><p role="status">${rows.length > TRIAL_ROWS ? `The first ${String(TRIAL_ROWS)} of ${String(rows.length)} rows` : `${String(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`}, as you may see them in ${escapeHtml(company)}, as at ${escapeHtml(about.asAt.slice(11, 16))} UTC.${about.onlyOwn ? ' Only your own records.' : ''} They are shown here and kept nowhere; another person may see others.</p>${table}</section>`;
+}
 
 function results(check: LogicBlockCheckView): string {
   if (check.status === 'refused')
@@ -10250,14 +10415,15 @@ export function logicBlockEditor(
   form: Partial<LogicBlockForm> = {},
   check?: LogicBlockCheckView,
   problem?: string,
+  trial = '',
 ): string {
   const value = { ...EMPTY, ...form };
   const field = (name: keyof LogicBlockForm) => escapeHtml(value[name]);
-  return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. Money is a whole number of the smallest unit (cents).</p>${
+  return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. A query also says what it looks up, and gives rows to lists and reports. Money is a whole number of the smallest unit (cents).</p>${
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+  }${check ? results(check) : ''}${trial}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><label>What it looks up (optional JSON, for a query: the lists it reads, with their columns and what narrows them; the questions it asks and how each starts; and what each column of its rows is. It reads as the person who asks, and changes nothing. Invent the examples: they are part of the design and travel with a copy.) <textarea name="looksUp" rows="8" spellcheck="false">${field('looksUp')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button name="intent" value="try">Try it with your records</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
 }
 
 /** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */

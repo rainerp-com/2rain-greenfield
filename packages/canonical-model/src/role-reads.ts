@@ -79,6 +79,11 @@ const WITHHELD: readonly RegExp[] = [
   // whoever may not see it adds the lines without it. What it is copied into
   // must be hidden as well (`copiedInto`).
   /^lineFills\[\]\.amounts\[\]\.(?:from|to)$/u,
+  // CODE-READ-1: a company's own query that names it, for a column or only to
+  // narrow, gives this person no answer at all; it stops before its program
+  // runs (`company-query-read.ts`). A choice named only in `gives` is not asked:
+  // it shows a label of the design, no record's value.
+  /^logicBlocks\[\]\.looksUp\.(?:reads\[\]\.(?:columns|only)\[\]\.of|gives\.columns\[\]\.value\.fieldId)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
 ];
@@ -134,6 +139,9 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^assertions\[\]\.invocation\./u,
   // An action a role loses: it names the action, and shows nothing.
   /^operationRoleNarrowings\[\]\.operationId$/u,
+  // CODE-READ-1: a query over records of which the person sees only their own
+  // is withheld whole, or says that it is worked out from those alone.
+  /^logicBlocks\[\]\.looksUp\./u,
   /^relations\[\]\.(?:relationId|sourceEntity\.targetId|targetEntity\.targetId)$/u,
   /^rollups\[\]\./u,
   /^surfaces\[\]\.report\.body\./u,

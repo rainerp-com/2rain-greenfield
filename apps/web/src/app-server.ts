@@ -1,3 +1,4 @@
+import { companyCodeRefused } from '../../../packages/canonical-model/src/company-code.js';
 import {
   isStaffFieldType,
   isStaffLineValueType,
@@ -57,6 +58,7 @@ import {
   renderRecordMerge,
   returnShown,
   withLandingNotice,
+  openAccountsCompanies,
   withMergedNotice,
   withTaskCookieToken,
   withTimeClockIndicator,
@@ -120,6 +122,7 @@ import {
   renderStaffNames,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
+  type QueryTrial,
 } from './customize-screen.js';
 
 import {
@@ -307,6 +310,29 @@ async function withTourOnPage<T extends SurfaceRuntimeResponse>(
 
 /** Each measured response's `Server-Timing` value, read as it is written. */
 const serverTimings = new WeakMap<ServerResponse, () => string>();
+
+/**
+ * CODE-READ-1: a query that is still being written, answered for the person at
+ * the form in their main company, by the ordinary run. Nothing keeps the rows.
+ */
+const queryTrial =
+  (
+    view: RequestRuntimeView,
+    gateways: SurfaceRuntimeGateways,
+    queries: NonNullable<SurfaceRuntimeGateways['companyQueries']>,
+  ): QueryTrial =>
+  async (block) => {
+    const asked = await queries(view);
+    const plan = asked.planned(block);
+    const companies = await openAccountsCompanies(view, gateways.queryGateway);
+    const at = companies.find(({ main }) => main) ?? companies[0];
+    return {
+      company: at?.label ?? '',
+      answer: at
+        ? await asked.ask({ plan, company: at.recordId })
+        : companyCodeRefused('notShown'),
+    };
+  };
 
 /** HTTP composition owns transport only; the issued view owns definition. */
 export function createSurfaceRuntimeServer(
@@ -2128,6 +2154,8 @@ async function handleRequest(
                   submission,
                   SURFACE_STYLESHEET.href,
                   trustedContextForRequestRuntimeView(view),
+                  gateways?.companyQueries &&
+                    queryTrial(view, gateways, gateways.companyQueries),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);

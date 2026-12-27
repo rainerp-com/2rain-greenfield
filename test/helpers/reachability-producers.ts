@@ -120,6 +120,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-replay.test.ts',
     'test/unit/lost-unit-design.test.ts',
     'test/unit/sell-home.test.ts',
+    'test/unit/company-query-design.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -281,6 +282,7 @@ export const reachabilityProducers = [
     'test/unit/approved-amount.test.ts',
     'test/unit/file-import-plan.test.ts',
     'test/unit/record-parts.test.ts',
+    'test/unit/company-query-screen.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -365,6 +367,7 @@ export const reachabilityProducers = [
     'test/unit/fee-with-time.test.ts',
     'test/unit/role-line.test.ts',
     'test/unit/role-papers.test.ts',
+    'test/unit/company-query-who.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -539,6 +542,7 @@ export const reachabilityProducers = [
     'test/unit/bill-line-words.test.ts',
     'test/unit/bill-rules-draft.test.ts',
     'test/unit/view-conditions.test.ts',
+    'test/unit/company-code.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -626,6 +630,7 @@ export const reachabilityProducers = [
     'test/unit/said-account.test.ts',
     'test/unit/bill-rules.test.ts',
     'test/unit/step-buttons.test.ts',
+    'test/unit/company-query.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

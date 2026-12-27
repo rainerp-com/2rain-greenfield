@@ -1,3 +1,11 @@
+import type { LogicBlockOptions } from './logic-block-runtime.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { answerCompanyQueriesOf } from './company-query-source.js';
+import {
+  companyQueriesOf,
+  companyQueryDesign,
+  type CompanyQueryDesign,
+} from './company-query-read.js';
 import { customerDisclosePermission } from '../../canonical-model/src/document-template-schema.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
@@ -458,7 +466,11 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
+    let queries: CompanyQueryDesign | undefined;
     return Object.freeze({
+      /** CODE-READ-1: walked once for a release, when somebody first asks. */
+      companyQueries: () =>
+        (queries ??= companyQueryDesign(openAccounts().definition)),
       operationGateway: new SemanticOperationGateway(
         policy,
         interpreter,
@@ -841,6 +853,41 @@ export function composeServingGateways(
       },
       MODULE_RUNTIME_READ_ROLE,
     );
+  /** A page's queries live as long as its view: one person, one request. */
+  const queryPages = new WeakMap<object, ReturnType<typeof companyQueriesOf>>();
+  // The composition's word: the local demo holds no customer's login.
+  const companyCodeHere = options.localDemoIdentity === true;
+  /**
+   * CODE-READ-1: the company's own queries, for one request of one person. What
+   * a page asks through it is read and run once, and ends with the request.
+   */
+  const companyQueries = async (
+    view: Parameters<typeof companyQueriesOf>[0]['view'],
+    /** Test seam: replaces one isolated run. */
+    options: LogicBlockOptions = {},
+  ) => {
+    const known = options.execute ? undefined : queryPages.get(view);
+    if (known) return known;
+    const serving = await servingFor(view.release.releaseId);
+    const page = companyQueriesOf({
+      ...options,
+      pool: runtimePool,
+      view,
+      gateway: queryGateway,
+      design: serving.companyQueries(),
+      ask: (company) =>
+        restsAsker(
+          { gateway: queryGateway, policy: serving.policy },
+          view,
+          company,
+        ),
+      storage: () => serving.storageTarget,
+      here: companyCodeHere,
+    });
+    if (!options.execute) queryPages.set(view, page);
+    return page;
+  };
+  answerCompanyQueriesOf(queryGateway, companyQueries as never);
   // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
   // operation gateway, not a skip of the gateway's authorization.
   const timeClock = createTimeClockGateway({
@@ -981,6 +1028,7 @@ export function composeServingGateways(
   return {
     workflowAnswers,
     companyCivilDays,
+    companyQueries,
     policy,
     timeClock,
     viewer,
@@ -1020,6 +1068,7 @@ interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
+  readonly companyQueries: () => CompanyQueryDesign;
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
   readonly storageTarget: StorageTargetPayloadV1;

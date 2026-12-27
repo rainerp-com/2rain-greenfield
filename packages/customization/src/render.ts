@@ -191,6 +191,7 @@ import type {
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import { engineButtonSentences } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
+import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -2031,11 +2032,14 @@ export function renderReleaseDiff(input: {
           : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
+  const queryLabels = companyQueryLabels(to, relationLabels(to));
   lines.push(
     ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
       const label: unknown =
         to.fields.find(({ fieldId }) => fieldId === id)?.label ??
-        to.entities.find(({ entityId }) => entityId === id)?.label;
+        to.entities.find(({ entityId }) => entityId === id)?.label ??
+        // CODE-READ-1: a query also names lists, links, choices and stages.
+        queryLabels(id);
       return typeof label === 'string' ? label : undefined;
     }),
     ...companyRuleReviewLines(from, to),

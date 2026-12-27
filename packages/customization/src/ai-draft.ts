@@ -986,6 +986,30 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.queryLists?.length
+      ? [
+          'Lists a query can read (saveLogicBlock with looksUp): the list, its record type, its fields (of; fills is the type of the input column) and links:',
+          ...targets.queryLists.map((one) => JSON.stringify(one)),
+        ]
+      : []),
+    ...(targets.querySources?.length
+      ? [
+          "Rows of the platform's own a query can read (from {kind: 'source', sourceId: source}; never narrowed by only):",
+          ...targets.querySources.map((one) => JSON.stringify(one)),
+        ]
+      : []),
+    ...(targets.programs?.length
+      ? [
+          'Calculations and queries of this company (saving the same logicBlockId again is the next version of one):',
+          ...targets.programs.map(({ logicBlockId, label, looksUp }) =>
+            JSON.stringify({
+              logicBlockId,
+              label,
+              is: looksUp ? 'query' : 'calculation',
+            }),
+          ),
+        ]
+      : []),
     ...(targets.ratePlanBindings
       ? [
           'Rate plan binding targets (bindRatePlan): unbound plan versions with their components, record types with their customer, currency, date-time, quantity, text fields and tracked roles, and invoice types with their posting roles:',
@@ -2043,6 +2067,10 @@ function draftContext(
         ? {}
         : { reports: [] }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      // CODE-READ-1: long, and only a query needs it.
+      ...(selected.has('saveLogicBlock')
+        ? {}
+        : { queryLists: [], querySources: [], programs: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
         : targets.lists.map(({ surfaceId, label, columns }) => ({

@@ -2,6 +2,7 @@
  * Customize patch application, workflow (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { looksUp } from '../../../canonical-model/src/company-code.js';
 import {
   logicBlockUseFieldProblem,
   type LogicBlockUseField,
@@ -51,6 +52,13 @@ export function saveLogicBlock(
     return refusal(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
       `“${before.label}” is a ${what === 'rule' ? 'calculation' : 'company rule'} already. Give the ${what} an ID of its own.`,
+    );
+  // CODE-READ-1: nor does a query turn into either, or either into a query:
+  // whoever uses the one would silently get the other.
+  if (before && looksUp(before) !== looksUp(patch.block))
+    return refusal(
+      'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+      `“${before.label}” is ${looksUp(before) ? 'a query' : 'no query'} already. Give this one an ID of its own.`,
     );
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.
   for (const use of patch.block.uses ?? []) {
@@ -156,7 +164,7 @@ export function saveLogicBlock(
 }
 
 /**
- * COMPANY-RULES-1: takes a company rule off. The last block takes the optional
+ * COMPANY-RULES-1: takes a company rule off, and CODE-READ-1 a query. The last block takes the optional
  * part with it, so the definition is byte for byte what it was before.
  */
 export function removeCompanyRule(
@@ -168,7 +176,7 @@ export function removeCompanyRule(
   const rule = blocks.find(
     ({ logicBlockId }) => logicBlockId === patch.logicBlockId,
   );
-  if (!rule || !isCompanyRule(rule))
+  if (!rule || !(isCompanyRule(rule) || looksUp(rule)))
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `There is no company rule ${patch.logicBlockId}.`,

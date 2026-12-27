@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   canonicalize,
+  companyQueries,
   logicBlockCycleProblems,
   logicBlockStateInputProblems,
   logicBlockTargetProblems,
@@ -155,6 +156,29 @@ export async function changedLogicBlockIssues(
       );
   }
   return issues;
+}
+
+/**
+ * CODE-READ-1: every query a change adds or alters, checked against the design
+ * it would stand in. Only those: a query that another change breaks goes idle
+ * alone, and never stops that change.
+ */
+export function companyQueryIssues(normalized: object, live: object): string[] {
+  type Blocks = { readonly logicBlocks?: readonly LogicBlockDefinition[] };
+  const stood = new Map(
+    ((live as Blocks).logicBlocks ?? []).map(
+      (block) => [block.logicBlockId, canonicalize(block)] as const,
+    ),
+  );
+  const looking = ((normalized as Blocks).logicBlocks ?? []).filter(
+    (block) =>
+      block.looksUp && stood.get(block.logicBlockId) !== canonicalize(block),
+  );
+  const queries = looking.length ? companyQueries(normalized) : null;
+  return looking.flatMap((block) => {
+    const plan = queries!.of(block.logicBlockId);
+    return typeof plan === 'string' ? [`“${block.label}”: ${plan}.`] : [];
+  });
 }
 
 /**

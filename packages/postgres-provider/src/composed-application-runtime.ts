@@ -343,6 +343,10 @@ export interface ComposedApplicationRuntime {
     instant: Date,
     offsets: readonly number[],
   ): Promise<CompanyCivilDays>;
+  /** CODE-READ-1: a company's own queries, for one request of one person. */
+  readonly companyQueries: ReturnType<
+    typeof composeServingGateways
+  >['companyQueries'];
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
@@ -682,6 +686,7 @@ export async function createComposedApplicationRuntime(
       );
     const {
       companyCivilDays,
+      companyQueries,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -904,6 +909,7 @@ export async function createComposedApplicationRuntime(
       operationMediation,
       queryGateway,
       companyCivilDays,
+      companyQueries,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },
