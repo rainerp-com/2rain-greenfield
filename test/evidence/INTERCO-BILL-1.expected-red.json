@@ -14,6 +14,11 @@
       "kills": [
         {
           "file": "test/postgres/own-company-bills.test.ts",
+          "name": "one yes makes one draft, and posts nothing",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
           "name": "the same yes again, and a second one: told",
           "expected": "stopped"
         },
