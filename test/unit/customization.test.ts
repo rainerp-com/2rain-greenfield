@@ -1,3 +1,4 @@
+import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import {
@@ -3522,7 +3523,7 @@ test('addPopupActionRevision replay accepts a compatible base move and refuses a
     JSON.stringify(conflict),
   );
   assert.partialDeepStrictEqual(conflict.diagnostics?.[0], {
-    subject: revision.target.operationId,
+    subject: popupOperationId(revision),
     expected: revision.target.contractVersion,
     code: 'INCOMPATIBLE_TYPE',
   });

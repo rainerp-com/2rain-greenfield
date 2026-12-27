@@ -1,4 +1,7 @@
-import type { CompiledPopup } from '../../canonical-model/src/popup-actions.js';
+import {
+  popupOperationId,
+  type CompiledPopup,
+} from '../../canonical-model/src/popup-actions.js';
 
 export { CompiledPopupSchema } from '../../canonical-model/src/schemas.js';
 import {
@@ -35,7 +38,7 @@ export async function availablePopups(
   const results = await Promise.all(
     declarations.map(async (p) => {
       const op = operations.find(
-        (o) => o.operationId === p.revision.target.operationId,
+        (o) => o.operationId === popupOperationId(p.revision),
       );
       if (
         !p.task ||

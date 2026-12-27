@@ -27,12 +27,12 @@ import {
   copyJob,
   JOBS,
   makeJob,
-  numbersForm,
   NUMBERED,
   ORDERS,
   WAYS_SETUP,
 } from '../helpers/own-numbering-fixture.js';
 import { manyRows, tableOf } from '../helpers/many-rows.js';
+import { listPress } from '../helpers/engine-press.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -241,12 +241,10 @@ test(
                 `${app.baseUrl}/?surface=${N}surface.${JOBS}_list`,
               );
               await page
-                .getByRole('link', {
-                  name: 'Give numbers to the 3 records without one',
-                })
+                .getByRole('button', { name: 'Give numbers (3)' })
                 .click();
               await page.waitForLoadState('load');
-              assert.match(await said(), /They get J-0107 to J-0109/u);
+              assert.match(await said(), /none J-0107 to J-0109/u);
               await page.getByRole('button', { name: 'Give numbers' }).click();
               await page.waitForLoadState('load');
               const answer = await said();
@@ -303,28 +301,22 @@ test(
           await t.test(
             'who may not edit the records is not offered it, and is refused',
             async () => {
-              const url = `${app.baseUrl}/?numbers=${N}entity.${JOBS}&company=${COMPANY}`;
+              const jobs = listPress(
+                app.baseUrl,
+                MANAGER.headers,
+                JOBS,
+                COMPANY,
+              );
               const right = (revokedAt: string) =>
                 pool.query(
                   `UPDATE platform.current_policy_permission_grants SET revoked_at = ${revokedAt} WHERE permission_id = $1`,
                   [`${N}permission.${JOBS}_update`],
                 );
-              const ask = (init?: RequestInit) =>
-                fetch(url, {
-                  ...init,
-                  headers: {
-                    ...MANAGER.headers,
-                    origin: app.baseUrl,
-                    'content-type': 'application/x-www-form-urlencoded',
-                  },
-                });
-              const press = {
-                method: 'POST',
-                body: new URLSearchParams(
-                  numbersForm(await (await ask()).text()),
-                ).toString(),
+              const form: Record<string, string> = {
+                ...(await jobs.form()),
+                stepKey: randomUUID(),
               };
-              assert.match(press.body, /numbersRelease=/u);
+              assert.ok(form.stepDigest);
               await right('clock_timestamp()');
               try {
                 const list = await fetch(
@@ -332,32 +324,20 @@ test(
                   MANAGER,
                 );
                 assert.equal(list.status, 200);
-                assert.doesNotMatch(
-                  await list.text(),
-                  /data-give-numbers-link/u,
-                );
-                assert.equal((await ask()).status, 403);
-                assert.equal((await ask(press)).status, 403);
+                assert.doesNotMatch(await list.text(), /step-button/u);
+                assert.equal((await jobs.open()).status, 403);
+                assert.equal((await jobs.post(form)).status, 403);
               } finally {
                 await right('NULL');
               }
               // From another site, or without its key, it is no press at all.
-              for (const [origin, body] of [
-                ['https://elsewhere.example', `numbersKey=${randomUUID()}`],
-                [app.baseUrl, 'numbersKey='],
+              for (const [origin, stepKey] of [
+                ['https://elsewhere.example', randomUUID()],
+                [app.baseUrl, ''],
               ] as const)
-                assert.ok(
-                  (
-                    await fetch(url, {
-                      method: 'POST',
-                      headers: {
-                        ...MANAGER.headers,
-                        origin,
-                        'content-type': 'application/x-www-form-urlencoded',
-                      },
-                      body,
-                    })
-                  ).status >= 400,
+                assert.equal(
+                  (await jobs.post({ ...form, stepKey }, origin)).status,
+                  400,
                 );
               assert.deepEqual(await numberOf('Asked'), [null]);
             },
@@ -377,11 +357,16 @@ test(
               await manyRows(pool, table, 60, { [number]: 'NULL' });
               let presses = 0;
               page.on('request', (request) => {
-                if (request.method() === 'POST') presses += 1;
+                if (/^stepButton=/u.test(request.postData() ?? ''))
+                  presses += 1;
               });
               await page.goto(
-                `${app.baseUrl}/?numbers=${N}entity.${JOBS}&company=${COMPANY}`,
+                `${app.baseUrl}/?surface=${N}surface.${JOBS}_list`,
               );
+              await page
+                .getByRole('button', { name: /^Give numbers/u })
+                .click();
+              await page.waitForLoadState('load');
               // The time of a press is used up at every look at the clock.
               const now = performance.now.bind(performance);
               let late = 0;
@@ -392,7 +377,7 @@ test(
               );
               await page.getByRole('button', { name: 'Give numbers' }).click();
               await page
-                .locator('[data-numbers-still]')
+                .getByText('1 record of “Jobs” still has no number.')
                 .waitFor({ timeout: 120_000 });
               clock.mock.restore();
               const last = await said();
@@ -400,7 +385,8 @@ test(
                 last,
                 /60 records got their number: J-0112 to J-0171\. 1 record was left out because records in their stage cannot be changed\..*1 record of “Jobs” still has no number\./u,
               );
-              assert.equal(presses, 3);
+              // The button, the yes and the two parts after it.
+              assert.equal(presses, 4);
               assert.deepEqual(await numberOf('Asked'), [null]);
             },
           );

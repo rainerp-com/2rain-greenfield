@@ -233,29 +233,9 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
-  LINE_MOVE_REFUSALS,
-  lineMoveEffects,
-  lineMoveHref,
-  type LineMoveAnswer,
-  type LineMoveAsk,
-} from './line-cost-move.js';
-import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
-import {
-  AFTER_NEWER_WORDS,
-  giveNumbersHref,
-  givenWords,
-  leftOutWords,
-  offerWords,
-  records as recordsWord,
-  sumFields,
-  type GiveNumbersAsk,
-  type NumberingDone,
-  type NumberingOfferNow,
-  type NumberingSum,
-} from './give-numbers.js';
 import {
   COSTS_NOT_SHOWN,
   entryKindWords,
@@ -1051,7 +1031,7 @@ export type SurfaceDataRenderState =
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
-      readonly unnumbered?: NumberingOfferNow;
+      readonly stepButtons?: string;
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
@@ -1899,7 +1879,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
@@ -6169,19 +6149,6 @@ function withStandInNames(
   });
 }
 
-/** NUMBER-OWN-1: from a type's list to its records without a number. */
-function unnumberedNote(context: SurfaceComponentContext): string {
-  const offer =
-    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
-  const entityId = surfaceSourceEntityId(context.view, context.surface);
-  if (!offer || !entityId) return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
-}
-
 /** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
 export type BudgetPasteState =
   | { readonly kind: 'notAllowed' }
@@ -6282,90 +6249,6 @@ export function budgetPasteBody(
     );
   return page(
     `${changed}${notes}<p>Nothing is added yet. Compare the rows with your spreadsheet. An account code the company does not have is named on the income statement and left out of its budget.</p>${table}${addForm(`Add ${amounts(rows.length)}`)}<h2>Something wrong?</h2>${form}`,
-  );
-}
-
-/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
-export function giveNumbersBody(
-  ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | 'notAllowed' | null,
-  /** The part just done, and the sum of all parts of this yes. */
-  after: {
-    readonly done: NumberingDone | 'notAllowed' | 'changed';
-    readonly sum: NumberingSum;
-  } | null,
-  listHref: string | null,
-  requestKey: string,
-  releaseId: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Give numbers';
-  const back = listHref
-    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
-    : '';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}${back}`,
-  });
-  const done = after?.done;
-  if (done === 'notAllowed' || offer === 'notAllowed')
-    return page(
-      '<p role="alert" data-numbers-refused="notAllowed">You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.</p>',
-    );
-  const did =
-    after && (done !== 'changed' || after.sum.given > 0)
-      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
-          after.sum.leftOut,
-        )
-          .map(
-            (sentence) =>
-              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
-          )
-          .join('')}`
-      : '';
-  const halted =
-    done === 'changed'
-      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
-      : done?.stopped
-        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
-        : '';
-  if (!offer)
-    return page(
-      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
-    );
-  const next = done && done !== 'changed' ? done.next : undefined;
-  const goesOn = next !== undefined && !halted;
-  const hidden = (name: string, value: string) =>
-    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const form = (button: string, carried = '') =>
-    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
-  // The end is reached: what is left are records it had to leave out.
-  if (after && !next && !halted)
-    return page(
-      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
-    );
-  return page(
-    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
-      goesOn
-        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
-        : offer.count > 100 || next
-          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
-          : ''
-    }${form(
-      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
-      after
-        ? [
-            ...sumFields(after.sum),
-            ...(next
-              ? [
-                  ['numbersMade', next.made] as const,
-                  ['numbersAfter', next.recordId] as const,
-                ]
-              : []),
-          ]
-            .map(([name, value]) => hidden(name, value))
-            .join('')
-        : '',
-    )}`,
   );
 }
 
@@ -11952,61 +11835,6 @@ export function linePutBackForm(
   )}</strong></p><p>${escapeHtml(
     `Not saved yet. Line ${ask.lineNumber} · ${ask.item}: ${ask.out}${unit} were taken from stock, and the line then ${ask.removed ? 'is removed' : `asks for ${ask.asks}${unit}`}. What goes back is in stock again at the cost it left at.`,
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
-}
-
-/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
-export function lineMoveBody(
-  ask: LineMoveAsk,
-  answer: LineMoveAnswer,
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Move a line';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
-  if (answer.kind === 'refused')
-    return page(
-      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
-        answer.reason === 'changed'
-          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
-          : ask.to
-            ? again
-            : ''
-      }`,
-    );
-  const named = (entityId: string, side: MergeSide) => {
-    const href = link(entityId, side.recordId);
-    return href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-      : escapeHtml(side.label);
-  };
-  const record = named(answer.record.entityId, answer.record);
-  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
-  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
-  if (answer.kind === 'moved')
-    return page(
-      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
-    );
-  if (answer.kind === 'choose')
-    return page(
-      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
-        answer.choices.length
-          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
-          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
-      }`,
-    );
-  return page(
-    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
-      answer,
-    )
-      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-      .join(
-        '',
-      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
-  );
 }
 
 /** Probable duplicates: names or codes equal but for how they are written. */
