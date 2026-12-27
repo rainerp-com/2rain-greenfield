@@ -1,0 +1,22 @@
+# BUILT-IN-OUT-1 — The application ships no order, slip, invoice, bill or payment of its own
+
+Status: IN PROGRESS (first full CI running; no review yet)
+Branch `packet/BUILT-IN-OUT-1` from `packet/BATCH-278L` 0802053dc. With TESTS-MOVE-1. Owner, 2026-12-12: nothing built in; 2026-12-26: "just take them out right now".
+
+## RULE ZERO first
+Which blocks make these pages: record types with lines, linked documents, priced lines, stock actions, settlement, credit limit, papers, numbering. Can a company build the same in Customize: yes, `tryStepsOn` (33 steps) applies and compiles on the shipped application, and the ready-made set (STARTER-2) takes the same steps by clicking.
+
+## What went
+- `packages/domain/src/sales` and `packages/domain/src/purchasing` (8,868 lines); their editors, Lists, tiles, scan targets, child reads, immediate edits and menu places in `domain/src/app`; the shipment and invoice cost reads in `inventory/valuation.ts`.
+- `apps/web/src/receiving-section.ts`, `sales-section.ts` and the application-extension seam of the page runtime, which had no other user.
+- 104 permission bindings. The release: 22 record types (was 40), 69 pages (was 123), 0.8 MB (was 1.8 MB), re-baselined (ADR-0066).
+
+## What stays, and where
+- Holds of stock (`reservation`, `reservation_balance`) are the Stock module's: `domain/src/inventory/holds.ts`. The ids did not change; the link to a sales order line is gone.
+- Stock by item and the Buying worklist count stock and holds; a company's own orders join them as before (HOLDS-HOME-1).
+- Shared lists stay: customers and suppliers, items, locations, stock, counts, price lists, tax codes, companies, books.
+
+## Not done here
+- The posting code still recognises old receipts, shipments, invoices and bills (`inventory-posting-service`, `goods-receipt`, `fulfillment*`, `receiving*`, `settlement*`, the payables and receivables executors, the commercial and shipment cost reads). No shipped page reaches it. It reads its names from `retired-order-bindings.ts`, which may only shrink.
+- Its tests run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`; that list may only shrink too.
+- Existing demonstration databases with built-in orders are set up again, not carried over (pre-tenant).
