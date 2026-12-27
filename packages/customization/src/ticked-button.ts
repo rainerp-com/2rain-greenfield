@@ -13,6 +13,7 @@ import {
   TICK_ACTIONS_LIMIT,
   TICK_ASKS_LIMIT,
   tickButtonKey,
+  tickedTypeOf,
   tickedTypes,
   tickLists,
   type TickAction,
@@ -44,7 +45,7 @@ export const tickedOptionId = (o: Pick<TickedButtonOffer, 'surface'>) =>
 export function tickedButtonOffers(def: unknown): TickedButtonOffer[] {
   const types = tickedTypes(def);
   return [...tickLists(def)].flatMap(([surface, list]) => {
-    const type = types.get(list.entityId);
+    const type = tickedTypeOf(types, list);
     const own = (
       rows(list.surface, 'popupActions') as unknown as PopupRevision[]
     ).flatMap((revision) => {

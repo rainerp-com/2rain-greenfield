@@ -29,7 +29,10 @@ import type {
   TickQuestion,
   TickResult,
 } from '../../../packages/runtime/src/tick-engine.js';
-import { TickRefusal } from '../../../packages/runtime/src/tick-engine.js';
+import {
+  operationOf,
+  TickRefusal,
+} from '../../../packages/runtime/src/tick-engine.js';
 import {
   parsePinnedOperationCatalog,
   SemanticOperationPolicyDeniedError,
@@ -89,8 +92,11 @@ export interface TickPageHost {
   /** The day in the company, for a date that starts as today. */
   readonly today: () => Promise<string>;
   /** The record as this person may read it, or null. */
-  readonly read: (recordId: string) => Promise<SemanticRecordDto | null>;
-  readonly titleOf: (record: SemanticRecordDto) => string;
+  readonly read: (
+    entityId: string,
+    recordId: string,
+  ) => Promise<SemanticRecordDto | null>;
+  readonly titleOf: (record: SemanticRecordDto) => Promise<string>;
   readonly nameOf: (
     entityId: string,
     recordId: string,
@@ -112,6 +118,7 @@ export interface TickPage {
 }
 
 interface ShownRow {
+  readonly entityId: string;
   readonly recordId: string;
   readonly revision: number;
   readonly title: string;
@@ -254,16 +261,21 @@ function wrongStage(
   action: CompiledTickAction,
   record: SemanticRecordDto | undefined,
 ): string | null {
-  const move = moveOf(view, action);
+  const move = record && moveOf(view, action, record.entityId);
   const now = move && record?.values[move.stateFieldId];
   return move && record && typeof now === 'string' && now !== move.fromStateId
     ? `It is “${draw.value(record, move.stateFieldId, now)}”, and this starts from “${draw.value(record, move.stateFieldId, move.fromStateId)}”.`
     : null;
 }
-const moveOf = (view: RequestRuntimeView, action: CompiledTickAction) => {
+const moveOf = (
+  view: RequestRuntimeView,
+  action: CompiledTickAction,
+  entityId: string,
+) => {
+  const operationId = operationOf(action, entityId);
   const effect = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find((op) => op.operationId === action.operationId)?.effect;
+  ).find((op) => op.operationId === operationId)?.effect;
   return effect?.kind === 'transitionStateEffect' ? effect : null;
 };
 
@@ -278,10 +290,22 @@ export const tickButtons = (actions: readonly CompiledTickAction[]): string =>
     )
     .join('');
 
-const idsOf = (submission: Submission): readonly string[] =>
-  Object.keys(submission).flatMap((name) => {
+/** A box: its name is the record, its value the revision that was read and the
+ * record type, for a list whose rows are of several. */
+export const tickBox = (one: {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly revision: number;
+}) => ({
+  name: `${TICK_ROW}${one.recordId}`,
+  value: `${String(one.revision)} ${one.entityId}`,
+});
+const ticksOf = (submission: Submission, action: CompiledTickAction) =>
+  Object.entries(submission).flatMap(([name, value]) => {
     const match = new RegExp(`^${TICK_ROW}(${UUID})$`, 'u').exec(name);
-    return match ? [match[1]!] : [];
+    if (!match) return [];
+    const [revision, entityId = action.on[0]!.entityId] = value.split(' ');
+    return [{ recordId: match[1]!, entityId, revision: Number(revision) }];
   });
 
 export async function tickPages(
@@ -304,7 +328,7 @@ export async function tickPages(
       `${heading(action.button)}${panel(title, listed(lines.map(h)), 'alert')}${back}`,
       status,
     );
-  const ids = idsOf(submission);
+  const ids = ticksOf(submission, action);
   if (!ids.length) return say(['Tick the rows first.'], 'Nothing was done');
   if (ids.length > MOST_TICKED)
     return say(
@@ -314,25 +338,39 @@ export async function tickPages(
       'Nothing was done',
     );
   const questions = gateway.questions(action);
-  const own = await gateway.own({ view, action }, ids);
+  const own = await gateway.own({ view, company, action }, ids);
   const rows: ShownRow[] = [];
   let unread = 0;
-  for (const recordId of ids) {
-    const record = own.has(recordId) ? await host.read(recordId) : null;
+  for (const { entityId, recordId } of ids) {
+    const record = own.has(recordId)
+      ? await host.read(entityId, recordId)
+      : null;
     if (record && !record.archived)
       rows.push({
+        entityId,
         recordId,
         revision: record.revision,
-        title: host.titleOf(record),
+        title: await host.titleOf(record),
         record,
       });
     else unread += 1;
   }
-  const gone = unread
-    ? [
-        'Not every row you ticked can be opened now. Those are left out of everything below.',
-      ]
-    : [];
+  // A list over an engine's source holds rows of several kinds.
+  const other = ids.filter(
+    ({ entityId }) => operationOf(action, entityId) === undefined,
+  ).length;
+  const gone = [
+    ...(other
+      ? [
+          `“${action.button}” does nothing on ${rowsWord(other)} that you ticked: they are of another kind. They are left out of everything below.`,
+        ]
+      : []),
+    ...(unread > other
+      ? [
+          'Not every row you ticked can be opened now. Those are left out of everything below.',
+        ]
+      : []),
+  ];
   if (!rows.length)
     return say(
       ['None of the rows you ticked can be opened now.'],
@@ -344,12 +382,16 @@ export async function tickPages(
     const href = host.hrefOf(entityId, recordId);
     return href ? `<a href="${h(href)}">${h(words)}</a>` : h(words);
   };
-  const rowLink = (recordId: string) =>
-    linked(
-      action.entityId,
-      recordId,
-      rowOf(recordId)?.title ?? 'A row you ticked',
-    );
+  const rowLink = (recordId: string) => {
+    const row = rowOf(recordId);
+    return row
+      ? linked(row.entityId, recordId, row.title)
+      : h('A row you ticked');
+  };
+  const box = (row: Parameters<typeof tickBox>[0]) => {
+    const { name, value } = tickBox(row);
+    return hidden(name, value);
+  };
 
   // ---- What is asked
   const once = askedIn(action, 'press');
@@ -366,7 +408,7 @@ export async function tickPages(
       ...extra.filter((one) => !questions.some((q) => q.name === one.name)),
     ];
     return host.shell(
-      `${heading(action.button)}${problems.length || gone.length ? panel('Read this first', listed([...gone, ...problems].map(h)), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map((row) => hidden(`${TICK_ROW}${row.recordId}`, String(row.revision))).join('')}${
+      `${heading(action.button)}${problems.length || gone.length ? panel('Read this first', listed([...gone, ...problems].map(h)), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
         once.length || all.length
           ? panel(
               'For all ticked rows',
@@ -447,9 +489,10 @@ export async function tickPages(
       else answers[one.fieldId] = value;
       echoed.push(hidden(name, submission[name] ?? ''));
     }
-    const revision = Number(submission[`${TICK_ROW}${row.recordId}`]);
+    const { revision } = ids.find((one) => one.recordId === row.recordId)!;
     const digest = submission[`${SEEN}${row.recordId}`];
     pressed.push({
+      entityId: row.entityId,
       recordId: row.recordId,
       // What the person read, not what stands there now.
       revision:
@@ -548,7 +591,7 @@ export async function tickPages(
           const seen = results.find((one) =>
             one.recordIds.includes(row.recordId),
           )!.digest;
-          return `${hidden(`${TICK_ROW}${row.recordId}`, String(row.revision))}${action.together === 'each' ? hidden(`${SEEN}${row.recordId}`, seen) : ''}`;
+          return `${box(row)}${action.together === 'each' ? hidden(`${SEEN}${row.recordId}`, seen) : ''}`;
         })
         .join('')}${echoed.join('')}<p>${
         action.together === 'all'
@@ -565,10 +608,9 @@ export async function tickPages(
       : (rowOf(result.recordIds[0]!)?.title ?? 'A row you ticked');
   const rowTable = async (results: readonly TickResult[]) => {
     const grouped = results.some((one) => one.of);
-    const move = moveOf(view, action);
     const figure = action.figureFieldId;
     // Where it changes nothing of the row itself, the heading said it all.
-    const tells = move !== null || action.asks.length > 0;
+    const tells = action.kind === 'move' || action.asks.length > 0;
     const columns = [
       ...(grouped ? ['For'] : []),
       'Row',
@@ -587,7 +629,14 @@ export async function tickPages(
           ...(tells
             ? [
                 row
-                  ? whatHappens(draw, action, move, row, answers, pressed)
+                  ? whatHappens(
+                      draw,
+                      action,
+                      moveOf(view, action, row.entityId),
+                      row,
+                      answers,
+                      pressed,
+                    )
                   : action.does,
               ]
             : []),
@@ -635,7 +684,7 @@ export async function tickPages(
   )
     return host.refuse('OPERATION_INPUT_INVALID', 422);
   // All or none: a row that is gone is one that cannot be done.
-  if (action.together === 'all' && unread)
+  if (action.together === 'all' && unread > other)
     return review(
       pressed,
       ['Read it again below, then confirm again.'],

@@ -10,7 +10,9 @@ import {
 import { stepsOfMove } from './merged-steps.js';
 import type { PopupRevision } from './popup-actions.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { engineCatalogue, type EngineCatalogue } from './engine-sources.js';
 import { settlingApplications } from './settling-document.js';
+import { hasSource } from './source-list.js';
 import {
   STEP_CATALOG,
   type StepKind,
@@ -136,10 +138,22 @@ export interface TickedEntry {
   readonly mayAsk: boolean;
   /** Of what the button was agreed to: another one makes the button idle. */
   readonly contractVersion: string;
+  /** Entries of several record types with the same words here are one action
+   * where a list holds rows of all those types. */
+  readonly same: string;
+}
+/** An entry under one list: what it runs for each record type of its rows. */
+export interface OfferedEntry extends TickedEntry {
+  readonly on: readonly TickedOperation[];
+}
+export interface TickedOperation {
+  readonly entityId: string;
+  readonly operationId: string;
+  readonly contractVersion: string;
 }
 /** What can be ticked for the rows of one record type. */
 export interface TickedType {
-  readonly entries: readonly TickedEntry[];
+  readonly entries: readonly OfferedEntry[];
   /** What a person may type: what a step may set, and a number that the
    * application does not work out itself. */
   readonly fields: readonly TickField[];
@@ -154,7 +168,7 @@ export interface TickedType {
  */
 export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
   type Building = {
-    entries: TickedEntry[];
+    entries: OfferedEntry[];
     fields: TickField[];
     figures: TickField[];
   };
@@ -231,32 +245,38 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       kind: StepKind,
       name: unknown,
       mustAsk: readonly string[] = [],
+      same: string = kind,
     ) => {
       const { ticked } = STEP_CATALOG[kind];
-      if (ticked)
-        of(entityId).entries.push({
-          operationId,
-          kind,
-          ticked,
-          name: String(name ?? operation.label ?? operationId),
-          mustAsk,
-          mayAsk: kind === 'setField',
-          contractVersion: layoutDigest({
-            entry: { kind, ticked },
-            entityId,
-            effect,
-            permission: operation.permission,
-            confirmation: operation.confirmation,
-            mustAsk,
-          }),
-        });
+      if (!ticked) return;
+      const contractVersion = layoutDigest({
+        entry: { kind, ticked },
+        entityId,
+        effect,
+        permission: operation.permission,
+        confirmation: operation.confirmation,
+        mustAsk,
+      });
+      of(entityId).entries.push({
+        operationId,
+        kind,
+        ticked,
+        name: String(name ?? operation.label ?? operationId),
+        mustAsk,
+        mayAsk: kind === 'setField',
+        contractVersion,
+        same,
+        on: [{ entityId, operationId, contractVersion }],
+      });
     };
     const settled = settles.get(operationId);
     if (settled !== undefined) {
       add(
-        settled,
+        settled.on,
         'settle',
         'Settle in full, with one document for each party and currency',
+        [],
+        `settle ${settled.by}`,
       );
       continue;
     }
@@ -275,7 +295,13 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
         move.transition.approval === undefined &&
         asks.every((fieldId) => TYPED.has(kinds.get(fieldId) ?? ''))
       )
-        add(move.entityId, 'move', move.transition.label, asks);
+        add(
+          move.entityId,
+          'move',
+          move.transition.label,
+          asks,
+          `move ${String(move.transition.label)}`,
+        );
       continue;
     }
     if (effect.kind === 'updateRecordEffect') {
@@ -306,39 +332,55 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
   return types;
 }
 
-/** Each list of records with its record type. */
-export function tickLists(def: unknown): ReadonlyMap<
-  string,
-  {
-    readonly label: string;
-    readonly entityId: string;
-    readonly slotId: string;
-    readonly surface: Json;
-  }
-> {
+/** A list whose rows can be ticked. */
+export interface TickList {
+  readonly label: string;
+  /** The record types its rows stand for: one, or what a source declares. */
+  readonly entityIds: readonly string[];
+  readonly slotId: string;
+  readonly surface: Json;
+}
+/** Each list whose rows stand for records: a list of one record type, or one
+ * over an engine's source that says which record a row stands for. */
+export function tickLists(def: unknown): ReadonlyMap<string, TickList> {
   const queries = new Map(
     rows(def, 'queries').map((query) => [String(query.queryId), query]),
   );
+  let catalogue: EngineCatalogue | undefined;
+  const standsFor = (sourceId: string): readonly string[] => {
+    const source = (catalogue ??= engineCatalogue(def)).sources.get(sourceId);
+    const value = source?.columns.find(
+      ({ columnId }) => columnId === source.standsFor?.columnId,
+    )?.value;
+    return value?.kind === 'record' ? value.typeIds : [];
+  };
   return new Map(
     rows(def, 'surfaces').flatMap((surface) => {
       const query = queries.get(target(surface.dataSource));
       const slot = rows(surface, 'slots').find(
         (one) => one.slot === 'bulkActions',
       );
-      const entityId = active(query) ? target(query.sourceEntity) : '';
-      return active(surface) &&
-        surface.archetype === 'list' &&
-        surface.list &&
-        !surface.report &&
-        !surface.openItemAccount &&
-        slot &&
-        entityId
+      if (
+        !active(surface) ||
+        surface.archetype !== 'list' ||
+        !surface.list ||
+        surface.report ||
+        surface.openItemAccount ||
+        !slot ||
+        !active(query)
+      )
+        return [];
+      const { list } = surface;
+      const entityIds = hasSource(list)
+        ? standsFor(list.source.sourceId)
+        : [target(query.sourceEntity)].filter(Boolean);
+      return entityIds.length
         ? [
             [
               String(surface.surfaceId),
               {
                 label: String(surface.label),
-                entityId,
+                entityIds,
                 slotId: String(slot.slotId),
                 surface,
               },
@@ -349,17 +391,53 @@ export function tickLists(def: unknown): ReadonlyMap<
   );
 }
 
+/**
+ * What can be ticked under a list. Where its rows are of several record types,
+ * the same action of each is one entry, which runs each row's own operation; a
+ * row of a type without it has no box. What is typed belongs to one type, so
+ * there only an action that asks for nothing is offered.
+ */
+export function tickedTypeOf(
+  types: ReadonlyMap<string, TickedType>,
+  { entityIds }: Pick<TickList, 'entityIds'>,
+): TickedType | undefined {
+  if (entityIds.length === 1) return types.get(entityIds[0]!);
+  const found = new Map<string, OfferedEntry>();
+  for (const entityId of entityIds)
+    for (const entry of types.get(entityId)?.entries ?? []) {
+      if (entry.mayAsk || entry.mustAsk.length) continue;
+      const known = found.get(entry.same);
+      // Of one type two that are the same are told apart by nobody: the first.
+      if (known?.on.some((one) => one.entityId === entityId)) continue;
+      found.set(
+        entry.same,
+        known ? { ...known, on: [...known.on, ...entry.on] } : entry,
+      );
+    }
+  return found.size
+    ? { entries: [...found.values()], fields: [], figures: [] }
+    : undefined;
+}
+
+/** The entry a button names, and the version it was agreed to at. */
+const entryOf = (type: TickedType | undefined, operationId: string) => {
+  const entry = type?.entries.find((one) =>
+    one.on.some((own) => own.operationId === operationId),
+  );
+  const own = entry?.on.find((one) => one.operationId === operationId);
+  return entry && own ? { entry, contractVersion: own.contractVersion } : null;
+};
+
 /** Why a button does not hold together, in words, or null. */
 export function tickActionProblem(
   { button, target: own }: Pick<TickAction, 'button' | 'target'>,
   type: TickedType | undefined,
 ): string | null {
-  const entry = type?.entries.find(
-    (one) => one.operationId === own.operationId,
-  );
-  if (!type || !entry)
+  const found = entryOf(type, own.operationId);
+  if (!type || !found)
     return `“${button}” names an action that cannot be done on ticked rows of this list.`;
-  if (entry.contractVersion !== own.contractVersion)
+  const { entry } = found;
+  if (found.contractVersion !== own.contractVersion)
     return `The action of “${button}” changed. Open the button and save it again.`;
   if (!entry.ticked.together.includes(own.together))
     return own.together === 'all'
@@ -413,7 +491,11 @@ export interface CompiledTickAction {
   readonly operationId: string;
   readonly contractVersion: string;
   readonly together: TickTogether;
-  readonly entityId: string;
+  /** What each row runs, by the record type it is of. */
+  readonly on: readonly {
+    readonly entityId: string;
+    readonly operationId: string;
+  }[];
   readonly kind: StepKind;
   /** What the action itself is called on its own button. */
   readonly does: string;
@@ -438,12 +520,10 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
     String(fields.get(fieldId)?.label ?? fieldId);
   return tickActionsOf(def).flatMap((action) => {
     const list = lists.get(action.surfaceId);
-    const type = list && types.get(list.entityId);
+    const type = list && tickedTypeOf(types, list);
     if (!list || tickActionProblem(action, type)) return [];
     const { target: own } = action;
-    const entry = type!.entries.find(
-      (one) => one.operationId === own.operationId,
-    )!;
+    const { entry } = entryOf(type, own.operationId)!;
     return [
       {
         surfaceId: action.surfaceId,
@@ -453,7 +533,10 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         operationId: own.operationId,
         contractVersion: own.contractVersion,
         together: own.together,
-        entityId: list.entityId,
+        on: entry.on.map(({ entityId, operationId }) => ({
+          entityId,
+          operationId,
+        })),
         kind: entry.kind,
         does: entry.name,
         asks: own.asks.map((ask) => {

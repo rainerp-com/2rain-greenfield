@@ -3,6 +3,11 @@ import {
   declaresTickActions,
 } from '../../canonical-model/src/tick-actions.js';
 import { figuresInList } from '../../canonical-model/src/figure-columns.js';
+import {
+  OPEN_DOCUMENTS_SOURCE,
+  openDocumentTypes,
+} from '../../canonical-model/src/open-document-source.js';
+import { rows } from '../../canonical-model/src/record-fact.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -1426,6 +1431,22 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       ...bindMonthlyBooks(verificationPackageRevision),
+    };
+  }
+  // TICK-ACT-1: what the source of open documents is read from, where a list of
+  // this design stands over it.
+  if (
+    rows(verificationPackageRevision, 'surfaces').some(
+      ({ list }) =>
+        hasSource(list) && list.source.sourceId === OPEN_DOCUMENTS_SOURCE,
+    )
+  ) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      openDocuments: openDocumentTypes(verificationPackageRevision),
     };
   }
   // TICK-ACT-1: the buttons over ticked rows, each with its catalogue entry.

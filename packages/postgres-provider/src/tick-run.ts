@@ -36,6 +36,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { figuresDigest } from '../../runtime/src/step-actions.js';
 import {
+  operationOf,
   TickRowsLeft,
   TickStopped,
   type TickAnswers,
@@ -72,10 +73,7 @@ type Mediation = Pick<
 >;
 type OperationView = Parameters<Operations['invoke']>[0];
 
-export interface TickPressed {
-  readonly recordId: string;
-  readonly revision: number;
-  readonly answers: Readonly<Record<string, ImmutableJsonValue>>;
+export interface TickPressed extends TickedRow {
   /** Of the review of this row alone (`each`). */
   readonly digest?: string;
 }
@@ -151,6 +149,7 @@ const digestOf = (
         request.action.operationId,
         request.action.contractVersion,
         request.action.together,
+        request.action.on,
         sorted(request.answers.once),
         results.map((result) => [
           result.of ?? null,
@@ -161,6 +160,7 @@ const digestOf = (
             const row = rows.find((one) => one.recordId === id);
             return [
               id,
+              row?.entityId ?? null,
               row?.revision ?? null,
               sorted(row?.answers ?? {}),
               follows.get(id) ?? null,
@@ -245,16 +245,18 @@ export function tickRun(
       string,
       { readonly digest: string; readonly sentences: readonly string[] }
     >();
-    const definition = definitionOf(view, action.operationId);
-    if (!definition || STEP_CATALOG[action.kind].posts) return found;
+    if (STEP_CATALOG[action.kind].posts) return found;
     const own = view as OperationView;
     for (const row of rows) {
+      const operationId = operationOf(action, row.entityId);
+      const definition = operationId && definitionOf(view, operationId);
+      if (!definition) continue;
       const told = await operations
         .previewFollows(
           own,
           requestOf(
             own,
-            action.operationId,
+            operationId,
             inputOf(action, row, answers),
             randomUUID(),
             definition.confirmation === 'humanRequired',
@@ -275,27 +277,29 @@ export function tickRun(
   const rowEngine = (follows: Follows) => ({
     async run(run: TickRun): Promise<readonly TickResult[]> {
       const { view, company, action, key, rows, answers } = run;
-      await holdRows(view, company, action.entityId, rows);
-      const definition = definitionOf(view, action.operationId);
-      if (!definition)
-        throw new SemanticOperationPolicyDeniedError(
-          action.operationId,
-          view as OperationView,
-        );
+      await holdRows(view, company, rows);
       const results: TickResult[] = [];
       for (const row of rows)
         try {
+          const operationId =
+            operationOf(action, row.entityId) ?? action.operationId;
+          const definition = definitionOf(view, operationId);
+          if (!definition)
+            throw new SemanticOperationPolicyDeniedError(
+              operationId,
+              view as OperationView,
+            );
           results.push(
             await withConfirmedStepRequest(
               view,
               openedRecordKey(key, `row ${row.recordId} request`),
               async (step) => {
                 const own = step as OperationView;
-                const review = requiresIssueReview(own, action.operationId)
+                const review = requiresIssueReview(own, operationId)
                   ? (
                       await operations.prepareIssueConfirmation(
                         own,
-                        action.operationId,
+                        operationId,
                         row.recordId,
                         company ?? '',
                         undefined,
@@ -312,7 +316,7 @@ export function tickRun(
                   own,
                   requestOf(
                     own,
-                    action.operationId,
+                    operationId,
                     input,
                     rowKey(key, row.recordId),
                     definition.confirmation === 'humanRequired',
@@ -327,7 +331,7 @@ export function tickRun(
                 );
                 if (done.outcome !== 'succeeded')
                   throw new SemanticOperationPolicyDeniedError(
-                    action.operationId,
+                    operationId,
                     own,
                   );
                 return {
@@ -362,7 +366,6 @@ export function tickRun(
   const holdRows = async (
     view: RequestRuntimeView,
     company: string | null,
-    entityId: string,
     rows: readonly TickedRow[],
   ) => {
     const target = await storageOf(pool, view);
@@ -371,9 +374,16 @@ export function tickRun(
       environmentId: view.environmentId,
     };
     const storage = new LineStockStorage(target);
-    const entity = target.entities.find((one) => one.entityId === entityId);
-    if (!entity) throw new TickRowsLeft(rows.map((row) => row.recordId));
-    const ids = rows.map((row) => row.recordId);
+    const types = [
+      ...Map.groupBy(rows, ({ entityId }) => entityId).entries(),
+    ].sort(([a], [b]) => (a < b ? -1 : 1));
+    if (
+      types.some(
+        ([entityId]) =>
+          !target.entities.some((one) => one.entityId === entityId),
+      )
+    )
+      throw new TickRowsLeft(rows.map((row) => row.recordId));
     const now = await withRecordWrite(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -383,10 +393,14 @@ export function tickRun(
             client,
             target,
             scope,
-            ids.map((recordId) => ({ entityId, recordId })),
+            rows.map(({ entityId, recordId }) => ({ entityId, recordId })),
           );
-          return (
-            await client.query<{ id: string; revision: number }>(
+          const found: { id: string; type: string; revision: number }[] = [];
+          for (const [entityId, own] of types) {
+            const entity = target.entities.find(
+              (one) => one.entityId === entityId,
+            )!;
+            const read = await client.query<{ id: string; revision: number }>(
               `SELECT x.${storage.id(entity)}::text AS id, x.${storage.revision(entity)}::int AS revision
                  FROM ${storage.table(entity)} x
                 WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
@@ -394,15 +408,20 @@ export function tickRun(
                   AND ${entity.legalEntity ? `x.${storage.company(entity)} = $1::uuid` : '$1::uuid IS NOT DISTINCT FROM $1::uuid'}
                   AND x.${storage.archived(entity)} IS NULL
                   AND x.${storage.id(entity)} = ANY($2::uuid[])`,
-              [company, ids],
-            )
-          ).rows;
+              [company, own.map(({ recordId }) => recordId)],
+            );
+            found.push(...read.rows.map((one) => ({ ...one, type: entityId })));
+          }
+          return found;
         }),
     );
     const left = rows.filter(
       (row) =>
         !now.some(
-          (one) => one.id === row.recordId && one.revision === row.revision,
+          (one) =>
+            one.id === row.recordId &&
+            one.type === row.entityId &&
+            one.revision === row.revision,
         ),
     );
     if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
@@ -413,44 +432,60 @@ export function tickRun(
   const operationIds = async (
     view: RequestRuntimeView,
     action: CompiledTickAction,
+    entityId: string,
   ): Promise<readonly string[] | null> => {
     const engine = engineOf(action);
-    if (engine) return engine.operationIds(view, action);
+    if (engine) return engine.operationIds(view, action, entityId);
+    const operationId = operationOf(action, entityId);
     // An entry that puts rows together does nothing without its engine.
     return STEP_CATALOG[action.kind].ticked?.by === 'row' &&
-      definitionOf(view, action.operationId)
-      ? [action.operationId]
+      operationId !== undefined &&
+      definitionOf(view, operationId)
+      ? [operationId]
       : null;
   };
-  /** Exactly the action's own right, in the company of the rows. */
+  /** The record types whose rows this person may do it on: exactly the action's
+   * own right, in the company of the rows. */
+  const mayOn = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    action: CompiledTickAction,
+  ): Promise<ReadonlySet<string>> => {
+    const allowed = new Set<string>();
+    for (const { entityId } of action.on) {
+      const ids = await operationIds(view, action, entityId);
+      if (
+        ids !== null &&
+        (await operations.previewTaskEligibility(
+          view as OperationView,
+          ids,
+          company,
+        )) === 'eligible'
+      )
+        allowed.add(entityId);
+    }
+    return allowed;
+  };
   const may = async (
     view: RequestRuntimeView,
     company: string | null,
     action: CompiledTickAction,
-  ): Promise<boolean> => {
-    const ids = await operationIds(view, action);
-    return (
-      ids !== null &&
-      (await operations.previewTaskEligibility(
-        view as OperationView,
-        ids,
-        company,
-      )) === 'eligible'
-    );
-  };
+  ): Promise<boolean> => (await mayOn(view, company, action)).size > 0;
   /** Rows this person may do something about. The others are not told of. */
   const own = async (
-    { view, action }: Pick<TickRequest, 'view' | 'action'>,
-    recordIds: readonly string[],
+    { view, company, action }: Pick<TickRequest, 'view' | 'company' | 'action'>,
+    rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
   ): Promise<ReadonlySet<string>> => {
+    const allowed = await mayOn(view, company, action);
     const found = new Set<string>();
-    for (const recordId of recordIds)
+    for (const { entityId, recordId } of rows)
       if (
-        await operations.mayTouchRecord(
+        allowed.has(entityId) &&
+        (await operations.mayTouchRecord(
           view as OperationView,
-          action.entityId,
+          entityId,
           recordId,
-        )
+        ))
       )
         found.add(recordId);
     return found;
@@ -460,14 +495,10 @@ export function tickRun(
       !request.rows.length ||
       request.rows.length > MOST_TICKED ||
       new Set(request.rows.map((row) => row.recordId)).size !==
-        request.rows.length ||
-      !(await may(request.view, request.company, request.action))
+        request.rows.length
     )
       return false;
-    const touched = await own(
-      request,
-      request.rows.map((row) => row.recordId),
-    );
+    const touched = await own(request, request.rows);
     return request.rows.every((row) => touched.has(row.recordId));
   };
 

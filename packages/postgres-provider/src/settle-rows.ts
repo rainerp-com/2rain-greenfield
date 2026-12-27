@@ -43,6 +43,7 @@ import {
   TickRefusal,
   TickRowsLeft,
   TickStopped,
+  type TickedRow,
   type TickResult,
   type TickRun,
 } from '../../runtime/src/tick-engine.js';
@@ -64,34 +65,45 @@ import { lockStepRecords } from './step-locks.js';
 interface Shape {
   /** The new document. */
   readonly pays: OpenItemTypeBinding;
-  /** What it is used on: the type of the ticked rows. */
-  readonly open: OpenItemTypeBinding;
+  /** What it is used on: the types of the ticked rows, each with the operation
+   * that uses it there. */
+  readonly opens: readonly {
+    readonly item: OpenItemTypeBinding;
+    readonly apply: string;
+  }[];
   readonly nameFieldId: string;
   readonly dateFieldId: string;
   readonly amountFieldId: string;
   readonly partyEntityId: string;
   readonly create: string;
   readonly issue: string;
-  readonly apply: string;
 }
 
 /** What the released application of one document to these rows is made of. */
 function shapeOf(
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
-  { operationId, entityId }: CompiledTickAction,
+  { on }: Pick<CompiledTickAction, 'on'>,
 ): Shape | null {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).filter((op) => op.lifecycle === 'active');
-  const apply = catalog.find((op) => op.operationId === operationId);
-  const binding = apply && 'openItem' in apply ? apply.openItem : undefined;
+  const bindings = on.flatMap(({ entityId, operationId }) => {
+    const apply = catalog.find((op) => op.operationId === operationId);
+    const binding = apply && 'openItem' in apply ? apply.openItem : undefined;
+    return binding?.bindingVersion === 'openItem.apply/v1' &&
+      binding.target.entityId === entityId
+      ? [{ binding, apply: operationId }]
+      : [];
+  });
+  const paying = bindings[0]?.binding.source.entityId;
   if (
-    binding?.bindingVersion !== 'openItem.apply/v1' ||
-    binding.target.entityId !== entityId
+    paying === undefined ||
+    bindings.length !== on.length ||
+    // One document for a party: every type is settled by the same kind of it.
+    bindings.some(({ binding }) => binding.source.entityId !== paying)
   )
     return null;
-  const paying = binding.source.entityId;
   const issue = catalog.find(
     (op) =>
       'openItem' in op &&
@@ -117,20 +129,23 @@ function shapeOf(
     party
     ? {
         pays: own,
-        open: binding.target,
+        opens: bindings.map(({ binding, apply }) => ({
+          item: binding.target,
+          apply,
+        })),
         nameFieldId: fieldOf(paying, 'name'),
         dateFieldId: own.posting.documentDateFieldId,
         amountFieldId: own.amountFieldId,
         partyEntityId: party.targetEntityId,
         create: create.operationId,
         issue: issue.operationId,
-        apply: operationId,
       }
     : null;
 }
 
 /** An open document as it stands now. */
 interface OpenRow {
+  readonly entityId: string;
   readonly recordId: string;
   readonly revision: number;
   readonly partyId: string;
@@ -154,6 +169,15 @@ const decimal = (value: bigint, scale: number): string => {
 
 export const SETTLE_DATE = 'date';
 export const SETTLE_ACCOUNT = 'account';
+/** Only what the ticked rows need: the rights of no other type are asked. */
+const ofRows = (
+  { on }: Pick<CompiledTickAction, 'on'>,
+  rows: readonly Pick<TickedRow, 'entityId'>[],
+): Pick<CompiledTickAction, 'on'> => ({
+  on: on.filter(({ entityId }) =>
+    rows.some((row) => row.entityId === entityId),
+  ),
+});
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const isDay = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -180,9 +204,9 @@ export function settleRows(
   const mayReadAll = async (
     view: RequestRuntimeView,
     company: string,
-    { pays, open, amountFieldId }: Shape,
+    { pays, opens, amountFieldId }: Shape,
   ) => {
-    const items = [pays, open];
+    const items = [pays, ...opens.map(({ item }) => item)];
     const read = await queries.authorizeWholeTypes(
       view as Parameters<typeof queries.authorizeWholeTypes>[0],
       items.map(({ entityId }) => ({
@@ -214,7 +238,27 @@ export function settleRows(
   const readRows = async (
     client: PoolClient,
     target: StorageTargetPayloadV1,
-    { open: item }: Pick<Shape, 'open'>,
+    { opens }: Pick<Shape, 'opens'>,
+    company: string,
+    only: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+    open: boolean,
+  ): Promise<readonly OpenRow[]> => {
+    const found: OpenRow[] = [];
+    for (const { item } of opens) {
+      const ids = only.flatMap(({ entityId, recordId }) =>
+        entityId === item.entityId ? [recordId] : [],
+      );
+      if (ids.length)
+        found.push(
+          ...(await readType(client, target, item, company, ids, open)),
+        );
+    }
+    return found.sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
+  };
+  const readType = async (
+    client: PoolClient,
+    target: StorageTargetPayloadV1,
+    item: OpenItemTypeBinding,
     company: string,
     only: readonly string[],
     open: boolean,
@@ -227,7 +271,7 @@ export function settleRows(
     const column = (fieldId: string) =>
       `x.${stored(fieldId) ? `"${stored(fieldId)!}"` : storage.column(entity, fieldId)}`;
     const { rows } = await client.query<OpenRow>(
-      `SELECT x.${storage.id(entity)}::text AS "recordId",
+      `SELECT $5::text AS "entityId", x.${storage.id(entity)}::text AS "recordId",
               x.${storage.revision(entity)}::int AS revision,
               x.${storage.relation(entity, item.counterpartyRelationId)}::text AS "partyId",
               ${column(item.currencyFieldId)}::text AS currency,
@@ -240,7 +284,13 @@ export function settleRows(
                                    AND ${column(item.balanceFieldId)} > 0))
           AND x.${storage.id(entity)} = ANY($2::uuid[])
         ORDER BY 1`,
-      [company, only, [item.states.open, item.states.partiallySettled], open],
+      [
+        company,
+        only,
+        [item.states.open, item.states.partiallySettled],
+        open,
+        item.entityId,
+      ],
     );
     return rows;
   };
@@ -260,7 +310,7 @@ export function settleRows(
     answers,
   }: TickRun): Promise<readonly TickResult[]> => {
     const target = await storageOf(pool, view);
-    const shape = shapeOf(view, target, action);
+    const shape = shapeOf(view, target, ofRows(action, wanted));
     if (!shape || !company || !(await mayReadAll(view, company, shape)))
       throw new SemanticOperationPolicyDeniedError(
         action.operationId,
@@ -284,10 +334,9 @@ export function settleRows(
         throw new TickRefusal(
           'The date is after today. The books take it on that day or later.',
         );
-      const ids = wanted.map((row) => row.recordId);
       const read = () =>
         withModuleRuntimeRole(client, () =>
-          readRows(client, target, shape, company, ids, true),
+          readRows(client, target, shape, company, wanted, true),
         );
       // Apply takes the party's key before its documents; so does this, for all.
       const parties = [
@@ -305,7 +354,7 @@ export function settleRows(
           client,
           target,
           scope,
-          ids.map((recordId) => ({ entityId: shape.open.entityId, recordId })),
+          wanted.map(({ entityId, recordId }) => ({ entityId, recordId })),
           parties.map((recordId) => ({
             entityId: shape.partyEntityId,
             recordId,
@@ -314,9 +363,10 @@ export function settleRows(
       );
       const now = await read();
       const left = wanted.filter(
-        ({ recordId, revision }) =>
+        ({ entityId, recordId, revision }) =>
           !now.some(
             (one) =>
+              one.entityId === entityId &&
               one.recordId === recordId &&
               one.revision === revision &&
               parties.includes(one.partyId),
@@ -445,27 +495,37 @@ export function settleRows(
         );
         return prepared.review;
       });
-      await step(one, 'apply', (child) =>
-        invoke(
-          child,
-          shape.apply,
-          {
-            recordId: one.recordId,
-            expectedRevision:
-              (review.input as { readonly expectedRevision: number })
-                .expectedRevision + 1,
-            arguments: {
-              lines: one.own.map((open) => ({
-                applicationId: openedRecordKey(key, `applied ${open.recordId}`),
-                target: open.recordId,
-                amount: decimal(units(open.balance, scale), scale),
-              })),
+      let revision =
+        (review.input as { readonly expectedRevision: number })
+          .expectedRevision + 1;
+      for (const { item, apply } of shape.opens) {
+        const own = one.own.filter((open) => open.entityId === item.entityId);
+        if (!own.length) continue;
+        const expectedRevision = revision;
+        revision += 1;
+        await step(one, `apply ${item.entityId}`, (child) =>
+          invoke(
+            child,
+            apply,
+            {
+              recordId: one.recordId,
+              expectedRevision,
+              arguments: {
+                lines: own.map((open) => ({
+                  applicationId: openedRecordKey(
+                    key,
+                    `applied ${open.recordId}`,
+                  ),
+                  target: open.recordId,
+                  amount: decimal(units(open.balance, scale), scale),
+                })),
+              },
             },
-          },
-          `${one.part} apply`,
-          true,
-        ),
-      );
+            `${one.part} apply ${item.entityId}`,
+            true,
+          ),
+        );
+      }
       results.push({
         recordIds: one.own.map((open) => open.recordId),
         of: { entityId: shape.partyEntityId, recordId: one.partyId },
@@ -487,9 +547,13 @@ export function settleRows(
   };
 
   return tickedOnly('settle', {
-    async operationIds(view, action) {
-      const shape = shapeOf(view, await storageOf(pool, view), action);
-      return shape && [shape.create, shape.issue, shape.apply];
+    async operationIds(view, { on }, entityId) {
+      const shape = shapeOf(view, await storageOf(pool, view), {
+        on: on.filter((one) => one.entityId === entityId),
+      });
+      return (
+        shape && [shape.create, shape.issue, ...shape.opens.map((o) => o.apply)]
+      );
     },
     questions: () => [
       { name: SETTLE_DATE, label: 'Date', kind: 'date', start: 'today' },
@@ -528,7 +592,7 @@ export function settleRows(
     },
     async before({ view, company, action, key, rows }, standing) {
       const target = await storageOf(pool, view);
-      const shape = shapeOf(view, target, action);
+      const shape = shapeOf(view, target, ofRows(action, rows));
       if (!shape || !company) return null;
       // Paid since, so not open any more: whose they were stays.
       const documents = await withTrustedRequestRead(
@@ -536,14 +600,7 @@ export function settleRows(
         trustedContextForRequestRuntimeView(view),
         (client) =>
           withModuleRuntimeRole(client, () =>
-            readRows(
-              client,
-              target,
-              shape,
-              company,
-              rows.map((row) => row.recordId),
-              false,
-            ),
+            readRows(client, target, shape, company, rows, false),
           ),
       );
       const parts = [...new Set(documents.map(partOf))];

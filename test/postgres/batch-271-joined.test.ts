@@ -168,12 +168,13 @@ test(
             const [action] = compiledTickActions(
               view.projections.surface.payload,
             );
-            assert.ok(action && action.entityId === BILL_TYPE);
+            assert.ok(action?.on[0]?.entityId === BILL_TYPE);
             const wanted = {
               view,
               company: COMPANY,
               action,
               rows: bills.map((recordId) => ({
+                entityId: BILL_TYPE,
                 recordId,
                 // Drafted and issued.
                 revision: 2,

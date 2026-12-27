@@ -4,6 +4,8 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
 import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/src/tick-actions.js';
 import assert from 'node:assert/strict';
@@ -418,7 +420,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_WITH_TIME_SURFACE_READER,
     // FACTS-OF-DATES-1, in the family of operations.
     CALENDAR_COUNT_OPERATION_READER,
+    // SMART-LIST-1, both in the family of pages.
+    VIEW_CONDITION_SURFACE_READER,
     LINK_CONDITION_OPERATION_READER,
+    SOURCE_LIST_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
     // LINES-FOLLOW-1.

@@ -43,7 +43,7 @@ test(
             bills.map((id) => [
               `tick_${id}`,
               new RegExp(
-                `name="tick_${id}" type="checkbox" value="(\\d+)"`,
+                `name="tick_${id}" type="checkbox" value="([^"]+)"`,
                 'u',
                 // Further down than the first page of the list: issued, no more.
               ).exec(open.html)?.[1] ?? '2',

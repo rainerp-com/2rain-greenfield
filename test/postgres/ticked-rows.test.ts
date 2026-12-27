@@ -80,7 +80,7 @@ test(
           ids.map((id) => [
             `tick_${id}`,
             new RegExp(
-              `name="tick_${id}" type="checkbox" value="(\\d+)"`,
+              `name="tick_${id}" type="checkbox" value="([^"]+)"`,
               'u',
             ).exec(open.html)![1]!,
           ]),

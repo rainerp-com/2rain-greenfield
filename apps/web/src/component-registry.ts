@@ -20,7 +20,7 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
-import { TICK_ROW, tickButtons } from './tick-actions.js';
+import { tickButtons, type tickBox } from './tick-actions.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   COST_PLAN_HEADS,
@@ -1003,7 +1003,7 @@ export type SurfaceDataRenderState =
        * and the rows of this page they may press them on. */
       readonly ticks?: {
         readonly actions: readonly CompiledTickAction[];
-        readonly rows: ReadonlySet<string>;
+        readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
       };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly openingBills?: string;
@@ -1983,7 +1983,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               : null;
           },
           selectionCell:
-            !source &&
+            (!source || data.ticks) &&
             hasNamedSlot(context.surface, 'bulkActions') &&
             // TICK-ACT-1: no button for this person, so no box either.
             (!data.ticks || data.ticks.actions.length > 0)
@@ -2053,7 +2053,9 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (
     context.surface.report ||
     context.surface.openItemAccount ||
-    context.surface.list?.source
+    // Rows an engine gives are ticked for a button of the company's own only.
+    (context.surface.list?.source &&
+      !(context.data?.status === 'READY' && context.data.ticks))
   )
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
@@ -8922,12 +8924,13 @@ function selectionCell(
   recordLabel: string,
   title: string,
   /** TICK-ACT-1: the rows this person may act on; the others have no box. */
-  ticked?: ReadonlySet<string>,
+  ticked?: ReadonlyMap<string, ReturnType<typeof tickBox>>,
 ): string {
-  if (ticked && (record.archived || !ticked.has(record.recordId)))
+  const box = record.archived ? undefined : ticked?.get(record.recordId);
+  if (ticked && !box)
     return '<td class="selection-cell" data-column-label="Select"></td>';
   const label = `Select ${recordLabel} ${title}`;
-  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" ${ticked ? `name="${TICK_ROW}${escapeHtml(record.recordId)}" type="checkbox" value="${String(record.revision)}"` : `name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"`}></label></td>`;
+  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" ${box ? `name="${escapeHtml(box.name)}" type="checkbox" value="${escapeHtml(box.value)}"` : `name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"`}></label></td>`;
 }
 
 function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {

@@ -6,6 +6,7 @@
 import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
+import { ownRecordsFor } from './role-reads.js';
 import {
   authorizeCurrentPolicy,
   legalEntityIdsFromIssuedReadScope,
@@ -94,6 +95,19 @@ export function restsAsker(
         'eligible'
       )
         return null;
+    // TICK-ACT-1: a type every company shares has no list in a company, so it
+    // stands here; who is kept to their own of it is kept to them all the same.
+    if (rests.readQueryIds?.length) {
+      const kept = await ownRecordsFor(policy, view, [company]);
+      for (const queryId of rests.readQueryIds) {
+        const entityId = registeredSemanticQueryFromPinnedView(
+          view,
+          queryId,
+        )?.sourceEntityId;
+        const plans = entityId === undefined ? undefined : kept.get(entityId);
+        if (plans?.length) own.set(queryId, plans);
+      }
+    }
     for (const permissionId of rests.permissionIds ?? [])
       if (
         (

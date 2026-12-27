@@ -12,6 +12,8 @@ import type {
 
 /** A ticked row, as the person read it. */
 export interface TickedRow {
+  /** The record type: a list over an engine's source holds several. */
+  readonly entityId: string;
   readonly recordId: string;
   readonly revision: number;
   /** What was typed in this row, by field. */
@@ -62,13 +64,23 @@ export interface TickRun {
   readonly answers: TickAnswers;
 }
 
+/** What a row of this record type runs, or undefined where the action has
+ * nothing for it. */
+export const operationOf = (
+  { on }: Pick<CompiledTickAction, 'on'>,
+  entityId: string,
+): string | undefined =>
+  on.find((one) => one.entityId === entityId)?.operationId;
+
 /** The part of an engine's half (`step-engines.ts` of the provider package) that
  * puts ticked rows together. It is found by the entry's kind, as all of it is. */
 export interface TickedHalf {
-  /** Every operation a press starts, or null when this release cannot. */
+  /** Every operation a press starts for a row of this record type, or null when
+   * this release cannot. */
   operationIds(
     view: RequestRuntimeView,
     action: CompiledTickAction,
+    entityId: string,
   ): Promise<readonly string[] | null>;
   /** Asked with the review, always. */
   questions?(action: CompiledTickAction): readonly TickQuestion[];

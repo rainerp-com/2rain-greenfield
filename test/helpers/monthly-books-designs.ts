@@ -52,6 +52,29 @@ export const baseAuthored = (): Json =>
   JSON.parse(
     readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
   ) as Json;
+/** TICK-ACT-1: a second type of bill that the same payment is used on. */
+export const freightTypes = (): Json => ({
+  kind: 'changeSet',
+  patches: (supplierTypes().patches as Json[]).flatMap((patch) => {
+    const text = JSON.stringify(patch);
+    return /office_payment"|"label":"Office payment"/u.test(text) &&
+      !text.includes('custom_office_allocation')
+      ? []
+      : [
+          JSON.parse(
+            text
+              .replaceAll('custom_office_bill', 'custom_freight_bill')
+              .replaceAll(
+                'custom_office_allocation',
+                'custom_freight_allocation',
+              )
+              .replaceAll('Office bill', 'Freight bill')
+              .replaceAll('Office allocation', 'Freight allocation')
+              .replaceAll('"OB"', '"FB"'),
+          ) as Json,
+        ];
+  }),
+});
 export function booksChain(chain: readonly Json[], from = baseAuthored()) {
   return applyCustomizationPatches(
     from,

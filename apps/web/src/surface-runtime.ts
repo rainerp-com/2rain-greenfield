@@ -3,7 +3,7 @@ import {
   type CompiledTickAction,
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
-import { TICK_BUTTON, tickPages } from './tick-actions.js';
+import { TICK_BUTTON, tickBox, tickPages } from './tick-actions.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -961,6 +961,7 @@ import {
   hiddenInList,
   mayOpenList,
   sourceOfList,
+  standsForRecord,
 } from './engine-list.js';
 import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
@@ -3384,7 +3385,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           ),
         };
       if (
-        ofRecords &&
         data.status === 'READY' &&
         selection.selected.surfaceRole === 'list'
       ) {
@@ -10443,15 +10443,25 @@ async function ticksFor(
   )
     return undefined;
   const actions = await tickActionsHere(view, gateways, surface, company);
-  return {
-    actions,
-    rows: actions[0]
-      ? await gateways.tickRun.own(
-          { view, action: actions[0] },
-          records.map(({ recordId }) => recordId),
-        )
-      : new Set<string>(),
-  };
+  // What a row stands for: itself, or the record its engine names.
+  const source = sourceOfList(view, surface.list);
+  const stand = records.flatMap((record) => {
+    if (!source) return [{ rowId: record.recordId, ...record }];
+    const named = standsForRecord(source, record);
+    return named ? [{ rowId: record.recordId, revision: 0, ...named }] : [];
+  });
+  const rows = new Map<string, ReturnType<typeof tickBox>>();
+  const boxed = new Set<string>();
+  for (const action of actions) {
+    const own = await gateways.tickRun.own({ view, company, action }, stand);
+    for (const row of stand)
+      // Two rows of one record are one box: it is done once.
+      if (own.has(row.recordId) && !boxed.has(row.recordId)) {
+        boxed.add(row.recordId);
+        rows.set(row.rowId, tickBox(row));
+      }
+  }
+  return { actions, rows };
 }
 /** Every step of an action on ticked rows, at the list's own address. */
 async function submitTicked(
@@ -10484,16 +10494,19 @@ async function submitTicked(
       actions: await tickActionsHere(view, gateways, selected, company),
       company,
       today: async () => (await sendingToday(view, gateways, scope)).day,
-      read: (recordId) =>
-        readShownRecord(
-          view,
-          surfaces,
-          gateways,
-          binding.query.sourceEntityId,
-          recordId,
-          scope,
-        ),
-      titleOf: (record) => listRecordTitle(selected, record, { view }),
+      read: (entityId, recordId) =>
+        readShownRecord(view, surfaces, gateways, entityId, recordId, scope),
+      titleOf: async (record) =>
+        sourceOfList(view, selected.list) === undefined
+          ? listRecordTitle(selected, record, { view })
+          : ((await recordDisplayName(
+              view,
+              surfaces,
+              gateways,
+              record.entityId,
+              record.recordId,
+              scope,
+            )) ?? 'A record whose name is not shown to you'),
       nameOf: (entityId, recordId) =>
         recordDisplayName(view, surfaces, gateways, entityId, recordId, scope),
       hrefOf: (entityId, recordId) => {

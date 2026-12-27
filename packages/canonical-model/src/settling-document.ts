@@ -69,10 +69,11 @@ export function settlingTypes(def: unknown): string[] {
 }
 
 /** Each operation that uses such a document on others, with the record type it is
- * used on: open items owed by the company, settled by money that leaves it. */
+ * used on and the type of the document itself: open items owed by the company,
+ * settled by money that leaves it. */
 export function settlingApplications(
   def: unknown,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, { readonly on: string; readonly by: string }> {
   const applications = rows(def, 'openItemApplications');
   if (!applications.length) return new Map();
   const settling = new Set(settlingTypes(def));
@@ -92,7 +93,7 @@ export function settlingApplications(
       const from = ends.get(String(one.sourceRelationId)) ?? '';
       const to = ends.get(String(one.targetRelationId)) ?? '';
       return settling.has(from) && owed.has(to)
-        ? [[String(one.applyOperationId), to] as const]
+        ? [[String(one.applyOperationId), { on: to, by: from }] as const]
         : [];
     }),
   );
