@@ -1,6 +1,6 @@
 # WRITTEN-AT-APPLY-1 — a company is never locked out of Customize because we reworded something
 
-Status: CODE FINAL (gates of the lane below)
+Status: code reviews REVISE at 787b3b69a, two blocking points being cured
 CI tier: pull request
 Lane 2026-12-27, `packet/WRITTEN-AT-APPLY-1` from `packet/BATCH-281` b0d18ddb2. Critical: migration `0380_approved_changes` (number taken again at the join, after SMART-LIST-1 and TICK-ACT-1) and how a stored design is proved. Design: [WRITTEN-AT-APPLY-1-DESIGN.md](WRITTEN-AT-APPLY-1-DESIGN.md), read at 0c08b1ad7: **REVISE** with two points, both cured as ruled; no second design read.
 Which blocks make this, and can a company build it itself? None: no page, block, button, role or right is made. It is how a stored design is proved, the platform the blocks run on.
@@ -27,6 +27,14 @@ One more change on 63 changes and 71 record types, this sandbox (4 cores), same 
 ## What changed where
 `customization-service.ts`: `#live`, `#compileNext`, `#reproduce`, `#reproduceUpgrade`, `#replayUpgrade`, `#state`, `#loadRelease`, the staging of drafted upgrades (`stageDraftedUpgrades`: the first this worker makes again). New: `stored-release-proof.ts`, `stored-design.ts`, `booking-take-off.ts`. `replayInSandbox` and `stepCacheHoldsChain` (APP-SIZE-1, BATCH-257) are gone with the replay; their tests now test the compile in parts. ADR-0013 amended, row 71 rewritten with the rule for writers.
 **Meeting points at the join:** SMART-LIST-1 (the line after `#reproduce` in `#prepareRequest`; the loop of `apply.ts`), TICK-ACT-1 (`apply.ts`, `upgrade-replay.ts`). Then run `stored-start-*`, `reworded-kinds-*` and `UPDATE_CHANGE_KINDS=1` on `change-kind-ids` once for their new kinds.
+
+## Where this stands
+- **Done:** claims 1 to 8 below their tests; both rulings of the design read; the migration; the nine controls written (their text matches, none has been RUN yet).
+- **To do 1** (reviews/WRITTEN-AT-APPLY-1-code.md): a removal must refuse when a later change wrote on what it would drop (a block, an eligibility rule or a stage limit on a class). One general place in `packages/customization/src/apply.ts`; tests in `stored-start-removals.test.ts`; one control.
+- **To do 2** (reviews/WRITTEN-AT-APPLY-1-tamper.md): `#state` compares a live upgrade's list with the changes of its source release; test and control with a planted twin upgrade in `written-at-apply-upgrade.test.ts`.
+- **To do 3:** a sentence when the stored design does not convert back (`startOf`, `candidate.ts`); the design text on staff proof and evidence.
+- **Then:** run the controls (`bash scripts/check-expected-red.sh --run <names>`), architecture, integration, compiler, then "CODE FINAL" and "BUILT".
+- **Ran at 787b3b69a:** unit 7,900 of 7,901 (the red one, `pack-postgres-shards`, is cured by the commit after it), types and lint clean. PostgreSQL green: written-at-apply, -upgrade, -signed, customize-ready-to-draft, customization-label-upgrade, -equipment-upgrade, -live-draft-and-purchase-order, -live-approval-and-owner, -world, staff-review-requests, -recovery, staff-upgrade-settles, booking-set-customize-retire, resource-allocation-part-1, put-back-upgrade, migrations, application-grants. `customization-boot-and-record-upgrade` was red on one SQL text and is corrected, not run since.
 
 ## Blocks that exist near this one
 None is made or widened. The nearest: Customize itself, "Take back", the platform upgrade, the review and Decisions.
