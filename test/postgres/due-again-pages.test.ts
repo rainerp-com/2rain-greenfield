@@ -384,7 +384,7 @@ test(
         );
         assert.match(
           await page('hire', hire.recordId),
-          /due:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
+          /reminders:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the booking says nothing of what is overdue',
         );
 
@@ -483,7 +483,7 @@ test(
         });
         assert.match(
           await page('hire', visit.recordId),
-          /due:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
+          /reminders:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the note is not about the one that is out now',
         );
         await step('exchange', {
