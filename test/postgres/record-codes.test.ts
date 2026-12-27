@@ -91,10 +91,15 @@ test('a code names one record, for whoever may open it', async (t) => {
       actor: Actor = 'manager',
       company = scope,
     ) =>
-      (await w.as(actor, (view) => codes.find(view, company, code)))
-        ?.recordId ?? null;
+      w.as(actor, async (view) => {
+        const [one, ...more] = await codes.find(view, company, code);
+        assert.deepEqual(more, []);
+        return one?.recordId ?? null;
+      });
     const listed = (record: CodedRecord, actor: Actor = 'manager') =>
       w.as(actor, (view) => codes.codesOf(view, scope, record));
+
+    let scan: (code: string) => Promise<Response>;
 
     await t.test('put on, found in any spelling, and on once', async () => {
       await add(red, ' kt-100 ');
@@ -107,6 +112,8 @@ test('a code names one record, for whoever may open it', async (t) => {
       assert.equal(await find('0012345678905'), shelf.recordId);
       await assert.rejects(add(blue, 'kt-100'), refused('taken'));
       await assert.rejects(add(blue, 'a b'), refused('tooShort'));
+      // The number another record already has: a scan would have to ask.
+      await assert.rejects(add(blue, 'second'), refused('numberOf'));
       await assert.rejects(add(blue, 'x'.repeat(121)), refused('tooLong'));
     });
 
@@ -134,7 +141,7 @@ test('a code names one record, for whoever may open it', async (t) => {
       const inputs = [
         ...form.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/gu),
       ].map(([, name, value]) => [name!, value!]);
-      const scan = (code: string) =>
+      scan = (code) =>
         get(`/?${new URLSearchParams([...inputs, ['scan', code]]).toString()}`);
       const opened = await scan('kt-100');
       assert.equal(opened.status, 303);
@@ -184,8 +191,27 @@ test('a code names one record, for whoever may open it', async (t) => {
       await add(theirs, 'KT-100', 'manager', second);
       assert.equal(await find('KT-100', 'manager', second), theirs.recordId);
       assert.equal(await find('KT-100'), blue.recordId);
-      // A record both companies share needs a code that is free in both.
-      await assert.rejects(add(shelf, 'KT-100'), refused('taken'));
+      // A shared record is compared with shared records only: the answer never
+      // tells that some company has the code. There a scan then asks which.
+      await add(shelf, 'KT-100');
+      const both = await w.as('manager', (view) =>
+        codes.find(view, second, 'KT-100'),
+      );
+      assert.deepEqual(
+        both.map((one) => one.recordId).toSorted(),
+        [theirs.recordId, shelf.recordId].toSorted(),
+      );
+      const asked = await scan('KT-100');
+      assert.equal(asked.status, 422);
+      const which = await asked.text();
+      assert.match(which, /data-message="SCAN_SEVERAL"/u);
+      assert.match(which, /Blue kettle<\/a>/u);
+      assert.match(which, /Top shelf<\/a>/u);
+      assert.doesNotMatch(which, /Their kettle/u);
+      const [, forAll] = (await listed(shelf))!;
+      await w.as('manager', (view) =>
+        codes.takeOff(view, scope, shelf, forAll!.codeId),
+      );
       assert.equal(
         await find('012345678905', 'manager', second),
         shelf.recordId,

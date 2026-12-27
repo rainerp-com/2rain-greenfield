@@ -71,7 +71,7 @@ export function recordCodesSentences(
       .filter(([id, makes]) => before.get(id) !== makes)
       .map(
         ([id, makes]) =>
-          `A record of “${label(to, id)}” can have codes: a barcode, a QR code or a tag it came with${makes ? ', and codes made here' : '; no codes are made here'}. Whoever may edit the record may add a code and take it off; whoever may open it may see them. A code belongs to one record at a time, and scanning or typing it opens that record. A code gives nobody a right: who may not open the record is told that the code is not known. Nothing is changed, posted or sent by a scan.`,
+          `A record of “${label(to, id)}” can have codes: a barcode, a QR code or a tag it came with${makes ? ', and codes made here' : '; no codes are made here'}. Whoever may edit the record may add a code and take it off; whoever may open it may see them. A code belongs to one record of a company at a time, and scanning or typing it opens that record. A code gives nobody a right: who may not open the record is told that nothing matches. Who adds a code that is in use already is told so, and not on which record. Nothing is changed, posted or sent by a scan.`,
       ),
     ...[...before]
       .filter(([id]) => !after.has(id))

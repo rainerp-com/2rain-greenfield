@@ -6,6 +6,7 @@ import type {
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
 import type { LateAnswer } from '../../../packages/canonical-model/src/step-deadline.js';
+import type { NamedRecord } from '../../../packages/runtime/src/named-records.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -30,6 +31,7 @@ import { messageAttributes, messageBody } from './message-render.js';
 import {
   readCompiledSurfaceDataBinding,
   type CompiledSurfaceDefinition,
+  surfaceSourceEntityId,
 } from './surface-contract.js';
 
 /**
@@ -41,7 +43,8 @@ import {
  */
 
 /** Why a scanned code opened nothing. The code stays in the box. */
-export type ScanOutcomeCode = 'SCAN_NO_MATCH' | 'SCAN_NOT_EXACT';
+export type ScanOutcomeCode =
+  'SCAN_NO_MATCH' | 'SCAN_NOT_EXACT' | 'SCAN_SEVERAL';
 
 export interface LauncherTile {
   readonly tileId: string;
@@ -90,6 +93,8 @@ export interface LauncherRenderData {
   readonly scan: {
     readonly code: string;
     readonly outcome: ScanOutcomeCode;
+    /** The records it names, when it names several. */
+    readonly choices?: readonly ScanChoice[];
   } | null;
 }
 
@@ -540,7 +545,7 @@ export async function loadDeclaredListCounts(
 }
 
 /** The longest code a scan box accepts; longer input is no barcode. */
-export const SCAN_CODE_MAXIMUM_LENGTH = 120;
+const SCAN_CODE_MAXIMUM_LENGTH = 120;
 
 /**
  * The parameter a page carries its company under: its own query's scope, or,
@@ -750,67 +755,43 @@ async function countEligible(
   }
 }
 
+/** A record that a scanned text names, with the way to its page. */
+export interface ScanChoice {
+  readonly href: string;
+  readonly label: string;
+}
+
 /**
- * The record a scanned or typed code names: each declared target in turn
- * resolves the code through its own resolve query, in the page's company
- * where the query is scoped to one, and the first that matches exactly one
- * record by an identifier opens it on its record page. A name, or more than
- * one record, never opens anything. A target current policy withholds, or one
- * that cannot answer, is passed over without saying so -- a refusal would
- * tell a reader that a document it may not see exists.
+ * SCAN-1: the pages of the records a text names (`recordsNamed` is the one
+ * answer to which those are), in the company the page works in. A record
+ * without a page of its own is no answer.
  */
-export async function resolveLauncherScan(
+export function scanChoices(
   view: RuntimeViewContract.RequestRuntimeView,
-  launcher: SurfaceLauncher,
   surfaces: readonly CompiledSurfaceDefinition[],
   company: string | null,
-  queryGateway: SemanticQueryGateway,
-  code: string,
-): Promise<
-  { readonly location: string } | { readonly outcome: ScanOutcomeCode }
-> {
-  const text = code.trim();
-  let notExact = false;
-  if (text && text.length <= SCAN_CODE_MAXIMUM_LENGTH && launcher.scan)
-    for (const target of launcher.scan.targets) {
-      const definition = registeredSemanticQueryFromPinnedView(
-        view,
-        target.query,
-      );
-      const page = surfaces.find(
-        (candidate) => candidate.surfaceId === target.surface,
-      );
-      if (!definition || definition.queryType !== 'resolve' || !page) continue;
-      const scope = definition.legalEntityScope?.operand.parameterId;
-      if (scope && !company) continue;
-      let result;
-      try {
-        result = await queryGateway.invoke(view, {
-          arguments: {
-            includeArchived: false,
-            limit: definition.maximumResultCount,
-            text,
-            ...(scope ? { [scope]: company } : {}),
-          },
-          queryId: target.query,
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        });
-      } catch {
-        continue;
-      }
-      const [record] = result.records;
-      if (result.outcome === 'exact' && result.records.length === 1 && record) {
-        const parameters = new URLSearchParams({
-          surface: page.surfaceId,
-          record: record.recordId,
-        });
-        const parameter = company ? companyParameterFor(view, page) : null;
-        if (parameter && company) parameters.set(parameter, company);
-        return { location: `/?${parameters.toString()}` };
-      }
-      if (result.records.length > 0) notExact = true;
-    }
-  return { outcome: notExact ? 'SCAN_NOT_EXACT' : 'SCAN_NO_MATCH' };
+  records: readonly NamedRecord[],
+): ScanChoice[] {
+  return records.flatMap((record) => {
+    const page = surfaces.find(
+      (candidate) =>
+        candidate.surfaceRole === 'record' &&
+        surfaceSourceEntityId(view, candidate) === record.entityId,
+    );
+    if (!page) return [];
+    const parameters = new URLSearchParams({
+      surface: page.surfaceId,
+      record: record.recordId,
+    });
+    const parameter = company ? companyParameterFor(view, page) : null;
+    if (parameter && company) parameters.set(parameter, company);
+    return [
+      {
+        href: `/?${parameters.toString()}`,
+        label: `${page.label}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}`,
+      },
+    ];
+  });
 }
 
 /** The one scan form on a launcher page; the primary action submits it. */
@@ -937,8 +918,13 @@ export function renderLauncherScan(
   // (LOOK-1 round 3: Today): its scan box appears only to report what a
   // search opened nothing for.
   if (!outcome && !declaresPrimaryAction(surface)) return '';
-  return `<section class="panel launcher-scan"><form id="${h(launcherScanFormId(surface))}" class="launcher-scan__form" method="get" action="/" role="search"><input type="hidden" name="surface" value="${h(surface.surfaceId)}">${data.scope ? `<input type="hidden" name="${h(data.scope.parameterId)}" value="${h(data.scope.value)}">` : ''}<label class="launcher-scan__field"><span>${h(scan.label)}</span><input name="scan" value="${h(data.scan?.code ?? '')}" data-scan-input="true" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" maxlength="${String(SCAN_CODE_MAXIMUM_LENGTH)}" required autofocus${outcome ? ` aria-invalid="true" aria-describedby="${h(messageId)}"` : ''}></label>${outcome ? `<div id="${h(messageId)}" class="launcher-scan__message" role="alert" ${messageAttributes({ code: outcome })}>${messageBody({ code: outcome }, scan.label, 'h2')}</div>` : ''}</form></section>`;
+  return `<section class="panel launcher-scan"><form id="${h(launcherScanFormId(surface))}" class="launcher-scan__form" method="get" action="/" role="search"><input type="hidden" name="surface" value="${h(surface.surfaceId)}">${data.scope ? `<input type="hidden" name="${h(data.scope.parameterId)}" value="${h(data.scope.value)}">` : ''}<label class="launcher-scan__field"><span>${h(scan.label)}</span><input name="scan" value="${h(data.scan?.code ?? '')}" data-scan-input="true" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" maxlength="${String(SCAN_CODE_MAXIMUM_LENGTH)}" required autofocus${outcome ? ` aria-invalid="true" aria-describedby="${h(messageId)}"` : ''}></label>${outcome ? `<div id="${h(messageId)}" class="launcher-scan__message" role="alert" ${messageAttributes({ code: outcome })}>${messageBody({ code: outcome }, scan.label, 'h2')}</div>${renderScanChoices(data.scan?.choices ?? [])}` : ''}</form></section>`;
 }
+
+const renderScanChoices = (choices: readonly ScanChoice[]) =>
+  choices.length
+    ? `<ul class="launcher-scan__choices">${choices.map(({ href, label }) => `<li><a href="${h(href)}">${h(label)}</a></li>`).join('')}</ul>`
+    : '';
 
 /** The sticky primary action: submits the scan box. */
 export function renderLauncherAction(

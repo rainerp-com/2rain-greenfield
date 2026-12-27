@@ -10,15 +10,15 @@ Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075. Critical: one migratio
 | Block | Answer | Why |
 |---|---|---|
 | Item aliases of kind barcode (`catalogExtras`) | to be absorbed | items only, one fixed kind of record; a code of any record does the same |
-| Warehouse scan box (`surface.launcher.scan`) | left, asked second | its fixed targets still open a record by its own number; codes are asked first |
+| Warehouse scan box (`surface.launcher.scan`) | replaced | `resolveLauncherScan` is gone; the box asks the one lookup, which knows every type with a page. Its list of targets leaves the language in slice 2 |
 | Unique text field (`addField`, `unique`) | left | one code a record, no history, on the type's own form; cannot hold a batch or a unit |
 | `addPopupActionRevision` | widened in slice 4 | "when scanned" is a place of a button, not a block of its own |
 
 ## Built in slice 1
 1. The part of a design (`recordCodes`): which types have codes, and whether codes are also made here. Without it a design compiles to the bytes it had. Reader 272, provisional.
-2. Migration 0378 (provisional), `platform.record_codes`, five functions, five EXECUTE grants to `north_star_runtime`; no role, permission or table grant. A row is only added and once taken off, never changed or deleted. A live code names one thing; two companies may use one code on records of their own, a shared record needs one that is free in both. A batch or unit has its column; nothing writes it yet.
+2. Migration 0378 (provisional), `platform.record_codes`, five functions, five EXECUTE grants to `north_star_runtime`; no role, permission or table grant. A row is only added and once taken off, never changed or deleted. A live code names one thing; two companies may use one code on records of their own, a shared record is compared with shared ones only, so a scan may ask which. A batch or unit has its column; nothing writes it yet.
 3. `RecordCodesGateway`: find, list, add, make, take off. Every record is read as the person; codes are changed under the type's own edit, asked of the policy and again by the database.
-4. The search at the top of every page asks codes first: a handheld scanner, or typing, opens the record. A record the person may not open and an unknown code are one answer.
+4. One lookup, `recordsNamed`: codes, own numbers, other names (an item's barcode). The search at the top of every page asks it: one record opens, several are asked. A record the person may not open and an unknown code are one answer.
 
 ## Not in slice 1
 - The Codes part of the record page, with its buttons: it is drawn by RECORD-PARTS-1 and BUTTON-ACTS-1 (batch 283) from their catalogues. A panel written by hand here would break RULE ZERO. Until then codes are put on through the gateway only: **a person cannot add a code on a page yet.**

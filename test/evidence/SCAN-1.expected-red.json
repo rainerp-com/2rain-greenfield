@@ -52,6 +52,23 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "scan-sister-company",
+      "claim": "Adding a code to a shared record never tells that another company has it.",
+      "file": "db/migrations/0378_record_codes.sql",
+      "original": "AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1;",
+      "replacement": "AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NULL OR c.company_id=company) LIMIT 1;",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "each company has codes of its own",
+          "expected": "already in use here"
+        }
+      ]
     }
   ]
 }

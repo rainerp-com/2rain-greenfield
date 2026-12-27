@@ -66,7 +66,9 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
   -- One at a time for each code, whichever company asks.
   PERFORM pg_advisory_xact_lock(hashtextextended('record_code:'||tn::text||en::text||k,0));
   SELECT * INTO live FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k)
-    AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NULL OR c.company_id=company) LIMIT 1;
+    -- A company's own record beside its own and the shared ones; a shared record beside
+    -- shared ones only: no answer here rests on what another company has.
+    AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1;
   IF FOUND THEN
     IF (live.entity_id,live.record_id)=(entity,record) AND live.tracking_number IS NOT DISTINCT FROM tracking THEN
       RETURN live.code_id; END IF;

@@ -15857,6 +15857,28 @@ test('WAREHOUSE-MODE: the warehouse opens each List view with its count in the c
     ),
   );
 
+  // SCAN-1: a barcode kept on an item is another name of the item. A number a
+  // second record has too is asked, never guessed.
+  const alias = (value: string, item: string) =>
+    f.executor.seed('item_alias', {
+      [field('item_alias_value')]: value,
+      [field('item_alias_kind')]: id('option', 'item_alias_kind_barcode'),
+      [id('relation', 'item_alias_item')]: item,
+    });
+  alias('BC-0042', vest);
+  assert.match((await opened('bc-0042'))!, new RegExp(`record=${vest}`, 'u'));
+  alias('SO-000001', vest);
+  const several = await render({ [scopeParameter]: scope, scan: 'SO-000001' });
+  assert.equal(several.statusCode, 422);
+  assert.match(several.html, /data-message="SCAN_SEVERAL"/u);
+  assert.match(
+    several.html,
+    new RegExp(
+      `<ul class="launcher-scan__choices">(?=.*record=${toShip})(?=.*record=${vest})`,
+      'u',
+    ),
+  );
+
   // Another company's number, or nothing at all, opens nothing; the code
   // stays in the box beside the reason.
   const refused = async (code: string, outcome: string) => {

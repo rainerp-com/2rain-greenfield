@@ -362,6 +362,7 @@ import {
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
+import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
 import type { RecordCodesGateway } from '../../../packages/runtime/src/record-codes.js';
 import {
   renderFileImportPage,
@@ -534,8 +535,7 @@ import {
   firstListRecord,
   launcherTiles,
   loadDeclaredListCounts,
-  resolveLauncherScan,
-  SCAN_CODE_MAXIMUM_LENGTH,
+  scanChoices,
   type LauncherRenderData,
 } from './surface-launcher.js';
 import {
@@ -2602,26 +2602,29 @@ async function renderSurfaceRuntimeWithDataInContext(
     const code = url.searchParams.get('scan') ?? '';
     let scan: LauncherRenderData['scan'] = null;
     if (code.trim() !== '') {
-      // SCAN-1: a code somebody put on a record goes before a number that only
-      // reads the same.
-      const coded =
-        code.length <= SCAN_CODE_MAXIMUM_LENGTH
-          ? await gateways.recordCodes?.find(view, company, code)
-          : null;
-      const codedPage =
-        coded && recordPageHref(view, selection.surfaces, coded, company);
-      if (codedPage) return { html: '', statusCode: 303, location: codedPage };
-      const resolved = await resolveLauncherScan(
-        view,
-        launcher,
-        selection.surfaces,
-        company,
-        gateways.queryGateway,
+      // SCAN-1: one answer for codes, numbers and other names. One record
+      // opens; several are asked, never the first taken.
+      const { records, nameOnly } = await recordsNamed(
+        {
+          view,
+          company,
+          queries: gateways.queryGateway,
+          codes: gateways.recordCodes,
+        },
         code,
       );
-      if ('location' in resolved)
-        return { html: '', statusCode: 303, location: resolved.location };
-      scan = { code, outcome: resolved.outcome };
+      const choices = scanChoices(view, selection.surfaces, company, records);
+      if (choices.length === 1)
+        return { html: '', statusCode: 303, location: choices[0]!.href };
+      scan = {
+        code,
+        outcome: choices.length
+          ? 'SCAN_SEVERAL'
+          : nameOnly
+            ? 'SCAN_NOT_EXACT'
+            : 'SCAN_NO_MATCH',
+        ...(choices.length ? { choices } : {}),
+      };
     }
     const scopeParameterId =
       binding.query.legalEntityScope?.operand.parameterId;

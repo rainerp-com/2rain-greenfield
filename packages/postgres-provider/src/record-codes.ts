@@ -4,6 +4,7 @@ import {
   pinnedRecordCodes,
   type BoundRecordCodes,
 } from '../../canonical-model/src/record-codes.js';
+import { recordsNamed } from '../../runtime/src/named-records.js';
 import {
   RecordCodeRefusal,
   type CodedRecord,
@@ -109,7 +110,7 @@ export function createRecordCodesGateway(options: {
   return {
     async find(view, company, code) {
       if (!pinnedRecordCodes(view.projections.surface.payload).length)
-        return null;
+        return [];
       const { rows } = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -119,13 +120,14 @@ export function createRecordCodesGateway(options: {
             [code, company],
           ),
       );
+      const found = [];
       for (const { e, r, t } of rows) {
         const record = { entityId: e, recordId: r };
         // A type whose codes were taken off again finds nothing.
         if (typeOf(view, e) && (await mayOpen(view, company, record)))
-          return { ...record, trackingNumber: t };
+          found.push({ ...record, trackingNumber: t });
       }
-      return null;
+      return found;
     },
 
     async codesOf(view, company, record) {
@@ -166,6 +168,10 @@ export function createRecordCodesGateway(options: {
 
     async add(view, company, record, code) {
       const { type, owner } = await changeable(view, company, record);
+      // One text, one record: a scan of another record's number would ask.
+      const { records } = await recordsNamed({ view, company, queries }, code);
+      if (records.some((one) => one.recordId !== record.recordId))
+        throw new RecordCodeRefusal('numberOf');
       await write(view, (client) =>
         client.query('SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5)', [
           type.editPermissionId,

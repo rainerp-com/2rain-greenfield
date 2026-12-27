@@ -661,10 +661,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   SCAN_NO_MATCH: {
     consequence: 'advisory',
     detail:
-      'No document number or SKU you can read in this company matches the code.',
+      'No code or number of a record you can open in this company matches.',
     nextAction: 'Check the code, then scan or type it again.',
     placements: ['slot'],
     sentence: 'Nothing matches that code',
+    subject: null,
+  },
+  SCAN_SEVERAL: {
+    consequence: 'advisory',
+    detail: 'More than one record you can open has this code or number.',
+    nextAction: 'Choose the one you mean.',
+    placements: ['slot'],
+    sentence: 'Which one do you mean?',
     subject: null,
   },
   SCAN_NOT_EXACT: {

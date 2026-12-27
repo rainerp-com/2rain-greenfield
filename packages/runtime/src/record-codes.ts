@@ -28,7 +28,9 @@ export type RecordCodeRefusalReason =
   | 'notMadeHere'
   | 'tooShort'
   | 'tooLong'
-  | 'taken';
+  | 'taken'
+  /** Another record this person may open has it as its own number. */
+  | 'numberOf';
 
 export const RECORD_CODE_REFUSALS: Readonly<
   Record<RecordCodeRefusalReason, string>
@@ -38,7 +40,8 @@ export const RECORD_CODE_REFUSALS: Readonly<
   notMadeHere: 'Codes are not made here for these records.',
   tooShort: 'A code has at least 3 letters or digits.',
   tooLong: 'A code has at most 120 letters or digits.',
-  taken: 'This code is already on another record. Take it off there first.',
+  taken: 'This code is already in use here, on another record.',
+  numberOf: 'This is already the number of another record here.',
 });
 
 export class RecordCodeRefusal extends Error {
@@ -51,13 +54,16 @@ export class RecordCodeRefusal extends Error {
 }
 
 export interface RecordCodesGateway {
-  /** The record a scanned or typed code belongs to; null when no record this
-   * person may open has it. The two are never told apart. */
+  /** The records a code belongs to: none, one, or two when a shared record and
+   * one of this company have it. None also when no record this person may open
+   * has it; the two are never told apart. */
   find(
     view: RequestRuntimeView,
     company: string | null,
     code: string,
-  ): Promise<(CodedRecord & { readonly trackingNumber: string | null }) | null>;
+  ): Promise<
+    readonly (CodedRecord & { readonly trackingNumber: string | null })[]
+  >;
   /** The codes of one record, live ones first; null when its type has none. */
   codesOf(
     view: RequestRuntimeView,

@@ -39,21 +39,37 @@ Already there: add a line, make a record (a visit), move a stage, hand over and 
 ## Absorbed
 Item aliases of kind barcode, and the Warehouse scan box (fixed list of targets in code): both become this engine. A record's own number still works as a code.
 
+## Taken from the design read (REVISE, origin/claude/review-SCAN-1 0f8d8d13f): all five points
+1. **One lookup, `recordsNamed`** (runtime/src/named-records.ts): codes, own numbers, and the other names a list declares for its records. One record is used, several are asked. The search, link boxes, lines, buttons and import ask it and nothing else. A code that is another record's number, as far as the person may see, is refused. Lot and serial numbers join it in slice 2.
+2. **Not joined, so offered nowhere, before a person can use it.** Add, make, take off and move are entries of `STEP_CATALOG` on contract(ENGINE-ACTIONS) 2; move is off and on in one transaction after a yes that names both records. The codes of a record are a source of contract(ENGINE-SOURCES) with its own `rests`. The page knows them by ID. Slice 1 lands after batch 283.
+3. **Company separation.** A shared record is compared with shared records only; no refusal rests on what another company has.
+4. **A scan that takes out at once (slice 5), only like this.** The owner is asked about the Start press by the orchestrator first.
+   - Start: one press on the page of ONE record shows the record, the place, "each scan takes 1 <unit> out of stock at once", the day and the person. That press is the yes. It is bound to person, session, company, record, place and version of the button, and ends on leaving, when idle, at sign-out, and when record, stage or button changes. A band with Stop stays visible. Never on "any page", with no page open, or from a link or tag.
+   - Exactly 1 of the stock unit. Length, weight, a pack, a missing batch or serial are asked. A unit goes once.
+   - The same label within a few seconds is not posted: "Scanned twice. Take one more?"
+   - Each scan shows part, quantity, unit, place, what is left, and Undo (a return, its own key, the right to return).
+   - Asked again under the locks at every scan: right, stage, stock. Never below zero. A closed period refuses and picks no other day. A slip that needs approval cannot be set so. Refused means nothing written, said loudly.
+   - Cost is "not shown to you" for who may not read it, never 0.00.
+   - The choice is not carried by a copy or a starter.
+   - A mark of its own on the entry, `atOnce`; absent means one press. With it: `goTo`, `countLine`, taking parts out. Never, whatever a company chooses: pay, make or issue a bill, credit, journal, sign, approve, send, report lost, void, collect, hand over or return a booked unit, move stock between companies, correct a count or time, merge, give rights, stage moves with steps behind them.
+5. **A scanner in the wrong box (before slice 2).** The shared reader knows a burst of keys ending in Enter or Tab, in every form. A scan never sends a form, never presses the button that has the focus, and never stays in a box that does not take it: the old value comes back and the scan goes its way. If it cannot tell typing from a scan, Enter in a quantity or amount box does not send.
+Also: a customer's link can do nothing with a code; an address is only read as a code when it starts with our own; a code put on again says where it was before; codes for a button itself use the same table, one live meaning a code, decided before the migration is on main.
+
 ## Slices, by capability
-1. Engine, block, Codes part, scan opens the record (handheld or typed).
-2. Scans fill boxes and lines; `countLine`; Undo.
-3. Phone camera. Security read: camera permission and a reader script under the page's strict script rule; iPhones lack the built-in reader.
-4. "When scanned" on the button block; `goTo`. Needs batch 283.
-5. Codes made here, labels, many at once; when goods arrive, one label per batch or per unit.
+1. Engine, block, the one lookup, scan opens the record (handheld or typed). Then, on batch 283's contracts, the Codes part and its buttons.
+2. First the reader of point 5; then scans fill boxes and lines, `countLine`, Undo, batch and unit codes. Item aliases of kind barcode move into the codes, and `launcher.scan.targets` leaves the language (the search no longer reads it).
+3. Labels, many at once; when goods arrive, one per batch or per unit.
+4. Phone camera. Security read: camera permission and a reader script under the page's strict script rule; iPhones lack the built-in reader.
+5. "When scanned" on the button block; `goTo`; taking out at once under point 4 above.
 6. Links for NFC tags and QR: tap opens the page with one button. No app needed on Android or iPhone.
 7. Codes from a file, in the import.
-Slice 1 needs nothing open. Slice 2 meets PR 379 (forms). Later, not here: shared tablet with badge and PIN, tags that cannot be copied, barcodes that carry lot and expiry.
+Labels now come before the camera, so "when scanned" is slice 5 (it was 4). Later, not here: shared tablet with badge and PIN, tags that cannot be copied, barcodes that carry lot and expiry.
 
 ## Proof
 A made-up type named nowhere in code, all by clicking: switch on, add a code, print one, scan it into a link box, scan it three times into lines (one line, 3), open by condition, take the code off, scan again: unknown. One part, 10 in batch A and 5 in batch B, a code on each: two scans of A and one of B leave 8 and 4 after Take; a unit code scanned twice counts 1. Company B, without the block, unchanged.
 Critical: storage, rights, company separation, stock.
 
 ## Questions for the owner
-- **Q1 Parts out: ANSWERED.** The words, in the SCAN-1 session on 27 December 2026 (UTC). 06:06, owner: "note let me point codes and what codes do when on a certain page do anything or even when on any page or no page etc, build the plan and start work". Then asked: "May a company let a scan take parts out of stock by itself?", with the answers "Company chooses" and "Always one press". 07:20, owner: "Company chooses". The orchestrator confirms it once more with the owner before step 4 is queued. What follows is our reading, not the owner's words. Each company sets it on its own button: gather, then one Take (what a new button starts with), or every scan takes out at once. With the second the scan itself is the person's yes. It holds only where the company chose it, for that button, under the scanning person's own right to take parts out, one posting per scan; the approver of the design reads in words that a scan posts. Undo is a return, never an erased posting.
+- **Q1 Parts out: ANSWERED.** The words, in the SCAN-1 session on 27 December 2026 (UTC). 06:06, owner: "note let me point codes and what codes do when on a certain page do anything or even when on any page or no page etc, build the plan and start work". Then asked: "May a company let a scan take parts out of stock by itself?", with the answers "Company chooses" and "Always one press". 07:20, owner: "Company chooses". The orchestrator confirms it once more with the owner before slice 5 (then called step 4) is queued. What follows is our reading, not the owner's words. Each company sets it on its own button: gather, then one Take (what a new button starts with), or every scan takes out at once. With the second the scan itself is the person's yes. It holds only where the company chose it, for that button, under the scanning person's own right to take parts out, one posting per scan; the approver of the design reads in words that a scan posts. Undo is a return, never an erased posting.
 - **Q2 NFC clock-in.** Recommend: tap, then one press. Other: clocks in the moment it is tapped.
 - **Q3 Shared tablet.** Recommend: later, badge plus PIN. TIME-CLOCK door 10 says each person signs in as themselves; until changed, a badge may put a person on a job or open their job, never clock them.
