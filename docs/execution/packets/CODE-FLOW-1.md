@@ -1,7 +1,7 @@
 # CODE-FLOW-1 — a company's own workflow: propose, wait, branch, and tell what it did
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-0073, "Proposals, and waits with branches". Critical: money, rights, once only, sandbox walls. No new role, permission or grant. **RULE ZERO, the test:** the workflow (`saveWorkflow`), a list or record part on an engine's source and a button on a row make this; yes, a company writes, changes and takes off the same workflow, its part and its buttons in Customize without us, on types it made itself. No page is added; one hand-made page is gone (`/?approvals`).
 
 ## Questions
