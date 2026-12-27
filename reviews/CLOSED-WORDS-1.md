@@ -1,7 +1,7 @@
 Verdict: ACCEPT
-6b6037eadfa6f9e134930b250192ce58fb4c7a5a
+18a339d9e9a0297331e3ae11e1e7245e7f3fc2fc
 
-Read only; no test was run by the reviewer. `@@GATES@@` is still a placeholder; no code the record names is missing.
+Read in full at 6b6037ead, and the one commit after it (18a339d9e: only where the title field of a linked record is looked up; no read, right or company check changed). Read only; no test was run by the reviewer. `@@GATES@@` is still a placeholder; no code the record names is missing.
 No blocking point.
 
 ## What was traced
