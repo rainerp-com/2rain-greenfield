@@ -84,6 +84,8 @@ export interface EngineRecordAt {
     readonly own: string;
     readonly type: (entityId: string) => string | undefined;
     readonly link: (relationId: string) => string | undefined;
+    /** What a record this person may open is called. */
+    readonly title: (record: SemanticRecordDto) => string;
   };
 }
 

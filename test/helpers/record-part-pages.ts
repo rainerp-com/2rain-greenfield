@@ -3,6 +3,11 @@
  * the ID of its source, whatever the part is called and wherever it stands.
  */
 import { renderKnownPart } from '../../apps/web/src/component-registry.js';
+import '../../apps/web/src/engine-answers/index.js';
+import {
+  answersOfRecord,
+  type EngineRecordAt,
+} from '../../packages/postgres-provider/src/engine-source-reads.js';
 import {
   DEFAULT_RECORD_PARTS,
   type RecordPartAnswer,
@@ -64,4 +69,34 @@ export const orderedText = (html: string): string | null =>
     html,
     'northstar.costing:source.ordered',
     'northstar.costing:source.ordered_lines',
+  );
+
+/** What one source answers when the process composed only these reads, drawn
+ * as the default arrangement draws it. */
+export const drawnFrom = async (
+  source: string,
+  engines: Readonly<Record<string, unknown>>,
+  more: Partial<EngineRecordAt> = {},
+): Promise<string> =>
+  drawnByDefault(
+    await answersOfRecord(
+      {
+        view: {},
+        record: { entityId: 'app:entity.any', recordId: 'any', values: {} },
+        company: 'company',
+        companies: ['company'],
+        working: 'company',
+        query: new URLSearchParams(),
+        beside: {},
+        names: {
+          own: 'Record',
+          type: () => undefined,
+          link: () => undefined,
+          title: () => 'Record',
+        },
+        ...more,
+        engines,
+      } as unknown as EngineRecordAt,
+      new Set([source]),
+    ),
   );

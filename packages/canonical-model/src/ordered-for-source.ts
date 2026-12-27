@@ -25,12 +25,41 @@ export const WITHOUT_ITEM_SOURCE = 'northstar.supply:source.without_item';
 export const WITHOUT_ITEM_COLUMNS = toldColumns('northstar.supply', [
   ['said', 'In words'],
 ]);
+export const PURPOSES_SOURCE = 'northstar.supply:source.purposes';
+export const GIVEN_SOURCE = 'northstar.supply:source.given';
+export const PURPOSES_COLUMNS = toldColumns('northstar.supply', [
+  ['line', 'Line'],
+  ['for', 'For'],
+  ['said', 'In words'],
+]);
+export const GIVEN_COLUMNS = toldColumns('northstar.supply', [
+  ['what', 'What'],
+  ['for', 'For'],
+  ['said', 'In words'],
+]);
 
 const hosts = (revision: unknown) =>
   rows(revision, 'operations').flatMap((operation) => {
     const host = (operation.lineStock as Json | undefined)?.host as
       Json | undefined;
     return active(operation) && host ? [host] : [];
+  });
+
+/** The record a line belongs to; itself where it is no line. */
+const headerOf = (revision: unknown, typeId: string) =>
+  rows(revision, 'relations').flatMap((one) =>
+    active(one) &&
+    one.ownership === 'parentScopedChild' &&
+    target(one.sourceEntity) === typeId
+      ? [target(one.targetEntity)]
+      : [],
+  )[0] ?? typeId;
+const arrivals = (revision: unknown) =>
+  rows(revision, 'operations').flatMap((operation) => {
+    const posting = operation.documentPosting as Json | undefined;
+    return active(operation) && posting?.effect === 'receipt'
+      ? [String((posting.header as Json | undefined)?.entity)]
+      : [];
   });
 
 registerEngineSourceProvider({
@@ -71,6 +100,30 @@ registerEngineSourceProvider({
         row: 'One line of this record whose item is still to be chosen.',
         columns: WITHOUT_ITEM_COLUMNS,
         typeIds: hosts(revision).map((host) => String(host.entity)),
+      }),
+      ...sourceOfOneRecord(revision, {
+        sourceId: PURPOSES_SOURCE,
+        label: 'What these lines are for',
+        row: 'One line of this order, and the record it is bought for.',
+        columns: PURPOSES_COLUMNS,
+        typeIds: orders.map((line) => headerOf(revision, line)),
+      }),
+      ...sourceOfOneRecord(revision, {
+        sourceId: GIVEN_SOURCE,
+        label: 'Held from what came here',
+        row: 'One line that waited and got something of this arrival.',
+        columns: GIVEN_COLUMNS,
+        typeIds: orders.length
+          ? [
+              ...arrivals(revision),
+              // A hold that was let go tells who has the goods now.
+              ...rows(revision, 'entities').flatMap((one) =>
+                String(one.entityId).endsWith(':entity.reservation')
+                  ? [String(one.entityId)]
+                  : [],
+              ),
+            ]
+          : [],
       }),
     ];
   },

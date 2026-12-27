@@ -139,11 +139,9 @@ import {
   recordTitle,
   resolveWhen,
   samePeriod,
-  slotBinding,
   usesBookingValues,
   WHEN_AT,
   WHEN_OFFSET,
-  type LiveBookings,
 } from './booking-task.js';
 import {
   isTextField,
@@ -167,7 +165,6 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import {
-  bookingEndDay,
   DUE_SHOWS,
   dueHref,
   readDueAsk,
@@ -793,6 +790,7 @@ import {
   renderSharedNames,
   FORM_EMPTY_INTENT_PREFIX,
   pageKindOf,
+  listRecordTitle,
   relationLabel,
   renderDefaultParts,
   entityLabel,
@@ -1886,15 +1884,6 @@ export function renderSurfaceRuntime(
   );
 }
 
-/** Whether the release says anything of this type is, or is about what is, due. */
-const dueOnType = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  entityId: string,
-) =>
-  dueAgainOf(view.projections.surface.payload).rules.some(
-    (rule) => rule.entityId === entityId || rule.about?.entityId === entityId,
-  );
-
 /**
  * What stands on a record's page beside its own values: what is due, and
  * beside its margin what was invoiced from it, and the
@@ -2010,6 +1999,13 @@ async function readKnownParts(
   stands?: 'afterTables',
 ): Promise<readonly RecordPartAnswer[]> {
   const page = pageKindOf(surface);
+  const pageOf = (entityId: string) =>
+    surfaces.find(
+      (one) =>
+        one.lifecycle === 'active' &&
+        one.surfaceRole === 'record' &&
+        surfaceSourceEntityId(at.view, one) === entityId,
+    );
   return answersOfRecord(
     {
       ...at,
@@ -2017,19 +2013,23 @@ async function readKnownParts(
       beside: {
         timeEntries: composition?.timeEntries,
         clocked: composition?.clocked,
+        bookings: composition?.bookings,
+        returnCredits: composition?.returnCredits,
+        queryId: surface.dataSourceQueryId,
       },
       names: {
         own: entityLabel(surface),
         type: (entityId) => {
-          const found = surfaces.find(
-            (one) =>
-              one.lifecycle === 'active' &&
-              one.surfaceRole === 'record' &&
-              surfaceSourceEntityId(at.view, one) === entityId,
-          );
+          const found = pageOf(entityId);
           return found && entityLabel(found);
         },
         link: (relationId) => relationLabel({ surfaces }, relationId),
+        title: (record) => {
+          const found = pageOf(record.entityId);
+          return found
+            ? listRecordTitle(found, record, { view: at.view })
+            : 'Record';
+        },
       },
     },
     sourcesOf(
@@ -3500,20 +3500,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         );
         if (lineOf) data = { ...data, lineOf };
       }
-      // WAITING-STOCK-1: a hold that was let go says who has the goods now,
-      // also right after its Release.
-      if (
-        data.status === 'READY' &&
-        data.records[0]?.entityId.endsWith(':entity.reservation') &&
-        selection.selected.surfaceRole === 'record' &&
-        compositionScope &&
-        !url.searchParams.has('print')
-      ) {
-        const given = await gateways.orderedFor
-          ?.forArrival?.(view, compositionScope, data.records[0])
-          .catch(() => null);
-        if (given) data = { ...data, given };
-      }
       if (
         data.status === 'READY' &&
         selection.selected.composition &&
@@ -3530,20 +3516,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
-        if (
-          gateways.bookedStock &&
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          data.records[0]!.entityId.endsWith(':entity.item') &&
-          !url.searchParams.has('print')
-        ) {
-          const bookedStock = await gateways.bookedStock(
-            view,
-            compositionScope,
-            data.records[0]!.recordId,
-          );
-          if (bookedStock) data = { ...data, bookedStock };
-        }
         if (
           gateways.stockTracking &&
           selection.selected.surfaceRole === 'record' &&
@@ -3595,107 +3567,15 @@ async function renderSurfaceRuntimeWithDataInContext(
             };
         }
         if (
-          gateways.lineStockPosition &&
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const linePosition = await gateways
-            .lineStockPosition(view, compositionScope, data.records[0]!)
-            .catch(() => []);
-          if (linePosition.length) data = { ...data, linePosition };
-          const slipPosition = await gateways
-            .slipStockPosition?.(view, compositionScope, data.records[0]!)
-            .catch(() => null);
-          if (slipPosition) data = { ...data, slipPosition };
-        }
-        if (
-          gateways.kindShort &&
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const { entityId, recordId } = data.records[0]!;
-          const kindShort = await gateways
-            .kindShort(view, compositionScope, { entityId, recordId })
-            .catch(() => null);
-          if (kindShort) data = { ...data, kindShort };
-        }
-        if (
-          gateways.taxReasons &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const taxReasons = await gateways
-            .taxReasons(
-              view,
-              data.records[0]!,
-              selection.selected.dataSourceQueryId,
-            )
-            .catch(() => null);
-          if (taxReasons) data = { ...data, taxReasons };
-        }
-        if (
-          gateways.draftProofs &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const draftProofs = await gateways
-            .draftProofs(
-              view,
-              data.records[0]!,
-              selection.selected.dataSourceQueryId,
-            )
-            .catch(() => []);
-          if (draftProofs.length) data = { ...data, draftProofs };
-        }
-        if (
-          gateways.orderedFor &&
           compositionScope &&
           selection.selected.surfaceRole === 'record' &&
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [purposes, given] = await Promise.all([
-            gateways.orderedFor
-              .forOrder(view, compositionScope, page)
-              .catch(() => null),
-            gateways.orderedFor
-              .forArrival?.(view, compositionScope, page)
-              .catch(() => null),
-          ]);
-          data = {
-            ...data,
-            ...(purposes && { purposes }),
-            ...(given && { given }),
-          };
-        }
-        if (
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.records[0]!;
-          const [accountsAsked, raisedFrom] = await Promise.all([
-            gateways.operationGateway
-              .lineAccountsToChoose(view, page, compositionScope)
-              .catch(() => null),
-            gateways
-              .raisedFrom?.(view, compositionScope, page)
-              .catch(() => undefined),
-          ]);
-          const dueBooked = await dueBeforeBookingsEnd(
-            gateways,
-            view,
-            compositionScope,
-            data.composition?.bookings,
-          );
-          data = {
-            ...data,
-            ...(dueBooked.length && { dueBooked }),
-            ...(accountsAsked && { accountsAsked }),
-            ...(raisedFrom?.records.length && { raisedFrom }),
-          };
+          const accountsAsked = await gateways.operationGateway
+            .lineAccountsToChoose(view, page, compositionScope)
+            .catch(() => null);
+          if (accountsAsked) data = { ...data, accountsAsked };
         }
         if (
           reads &&
@@ -3760,29 +3640,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           );
         }
       }
-      // IMPORT-FILE-1: which file this record came from, where its type's list
-      // takes one.
-      if (
-        data.status === 'READY' &&
-        gateways.fileImport &&
-        data.records[0] &&
-        selection.selected.surfaceRole === 'record' &&
-        !url.searchParams.has('print')
-      ) {
-        const { entityId, recordId } = data.records[0];
-        const fileOrigin = await gateways.fileImport
-          .origin(
-            view,
-            entityId,
-            recordId,
-            compositionScope ??
-              legalEntitySelection[0] ??
-              entry?.selected ??
-              null,
-          )
-          .catch(() => null);
-        if (fileOrigin) data = { ...data, fileOrigin };
-      }
       // RECORD-PARTS-1: what the engines know of this record, for the parts
       // that stand on its page and no other.
       if (
@@ -3815,8 +3672,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           legalEntitySelection[0] ??
           entry?.selected ??
           workspaceContext?.selectedRecordId;
-        // A supplier belongs to every company, so its page asks for the one
-        // company chosen; with several chosen there is none to answer for.
         const waitingFor =
           compositionScope ??
           (legalEntitySelection.length <= 1 ? company : undefined);
@@ -3833,16 +3688,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ?.waiting(view, data.records[0].recordId)
                 .catch(() => undefined)
             : undefined;
-        const creditsWaiting =
-          waitingFor && !url.searchParams.has('print')
-            ? await gateways
-                .creditsWaiting?.(view, waitingFor, data.records[0])
-                .catch(() => 'unread' as const)
-            : undefined;
         if (company)
           data = {
             ...data,
-            ...(creditsWaiting && { creditsWaiting }),
             ...(journalReversal && { journalReversal }),
             ...(reversalsWaiting?.total && { reversalsWaiting }),
             openBalances:
@@ -21385,39 +21233,6 @@ const dueTypes = (view: RuntimeViewContract.RequestRuntimeView) =>
  * SERVICE-DUE-1: what falls due on a booked unit before its booking ends, by
  * unit. A note on the page of the record that books it; nothing is refused.
  */
-async function dueBeforeBookingsEnd(
-  gateways: SurfaceRuntimeGateways,
-  view: RuntimeViewContract.RequestRuntimeView,
-  company: string,
-  bookings: LiveBookings | undefined,
-) {
-  const { dueAgain } = gateways;
-  if (!dueAgain || bookings?.status !== 'ready') return [];
-  const found = [];
-  // One at a time: each read takes a database connection of its own.
-  for (const [slotId, booking] of bookings.slots) {
-    const until = bookingEndDay(booking.agreed.end, bookings.zone);
-    if (!booking.resourceId || !until) continue;
-    const booked = slotBinding(view, slotId)?.resourceEntity;
-    if (booked === undefined || !dueOnType(view, booked)) continue;
-    const answer = await dueAgain.read(view as never, {
-      company,
-      subjects: [booking.resourceId],
-      until,
-      // With the use not known a day may still fall inside the booking.
-      show: ['overdue', 'soon', 'later', 'unknown'],
-    });
-    // Nothing due says nothing; an answer that is not whole is said.
-    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)
-      found.push({
-        until,
-        unit: bookings.titles.get(booking.bookingId) ?? null,
-        answer,
-      });
-  }
-  return found;
-}
-
 /** SERVICE-DUE-1: everything that is due again in one company. */
 export async function renderDue(
   view: RuntimeViewContract.RequestRuntimeView,

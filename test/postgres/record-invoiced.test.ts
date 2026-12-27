@@ -323,7 +323,7 @@ test(
           assert.match(
             linked,
             new RegExp(
-              `data-raised-from><h2>Raised from</h2><ul><li>[^<]*: <a href="[^"]*record=${first}[^"]*">Job 1</a>`,
+              `<h2>Raised from</h2><div data-known="northstar.origin:source.raised_from"><p[^>]*>[^<]*: <a href="[^"]*record=${first}[^"]*">Job 1</a>`,
               'u',
             ),
             'the invoice does not link back to its record',
@@ -631,7 +631,10 @@ test(
             'Nothing is invoiced from this record.',
             'a voided invoice is still counted',
           );
-          assert.doesNotMatch(await page(BILL, invoice), /data-raised-from/u);
+          assert.doesNotMatch(
+            await page(BILL, invoice),
+            /origin:source\.raised_from/u,
+          );
           assert.deepEqual(
             await linkedTo(billLines.map((line) => line.recordId)),
             { status: 'ready', totals: [], invoices: [] },

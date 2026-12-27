@@ -1,4 +1,21 @@
 import {
+  GIVEN_COLUMNS,
+  GIVEN_SOURCE,
+  PURPOSES_COLUMNS,
+  PURPOSES_SOURCE,
+} from '../../../../packages/canonical-model/src/ordered-for-source.js';
+import type {
+  ArrivalGiven,
+  OrderPurposes,
+} from '../../../../packages/canonical-model/src/ordered-for.js';
+import {
+  givenIntro,
+  givenSince,
+  givenWhat,
+  purposeName,
+  purposeWords,
+} from '../ordered-for.js';
+import {
   HELD_IN_PART_COLUMNS,
   HELD_IN_PART_SOURCE,
   ORDERED_FOR_COLUMNS,
@@ -185,14 +202,81 @@ export const withoutItemAnswer = (
   say: [],
 });
 
+/** PART-FOR-JOB-1: which record each line of this order is bought for. */
+function purposesAnswer(purposes: OrderPurposes): RecordPartAnswer | null {
+  if (purposes.status === 'withheld')
+    return {
+      ...notTold(PURPOSES_SOURCE, 'withheld'),
+      say: ['Not shown to you.'],
+    };
+  if (!purposes.lines.length) return null;
+  return {
+    source: PURPOSES_SOURCE,
+    columns: named(PURPOSES_COLUMNS),
+    rows: purposes.lines.map((line) => {
+      const { record } = line;
+      const words = purposeWords(line, purposes.waits);
+      return row(PURPOSES_COLUMNS, line.lineId, [
+        `${purposeName(line)}:`,
+        record && {
+          text: `for ${record.name}, line ${String(record.lineNumber)}.`,
+          record: { entityId: record.entityId, recordId: record.recordId },
+        },
+        words,
+      ]);
+    }),
+    say: [],
+  };
+}
+
+/** WAITING-STOCK-1: for which records something of this arrival was held. */
+function givenAnswer(given: ArrivalGiven): RecordPartAnswer {
+  if (given.status === 'withheld')
+    return {
+      ...notTold(GIVEN_SOURCE, 'withheld'),
+      say: ['For records you cannot open.'],
+    };
+  return {
+    source: GIVEN_SOURCE,
+    columns: named(GIVEN_COLUMNS),
+    caption: givenIntro(given.letGo).text,
+    rows: given.holds.map((hold, k) =>
+      row(
+        GIVEN_COLUMNS,
+        String(k),
+        hold?.record
+          ? [
+              givenWhat(hold),
+              {
+                text: `for ${hold.record.name}, line ${String(hold.record.lineNumber)}.`,
+                record: {
+                  entityId: hold.record.entityId,
+                  recordId: hold.record.recordId,
+                },
+              },
+              givenSince(hold),
+            ]
+          : ['For another record.'],
+      ),
+    ),
+    say: [],
+  };
+}
+
 registerEngineSourceReader({
   provider: 'northstar.supply',
-  recordSources: [ORDERED_FOR_SOURCE, HELD_IN_PART_SOURCE, WITHOUT_ITEM_SOURCE],
+  recordSources: [
+    ORDERED_FOR_SOURCE,
+    HELD_IN_PART_SOURCE,
+    WITHOUT_ITEM_SOURCE,
+    PURPOSES_SOURCE,
+    GIVEN_SOURCE,
+  ],
   record: async (at, wants) => {
     const { view, record, company } = at;
     const { orderedFor, operationGateway } = composed(at);
     if (!company || !orderedFor || !operationGateway) return [];
-    const [supply, held, unnamed] = await Promise.all([
+    const [supply, held, unnamed, purposes, given] = await Promise.all([
       wants(ORDERED_FOR_SOURCE)
         ? toldOr(ORDERED_FOR_SOURCE, async () => {
             const found = await orderedFor.forRecord(view, company, record);
@@ -225,7 +309,19 @@ registerEngineSourceReader({
                 : null;
           })
         : null,
+      wants(PURPOSES_SOURCE)
+        ? toldOr(PURPOSES_SOURCE, async () => {
+            const found = await orderedFor.forOrder(view, company, record);
+            return found && purposesAnswer(found);
+          })
+        : null,
+      wants(GIVEN_SOURCE)
+        ? toldOr(GIVEN_SOURCE, async () => {
+            const found = await orderedFor.forArrival?.(view, company, record);
+            return found ? givenAnswer(found) : null;
+          })
+        : null,
     ]);
-    return [supply, held, unnamed].flatMap((one) => one ?? []);
+    return [supply, held, unnamed, purposes, given].flatMap((one) => one ?? []);
   },
 });

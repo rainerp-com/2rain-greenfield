@@ -24,10 +24,6 @@ import {
   PUT_BACK_QUANTITY,
   type SetAsidePlace,
 } from './line-put-back-form.js';
-import {
-  taxReasonRows,
-  type TaxReasons,
-} from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   LEAVE_EMPTY,
@@ -72,7 +68,6 @@ import {
   PLANNED_STAGES,
   stageIdsOf,
 } from '../../../packages/customization/src/bill-stage-words.js';
-import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import type {
   RecordAdditionOffers,
   RecordAdditions,
@@ -114,7 +109,6 @@ import {
   versionWords,
   whenWords,
   whoWords,
-  type DraftProof,
   type TaxForm,
   type TaxPage,
   type TaxUse,
@@ -153,34 +147,13 @@ import {
   unitNumberField,
   unitNumberNote,
 } from './booked-stock.js';
-import { type RaisedFromRecords } from './record-invoiced.js';
-import {
-  PART_RETURNS_SENTENCE,
-  type LineStockFigures,
-  type SlipStockFigures,
-} from '../../../packages/canonical-model/src/line-stock.js';
-import {
-  type ArrivalGiven,
-  type OrderPurposes,
-} from '../../../packages/canonical-model/src/ordered-for.js';
-import {
-  givenIntro,
-  givenSince,
-  givenWhat,
-  purposeName,
-  purposeWords,
-} from './ordered-for.js';
+import { PART_RETURNS_SENTENCE } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   STILL_TO_COME,
   STILL_TO_COME_SEEN,
   type StillToComeQuestion,
 } from './still-to-come.js';
-import {
-  linePositionWords,
-  returnCreditWords,
-  slipPositionWords,
-  type LinePositionWords,
-} from './line-position.js';
+import { returnCreditWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import {
   recordedBy,
@@ -289,8 +262,6 @@ import {
 } from './tax-report.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
-import type { RecordFileOrigin } from '../../../packages/runtime/src/record-file-import.js';
-import { fileOriginPanel } from './file-import-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
@@ -310,7 +281,6 @@ import {
   type StaffInvoiceReceipt,
   takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
-import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
 import {
   RETURN_CREDIT_LABEL,
   RETURN_CREDIT_SENTENCE,
@@ -795,10 +765,6 @@ export type SurfaceDataRenderState =
   | {
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
-      readonly linePosition?: readonly LineStockFigures[];
-      readonly slipPosition?: SlipStockFigures;
-      /** REPAIR-EDGES-1: raised from which records. */
-      readonly raisedFrom?: RaisedFromRecords;
       /** BILL-ACCOUNT-1: the lines of this draft that must say an account. */
       readonly accountsAsked?: string;
       /** LINE-HOST-1: the record this line belongs to. */
@@ -806,26 +772,13 @@ export type SurfaceDataRenderState =
       /** RECORD-PARTS-1: what the engines answered for the parts of this
        * page; how each is shown is the layout's. */
       readonly known?: readonly RecordPartAnswer[];
-      /** PART-FOR-JOB-1: what the lines of this order are for. */
-      readonly purposes?: OrderPurposes;
-      /** WAITING-STOCK-1: held from what this arrival brought. */
-      readonly given?: ArrivalGiven;
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
       /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
       readonly reversalsWaiting?: ReversalsWaiting;
       /** KIND-COUNT-1: bookings by kind that can no longer be served. */
       readonly kindShort?: KindShortPanel;
-      /** SALES-TAX-T4A: why each line of this bill has its tax code. */
-      readonly taxReasons?: TaxReasons;
-      /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
-      readonly draftProofs?: readonly DraftProof[];
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
-      readonly dueBooked?: readonly {
-        readonly until: string;
-        readonly unit: string | null;
-        readonly answer: DueAnswer;
-      }[];
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
       /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
@@ -834,12 +787,9 @@ export type SurfaceDataRenderState =
       readonly recordNoteHref?: string;
       /** SHOP-STOCK-1: the page of the expiry dates of this item's lots. */
       readonly recordNoteExpiry?: string;
-      readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       /** IMPORT-FILE-1: this List's record type can be filled from a file. */
       readonly fileImportHref?: string;
-      /** IMPORT-FILE-1: the file this record came from. */
-      readonly fileOrigin?: RecordFileOrigin;
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -2688,7 +2638,7 @@ function recordTitle(
   return listRecordTitle(context.surface, record, context);
 }
 
-function listRecordTitle(
+export function listRecordTitle(
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   linkContext?: Pick<SurfaceComponentContext, 'view'>,
@@ -6064,11 +6014,6 @@ const dueMore = (answer: Extract<DueAnswer, { kind: 'due' }>) =>
     ? `<p>${String(answer.withheld)} other kinds of due work are not shown: you may not open every list they are worked out from.</p>`
     : '');
 
-const dueNotShown = (kind: Exclude<DueAnswer['kind'], 'due'>) =>
-  kind === 'unavailable'
-    ? 'Not shown: you may not open every list this is worked out from.'
-    : escapeHtml(DUE_REFUSALS[kind]);
-
 /** NUMBER-OWN-1: in the list of a type called by its number, a record without
  * one is called, and opened, by the name it had. */
 function withStandInNames(
@@ -6306,17 +6251,6 @@ function dueListLink(context: SurfaceComponentContext): string {
 }
 
 /** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
-function renderDueBooked(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  return (data?.dueBooked ?? [])
-    .map(({ until, unit, answer }) =>
-      answer.kind !== 'due' || answer.rows.length === 0
-        ? `<section class="panel" role="note" data-due-booked="${answer.kind === 'due' ? 'withheld' : answer.kind}"><h2>Due before this booking ends</h2>${answer.kind === 'due' ? dueMore(answer) : `<p>${dueNotShown(answer.kind)}</p>`}</section>`
-        : `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
-    )
-    .join('');
-}
-
 /** SERVICE-DUE-1: the body of the Due page. */
 export function duePageBody(
   ask: DueAsk,
@@ -7061,20 +6995,6 @@ export function renderAccountsAsked(context: SurfaceComponentContext): string {
     : '';
 }
 
-/** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
-export function renderRaisedFrom(context: SurfaceComponentContext): string {
-  const raised =
-    context.data?.status === 'READY' ? context.data.raisedFrom : undefined;
-  if (!raised?.records.length) return '';
-  const items = raised.records.map(({ entityId, record }) => {
-    const page = record ? recordPageOf(context, entityId) : undefined;
-    return record && page
-      ? `<li>${escapeHtml(entityLabel(page))}: <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">${escapeHtml(listRecordTitle(page, record, context))}</a></li>`
-      : '<li>A record you cannot open</li>';
-  });
-  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
-}
-
 /** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
  * from its day the press that reviews it. */
 function renderJournalReversal(context: SurfaceComponentContext): string {
@@ -7134,103 +7054,6 @@ export function renderKindShort(
     .join('')}</section>`;
 }
 
-/** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
-export function renderTaxReasons(context: SurfaceComponentContext): string {
-  const reasons =
-    context.data?.status === 'READY' ? context.data.taxReasons : undefined;
-  if (!reasons?.lines.length) return '';
-  return `<section class="panel" data-tax-reasons="${reasons.issued ? 'issued' : 'draft'}"><h2>Tax code of each line</h2>${htmlTable(
-    reasons.issued
-      ? 'As it was when the invoice was issued'
-      : 'As it stands now; it is worked out again when the invoice is issued',
-    ['Line', 'Tax code', 'Why'],
-    taxReasonRows(reasons).map((row) => [...row]),
-  )}</section>`;
-}
-
-/** SALES-TAX-T5: said on the draft, before anybody types a code without tax. */
-export function renderDraftProofs(context: SurfaceComponentContext): string {
-  const proofs =
-    context.data?.status === 'READY' ? context.data.draftProofs : undefined;
-  if (!proofs?.length) return '';
-  return `<section class="panel" data-draft-proofs><h2>Tax this customer is not charged</h2><ul>${proofs.map((one) => `<li>${escapeHtml(`${one.taxName}: “${one.proof}”`)}</li>`).join('')}</ul><p>${escapeHtml(PROOF_WORDS.codes)}</p></section>`;
-}
-
-/** PART-FOR-JOB-1: which record each line of this order is bought for. */
-export function renderPurposes(context: SurfaceComponentContext): string {
-  const purposes =
-    context.data?.status === 'READY' ? context.data.purposes : undefined;
-  if (!purposes || (purposes.status === 'ready' && !purposes.lines.length))
-    return '';
-  const body =
-    purposes.status === 'withheld'
-      ? '<p>Not shown to you.</p>'
-      : `<ul>${purposes.lines
-          .map((line) => {
-            const page =
-              line.record && recordPageOf(context, line.record.entityId);
-            const name =
-              line.record &&
-              `${line.record.name}, line ${String(line.record.lineNumber)}`;
-            return `<li>${escapeHtml(purposeName(line))}: ${
-              name
-                ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
-                : ''
-            }${escapeHtml(purposeWords(line, purposes.waits))}</li>`;
-          })
-          .join('')}</ul>`;
-  return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
-}
-
-/** WAITING-STOCK-1: for which records something of this arrival was held. */
-export function renderGiven(context: SurfaceComponentContext): string {
-  const given =
-    context.data?.status === 'READY' ? context.data.given : undefined;
-  if (!given) return '';
-  const { title, text } = givenIntro(given.status === 'ready' && given.letGo);
-  const body =
-    given.status === 'withheld'
-      ? '<p>For records you cannot open.</p>'
-      : `<p>${escapeHtml(text)}</p><ul>${given.holds
-          .map((hold) => {
-            if (!hold?.record) return '<li>For another record.</li>';
-            const { record } = hold;
-            const page = recordPageOf(context, record.entityId);
-            const name = `${record.name}, line ${String(record.lineNumber)}`;
-            return `<li>${escapeHtml(givenWhat(hold))} for ${
-              page
-                ? `<a href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">${escapeHtml(name)}</a>`
-                : escapeHtml(name)
-            }. ${escapeHtml(givenSince(hold))}</li>`;
-          })
-          .join('')}</ul>`;
-  return `<section class="panel" data-arrival-given="${given.status}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
-}
-
-/** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
-export function renderCreditsWaiting(context: SurfaceComponentContext): string {
-  const waiting =
-    context.data?.status === 'READY' ? context.data.creditsWaiting : undefined;
-  if (!waiting) return '';
-  return (
-    '<section class="panel" data-credits-waiting><h2>Returned, credit expected</h2>' +
-    (waiting === 'unread'
-      ? '<p>This could not be read now. Open the page again.</p>'
-      : htmlTable(
-          'Goods the supplier billed that went back and are not credited yet',
-          ['Return', 'Not credited yet', 'Went back', 'Credit expected'],
-          waiting.rows.map((row) => [
-            row.name,
-            `${row.quantity} ${row.unit}`,
-            `${row.sentBack} ${row.unit}`,
-            row.amount,
-          ]),
-        ) +
-        `<p>Credit expected in all: ${escapeHtml(waiting.totals.join(', '))}. Enter the supplier’s credit against the goods sent back, or take the goods in again.</p>`) +
-    '</section>'
-  );
-}
-
 export function relationLabel(
   context: Pick<SurfaceComponentContext, 'surfaces'>,
   relationId: string,
@@ -7248,25 +7071,6 @@ export function relationLabel(
   return undefined;
 }
 
-function htmlTable(caption: string, head: string[], rows: string[][]) {
-  return (
-    '<table><caption>' +
-    escapeHtml(caption) +
-    '</caption><thead><tr>' +
-    head.map((h) => '<th>' + escapeHtml(h) + '</th>').join('') +
-    '</tr></thead><tbody>' +
-    rows
-      .map(
-        (r) =>
-          '<tr>' +
-          r.map((c) => '<td>' + escapeHtml(c) + '</td>').join('') +
-          '</tr>',
-      )
-      .join('') +
-    '</tbody></table>'
-  );
-}
-
 /** BOOKED-STOCK-1: what bookings hold of the stock on this page. */
 export function renderBookedStock(stock: BookedStock | undefined): string {
   const words = bookedStockWords(stock);
@@ -7280,18 +7084,6 @@ export function renderBookedStock(stock: BookedStock | undefined): string {
         .join('')}</tbody></table></div>`
     : '';
   return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
-}
-
-/** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
-export function renderLinePosition(
-  positions: readonly LineStockFigures[] | undefined,
-  credits?: readonly ReturnCreditOffer[],
-): string {
-  return (positions ?? [])
-    .map((position) =>
-      renderPositionWords(linePositionWords(position, credits)),
-    )
-    .join('');
 }
 
 /**
@@ -7333,23 +7125,6 @@ export function renderReturnCredit(context: SurfaceComponentContext): string {
     })
     .concat(unused)
     .join('');
-}
-
-/** RETURN-PART-2: the same table for one confirmed slip. */
-export const renderSlipPosition = (slip?: SlipStockFigures | null): string =>
-  renderPositionWords(slipPositionWords(slip));
-
-function renderPositionWords(words: LinePositionWords | null): string {
-  if (!words) return '';
-  const table = words.rows.length
-    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
-        .map(
-          ({ line, cells }) =>
-            `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-        )
-        .join('')}</tbody></table></div>`
-    : '';
-  return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
 }
 
 export function renderChargeSources(sources?: ChargeSourceValues): string {
@@ -7523,7 +7298,7 @@ function renderKnownEntry(
             )
             .join('');
   const ways = waysOf(answer.ways);
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there. */
@@ -7586,23 +7361,11 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
         : '') +
         renderJournalReversal(context) +
         renderReversalsWaiting(context, data.reversalsWaiting) +
-        renderDueBooked(context) +
         renderAccountsAsked(context) +
-        renderRaisedFrom(context) +
-        renderCreditsWaiting(context) +
-        renderBookedStock(data.bookedStock) +
-        renderLinePosition(data.linePosition, data.composition?.returnCredits) +
         renderReturnCredit(context) +
-        renderKindShort(context) +
-        renderPurposes(context) +
-        renderTaxReasons(context) +
-        renderDraftProofs(context) +
-        renderGiven(context) +
-        renderSlipPosition(data.slipPosition) +
         renderChargeSources(data.chargeSources)
     : renderRecordInquirySection(data.inquirySection) +
-        (data.documentsSection ?? '') +
-        fileOriginPanel(data.fileOrigin);
+        (data.documentsSection ?? '');
 }
 
 function renderSections(context: SurfaceComponentContext): string {
