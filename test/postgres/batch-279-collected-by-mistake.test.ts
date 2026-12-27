@@ -87,13 +87,18 @@ const FETCH = parsed([
   },
   // BATCH-281, with STEP-REQUIRED-1: the same step over a link that must be
   // filled. The check before go-live answers it on a hire it made itself.
-  type('Haul', [date('Day')]),
+  {
+    kind: 'changeSet',
+    patches: [
+      type('Haul', [date('Day')]),
+      { ...link('haul', 'Hire', 'hires'), required: true },
+    ],
+  },
   life(
     'haul',
     [{ label: 'Planned' }, { label: 'Under way' }],
     [{ label: 'Start', from: 'Planned', to: 'Under way' }],
   ),
-  { ...link('haul', 'Hire', 'hires'), required: true },
   {
     kind: 'addLinkedStep',
     entity: id('entity', 'haul'),

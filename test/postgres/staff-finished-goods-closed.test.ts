@@ -158,6 +158,11 @@ test('finished goods are refused in words until the installer opens them by name
           kind: 'addRatePlanVersion',
           ratePlan: { schedule: { closingDay: 5 } },
         },
+        // FEE-AT-28-1: a fee charged once that goes with the first bill of its time.
+        {
+          kind: 'addRatePlanVersion',
+          ratePlan: { schedule: { orWith: 'firstTimeBill' } },
+        },
         // CLOCK-FIX-1
         {
           kind: 'declareDocumentGeneration',

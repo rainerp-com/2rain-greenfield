@@ -186,7 +186,7 @@
     {
       "name": "ro1-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0363_report_opens.sql",
+      "file": "db/migrations/0366_fee_with_time.sql",
       "original": "      ('addReportRevision','$.**.raised'),\n",
       "replacement": "",
       "test": {

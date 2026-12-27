@@ -235,6 +235,7 @@ const suiteDefinitions = [
       'test/unit/fab-gaps-3-s1.test.ts',
       'test/unit/facts-of-dates-count.test.ts',
       'test/unit/facts-of-dates-design.test.ts',
+      'test/unit/fee-with-time.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/file-words.test.ts',
       'test/unit/files-fields.test.ts',

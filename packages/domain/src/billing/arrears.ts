@@ -1,4 +1,5 @@
 import {
+  billedWithTime,
   hasBillingPriceReached,
   hasBillingUnusedTimeCredit,
   hasBillingRules,
@@ -9,6 +10,7 @@ import {
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
+  type FeeTurn,
 } from '../../../canonical-model/src/billing-evidence.js';
 import {
   engagementsWithUse,
@@ -394,6 +396,8 @@ export function reviewArrearsCharges(
     waived?: WaivedAsk | undefined;
     /** LOST-UNIT-1B: it was lost before a minimum of the rule was reached. */
     minimumDropped?: true | undefined;
+    /** FEE-AT-28-1, only of a plan that is `billedWithTime`. */
+    readonly withTime?: FeeTurn | undefined;
   },
 ) {
   if (options && !options.whole && droppedMinimum(plan, evidence, input))
@@ -721,7 +725,12 @@ function reviewCharges(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
-  options: ({ readonly checkpoint?: boolean } & LeftOwed) | undefined,
+  options:
+    | ({
+        readonly checkpoint?: boolean;
+        readonly withTime?: FeeTurn | undefined;
+      } & LeftOwed)
+    | undefined,
   said: Said,
 ) {
   // The service end is current here (actual use moved it above).
@@ -747,6 +756,23 @@ function reviewCharges(
   const next = reached && { next: reached.next };
   let cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
   if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);
+  const turn = billedWithTime(plan) ? options?.withTime : undefined;
+  if (turn) {
+    const billed = withItsTime(turn);
+    if (!billed) return { status: 'notDue' as const, ...next };
+    if (options) leaveOwed(options, plan, evidence);
+    const { cycle, quote } = billed;
+    return {
+      status: 'due' as const,
+      cycle,
+      quote,
+      quoteDigest: digest({
+        cycle,
+        inputDigest: quote.inputDigest,
+        resultDigest: quote.resultDigest,
+      }),
+    };
+  }
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
@@ -853,6 +879,27 @@ function reviewCharges(
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
 
+  /** FEE-AT-28-1: a fee on the bill of a period of its time, from the start of
+   * the service on. A bill for days before that start is not one of its own. */
+  function withItsTime(turn: FeeTurn) {
+    if (turn === 'waits' || instant(turn.end) <= instant(evidence.anchor))
+      return null;
+    const cycle = { start: evidence.anchor, end: turn.end };
+    evidence.owed = 'withTime';
+    evidence.periodStart = cycle.start;
+    if (use)
+      Object.assign(
+        evidence,
+        serviceUseCoverage(
+          use,
+          plan.serviceUnit,
+          // What is known of the use ends now, also on a bill that ends later.
+          iso(Math.min(instant(cycle.end), instant(evidence.asOf))),
+          evidence.serviceEnd,
+        ),
+      );
+    return { cycle, quote: rate(cycle.end) };
+  }
   /** The first period that has ended and begins at this moment or later. */
   function laterPeriod(from: string) {
     const end = evidence.serviceEnd && instant(evidence.serviceEnd);

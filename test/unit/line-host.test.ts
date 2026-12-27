@@ -52,6 +52,7 @@ import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/sr
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
   BILLING_STARTED_DAYS_SURFACE_READER,
+  BILLING_WITH_TIME_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
@@ -403,6 +404,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINES_FOLLOW_OPERATION_READER,
     // REPORT-OPENS-1, in the family of pages.
     REPORT_PAPERS_SURFACE_READER,
+    // FEE-AT-28-1, in the family of pages.
+    BILLING_WITH_TIME_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
