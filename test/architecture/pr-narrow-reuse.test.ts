@@ -132,6 +132,7 @@ function world(t: TestContext) {
     head: string,
     conclusions: Record<string, string | null> = {},
     changes: object = {},
+    rollUp = 'success',
   ) => {
     const sha = merge(base, head);
     id++;
@@ -161,6 +162,10 @@ function world(t: TestContext) {
       name,
       conclusion: name in conclusions ? conclusions[name] : 'success',
     }));
+    jobs[id]!.push({
+      name: `Executed-file reachability (full ${sha})`,
+      conclusion: rollUp,
+    });
     return id;
   };
   const get: Get = (path) => {
@@ -275,6 +280,7 @@ test('a red or unfinished job that is not a plain shard runs full', async (t) =>
   for (const [name, conclusion] of [
     ['Browser', 'failure'],
     ['Browser', null],
+    ['Browser', 'skipped'],
     ['Compiler, integration, agent and selected tests', 'failure'],
     // Shard 1 also checks the schema: running its files is not the same.
     [shard(1), 'failure'],
@@ -302,7 +308,47 @@ test('the nearest answer for a job counts, and a red one of the same commit is n
   // Changed since the oldest run that gave an answer (Browser): it runs again.
   assert.deepEqual(decision.files, [pg('second'), pg('third')]);
   w.ran(cured, { [shard(2)]: 'failure' });
+  assert.deepEqual((await w.decide(head)).notGreen, [shard(2), shard(3)]);
+});
+
+test('a full run of the head itself counts: red is not forgotten, green is not repeated', async (t) => {
+  const w = world(t);
+  w.ran(w.previous);
+  const head = w.commit({ [pg('third')]: w.tagged(3, 9) });
+  w.ran(head);
+  const green = await w.decide(head);
+  assert.equal(green.narrow, true, green.reason);
+  assert.deepEqual(green.files, []);
+  w.ran(head, { [shard(2)]: 'failure' });
   assert.deepEqual((await w.decide(head)).notGreen, [shard(2)]);
+  w.ran(head, { Browser: 'failure' });
+  assert.match((await w.decide(head)).reason!, /"Browser" was not green/u);
+});
+
+test('a stopped job is not outvoted by a green one, and one at its time limit is red', async (t) => {
+  const w = world(t);
+  w.ran(w.previous);
+  w.ran(w.previous, { [shard(3)]: 'cancelled' }, { conclusion: 'cancelled' });
+  const cure = w.commit({ 'docs/execution/packets/LANE.md': 'x\n' });
+  assert.deepEqual((await w.decide(cure)).notGreen, [shard(3)]);
+  // An older green answer does not cover a job that ran out of time later.
+  w.ran(cure, { [shard(2)]: 'cancelled' }, { conclusion: 'failure' });
+  const head = w.commit({ 'docs/execution/packets/LANE.md': 'y\n' });
+  assert.deepEqual((await w.decide(head)).notGreen, [shard(2)]);
+});
+
+test('a full roll-up that is red alone runs full, beside another red it does not', async (t) => {
+  for (const [others, expected] of [
+    [{}, false],
+    [{ [shard(2)]: 'failure' }, true],
+  ] as const) {
+    const w = world(t);
+    w.ran(w.previous, others, { conclusion: 'failure' }, 'failure');
+    const decision = await w.decide(
+      w.commit({ 'docs/execution/packets/LANE.md': 'x\n' }),
+    );
+    assert.equal(decision.narrow, expected, decision.reason);
+  }
 });
 
 test('a helper repeats the tests that reach it, and a wide or scripted one runs full', async (t) => {
@@ -391,13 +437,35 @@ test('a draft gets the quick jobs, ready for review gets full, and the queue alw
   }>('ci-selection.mjs');
   const plan = { tier: 'full', reason: 'db/x.sql' };
   const how = { forced: false, mainPush: false, draft: false };
-  assert.deepEqual(withPromotion(plan, how), { ...plan, promote: true });
+  assert.deepEqual(withPromotion(plan, how), {
+    ...plan,
+    promote: true,
+    withheld: false,
+  });
   const draft = withPromotion(plan, { ...how, draft: true });
-  assert.deepEqual([draft.tier, draft.promote], ['quick', false]);
+  assert.deepEqual(
+    [draft.tier, draft.promote, draft.withheld],
+    ['quick', false, true],
+  );
+  // The gate of such a draft is red, so its commit cannot be queued on it.
+  const { passesGate } = await load<{
+    passesGate: (event: string, ref: string, jobs: object) => boolean;
+  }>('ci-gate.mjs');
+  const gate = (withheld: string) =>
+    passesGate('pull_request', 'refs/pull/7/merge', {
+      select: {
+        result: 'success',
+        outputs: { tier: 'quick', promote: 'false', withheld },
+      },
+      promote: { result: 'skipped' },
+      reachability: { result: 'success' },
+    });
+  assert.deepEqual([gate('true'), gate('false')], [false, true]);
   for (const other of [{ forced: true }, { mainPush: true }])
     assert.deepEqual(withPromotion(plan, { ...how, draft: true, ...other }), {
       ...plan,
       promote: false,
+      withheld: false,
     });
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(
@@ -421,6 +489,10 @@ test('ci.yml asks only for a pull request, after the records rule, and gives the
       ),
       name,
     );
+  assert.match(
+    ci,
+    /^ {6}withheld: \$\{\{ steps\.select\.outputs\.withheld \}\}$/mu,
+  );
   const suites = ci.slice(ci.indexOf('\n  node-suites:'));
   assert.match(
     suites.slice(0, suites.indexOf('    steps:')),

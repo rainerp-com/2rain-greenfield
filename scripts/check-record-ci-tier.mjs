@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -51,6 +52,15 @@ const pendingLine = /^CI tier: pending (?:quick|full)$/gmu;
 // commit is needed afterwards to paste its URL. The fallback train
 // (candidate/*) has no pull request and still names its run.
 const pullRequestLine = /^CI tier: pull request$/gmu;
+// A record that already stands on main landed through its pull request.
+const onMain = (path, body) => {
+  if (!main) return false;
+  const held = spawnSync('git', ['show', `origin/main:${path}`], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return held.status === 0 && held.stdout === body;
+};
 const branch = (
   process.env.GITHUB_HEAD_REF ||
   process.env.GITHUB_REF_NAME ||
@@ -94,7 +104,7 @@ for (const path of readdirSync(directory, { recursive: true }).map((path) =>
   }
   const named = [...body.matchAll(line)].length;
   if (byPullRequest === 1 && pending === 0 && named === 0) {
-    if (branch.startsWith('candidate/'))
+    if (branch.startsWith('candidate/') && !onMain(path, body))
       report(
         `${path}: "CI tier: pull request" does not cover the train "${branch}", which has none; name the run URL`,
       );

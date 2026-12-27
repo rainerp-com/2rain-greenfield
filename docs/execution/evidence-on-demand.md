@@ -121,7 +121,7 @@ not push a commit only to cite it. A record on the fallback train
 
 When everything that changed since a full run on the same base is tests, test
 helpers, expected-red controls or packet records, the next push of the pull
-request does not run full again. It runs the quick jobs, the changed tests, the
+request, or marking it ready or reopening it, does not run full again. It runs the quick jobs, the changed tests, the
 tests that reach a changed helper, and every file of each database shard that was
 red or never finished. The `Select CI tier` job prints the decision and the reason.
 
@@ -138,7 +138,8 @@ So, after a red full run:
 3. Do not merge main only to be up to date; the queue does that.
 
 Open a pull request as a draft while it is still being worked on. A draft gets the
-quick jobs at each push and no full run; marking it ready for review starts one.
+quick jobs at each push and no full run, and its `CI gate` stays red when it needs
+one; marking it ready for review starts it.
 
 A selectable Critical change on a `packet/` ref stays quick. Database migrations
 match the shared `db/` path and promote to full. Quick can run explicitly changed

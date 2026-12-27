@@ -434,6 +434,24 @@ test('a pending CI tier marker is accepted on a packet branch only (CI-8)', () =
     const train = run('candidate/WORKFLOW-2');
     assert.equal(train.status, 1);
     assert.match(train.stderr, /does not cover the train/u);
+    // One that main already holds landed through its pull request.
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    git('add', '-A');
+    git(
+      '-c',
+      'user.name=F',
+      '-c',
+      'user.email=f@example.invalid',
+      'commit',
+      '-qm',
+      'landed',
+    );
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    assert.equal(run('candidate/WORKFLOW-2').status, 0);
+    git('update-ref', '-d', 'refs/remotes/origin/main');
+    git('reset', '-q', '--soft', 'HEAD^');
+    git('reset', '-q');
     writeFileSync(record, 'CI tier: pull request\nCI tier: pending full\n');
     assert.equal(run('gh-readonly-queue/main/pr-42-a').status, 1);
     writeFileSync(record, 'CI tier: pull request 42\n');

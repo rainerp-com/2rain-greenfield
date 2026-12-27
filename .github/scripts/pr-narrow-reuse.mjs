@@ -33,6 +33,8 @@ const RAW = /^:(?:000000|100644) 100644 [0-9a-f]{40} [0-9a-f]{40} ([AM])$/u;
 const SHARD = /^PostgreSQL schema and isolation \(shard (\d+)\)$/u;
 const TAG =
   /^([^:]+):1:\/\/ postgres-suite: ([a-z0-9-]+)(?: \(estimate (\d+) s\))?[ \t]*$/u;
+const ROLL_UP = 'Executed-file reachability (full ';
+const WORSE = ['green', 'stopped', 'red'];
 const WALK_LIMIT = 50;
 const RUN_LIMIT = 6;
 const FILE_LIMIT = 60;
@@ -80,10 +82,11 @@ export function smallDiff(git, from, to) {
   return paths;
 }
 
-// Earlier heads behind `head`, nearest first, each with every file changed
-// between it and `head`. A merge commit, a root or any other change ends it.
+// `head` itself (a reopened pull request, a draft marked ready), then the heads
+// behind it, nearest first, each with every file changed between it and `head`.
+// A merge commit, a root or any other change ends it.
 export function smallSteps(git, head, limit = WALK_LIMIT) {
-  const steps = [];
+  const steps = [{ candidate: head, changed: [] }];
   const changed = new Set();
   let commit = head;
   while (steps.length < limit) {
@@ -232,8 +235,6 @@ export async function readJobs(run, get) {
 export async function lookupNarrow({ git, get, head, baseSha, number }) {
   const no = (reason) => ({ narrow: false, reason });
   const steps = smallSteps(git, head);
-  if (!steps.length)
-    return no('the newest commit changes more than tests and records');
   const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
   const workflowText = git('show', 'HEAD:.github/workflows/ci.yml');
   const { listed, dispatched, mergeCommit, mergedTree } = runReader({
@@ -284,12 +285,28 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       if (++runs > RUN_LIMIT) return no('too many earlier runs to read');
       const jobs = await readJobs(run, get);
       source ??= run.id;
+      const bad = jobs.filter(
+        ({ name, conclusion }) =>
+          name !== 'CI gate' && !['success', 'skipped'].includes(conclusion),
+      );
+      // The full roll-up compares every test file with what ran. Red beside
+      // another red it only repeats that one; red alone it says something that
+      // no shard says and the quick roll-up does not ask.
+      if (bad.length === 1 && bad[0].name.startsWith(ROLL_UP))
+        return no(`run ${run.id}: only the full roll-up was not green`);
       for (const { name, conclusion } of jobs) {
-        // Of several runs of one commit, a red one is not outvoted.
-        if (['failure', 'timed_out'].includes(conclusion))
-          verdicts.set(name, 'red');
-        else if (conclusion === 'success' && !verdicts.has(name))
-          verdicts.set(name, 'green');
+        // Of several runs of one commit, the worst answer counts. A job stopped
+        // in a run that nobody stopped ran into its own time limit: red.
+        const verdict =
+          conclusion === 'success'
+            ? 'green'
+            : ['failure', 'timed_out'].includes(conclusion) ||
+                (conclusion === 'cancelled' && run.conclusion === 'failure')
+              ? 'red'
+              : 'stopped';
+        const known = verdicts.get(name);
+        if (!known || WORSE.indexOf(verdict) > WORSE.indexOf(known))
+          verdicts.set(name, verdict);
       }
     }
     if (!verdicts.size) continue;
@@ -297,7 +314,7 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
     // cure is history once the job was green after it.
     step.used = true;
     for (const name of [...open]) {
-      if (!verdicts.has(name)) continue;
+      if (!['red', 'green'].includes(verdicts.get(name))) continue;
       open.delete(name);
       if (verdicts.get(name) === 'red') red.add(name);
     }
@@ -412,7 +429,7 @@ async function main() {
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     [
-      `Only tests, controls and records changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; the merge queue runs everything.`,
+      `Only tests, controls and records changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; the full roll-up and everything else run in the merge queue.`,
       `Not green before: ${decision.notGreen.join(', ') || 'nothing'}.`,
       ...decision.files.map((path) => `- ${path}`),
       '',
