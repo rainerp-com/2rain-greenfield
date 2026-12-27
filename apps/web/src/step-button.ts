@@ -226,6 +226,9 @@ export function stepPage(
     case 'unknown':
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-unknown>${h(answer.sentence)}</p>${form(
+          'edit',
+          `${typed}${given(answer.yes)}<button class="secondary-action">Look again</button>`,
+        )}${answer.act ? acts(answer.act) : ''}${form(
           'confirm',
           `${typed}${given(answer.yes)}<button class="primary-action">${h(button.yes)}</button>`,
           ' data-step-same-yes',
@@ -266,7 +269,7 @@ export function stepPage(
       return whole(
         `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
-            ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${form(
+            ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',
                 `${typed}${hidden('stepDigest', answer.digest)}${hidden('stepCarry', answer.goesOn)}${key}<button class="primary-action">Go on</button>`,
                 ' data-step-go-on',

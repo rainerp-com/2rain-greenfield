@@ -39,7 +39,10 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
-import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import {
+  replayCustomizationPatches,
+  replayReferencedIds,
+} from '../../packages/customization/src/upgrade-replay.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import {
   composeSteps,
@@ -373,4 +376,67 @@ test('a place that is full takes no button and turns the engine on all the same;
   // From before the buttons: the next change of the engine brings them.
   const old = apply(base, [type!, plain]);
   assert.notEqual(withEngineButtons(more, old, apply(old, [more])), more);
+});
+
+test('looked at again with another button beside the same rows, the same buttons are written', () => {
+  const { base, changes } = corrections;
+  const at = changes.findIndex(
+    ({ patch }) => withoutEngineButtons(patch) !== patch,
+  );
+  const live = apply(
+    base,
+    changes.slice(0, at).map(({ patch }) => patch),
+  );
+  const [first] = buttonsOf(corrections.authored);
+  const page = (live.surfaces as Row[]).find(
+    ({ surfaceId }) => surfaceId === first!.surface,
+  )!;
+  page.popupActions = [
+    {
+      ...first!,
+      actionId: `${N}action.custom_other`,
+      revisionId: '00000000-0000-4000-8000-000000000001',
+      target: { ...first!.target, action: 'other' },
+    },
+  ];
+  const plain = withoutEngineButtons(changes[at]!.patch);
+  const written = withEngineButtons(plain, live, apply(live, [plain]));
+  const buttons = (written as { buttons?: readonly unknown[] }).buttons;
+  assert.equal(buttons?.length, 2);
+  assert.deepEqual(
+    withEngineButtons(written, live, apply(live, [written])),
+    written,
+  );
+});
+
+test('one press adds what fits in one change, and the rest is offered again', () => {
+  const [option] = optionsOf(kilns.authored).filter(({ engine }) => engine);
+  const many = Array.from({ length: 300 }, (_, at) => ({
+    ...option!,
+    surface: `${N}surface.custom_type_${String(at)}_list`,
+    existing: [],
+  }));
+  const change = addPlainButtons(many) as { patches: readonly unknown[] };
+  assert.ok(Buffer.byteLength(JSON.stringify(change)) < 65_536);
+  assert.ok(change.patches.length > 10 && change.patches.length <= 100);
+  assert.equal(actsWithoutButton(many).length, 300);
+  assert.equal(addPlainButtons([]), null);
+});
+
+test('an upgrade asks nothing of what a button rests on: it is idle where that went', () => {
+  const { changes } = corrections;
+  for (const { patch } of changes) {
+    const ids = replayReferencedIds(patch);
+    const plain = replayReferencedIds(withoutEngineButtons(patch));
+    assert.deepEqual([...ids], [...plain]);
+  }
+  const [button] = buttonsOf(kilns.authored);
+  const ids = replayReferencedIds({
+    ...button,
+    kind: 'addPopupActionRevision',
+  });
+  assert.ok(ids.has(button!.surface));
+  for (const operationId of (button!.target as { operationIds: string[] })
+    .operationIds)
+    assert.equal(ids.has(operationId), false);
 });
