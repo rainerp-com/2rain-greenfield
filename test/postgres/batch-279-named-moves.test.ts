@@ -42,8 +42,8 @@ test('named work stays while its clock runs, and goes with its hours afterwards'
   await w.clock(at('2031-05-06', '08:00'));
   const named = await c.name(w.ana, TASK, from, 'Hunt the rattle');
   assert.equal(named.outcome, 'succeeded', JSON.stringify(named));
-  const offer = async () => {
-    const shown = await review(from);
+  const offer = async (id = from) => {
+    const shown = await review(id);
     assert.ok(
       shown?.kind === 'refused' && shown.lineMove,
       JSON.stringify(shown),
@@ -59,9 +59,13 @@ test('named work stays while its clock runs, and goes with its hours afterwards'
   await c.stop(w.ana, false);
   assert.equal((await offer())[0]!.stop, null);
   assert.equal(await move(from, choice), 'Moved: 1 line to Motor.');
-  const { record, ended } = await c.read('manager', TASK, line!.id);
+  const { ended } = await c.read('manager', TASK, line!.id);
   assert.equal(ended[field(TASK, 'description')], 'Hunt the rattle');
-  assert.ok(JSON.stringify(record).includes(to), 'it stands on the other job');
+  assert.deepEqual(
+    [await offer(), await offer(to)].map((all) => all.map(({ id }) => id)),
+    [[], [line!.id]],
+    'it stands on the other job',
+  );
   assert.equal(
     (
       await w.admin.query(
@@ -70,9 +74,5 @@ test('named work stays while its clock runs, and goes with its hours afterwards'
       )
     ).rowCount,
     1,
-  );
-  assert.deepEqual(
-    (await review(from))?.kind === 'refused' ? await offer() : [],
-    [],
   );
 });

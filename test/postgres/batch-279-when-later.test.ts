@@ -144,10 +144,10 @@ test(
           outcome(
             world.invoke(`${type}_action_${action}`, await on(type, id, {})),
           );
+        /** What it names now, as the page of the change says it. */
         const linked = async (type: string, id: string, link: string) =>
           JSON.stringify(
-            (await world.read(type, id)).values[relation(`${type}_${link}`)] ??
-              null,
+            await pages.look(pages.ask(type, link, id, undefined)),
           );
         try {
           const alder = await saved('party', { number: 'C-1', name: 'Alder' });
@@ -161,25 +161,22 @@ test(
                 reason: 'Stock',
               });
               await refused(NONE, set(QUOTE, ours, 'customer', alder));
-              assert.equal(await linked(QUOTE, ours, 'customer'), 'null');
+              assert.doesNotMatch(
+                await linked(QUOTE, ours, 'customer'),
+                /Alder/u,
+              );
               const theirs = await saved(
                 QUOTE,
                 { name: 'Theirs', for: option(QUOTE, 'for', 'Customer') },
                 { customer: alder },
               );
               await refused(NEEDS, set(QUOTE, theirs, 'customer', null));
-              assert.match(
-                await linked(QUOTE, theirs, 'customer'),
-                new RegExp(alder, 'u'),
-              );
+              assert.match(await linked(QUOTE, theirs, 'customer'), /Alder/u);
               assert.equal(
                 await set(QUOTE, theirs, 'customer', birk),
                 'succeeded',
               );
-              assert.match(
-                await linked(QUOTE, theirs, 'customer'),
-                new RegExp(birk, 'u'),
-              );
+              assert.match(await linked(QUOTE, theirs, 'customer'), /Birk/u);
               // Nothing chosen yet: its customer may come first, the choice after.
               const open = await saved(QUOTE, { name: 'Open' });
               assert.equal(
