@@ -25,7 +25,7 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     prepareMonth: 'May book the month’s due costs and prepare the bank',
   });
 
-/** The order on the form and in every text. */
+/** What is offered, in its order on the form and in every text. */
 export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'customers',
   'items',
@@ -34,7 +34,6 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'openFiles',
   'addFiles',
   'reportFigures',
-  'addParties',
   'prepareMonth',
 ]);
 

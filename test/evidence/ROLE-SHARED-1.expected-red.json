@@ -128,7 +128,7 @@
         },
         {
           "file": "test/postgres/role-shared-parties.test.ts",
-          "name": "taken off: the next press is refused, on the open page too",
+          "name": "taken off: the next press is refused",
           "expected": "Missing expected rejection."
         }
       ]
@@ -206,7 +206,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "one added for the other company is theirs to correct, not used or used",
-          "expected": "200 !== 409"
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
         }
       ]
     },
@@ -367,18 +367,59 @@
     {
       "name": "role-shared-waits-in-the-worker",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "claim": "The worker that puts a reviewed role live keeps each of the two ticks closed until its own name is opened.",
+      "claim": "The worker that puts a reviewed role live keeps the month closed until its own name is opened.",
       "original": "    ...tickParts(change),\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/role-shared.test.ts"],
-        "namePattern": "each of the two waits for a name of its own where people sign in"
+        "namePattern": "the month waits for a name of its own where people sign in"
       },
       "kills": [
         {
           "file": "test/unit/role-shared.test.ts",
-          "name": "each of the two waits for a name of its own where people sign in",
+          "name": "the month waits for a name of its own where people sign in",
           "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-what-is-left-unseen",
+      "file": "db/migrations/0353_role_shared.sql",
+      "claim": "The tick shows no spread cost that is not booked now: what is left of every bill is for who may end one early.",
+      "original": "      'spreads', CASE WHEN north_star_internal.role_press_only(",
+      "replacement": "      'spreads', CASE WHEN false AND north_star_internal.role_press_only(",
+      "test": {
+        "files": ["test/postgres/role-shared-month.test.ts"],
+        "namePattern": "a role books the due costs and prepares the bank of its own company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "January’s 120.00 of insurance, on her page",
+          "expected": "1 !== 0"
+        },
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "nothing due: she reads that, and no bill that is still spread",
+          "expected": "No month is due to be booked now"
+        }
+      ]
+    },
+    {
+      "name": "role-shared-adding-not-offered",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "No role of a release can carry the tick for adding contacts while its form is not built: no form, assistant or import of a design gives it.",
+      "original": "  'addFiles',\n  'customers',\n",
+      "replacement": "  'addFiles',\n  'addParties' as never,\n  'customers',\n",
+      "test": {
+        "files": ["test/unit/role-shared.test.ts"],
+        "namePattern": "the words say what each tick does, and what it never does"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the words say what each tick does, and what it never does",
+          "expected": "RoleChoicesSchema"
         }
       ]
     }

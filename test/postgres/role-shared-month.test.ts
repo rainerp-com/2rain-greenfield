@@ -48,7 +48,7 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       values: { [field('custom_account_name')]: 'Harbour Insurance' },
       relations: {},
     });
-    const insurance = async (owner: string) => {
+    const insurance = async (owner: string, from = '2026-01-01') => {
       const recordId = randomUUID();
       const line = randomUUID();
       const f = (name: string) => field(`custom_fee_note_${name}`);
@@ -69,7 +69,7 @@ test('a role books the due costs and prepares the bank of its own company', asyn
           [f('lines_line_number')]: '1',
           [f('lines_amount')]: '1440',
           [f('lines_item')]: ledgerRole('expense'),
-          [f('lines_recognize_from')]: '2026-01-01',
+          [f('lines_recognize_from')]: from,
           [f('lines_recognition_periods')]: '12',
         },
         relations: {
@@ -280,6 +280,18 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       );
       assert.equal(await balance(north, '6000'), '120.00');
       assert.equal(await balance(north, '1400'), '1320.00');
+      // What is left of every bill is for who may end one early.
+      const left = (principal: string) =>
+        w.trusted(async (client) => {
+          const { rows } = await client.query<{ spreads: unknown[] }>(
+            `SELECT platform.ledger_recognition_review($1,release_id,fence,NULL,'2026-01-31',NULL)->'spreads' AS spreads
+               FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($2,$3)`,
+            [north, ...w.scope],
+          );
+          return rows[0]!.spreads.length;
+        }, principal);
+      assert.equal(await left(w.priyaId), 0);
+      assert.equal(await left(w.noraId), 1);
       // Not in the other company.
       assert.equal(await w.said(run(PRIYA, south)), DENIED);
       assert.equal(await balance(south, '6000'), '0.00');
@@ -659,6 +671,34 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         assert.match(await run(PRIYA, south), /120\.00/u);
         assert.equal(await w.said(run(PRIYA, north)), DENIED);
         assert.equal(await balance(south, '6000'), '120.00');
+      },
+    );
+
+    await t.test(
+      'nothing due: she reads that, and no bill that is still spread',
+      async () => {
+        const east = await w.company('East Yard');
+        await insurance(east, '2098-01-01');
+        await w.giveRole(east, RIGHTS, ['prepareMonth']);
+        const press = async (who: Who) =>
+          pageText(
+            (
+              await w.page(
+                who,
+                { surface: `${NS}surface.legal_entity_detail`, record: east },
+                {
+                  operationId: `${NS}operation.${RUN}`,
+                  recordId: east,
+                  idempotencyKey: randomUUID(),
+                },
+              )
+            ).html,
+          );
+        const hers = await press(PRIYA);
+        assert.match(hers, /No month is due to be booked now/u);
+        assert.doesNotMatch(hers, /1440|12 months|2098/u);
+        // The owner is asked which cost to end early, as before.
+        assert.match(await press(NORA), /1440\.00 left, 12 months/u);
       },
     );
   });

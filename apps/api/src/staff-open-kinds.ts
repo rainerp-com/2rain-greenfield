@@ -38,7 +38,6 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'Stock is moved between places by hand in a company that keeps its stock in the books',
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
-  rolePartiesAdd: 'A company lets a role add customers and suppliers',
   roleMonthPrepare:
     'A company lets a role book the month’s due costs and prepare the bank',
   lotExpiry: 'A company gives the lots of an item an expiry date',

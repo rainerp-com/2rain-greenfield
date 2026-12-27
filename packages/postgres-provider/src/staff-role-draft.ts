@@ -355,7 +355,7 @@ export function staffRoleDraft(
     // drafted here with a tick while they are closed.
     const opened = await drafts.openedKinds?.(context);
     const ticksOpen = opened?.has('roleChoices') === true;
-    // ROLE-SHARED-1: two boxes wait for a yes of their own beside theirs.
+    // ROLE-SHARED-1: a box may wait for a yes of its own beside theirs.
     const waits = (tick: RoleChoice) => {
       const part = ROLE_TICK_PARTS[tick];
       return !ticksOpen || (part !== undefined && opened?.has(part) !== true);

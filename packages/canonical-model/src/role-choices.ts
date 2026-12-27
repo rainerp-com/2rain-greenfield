@@ -19,9 +19,9 @@ import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
 type Json = unknown;
 
+/** What a company may tick. */
 export const ROLE_CHOICES = [
   'addFiles',
-  'addParties',
   'customers',
   'items',
   'locations',
@@ -30,7 +30,14 @@ export const ROLE_CHOICES = [
   'reportFigures',
   'takeStock',
 ] as const;
-export type RoleChoice = (typeof ROLE_CHOICES)[number];
+/**
+ * ROLE-SHARED-1: a tick whose wall stands and which no company can choose yet:
+ * the ordinary form of a contact cannot be pressed by it. No role of a release
+ * can carry it, so nobody holds it.
+ */
+export const NOT_OFFERED_CHOICE = 'addParties';
+export type RoleChoice =
+  (typeof ROLE_CHOICES)[number] | typeof NOT_OFFERED_CHOICE;
 
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
@@ -49,9 +56,6 @@ const OWN_COMPANY_FIELDS = [
 ] as const;
 export const isCompanyEntity = (entityId: string): boolean =>
   entityId.split(':entity.')[1] === 'legal_entity';
-/** The contacts every company shares: customers and suppliers. */
-export const isContactEntity = (entityId: string): boolean =>
-  entityId.split(':entity.')[1] === 'party';
 
 /** An older runtime would drop these ticks from a role it reviews. */
 export const PRESS_TICKS_OPERATION_READER = 261;

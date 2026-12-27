@@ -42,19 +42,6 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     AND north_star_internal.role_press_held(tick,company)
 $$;
 
--- The companies a person may press for under a tick, for the page that names
--- one before the yes: its id, code and name, and nothing else of it.
-CREATE FUNCTION platform.role_press_companies(tick text) RETURNS TABLE (company uuid,code text,name text)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE master jsonb; BEGIN
-  SELECT v INTO STRICT master FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v WHERE v ? 'legalEntityMaster';
-  RETURN QUERY EXECUTE format('SELECT c.record_id,c.%I::text,c.%I::text FROM north_star_module.%I c
-      WHERE c.tenant_id=$1 AND c.environment_id=$2 AND north_star_internal.role_press_held($3,c.record_id) ORDER BY 3,2,1',
-    (SELECT x->>'physicalName' FROM jsonb_array_elements(master->'columns') x WHERE split_part(x->>'canonicalFieldId',':field.',2)='legal_entity_code'),
-    (SELECT x->>'physicalName' FROM jsonb_array_elements(master->'columns') x WHERE split_part(x->>'canonicalFieldId',':field.',2)='legal_entity_name'),
-    master->>'physicalTableName')
-    USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),tick; END $$;
-
 -- Whether a customer or supplier is this company's alone, so that a change of
 -- it shows nowhere else. It is when no other company uses it, and this company
 -- does: a record of its own names it, or a press of its own added it. One that
@@ -171,18 +158,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF owner IS NULL THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;
 
--- For the page: the same question before the yes, answered to who may press.
--- `kept`: the fields it may not correct.
-CREATE FUNCTION platform.role_party_correctable(company uuid,party uuid) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN north_star_internal.role_press_held('addParties',company) AND north_star_internal.party_of_one_company(party,company)
-    THEN jsonb_build_object('kept',to_jsonb(north_star_internal.party_email_fields())) END
-$$;
 REVOKE ALL ON FUNCTION north_star_internal.role_press_held(text,uuid),north_star_internal.role_press_only(text,uuid,text,text),
-  north_star_internal.party_of_one_company(uuid,uuid),north_star_internal.party_email_fields(),platform.role_press_companies(text),platform.role_party_correctable(uuid,uuid),
+  north_star_internal.party_of_one_company(uuid,uuid),north_star_internal.party_email_fields(),
   platform.role_party_press(uuid,text,uuid,uuid,text[],text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.role_press_companies(text),platform.role_party_correctable(uuid,uuid),
-  platform.role_party_press(uuid,text,uuid,uuid,text[],text) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.role_party_press(uuid,text,uuid,uuid,text[],text) TO north_star_runtime;
 
 -- From 0199: a statement is started and matched under the tick too.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_apply_head(grant_key uuid, capability text, permission text, released uuid,
@@ -586,7 +565,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         FROM jsonb_array_elements(plan->'rows') r
         JOIN platform.ledger_recognition_schedule s ON (s.tenant_id, s.environment_id, s.schedule_id) = (t, e, (r->>'scheduleId')::uuid)
         WHERE north_star_internal.ledger_recognition_is_cost(s.role_id)),
-      'spreads', (SELECT coalesce(jsonb_agg(jsonb_build_object('recordId', b.record_id, 'currency', b.currency_code,
+      -- What is left of a cost is for who may end it early, never for the tick.
+      'spreads', CASE WHEN north_star_internal.role_press_only('prepareMonth', company, 'northstar.ledger:permission.recognition_run', 'northstar.ledger:capability.books')
+        THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('recordId', b.record_id, 'currency', b.currency_code,
           'number', north_star_internal.ledger_recognition_bill_number(b.record_id), 'months', b.months, 'last', b.last,
           'minorUnit', b.minor_unit, 'amount', b.amount::text) ORDER BY b.last, b.record_id), '[]')
         FROM (SELECT s.record_id, s.entity_id, s.currency_code, c.minor_unit, count(DISTINCT s.period_month) AS months,
@@ -597,7 +578,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             AND north_star_internal.ledger_recognition_void_day(t, e, s.entity_id, s.record_id) IS NULL
             AND coalesce((SELECT sum(p.effect) FROM platform.ledger_recognition_postings p
               WHERE (p.tenant_id, p.environment_id, p.schedule_id) = (t, e, s.schedule_id)), 0) = 0
-          GROUP BY s.record_id, s.entity_id, s.currency_code, c.minor_unit) b)); END IF;
+          GROUP BY s.record_id, s.entity_id, s.currency_code, c.minor_unit) b) END); END IF;
   RETURN plan || spread || jsonb_build_object('revision', revision, 'today', to_char(today, 'YYYY-MM-DD'),
     'latestRun', CASE WHEN latest.run_id IS NULL THEN NULL ELSE jsonb_build_object('runId', latest.run_id,
       'date', to_char(latest.run_date, 'YYYY-MM-DD'), 'currency', latest.currency_code,

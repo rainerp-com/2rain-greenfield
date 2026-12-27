@@ -323,8 +323,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
- * and ROLE-SHARED-1, rights (migration 0353), each beside `roleChoices`:
- *   rolePartiesAdd   the tick by which a role adds customers and suppliers
+ * and ROLE-SHARED-1, rights (migration 0353), beside `roleChoices`; the tick for
+ * customers and suppliers has no name here, so nothing opens it:
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
@@ -343,7 +343,6 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockTransfers',
   'approvalAmount',
   'roleChoices',
-  'rolePartiesAdd',
   'roleMonthPrepare',
   'lotExpiry',
   'pickList',
@@ -351,10 +350,9 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
-/** ROLE-SHARED-1: the two ticks that wait for a name of their own. */
+/** ROLE-SHARED-1: a tick that waits for a name of its own. */
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
-    addParties: 'rolePartiesAdd',
     prepareMonth: 'roleMonthPrepare',
   });
 const tickParts = (change: unknown): readonly StaffPart[] => {

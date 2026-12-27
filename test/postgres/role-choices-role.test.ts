@@ -124,17 +124,14 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.ok(!sentAnyway.html.includes('name="previewSave"'));
         assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
-        // ROLE-SHARED-1: two boxes wait for a name of their own; sent all the
-        // same they are not previewed.
-        const own = [
-          ['rolePartiesAdd', 'addParties'],
-          ['roleMonthPrepare', 'prepareMonth'],
-        ] as const;
+        // ROLE-SHARED-1: a box waits for a name of its own; sent all the same
+        // it is not previewed. Adding contacts is offered under no name.
+        const own = [['roleMonthPrepare', 'prepareMonth']] as const;
         const first = (await visit(builder)).html;
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
           assert.equal(
             first.includes(label),
-            !own.some(([, one]) => one === tick),
+            tick !== 'addParties' && !own.some(([, one]) => one === tick),
             label,
           );
         for (const [part, tick] of own) {
@@ -143,8 +140,13 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           await setStaffPart(f, 'open-kinds', part);
         }
         const opened = (await visit(builder)).html;
-        for (const label of Object.values(ROLE_CHOICE_LABELS))
-          assert.ok(opened.includes(label), label);
+        for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
+          assert.equal(opened.includes(label), tick !== 'addParties', label);
+        const never = await visit(
+          builder,
+          await form(['addParties', 'customers']),
+        );
+        assert.ok(!never.html.includes('name="previewSave"'));
         assert.doesNotMatch(
           opened,
           /name="previewRoleChoice" value="[^"]*" checked/u,
@@ -153,9 +155,8 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         // What a right does nothing for is said before the role is saved.
         const both = await visit(
           builder,
-          await form(['addParties', 'customers', 'prepareMonth']),
+          await form(['customers', 'prepareMonth']),
         );
-        assert.match(both.html, /data-role-choice="addParties"/u);
         assert.match(both.html, /data-role-choice="prepareMonth"/u);
 
         const ticks = ['customers', 'openFiles', 'reportFigures'] as const;

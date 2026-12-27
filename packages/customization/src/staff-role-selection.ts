@@ -473,7 +473,12 @@ export function composeStaffRole(
       }),
       ...(JSON.stringify(prior.choices ?? []) !== JSON.stringify(choices) && {
         ticks: {
-          added: choices.filter((tick) => !prior.choices?.includes(tick)),
+          added: choices.filter(
+            (tick) =>
+              !(prior.choices as readonly RoleChoice[] | undefined)?.includes(
+                tick,
+              ),
+          ),
           removed: (prior.choices ?? []).filter(
             (tick) => !choices.includes(tick),
           ),

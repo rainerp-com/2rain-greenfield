@@ -23,7 +23,6 @@ import type { RecordChangesGateway } from './record-changes-read.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
-import type { RolePartyPressGateway } from './role-party-press.js';
 import type { RecordNumberingGateway } from './give-numbers.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -352,8 +351,6 @@ export interface ComposedApplicationRuntime {
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
-  /** ROLE-SHARED-1: a contact added or corrected by a role's tick. */
-  readonly rolePartyPress: RolePartyPressGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves: LineCostMoveGateway;
   readonly recordNumbers: RecordNumberingGateway;
@@ -677,7 +674,6 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       pressTold,
       recordMerges,
-      rolePartyPress,
       lineCostMoves,
       recordNumbers,
     } = composeServingGateways(
@@ -744,7 +740,6 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       pressTold,
       recordMerges,
-      rolePartyPress,
       lineCostMoves,
       recordNumbers,
       taskInputReview: composedTaskInputReview(

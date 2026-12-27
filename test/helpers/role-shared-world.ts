@@ -13,7 +13,6 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { issueAccountGuidance } from '../../apps/web/src/ledger-refusals.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import {
-  renderPartyPress,
   renderSurfaceRuntimeWithData,
   submitSurfaceRuntimeIntent,
 } from '../../apps/web/src/surface-runtime.js';
@@ -260,7 +259,6 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
     operationGateway: app.operationGateway,
     operationMediation: app.operationMediation,
     taskInputReview: app.taskInputReview,
-    rolePartyPress: app.rolePartyPress as never,
   };
   const page = (
     who: Who,
@@ -269,13 +267,6 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
   ) =>
     app.entry.run(who, (view) => {
       const url = '/?' + String(new URLSearchParams(parameters));
-      if ('roleContact' in parameters)
-        return renderPartyPress(
-          view,
-          new URL(url, 'http://test.local'),
-          gateways,
-          form ?? null,
-        );
       return form
         ? submitSurfaceRuntimeIntent(view, url, form, gateways)
         : renderSurfaceRuntimeWithData(view, url, gateways);

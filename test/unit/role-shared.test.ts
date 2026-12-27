@@ -11,6 +11,7 @@ import test from 'node:test';
 import {
   PRESS_TICKS_OPERATION_READER,
   PRESS_TICK_NAMES,
+  RoleChoicesSchema,
   normalizeApplicationPackage,
   postingOperationReaderFloors,
   pressTickAllows,
@@ -20,19 +21,19 @@ import {
   sharedRecordPermissionId,
   type RoleChoice,
 } from '../../packages/canonical-model/src/index.js';
-import { partyPressPage } from '../../apps/web/src/role-party-press.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import {
+  ROLE_CHOICE_ORDER,
   composeStaffRole,
   roleChoiceOpens,
 } from '../../packages/customization/src/index.js';
 import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import {
+  STAFF_PARTS_OPENABLE,
   openedKinds,
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { pageText } from '../helpers/visible-text.js';
 
 const ns = 'northstar.app:';
 const op = (name: string) => `${ns}operation.${name}`;
@@ -206,7 +207,7 @@ test('the words say what each tick does, and what it never does', () => {
     assert.match(month, part);
   // The approver reads the same, and a runtime that knows no such tick refuses.
   const change = CustomizationPatchSchema.parse(
-    compose(['addParties', 'customers', 'prepareMonth']).change,
+    compose(['customers', 'prepareMonth']).change,
   );
   const applied = applyCustomizationPatches(authored, [change]);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
@@ -217,7 +218,10 @@ test('the words say what each tick does, and what it never does', () => {
     to: after,
     storage: [],
   } as never);
-  assert.ok(text.includes(adds) && text.includes(month));
+  assert.ok(text.includes(month));
+  // Adding contacts is offered nowhere yet, and no release can carry it.
+  assert.ok(!ROLE_CHOICE_ORDER.includes('addParties'));
+  assert.ok(!RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
   assert.ok(
     postingOperationReaderFloors(after).includes(PRESS_TICKS_OPERATION_READER),
   );
@@ -257,120 +261,30 @@ test('the form names every right that does nothing for a role of one company', (
     'party_create',
   ]);
   // Beside its tick the same press works, so it is not said of that one.
-  assert.deepEqual(
-    [...idle(['addParties', 'customers', 'prepareMonth'], rights)].sort(),
-    [
-      'bookkeeping_books_close',
-      'item_create',
-      'location_update',
-      'party_archive',
-    ],
-  );
+  assert.deepEqual([...idle(['customers', 'prepareMonth'], rights)].sort(), [
+    'bookkeeping_books_close',
+    'item_create',
+    'location_update',
+    'party_archive',
+    'party_create',
+  ]);
   assert.deepEqual(idle([], ['sales_order_read']), []);
 });
 
-test('each of the two waits for a name of its own where people sign in', () => {
+test('the month waits for a name of its own where people sign in', () => {
   const waits = (ticks: readonly RoleChoice[], names: readonly string[]) =>
     partWaits(
       CustomizationPatchSchema.parse(compose(ticks).change),
       openedKinds(names),
     );
-  const add = ['addParties', 'customers'] as const;
-  assert.equal(waits(add, ['roleChoices']), true);
-  assert.equal(waits(add, ['roleChoices', 'roleMonthPrepare']), true);
-  assert.equal(waits(add, ['rolePartiesAdd']), true);
-  assert.equal(waits(add, ['roleChoices', 'rolePartiesAdd']), false);
+  // Adding contacts has no name, so nothing opens it.
+  assert.ok(
+    !(STAFF_PARTS_OPENABLE as readonly string[]).includes('rolePartiesAdd'),
+  );
   assert.equal(waits(['prepareMonth'], ['roleChoices']), true);
   assert.equal(
     waits(['prepareMonth'], ['roleChoices', 'roleMonthPrepare']),
     false,
   );
   assert.equal(waits(['customers'], ['roleChoices']), false);
-});
-
-test('the contact page names its company, and asks where there are several', async () => {
-  const company = (n: number) => ({
-    companyId: `71000000-0000-4000-8000-00000000000${String(n)}`,
-    code: `CO${String(n)}`,
-    name: `Yard ${String(n)}`,
-  });
-  const contact = {
-    recordId: company(9).companyId,
-    number: 'C-1',
-    name: 'Ruben Oak',
-    contact: 'ruben@example.test',
-    revision: 3,
-    addresses: [],
-  };
-  const sent: unknown[] = [];
-  const page = (
-    companies: readonly ReturnType<typeof company>[],
-    options: {
-      readonly recordId?: string;
-      readonly form?: Record<string, string>;
-      readonly keepsContact?: boolean;
-    } = {},
-  ) =>
-    partyPressPage({
-      view: null as never,
-      gateway: {
-        companies: () => Promise.resolve(companies),
-        standing: () => Promise.resolve(contact),
-        correctable: () =>
-          Promise.resolve({
-            keepsName: false,
-            keepsContact: options.keepsContact === true,
-          }),
-        add: (_view, press) => {
-          sent.push(press);
-          return Promise.resolve({ kind: 'done', recordId: contact.recordId });
-        },
-        correct: (_view, press) => {
-          sent.push(press);
-          return Promise.resolve({ kind: 'done', recordId: contact.recordId });
-        },
-      },
-      recordId: options.recordId ?? null,
-      form: options.form ?? null,
-      newKey: company(8).companyId,
-      link: () => null,
-    });
-  assert.match(
-    pageText((await page([company(1)])).html),
-    /For Yard 1 \(CO1\)/u,
-  );
-  const several = await page([company(1), company(2)]);
-  assert.match(several.html, /<option value="">Choose a company<\/option>/u);
-  assert.doesNotMatch(several.html, / selected/u);
-  // Without a choice, or with a company that is not theirs, nothing is sent.
-  const form = {
-    pressKey: company(8).companyId,
-    partyNumber: 'C-2',
-    partyName: 'Pat',
-    'partyKind-customer': 'yes',
-  };
-  for (const pressCompany of ['', company(3).companyId]) {
-    const refused = await page([company(1), company(2)], {
-      form: { ...form, pressCompany },
-    });
-    assert.equal(refused.statusCode, 422);
-    assert.match(pageText(refused.html), /Choose the company this is for/u);
-  }
-  assert.equal(sent.length, 0);
-  const done = await page([company(1), company(2)], {
-    form: { ...form, pressCompany: company(2).companyId },
-  });
-  assert.equal(done.doneRecordId, contact.recordId);
-  assert.equal(
-    (sent[0] as { companyId: string }).companyId,
-    company(2).companyId,
-  );
-  // An address emails go to is shown, and is no field to type in.
-  const kept = await page([company(1)], {
-    recordId: contact.recordId,
-    keepsContact: true,
-  });
-  assert.match(kept.html, /data-party-kept>Contact: ruben@example\.test\./u);
-  assert.doesNotMatch(kept.html, /<input name="partyContact"/u);
-  assert.equal((await page([])).statusCode, 403);
 });

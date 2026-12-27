@@ -66,7 +66,6 @@ import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
 import { createRecordMergeGateway } from './record-merge.js';
-import { createRolePartyPress } from './role-party-press.js';
 import { createRecordNumberingGateway } from './give-numbers.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
@@ -867,14 +866,6 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
-  // ROLE-SHARED-1: a contact added or corrected by a role's tick.
-  const rolePartyPress = createRolePartyPress({
-    pool: runtimePool,
-    operationGateway,
-    mediation: operationMediation,
-    queryGateway,
-    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
-  });
   // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
   const lineCostMoves = createLineCostMoveGateway({
     pool: runtimePool,
@@ -902,7 +893,6 @@ export function composeServingGateways(
     recordChanges,
     pressTold,
     recordMerges,
-    rolePartyPress,
     lineCostMoves,
     recordNumbers,
     operationGateway,

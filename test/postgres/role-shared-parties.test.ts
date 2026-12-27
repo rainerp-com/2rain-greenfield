@@ -15,7 +15,6 @@ import {
   PRIYA,
   withRoleSharedWorld,
 } from '../helpers/role-shared-world.js';
-import { formWith } from '../helpers/page-form.js';
 import { pageText } from '../helpers/visible-text.js';
 
 const DENIED = 'SEMANTIC_OPERATION_POLICY_DENIED';
@@ -91,47 +90,64 @@ test('a role adds customers and suppliers for its own company', async (t) => {
             ),
             DENIED,
           );
-        const page = await w.page(PRIYA, { roleContact: 'new' });
-        assert.equal(page.statusCode, 403);
         assert.equal((await live('Nobody')).length, 0);
       },
     );
 
     let ruben = '';
+    let address = '';
     let role = await w.giveRole(north, RIGHTS, ['addParties', 'customers']);
-    await t.test('Priya adds Ruben Oak on the page', async () => {
-      const blank = await w.page(PRIYA, { roleContact: 'new' });
-      assert.equal(blank.statusCode, 200);
-      const text = pageText(
-        /<section class="panel"><header>[\s\S]*?<\/form>/u.exec(blank.html)![0],
+    const inNorth = { tick: north };
+    const child = (
+      type: 'party_address' | 'party_role',
+      of: string,
+      values: Record<string, string>,
+    ) => ({
+      recordId: randomUUID(),
+      values: Object.fromEntries(
+        Object.entries(values).map(([name, value]) => [
+          field(`${type}_${name}`),
+          value,
+        ]),
+      ),
+      relations: { [`${NS}relation.${type}_party`]: of },
+    });
+    await t.test('Priya adds Ruben Oak for her company', async () => {
+      const added = party('C-101', 'Ruben Oak');
+      ruben = added.recordId;
+      await w.press(
+        PRIYA,
+        'party_create',
+        {
+          ...added,
+          values: {
+            ...added.values,
+            [field('party_contact_summary')]: '555 0142, ask for Ruben',
+          },
+        },
+        inNorth,
       );
-      assert.match(text, /For North Yard \(CO1\)/u);
-      assert.doesNotMatch(
-        text,
-        /South Yard|credit|hold|tax code|payment terms/iu,
+      await w.press(
+        PRIYA,
+        'party_role_create',
+        child('party_role', ruben, {
+          kind: `${NS}option.customer`,
+          status: `${NS}option.active`,
+        }),
+        inNorth,
       );
-      const typed = {
-        ...formWith(blank.html, 'data-party-press'),
-        partyNumber: 'C-101',
-        partyName: 'Ruben Oak',
-        partyContact: '555 0142, ask for Ruben',
-        'partyKind-customer': 'yes',
-        'address-label': 'Yard',
-        'address-street': '4 Mill Road',
-        'address-city': 'Calder',
-        'address-postal_code': 'A1A 1A1',
-        'address-country': 'Canada',
-      };
-      const done = await w.page(PRIYA, { roleContact: 'new' }, typed);
-      assert.equal(done.statusCode, 303, pageText(done.html));
+      const yard = child('party_address', ruben, {
+        label: 'Yard',
+        street: '4 Mill Road',
+        city: 'Calder',
+        postal_code: 'A1A 1A1',
+        country: 'Canada',
+      });
+      address = yard.recordId;
+      await w.press(PRIYA, 'party_address_create', yard, inNorth);
       const [record, ...more] = await live('Ruben Oak');
       assert.ok(record && !more.length);
-      ruben = record.recordId;
       assert.equal(record.values[field('party_number')], 'C-101');
-      // The same form sent again adds nobody.
-      const again = await w.page(PRIYA, { roleContact: 'new' }, typed);
-      assert.equal(again.statusCode, 303);
-      assert.equal((await live('Ruben Oak')).length, 1);
       // The company stands with the press.
       const { rows } = await w.pool.query<{ company: string }>(
         `SELECT DISTINCT i.policy_inputs#>>'{legalEntityId,value}' AS company
@@ -143,50 +159,6 @@ test('a role adds customers and suppliers for its own company', async (t) => {
       assert.deepEqual(rows, [{ company: north }]);
     });
 
-    await t.test(
-      'the same name is said before the yes, however it is written',
-      async () => {
-        const blank = await w.page(PRIYA, { roleContact: 'new' });
-        const typed = {
-          ...formWith(blank.html, 'data-party-press'),
-          partyNumber: 'C-102',
-          partyName: 'RUBEN  OAK, Inc.',
-          'partyKind-customer': 'yes',
-        };
-        const told = await w.page(PRIYA, { roleContact: 'new' }, typed);
-        assert.equal(told.statusCode, 200);
-        assert.match(
-          pageText(told.html),
-          /A contact with this name is there already: Ruben Oak · C-101 · 555 0142, ask for Ruben .*Nothing was saved yet/u,
-        );
-        assert.equal((await live('RUBEN')).length, 1);
-        const anyway = await w.page(
-          PRIYA,
-          { roleContact: 'new' },
-          formWith(told.html, 'data-party-press'),
-        );
-        assert.equal(anyway.statusCode, 303);
-        assert.equal((await live('RUBEN')).length, 2);
-        // A number that is taken is said, and what was typed stays.
-        const taken = await w.page(
-          PRIYA,
-          { roleContact: 'new' },
-          {
-            ...typed,
-            pressKey: randomUUID(),
-            partyName: 'Third Person',
-            partyNumber: 'C-101',
-          },
-        );
-        assert.equal(taken.statusCode, 422);
-        assert.match(
-          pageText(taken.html),
-          /Another contact has this number already/u,
-        );
-        assert.equal((await live('Third Person')).length, 0);
-      },
-    );
-
     await t.test('the wall: only the doors of the tick', async () => {
       const revision = async (type: string, id: string) =>
         (await w.read(NORA, type, id)).records[0]!.revision;
@@ -196,7 +168,6 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         patch: values as never,
       });
       const now = await revision('party', ruben);
-      const inNorth = { tick: north };
       // No company named, or another company's: refused.
       assert.equal(
         await w.said(w.press(PRIYA, 'party_create', party('C-1', 'A'))),
@@ -340,86 +311,69 @@ test('a role adds customers and suppliers for its own company', async (t) => {
       );
     });
 
-    const correct = async (name: string, change: Record<string, string>) => {
-      const shown = await w.page(PRIYA, { roleContact: ruben });
-      if (shown.statusCode !== 200) return shown;
-      void name;
-      return w.page(
-        PRIYA,
-        { roleContact: ruben },
-        { ...formWith(shown.html, 'data-party-press'), ...change },
+    /** What a correction by the tick answers, on the revision that stands. */
+    const correct = async (
+      recordId: string,
+      name: string,
+      options: {
+        readonly type?: 'party' | 'party_address';
+        readonly field?: string;
+        readonly revision?: number;
+      } = {},
+    ) => {
+      const type = options.type ?? 'party';
+      const { records } = await w.read(NORA, type, recordId);
+      return w.said(
+        w.press(
+          PRIYA,
+          `${type}_update`,
+          {
+            recordId,
+            expectedRevision: options.revision ?? records[0]!.revision,
+            patch: { [field(options.field ?? 'party_name')]: name },
+          },
+          inNorth,
+        ),
       );
     };
     await t.test(
       'a contact only its own company uses is corrected',
       async () => {
         await order(north, ruben);
-        const done = await correct('phone', {
-          partyName: 'Ruben Oakes',
-          partyContact: '555 0199',
-          'address-street': '6 Mill Road',
-        });
-        assert.equal(done.statusCode, 303, pageText(done.html));
+        assert.equal(await correct(ruben, 'Ruben Oakes'), 'done');
+        assert.equal(
+          await correct(ruben, '555 0199', { field: 'party_contact_summary' }),
+          'done',
+        );
+        assert.equal(
+          await correct(address, '6 Mill Road', {
+            type: 'party_address',
+            field: 'party_address_street',
+          }),
+          'done',
+        );
         const { values } = (await w.read(NORA, 'party', ruben)).records[0]!;
         assert.equal(values[field('party_name')], 'Ruben Oakes');
         assert.equal(values[field('party_contact_summary')], '555 0199');
         assert.equal(values[field('party_number')], 'C-101');
-        // An older page of the same contact writes nothing over it.
-        const old = formWith(
-          (await w.page(PRIYA, { roleContact: ruben })).html,
-          'data-party-press',
-        );
-        const late = await w.page(
-          PRIYA,
-          { roleContact: ruben },
-          { ...old, partyRevision: '1', partyName: 'Late' },
-        );
-        assert.equal(late.statusCode, 409);
-        assert.match(pageText(late.html), /Somebody changed this contact/u);
+        // What was read before somebody changed it writes nothing over it.
+        assert.notEqual(await correct(ruben, 'Late', { revision: 1 }), 'done');
       },
     );
 
     await t.test(
       'as soon as the other company uses it, it stays as it is',
       async () => {
-        const open = await w.page(PRIYA, { roleContact: ruben });
-        assert.equal(open.statusCode, 200);
         await order(south, ruben);
-        // On the page that was open, and on a new one.
-        const pressed = await w.page(
-          PRIYA,
-          { roleContact: ruben },
-          {
-            ...formWith(open.html, 'data-party-press'),
-            partyName: 'Changed for both',
-          },
-        );
-        for (const page of [
-          pressed,
-          await w.page(PRIYA, { roleContact: ruben }),
-        ]) {
-          assert.equal(page.statusCode, 409);
-          assert.match(
-            pageText(page.html),
-            /Another company uses this contact, or may use it/u,
-          );
-          assert.doesNotMatch(pageText(page.html), /South Yard/u);
-        }
-        // Nor by the press without the page.
-        const { revision } = (await w.read(NORA, 'party', ruben)).records[0]!;
         assert.equal(
-          await w.said(
-            w.press(
-              PRIYA,
-              'party_update',
-              {
-                recordId: ruben,
-                expectedRevision: revision,
-                patch: { [field('party_name')]: 'Changed for both' },
-              },
-              { tick: north },
-            ),
-          ),
+          await correct(ruben, 'Changed for both'),
+          'MODULE_ROLE_PRESS_REFUSED',
+        );
+        assert.equal(
+          await correct(address, '8 Mill Road', {
+            type: 'party_address',
+            field: 'party_address_street',
+          }),
           'MODULE_ROLE_PRESS_REFUSED',
         );
         assert.equal(
@@ -437,23 +391,16 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         await w.giveRole(south, RIGHTS, ['addParties', 'customers']);
         const added = party('C-300', 'Southern Tile');
         await w.press(PRIYA, 'party_create', added, { tick: south });
-        assert.equal(
-          (await w.page(PRIYA, { roleContact: added.recordId })).statusCode,
-          200,
-        );
         role = await w.giveRole(north, RIGHTS, ['addParties', 'customers']);
-        assert.equal(
-          (await w.page(PRIYA, { roleContact: added.recordId })).statusCode,
-          409,
-        );
+        const REFUSED = 'MODULE_ROLE_PRESS_REFUSED';
+        assert.equal(await correct(added.recordId, 'Not Hers'), REFUSED);
         // Nor one the owner added and nobody uses yet: it may be meant for
         // anybody. As soon as only this company's papers name it, it is theirs.
         const owners = party('C-301', 'Owner Added');
         await w.ok('party_create', owners);
-        const shown = () => w.page(PRIYA, { roleContact: owners.recordId });
-        assert.equal((await shown()).statusCode, 409);
+        assert.equal(await correct(owners.recordId, 'Too Early'), REFUSED);
         await order(north, owners.recordId);
-        assert.equal((await shown()).statusCode, 200);
+        assert.equal(await correct(owners.recordId, 'Hers Now'), 'done');
       },
     );
 
@@ -577,11 +524,6 @@ test('a role adds customers and suppliers for its own company', async (t) => {
                 `CREATE OR REPLACE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS
                   $$ SELECT '{"documentEmails":[{"addressFieldId":"northstar.app:field.party_contact_summary"}]}'::jsonb $$`,
               );
-              const { rows } = await client.query<{ kept: string[] }>(
-                "SELECT platform.role_party_correctable($1,$2)->'kept' AS kept",
-                [north, mailed.recordId],
-              );
-              assert.deepEqual(rows[0]!.kept, [field('party_contact_summary')]);
               await client.query(
                 "SELECT platform.role_party_press($1,'northstar.app:operation.party_create',gen_random_uuid(),NULL,$2,NULL)",
                 [north, [field('party_name'), field('party_contact_summary')]],
@@ -640,50 +582,35 @@ test('a role adds customers and suppliers for its own company', async (t) => {
           );
     });
 
-    await t.test(
-      'taken off: the next press is refused, on the open page too',
-      async () => {
-        const open = await w.page(PRIYA, { roleContact: 'new' });
-        await w.untick(role, 'adds_parties');
-        const pressed = await w.page(
-          PRIYA,
-          { roleContact: 'new' },
-          {
-            ...formWith(open.html, 'data-party-press'),
-            partyNumber: 'C-400',
-            partyName: 'Too Late',
-            'partyKind-supplier': 'yes',
-          },
-        );
-        assert.equal(pressed.statusCode, 403);
-        assert.equal(
-          await w.said(
-            w.press(PRIYA, 'party_create', party('C-400', 'Too Late'), {
-              tick: north,
-            }),
-          ),
-          DENIED,
-        );
-        assert.equal((await live('Too Late')).length, 0);
-        // The database says the same without the gateway.
-        await assert.rejects(
-          w.trusted(
-            (client) =>
-              client.query(
-                'SELECT platform.role_party_press($1,$2,$3,NULL,$4,NULL)',
-                [
-                  north,
-                  `${NS}operation.party_create`,
-                  randomUUID(),
-                  [field('party_name')],
-                ],
-              ),
-            w.priyaId,
-          ),
-          /rolePress\.denied/u,
-        );
-      },
-    );
+    await t.test('taken off: the next press is refused', async () => {
+      await w.untick(role, 'adds_parties');
+      assert.equal(
+        await w.said(
+          w.press(PRIYA, 'party_create', party('C-400', 'Too Late'), {
+            tick: north,
+          }),
+        ),
+        DENIED,
+      );
+      assert.equal((await live('Too Late')).length, 0);
+      // The database says the same without the gateway.
+      await assert.rejects(
+        w.trusted(
+          (client) =>
+            client.query(
+              'SELECT platform.role_party_press($1,$2,$3,NULL,$4,NULL)',
+              [
+                north,
+                `${NS}operation.party_create`,
+                randomUUID(),
+                [field('party_name')],
+              ],
+            ),
+          w.priyaId,
+        ),
+        /rolePress\.denied/u,
+      );
+    });
 
     await t.test(
       'where people sign in, the database keeps each tick closed by its own name',
