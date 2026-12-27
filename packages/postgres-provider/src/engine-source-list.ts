@@ -101,12 +101,40 @@ export function createSourceListReader(options: {
 }): SourceListReader {
   const { pool, queryGateway, mayDo, now = () => performance.now() } = options;
 
+  // One page asks for its menu, its companies, its columns and its rows. What is
+  // kept lives as long as the request's view, and tells nothing by itself: the
+  // read compares the policy's version in its own snapshot, and asks for the
+  // person's authority again after it.
+  const asked = new WeakMap<
+    RequestRuntimeView,
+    Map<string, Promise<AllowedSource | null>>
+  >();
   const allowed = async (
     view: RequestRuntimeView,
     sourceId: string,
     company: string,
     /** What is left of the read's time: the questions about rights take of it. */
     remaining: () => number = () => Infinity,
+  ): Promise<AllowedSource | null> => {
+    const known = asked.get(view) ?? new Map<string, never>();
+    asked.set(view, known);
+    const question = JSON.stringify([sourceId, company]);
+    let answer = known.get(question);
+    if (!answer) {
+      answer = askRights(view, sourceId, company, remaining);
+      known.set(question, answer);
+      // A fault is not an answer: the next one asks again.
+      answer.catch(() => known.delete(question));
+    }
+    const may = await answer;
+    if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    return may;
+  };
+  const askRights = async (
+    view: RequestRuntimeView,
+    sourceId: string,
+    company: string,
+    remaining: () => number,
   ): Promise<AllowedSource | null> => {
     const source = (view.engines?.sources ?? []).find(
       (one) => one.sourceId === sourceId,
@@ -415,11 +443,13 @@ async function listRows(
   const values: unknown[] = [];
   const bindTo = (into: unknown[]) => (value: unknown) =>
     `$${String(into.push(value))}`;
-  const { text, columnName } = engineRelationSql(
+  const { text, columnName, apart } = engineRelationSql(
     relation,
     columns,
     bindTo(values),
+    late,
   );
+  const rowsOf = apart?.rows ?? text;
   const byId = new Map(allowed.map((column) => [column.columnId, column]));
   const columnFor = (fieldId: string): EngineColumnDeclaration => {
     const column = byId.get(fieldId);
@@ -530,24 +560,26 @@ async function listRows(
     views: string[];
     sums: { at: number; in: string | null; value: string }[] | null;
     page: Record<string, string | null>[] | null;
+    later: Record<string, string | null>[] | null;
   }>(
-    // Copied once: a search alone needs the rows before it as well.
-    `WITH ${
+    // Copied once: a search alone needs the rows before it as well. A page is
+    // cut first and written out after, so that no other row is.
+    `WITH ${apart ? `${apart.steps},` : ''} ${
       wanted === 'true'
-        ? `s AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM (${text}) r)`
-        : `r AS MATERIALIZED (${text}),
-          s AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM r WHERE ${wanted})`
+        ? `list_kept AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM (${rowsOf}) r)`
+        : `list_rows AS MATERIALIZED (${rowsOf}),
+          list_kept AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM list_rows r WHERE ${wanted})`
     },
-          page AS (SELECT r.row_id, r.version${columns
+          list_page AS MATERIALIZED (SELECT r.row_id, r.version${columns
             .map(
               (column) =>
                 `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
             )
             .join('')}, row_number() OVER (ORDER BY ${order}r.row_id) AS row_at
-             FROM s r WHERE r.is_kept
-            ORDER BY ${order}r.row_id
-            LIMIT ${bind(query.effectivePageSize + 1)}::int OFFSET ${bind(query.pageOffset)}::int)
-     SELECT (SELECT count(*) FROM (SELECT 1 FROM ${wanted === 'true' ? 's' : 'r'} LIMIT ${bind(source.limits.rows + 1)}::int) limited)::text AS every,
+             FROM (SELECT * FROM list_kept r WHERE r.is_kept
+                    ORDER BY ${order}r.row_id
+                    LIMIT ${bind(query.effectivePageSize + 1)}::int OFFSET ${bind(query.pageOffset)}::int) r)
+     SELECT (SELECT count(*) FROM (SELECT 1 FROM ${wanted === 'true' ? 'list_kept' : 'list_rows'} LIMIT ${bind(source.limits.rows + 1)}::int) limited)::text AS every,
             count(*) FILTER (WHERE r.is_kept)::text AS total,
             count(*) FILTER (WHERE NOT r.is_kept AND ${elsewhere ?? 'false'})::text AS elsewhere,
             ARRAY[${(query.viewCounts ?? [])
@@ -561,13 +593,25 @@ async function listRows(
                 ? `(SELECT jsonb_agg(to_jsonb(added)) FROM (${totals
                     .map(
                       (column, index) =>
-                        `SELECT ${String(index)} AS at, ${besideOf(column, bind) ?? 'NULL::text'} AS "in", trim_scale(sum(r.${columnName(column.columnId)}))::text AS value FROM s r WHERE r.is_kept AND r.${columnName(column.columnId)} IS NOT NULL GROUP BY 2`,
+                        `SELECT ${String(index)} AS at, ${besideOf(column, bind) ?? 'NULL::text'} AS "in", trim_scale(sum(r.${columnName(column.columnId)}))::text AS value FROM list_kept r WHERE r.is_kept AND r.${columnName(column.columnId)} IS NOT NULL GROUP BY 2`,
                     )
                     .join(' UNION ALL ')} ORDER BY 1, 2) added)`
                 : 'NULL::jsonb'
             } AS sums,
-            (SELECT jsonb_agg(to_jsonb(page) ORDER BY row_at) FROM page) AS page
-       FROM s r`,
+            (SELECT jsonb_agg(to_jsonb(p) ORDER BY row_at) FROM list_page p) AS page,
+            ${
+              apart && late.length
+                ? `(SELECT jsonb_agg(to_jsonb(l)) FROM (SELECT t.row_id${late
+                    .map(
+                      (column) =>
+                        `, ${columnText(`t.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
+                    )
+                    .join(
+                      '',
+                    )} FROM (${apart.later}) t WHERE t.row_id IN (SELECT row_id FROM list_page)) l)`
+                : 'NULL::jsonb'
+            } AS later
+       FROM list_kept r`,
     values,
   );
   const count = counted.rows[0]!;
@@ -586,7 +630,20 @@ async function listRows(
     ) as EngineRow,
   }));
   const afterwards = new Map<string, EngineRow>();
-  if (late.length && shownRows.length) {
+  const add = (
+    rows: readonly Record<string, string | null>[],
+    nameOf: (columnId: string) => string,
+  ) => {
+    for (const row of rows)
+      afterwards.set(
+        row.row_id!,
+        Object.fromEntries(
+          late.map(({ columnId }) => [columnId, row[nameOf(columnId)] ?? null]),
+        ),
+      );
+  };
+  if (apart) add(count.later ?? [], columnName);
+  else if (late.length && shownRows.length) {
     const rowIds = shownRows.map(({ rowId }) => rowId);
     // Asked again for these rows alone, in the same snapshot.
     const these = await reader.source!(at, source.sourceId, partIds, {
@@ -607,16 +664,7 @@ async function listRows(
         WHERE l.row_id = ANY(${lateBind(rowIds)}::text[])`,
       lateValues,
     );
-    for (const row of rows)
-      afterwards.set(
-        row.row_id!,
-        Object.fromEntries(
-          late.map(({ columnId }) => [
-            columnId,
-            row[told.columnName(columnId)] ?? null,
-          ]),
-        ),
-      );
+    add(rows, told.columnName);
   }
   const records = shownRows.map(({ rowId, values: before }) => {
     const known = { ...before, ...afterwards.get(rowId) };

@@ -540,7 +540,7 @@ async function dueGiven(
   asked: DueRequest,
   today: string,
 ): Promise<
-  'narrow' | { readonly given: string; readonly values: readonly unknown[] }
+  'narrow' | { readonly steps: string; readonly values: readonly unknown[] }
 > {
   // One statement of many short steps: compiling it first (JIT) costs
   // more than running it over ten thousand records.
@@ -559,17 +559,14 @@ async function dueGiven(
       "SELECT set_config('enable_nestloop','on',true), set_config('enable_mergejoin','on',true)",
     );
   const values: unknown[] = [];
-  const { steps, rows, drops } = dueSteps(
-    storage,
-    binding,
-    rules,
-    asked,
-    values,
-    (entityId) => ({
-      field: stageFieldOf(view, entityId),
-      states: cancelledStagesIn(view, storage, entityId),
-    }),
-  );
+  const {
+    steps: worked,
+    rows,
+    drops,
+  } = dueSteps(storage, binding, rules, asked, values, (entityId) => ({
+    field: stageFieldOf(view, entityId),
+    states: cancelledStagesIn(view, storage, entityId),
+  }));
   const fixed = [
     asked.company,
     today,
@@ -578,17 +575,17 @@ async function dueGiven(
   ];
   // Both statements hold the same steps and values; a step the asked
   // rows do not name is never run.
-  const given = `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[], $5::json),
-           ${steps},
+  const steps = `what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[], $5::json),
+           ${worked},
            all_due AS MATERIALIZED (${rows})`;
   const { rows: fell } = drops
     ? await client.query(
-        `${given} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, id, markable FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
+        `WITH ${steps} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, id, markable FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
         [...fixed, null, ...values],
       )
     : { rows: [] };
   if (fell.length > DROPS) return 'narrow';
-  return { given, values: [...fixed, JSON.stringify(fell), ...values] };
+  return { steps, values: [...fixed, JSON.stringify(fell), ...values] };
 }
 
 /** Everything one row of the answer is worded from. */
@@ -629,14 +626,14 @@ async function dueFound(
     today,
   );
   if (made === 'narrow') return made;
-  const { given, values } = made;
+  const { steps, values } = made;
   const show = '$' + String(values.length + 1);
   const until = '$' + String(values.length + 2);
   const { rows } = await client.query<{
     counts: Partial<Record<DueStatus, number>> | null;
     found: Stored[] | null;
   }>(
-    `${given},
+    `WITH ${steps},
          every_due AS (SELECT * FROM all_due WHERE ${until}::date IS NULL
            OR status = 'overdue' OR due_on <= ${until}::date OR near_use),
          shown AS (SELECT * FROM every_due WHERE status = ANY(${show}::text[])
@@ -976,8 +973,8 @@ registerEngineSourceReader({
     const status = '$' + String(made.values.length + 2);
     return {
       kind: 'statement',
-      text: `${made.given}
-        SELECT d.record_id::text || ':' || o.part AS row_id,
+      steps: made.steps,
+      text: `SELECT d.record_id::text || ':' || o.part AS row_id,
                o.entity || ' ' || d.record_id::text AS of_record, d.title, o.entity AS type, o.option AS what,
                d.about_title, o.about || ' ' || d.about_id::text AS about_record,
                ${status}::jsonb->>d.status AS status, d.due_on, d.left_days,
