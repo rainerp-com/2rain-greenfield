@@ -223,6 +223,11 @@
           "file": "test/unit/approval-read-state.test.ts",
           "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
           "expected": "Raise Ben"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor a yes; somebody else’s is not there",
+          "expected": "42"
         }
       ]
     },
@@ -245,6 +250,11 @@
           "file": "test/unit/approval-read-state.test.ts",
           "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
           "expected": "withheld"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor a yes; somebody else’s is not there",
+          "expected": "an unseen value was approved"
         }
       ]
     },
