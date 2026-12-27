@@ -7,7 +7,8 @@ import { STEP_CATALOG, type StepKind } from './step-catalog.js';
  * IMPORT-BOOKS-1: what the step catalogue offers for a record that was just
  * made from a row of somebody's list. An engine says it here for its own record
  * types; a block (a file of records, pasted rows, ticked rows) reads it and
- * knows no engine. Nothing here runs: `row-step-runner.ts` does.
+ * knows no engine. Nothing here runs: each entry's
+ * engine does (`StepEngine`), for whoever asks it.
  */
 export interface RowStepAsk {
   readonly name: string;

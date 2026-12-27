@@ -370,6 +370,8 @@ export interface FileImportColumnChoice {
   readonly kind: string;
   readonly required: boolean;
   readonly linkTo?: string;
+  /** An amount: the field of the record that holds its currency. */
+  readonly currencyFieldId?: string;
 }
 export const fileImportColumns = (
   def: unknown,
@@ -401,12 +403,24 @@ export function columnsIn(
       String(row.fieldId),
     ),
   ]);
+  const amounts = rows(
+    rows(def, 'entities').find((e) => e.entityId === entityId)?.reportSource,
+    'amounts',
+  );
+  const currencyOf = (fieldId: string) => {
+    const said = amounts.find((one) => one.fieldId === fieldId)?.currency as
+      Json | undefined;
+    return said?.kind === 'stored' && !said.via
+      ? { currencyFieldId: String(said.fieldId) }
+      : {};
+  };
   return [
     ...(step?.asks ?? []).map((ask) => ({
       column: ask.column,
       label: ask.label,
       kind: ask.kind,
       required: true,
+      ...(ask.currencyFieldId && { currencyFieldId: ask.currencyFieldId }),
     })),
     ...links
       .filter((r) => !written.has(String(r.relationId)))
@@ -430,6 +444,7 @@ export function columnsIn(
         label: String(f.label),
         kind: String((f.fieldType as Json).kind),
         required: f.presence === 'required',
+        ...currencyOf(String(f.fieldId)),
       })),
   ];
 }
@@ -512,7 +527,9 @@ export function designProblemIn(
         (c.required || step?.needs.includes(c.column)) &&
         !named.includes(c.column) &&
         // Said once for all rows, beside the amounts.
-        !step?.asks.some((ask) => ask.currencyFieldId === c.column),
+        !named.some(
+          (column) => choices.get(column)?.currencyFieldId === c.column,
+        ),
     );
     if (missing.length)
       return `Every record needs ${missing.map((c) => label(c.column)).join(', ')}: name ${missing.length === 1 ? 'that column' : 'those columns'} too.`;
