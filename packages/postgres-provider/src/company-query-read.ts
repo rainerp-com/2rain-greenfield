@@ -310,9 +310,16 @@ export function companyReadingDoor({
     ];
     let own = false;
     for (const { queryId, named } of queries) {
+      // Asked as the list itself is: a type all companies share is asked
+      // without a company, so a role held in one company alone does not open it.
+      const scoped = registeredQueryFromPinnedView(view, queryId);
       if (
-        (await gateway.previewEligibility(view, queryId, company)) !==
-        'eligible'
+        !scoped ||
+        (await gateway.previewEligibility(
+          view,
+          queryId,
+          scoped.legalEntityScope ? company : null,
+        )) !== 'eligible'
       )
         throw new NotShown();
       const kept = await gateway.previewWithheldFields(view, queryId, [

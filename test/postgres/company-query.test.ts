@@ -20,6 +20,7 @@ import {
   QUERIES,
   REPAIR,
   REQUEST,
+  seesKeepers,
   SKIFF,
   tradesRelease,
 } from '../helpers/company-query-fixture.js';
@@ -35,12 +36,13 @@ const NOT_SHOWN = {
 
 async function world(name: string, ...changes: readonly unknown[]) {
   const w = await roleReadsWorldOf(name, tradesRelease(...changes));
-  // Ben holds his role in company A, and nothing in company B.
-  await w.admin.query(
-    `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
-      WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
-    [w.tenant, w.environment, w.ben.principal, COMPANY],
-  );
+  /** Ben holds his role in company A from now on, and nothing in company B. */
+  const benInOneCompany = () =>
+    w.admin.query(
+      `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
+        WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+      [w.tenant, w.environment, w.ben.principal, COMPANY],
+    );
   const queries = <T>(
     who: Person,
     work: (
@@ -60,7 +62,7 @@ async function world(name: string, ...changes: readonly unknown[]) {
     queries(who, (asked) =>
       asked.ask({ plan: asked.of(id), company, answers }),
     );
-  return { ...w, queries, ask };
+  return { ...w, benInOneCompany, queries, ask };
 }
 const rowsOf = (answer: CompanyAnswer, record: string, value: string) => {
   assert.equal(answer.outcome, 'done', JSON.stringify(answer));
@@ -72,6 +74,7 @@ const rowsOf = (answer: CompanyAnswer, record: string, value: string) => {
 
 test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', async (t) => {
   const w = await world('company-query', ...QUERIES(), hideWorth);
+  await w.benInOneCompany();
   // The company's own day, as the platform hands it in.
   const none = await w.ask(w.ana, 'cold-kilns');
   assert.equal(none.outcome, 'done', JSON.stringify(none));
@@ -241,6 +244,7 @@ test('who is kept to their own records gets no answer worked out from a part, un
       kind: 'saveLogicBlock',
       block: { ...coldKilns(1), logicBlockId: 'one-kiln' },
     },
+    seesKeepers,
     ownSkiffs,
   );
   const skiff = async (name: string, keeper: string, cost: string) => {
@@ -265,6 +269,10 @@ test('who is kept to their own records gets no answer worked out from a part, un
   assert.deepEqual(rowsOf(own, 'skiff', 'over'), [['Tern', '20']]);
   assert.ok(own.outcome === 'done');
   assert.equal(own.about.onlyOwn, true);
+  // A link whose other end he may not read any more stops the same query: it
+  // is never handed on as "nobody".
+  await w.benInOneCompany();
+  assert.deepEqual(await w.ask(w.ben, 'my-dear-skiffs'), NOT_SHOWN);
   const whole = await w.ask(w.ana, 'my-dear-skiffs');
   assert.ok(whole.outcome === 'done');
   assert.deepEqual([whole.rows.length, whole.about.onlyOwn], [2, false]);

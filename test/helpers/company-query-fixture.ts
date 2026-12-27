@@ -310,3 +310,6 @@ export const trades = (...changes: readonly unknown[]) =>
   shopOf([...SHOP, ...TRADES], technicianRole, ...changes);
 export const tradesRelease = (...changes: readonly unknown[]) =>
   installed((authored) => authored, [...TRADES, technicianRole, ...changes]);
+/** The technician may also see who the contacts of the company are. */
+export const seesKeepers = (authored: Record<string, unknown>) =>
+  technicianRole(authored, ['northstar.app:permission.party_read']);
