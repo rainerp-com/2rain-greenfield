@@ -26,6 +26,7 @@ import {
 import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import { tellsOfOneRecord } from '../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
+import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -219,6 +220,15 @@ async function engineRows(
   source: string,
 ): Promise<RecordPartAnswer | null> {
   if (!gateways.rowsOfRecord || !company) return null;
+  // CODE-FLOW-1: no engine of this version gives it (the last workflow was
+  // taken off): there is nothing, for everybody, and nobody is kept from it.
+  if (
+    !pinnedEngineEntries<{ readonly sourceId: string }>(
+      view,
+      'engineSources',
+    ).some(({ sourceId }) => sourceId === source)
+  )
+    return null;
   const found = await gateways.rowsOfRecord(view, {
     sourceId: source,
     company,
