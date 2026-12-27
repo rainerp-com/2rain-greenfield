@@ -1,6 +1,6 @@
 # BILL-ACCOUNT-1 — A line of a bill or an invoice says which account it goes to
 
-Status: BUILDING (code final, review round 2 done; waits for the read of the difference)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BILL-ACCOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, and one reader rung, **261**, both provisional (ASSET-LINES-1 takes a 0353 too). No new account, role, right, ledger role, tax rule or table grant.
 
@@ -39,7 +39,7 @@ With two active accounts of one kind and none chosen in the account map, no pape
 - **STAGE-BILLS-1** (batch 279) states `staff_part_waits` again: whoever is second keeps both conditions.
 - **BILL-PRICE-1** (in the base): its plan is not changed. Batch 278 takes 0353 to 0355 and reader 261: this piece needs the next free numbers.
 
-## Review (`origin/claude/review-BILL-ACCOUNT-1`): REVISE at 6fb437d16 and at 543a3ee0c, one point each, both right
+## Review (`origin/claude/review-BILL-ACCOUNT-1`): ACCEPT at ce58743f9; REVISE before it at 6fb437d16 and at 543a3ee0c, one point each, both right
 - **A credit note on an invoice with months debited the usual account** while the months were lowered on the account said: 90.00 on 4010, 30.00 credited, 4010 ended at 90.00 and 4000 at -30.00. Red first (2a92c1b55), cured at 908c36213: 60.00 and 0.00. Its void, another account, two accounts, an account switched off and an invoice that says none have a case each.
 - **Round 2: a line WITHOUT months was not asked.** Delivery 30.00 on 4000 and hire 90.00 over months on 4010: a credit took the delivery from 4010. Red first (1703a3f4a), cured at de0235258: refused, whatever the credit says. The refusal names a way out only where it is there (the link may stay empty, the lines say their account), and that way is tested: the delivery credited by itself ends at 4010 90.00, 4000 0.00; 10.00 and 30.00 at 60.00 and 20.00. Owed tests built: two parts of 30.00 around a booked month and all undone, and a closed month.
 - **Locks:** the issue took every line after the header; now only where lines have months. `line-accounts-saving` is red with the old order.
@@ -51,6 +51,7 @@ With two active accounts of one kind and none chosen in the account map, no pape
 - Who may write a line but not issue it types the number; the list is for who may issue.
 
 ## Filed
+- Review: a line of 0.00 on another account also makes such a credit note refused; leaving it out would be kinder. A second account of a kind the credit's lines may not use leaves only void and issue again. A credit note that names no invoice does not stop a later void of it, as today.
 - A paper without lines (a typed amount) has no line to ask: two accounts of its kind still stop it, as before.
 - An invoice without months, all on 4010, and a credit note that names it and says nothing: the usual account is debited, and the review shows it; its line can say 4010.
 - A draft credit note that may take the account of its months is not asked on the draft; Issue asks where it must.
@@ -62,7 +63,7 @@ With two active accounts of one kind and none chosen in the account map, no pape
 `ba1-` + `goes-where-it-says`, `no-silent-choice`, `own-company-only`, `own-kind-only`, `month-where-it-said`, `list-needs-the-right`, `credit-by-the-account-kept`, `goods-take-no-account`, `closed-in-sql`, `credit-where-the-months-stand`, `credit-asks-every-line`. 39 older ones follow their function to 0353. Run again here: `prepaid-account-at-issue`, `revrec-company-credit` (it now names two more cases it kills) and `builder-guarded-bill-review`, whose text changed. The other 37 are only checked to name live text.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
-- **PostgreSQL, 0 failed, 0 skipped.** Own: `line-accounts` 11, `-credited` 1, `-goods` 1, `-credit-months` 12, `-saving` 1. On the last code: `line-accounts`, `-credit-months`, ledger-recognition 26, prepaid-costs 16, result-marks-credit 5, open-item-posting 9, migrations 10. After round 1: `-credited`, `-goods`, `-saving`, open-item-issue-apply 37, -payable-posting 8, credit-line-accounts 1, -taxed 1, money-to-bank 1, bill-price 12, staff-finished-goods-closed 1, engine-grants-explicit 6.
+- **PostgreSQL, 0 failed, 0 skipped.** Own: `line-accounts` 11, `-credited` 1, `-goods` 1, `-credit-months` 12, `-saving` 1. On the last code: all five, ledger-recognition 26, prepaid-costs 16, result-marks-credit 5, open-item-posting 9, migrations 10. After round 1: open-item-issue-apply 37, -payable-posting 8, credit-line-accounts 1, -taxed 1, money-to-bank 1, bill-price 12, staff-finished-goods-closed 1, engine-grants-explicit 6.
 - **Before the review only, 0 failed:** result-marks-bill 12, -same 9, -taken-back 2, credit-invoice-lines 1, -after 1, sales-tax-live 8, open-item-taxed-posting 10, -line-cost-object 4, -accounts 10, supplier-credit 14, link-start 14, starting-values 11, posted-freeze 1, bank-receipt-ai-provider 1.
 - **Unit, compiler, integration, agent, 592 files, before the review:** 8,213 tests, 3 skipped, 8 red. Five were lists and pins that wanted an answer (cured), or ran without the zone files (green with them); two compile budgets and one file out of memory are green alone. After the review the files it touched, and web contracts 93: green.
 - **Architecture, 47 files:** 457 tests, 13 red. Seven asked for the class of the new table (cured, both files green again). Four need Docker, for the orchestrator: `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"; `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline". Two ask for a user who is not root: "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
