@@ -37,6 +37,7 @@ import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index
 import {
   agentDelegationOf,
   standingAuthorityOf,
+  type TrustedRequestContext,
 } from '../../runtime/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -288,6 +289,21 @@ export interface CompanyReadingRequest {
   readonly words: CompanyQueryDesign['words'];
 }
 
+/**
+ * Whether whoever this context stands for may ask at all: null, or why not. It
+ * is decided from the trusted context alone, and before anything is read.
+ */
+export async function whoMayAsk(
+  context: TrustedRequestContext,
+  isAutomation: () => Promise<boolean>,
+): Promise<'notAPerson' | 'notHere' | null> {
+  if (agentDelegationOf(context) || standingAuthorityOf(context))
+    return 'notAPerson';
+  // Until the process that holds no login runs a company's code.
+  if (isStaffRequest(context)) return 'notHere';
+  return (await isAutomation()) ? 'notAPerson' : null;
+}
+
 export function companyReadingDoor({
   pool,
   view,
@@ -416,24 +432,21 @@ export function companyReadingDoor({
   return {
     tenant: context.tenantId,
     person: context.principalId,
-    async mayAsk() {
-      if (agentDelegationOf(context) || standingAuthorityOf(context))
-        return 'notAPerson';
-      if (isStaffRequest(context)) return 'notHere';
-      const automation = await withTrustedRequestRead(
-        pool,
-        context,
-        async (client) =>
-          (
-            await client.query<{ found: boolean }>(
-              `SELECT EXISTS (SELECT FROM platform.workflow_definitions
-                 WHERE tenant_id=$1 AND environment_id=$2 AND automation_principal_id=$3) AS found`,
-              [context.tenantId, context.environmentId, context.principalId],
-            )
-          ).rows[0]?.found !== false,
-      );
-      return automation ? 'notAPerson' : null;
-    },
+    mayAsk: () =>
+      whoMayAsk(context, () =>
+        withTrustedRequestRead(
+          pool,
+          context,
+          async (client) =>
+            (
+              await client.query<{ found: boolean }>(
+                `SELECT EXISTS (SELECT FROM platform.workflow_definitions
+                   WHERE tenant_id=$1 AND environment_id=$2 AND automation_principal_id=$3) AS found`,
+                [context.tenantId, context.environmentId, context.principalId],
+              )
+            ).rows[0]?.found !== false,
+        ),
+      ),
     async read(company, asked, remaining): Promise<CompanyReading> {
       try {
         return await withReadSnapshot(pool, async () => {
