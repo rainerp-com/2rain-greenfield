@@ -93,12 +93,12 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the customer follows the place, and the lines the customer",
-          "expected": "Expected values to be|The input did not match"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the check refuses the new price of one line: all keep theirs and say so",
-          "expected": "Expected values to be|The input did not match"
+          "expected": "The input did not match the regular expression"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
@@ -108,7 +108,7 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "30 lines ask again when the place is changed",
-          "expected": "Expected values to be|The input did not match"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
