@@ -942,6 +942,7 @@ import {
   messageAttributes,
   diagnosticEyebrow,
   messageBody,
+  saidForGeneral,
   surfaceMessage,
   type SurfaceMessageRef,
 } from './message-render.js';
@@ -21026,10 +21027,7 @@ export function renderApplicationDiagnostic(
    * its own sentence instead of the general words. */
   refusal?: unknown,
 ): SurfaceRuntimeResponse {
-  const said =
-    ref.code === 'OPERATION_REFUSED' || ref.code === 'OPERATION_UNAVAILABLE'
-      ? refusalWords(refusal)?.sentence
-      : undefined;
+  const said = saidForGeneral(ref, refusalWords(refusal)?.sentence);
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? 'Not done' : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
     statusCode,

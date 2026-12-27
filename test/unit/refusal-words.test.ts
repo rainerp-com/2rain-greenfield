@@ -8,6 +8,11 @@ import {
   plainRefusalSentence,
   refusalSentence,
 } from '../../apps/web/src/plain-refusals.js';
+import { operationMessageRef } from '../../apps/web/src/gateway-error-codes.js';
+import {
+  messageBody,
+  saidForGeneral,
+} from '../../apps/web/src/message-render.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
 import { stepActionRefusal } from '../../apps/web/src/step-actions.js';
 import { typedRefusal } from '../../apps/web/src/surface-composition.js';
@@ -137,5 +142,26 @@ test('an archive names the kinds and the first three, and never a kind that may 
   assert.equal(
     blockedBySentence([{ label: 'Payslips', line: false, found: null }]),
     null,
+  );
+});
+
+test('a message that says itself what happened keeps its words; only general words give way', () => {
+  const body = (name: string, code: string) => {
+    const refusal = Object.assign(new Error(code), { name, code });
+    const ref = operationMessageRef(refusal);
+    return messageBody(
+      ref,
+      'Operation',
+      'h2',
+      false,
+      saidForGeneral(ref, refusalWords(refusal)?.sentence),
+    );
+  };
+  const slip = body('LineStockDraftRefusal', 'LINE_STOCK_DRAFT_REFUSED');
+  assert.match(slip, />Nothing was taken from stock</u);
+  assert.match(slip, /nothing is left to take/u);
+  assert.match(
+    body('InventoryPostingError', 'INVENTORY_STOCK_BOOKED'),
+    />Not done<.*This stock is booked/u,
   );
 });
