@@ -99,13 +99,31 @@ test('a query says what fills every input, and what every column of its answer i
           guards: [{ port: 'idle', message: 'No' }],
         },
       ],
-      /never both/u,
+      /sets no field, checks no save and proposes no step/u,
     ],
     [
       'an ID no source could have',
       'logicBlockId',
       'idle--loaders',
       /single hyphens/u,
+    ],
+    [
+      'another query of the company',
+      'looksUp.reads.1.from',
+      { kind: 'source', sourceId: 'company.query:source.other' },
+      /a query rests on no query/u,
+    ],
+    [
+      'a read that is not built',
+      'looksUp.reads.1.from',
+      { kind: 'report', queryId: 'tenant.sample:query.by_kind' },
+      /a report, which is not open yet/u,
+    ],
+    [
+      'a row nothing tells apart',
+      'looksUp.gives.standsFor',
+      undefined,
+      /says which columns tell it apart/u,
     ],
     ['an empty column without a read', 'looksUp', undefined, /may be empty/u],
   ];
@@ -131,6 +149,31 @@ test('a read names no table, no SQL, no person and no company', () => {
       /Unrecognized key/u,
       extra,
     );
+});
+
+test('the ID of a record never stands in a query: it would travel with a copy', () => {
+  const id = '5b0c2f0e-8a44-4c1e-9d3b-2f6a7c9e1d10';
+  for (const [path, value] of [
+    [
+      'body',
+      `return { idle: input.machines.filter((m) => m.id === '${id}') };`,
+    ],
+    ['body', `const a = '${id.replaceAll('-', '')}'; return { idle: [] };`],
+    ['description', `For ${id}`],
+    ['looksUp.reads.1.only.0.value', id],
+    ['examples.0.input.machines.0.id', id],
+  ] as const)
+    assert.match(said(withValue(path, value)), /the ID of a record/u, path);
+  assert.match(
+    said(
+      withValue('looksUp.asks.1', {
+        port: 'longerThan',
+        start: { kind: 'value', value: 20 },
+        recordOf: 'tenant.sample:entity.machine',
+      }),
+    ),
+    /is a record or a choice, so it is a text/u,
+  );
 });
 
 test('a calculation keeps its bytes, and its own form knows no query yet', () => {

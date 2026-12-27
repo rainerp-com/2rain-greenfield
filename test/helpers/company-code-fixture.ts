@@ -125,6 +125,7 @@ export const IDLE_LOADERS: LogicBlockDefinition =
         { port: 'longerThan', start: { kind: 'value', value: 20 } },
       ],
       gives: {
+        kind: 'rows',
         port: 'idle',
         row: 'One loader that stood idle',
         columns: [
@@ -133,7 +134,6 @@ export const IDLE_LOADERS: LogicBlockDefinition =
             value: {
               kind: 'record',
               typeId: `${ID}:entity.machine`,
-              title: 'name',
             },
           },
           { key: 'name', value: { kind: 'text' } },

@@ -8,7 +8,7 @@ Branch `packet/CODE-READ-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 ## What exists
 - The block, its limits and its check: `canonical-model/src/logic-block.ts` (200 rows, 128 KB in, 64 KB out). The isolate, without any host call, run twice and compared: `logic-block-isolate-worker.ts`, `logic-block-runtime.ts:evaluateCompiledLogicBlock`. Examples at drafting, approval and release: `logic-block-verification.ts`, `releaseLogicBlockIssues`.
 - Reading as a person: `SemanticQueryGateway.invoke` (rights, own records only, hidden fields, companies), a whole set in one statement or a refusal (`outputMode: 'export'`), one snapshot (`withReadSnapshot`). Reports: `invokeGrouped`.
-- The catalogue: SMART-LIST-1 `bbedd49c96`, merged here. BOOKS-REPORT-1 reads it in reports.
+- The catalogue: SMART-LIST-1 `bbedd49c96`, merged at d3781a8c24. BOOKS-REPORT-1 reads it in reports.
 
 ## Blocks that exist near this one
 | Block | What happens | Why |
@@ -19,33 +19,32 @@ Branch `packet/CODE-READ-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 | Report, list, record part | left, they read the result | a query is a source to them, not another kind of report |
 | `removeCompanyRule` | widened | it also takes a query off; no second member |
 
-## The contract: read BEFOREHAND, no host call
-`looksUp` names each read: a record type's list (its lines are a list too), a source, or the figures of a report; the columns, what narrows it, and the input it fills. The platform reads them all as the person looking, in one snapshot, closes it, and only then runs the program on plain values. Chosen over a host call `read` because (a) the sandbox keeps NO exit; (b) an approver reads the full list of what is read, and code cannot choose another; (c) the same input gives the same output, so the run-twice check and the examples stay true; (d) no program runs while a connection or lock is held. Price: a read cannot depend on what the program found; a second read may be narrowed by a question, not by a result.
-The other inputs are QUESTIONS (day, choice, record, number, text, yes or no) with a starting value, today included: the company's own day, handed in. The result is one list: typed columns (day, text, yes or no, count, quantity with unit, money with currency, record) and the column of the record a row stands for.
-One run answers for one company. Several companies: one run for each that the person may read, each with its own day; every row carries its company.
+## The contract: read BEFOREHAND, no host call (`canonical-model/src/company-code.ts`)
+`looksUp` names each read: a record type's list (its lines are a list too), the columns, what narrows it, and the input it fills. Order, always: take a place, open a snapshot, read as the reader, close it, run the program with no connection held, check, hand on. Chosen over a host call `read` because (a) the sandbox keeps NO exit; (b) an approver reads the full list of what is read; (c) the same input gives the same output, so the run-twice check and the examples stay true; (d) no connection or lock is held while tenant code runs. Price: a read cannot depend on what the program found.
+Other inputs are QUESTIONS with a starting value, the company's own day among them; a record is always asked. The answer is one list of typed columns and an envelope: complete, the instant, the company and its day, the reader, what it rested on, the program's digest. The file's head holds who the reader is and the seven promises. One run answers for one company; several: one run each, all or none.
 
-## Threats, and what stops each
-| Threat | What stops it |
-|---|---|
-| Reads more than the person may | every read goes through the gateway as that person; names-only answers are refused; nothing is read by SQL here |
-| A hidden field leaks through a figure, a count or an error | a read with a hidden field stops the query BEFORE the program runs: "rests on something not shown to you"; no value, count or name |
-| Rows the person may not see are hinted at | they never reach the program; the answer says nothing of them |
-| The program makes up a record ID or one of another company | each ID it gives must be among the IDs it was handed, of the declared type; else the whole answer is refused |
-| Code calls out, reads the clock, keeps state | the sandbox as it is: no host function, no clock, a fresh isolate, two equal runs |
-| Endless, huge, too many rows | limits on rows, bytes, memory, instructions and time; a refusal in words, never a part |
-| Text of the program's poses as the platform's | control and direction characters refused in results; readers escape text; the guest's error text is never shown |
-| Two reads disagree | one snapshot for all reads of a run |
-| One company's answer is given to another person | nothing is kept between two runs |
-| Approver sees other code than runs | the stored program must be what the shown code compiles to (exists) |
+## Security read of 25a459cc7: REVISE, `origin/claude/review-CODE-READ-1` 1736297c6. Every cure is taken as written
+| Point | What is built | Slice |
+|---|---|---|
+| 1 own records only | the query stops, unless the read says `onlyOwn`, which is then said above every use; `role-reads.ts` rules on `looksUp` | 3 |
+| 2 all that is named counts | columns, narrowing, order, links, for all rows or one: one closed reason, one sentence | 2, 3 |
+| 3 who the reader is | table in the contract; the reading function refuses everybody but a person who asks | 2, 3 |
+| 4 real rows, examples | ten rows of the person who looks, stored nowhere; the model is told "10 rows came"; a record's ID anywhere in a query is refused | 1, 4, 5 |
+| 5 no connection while it runs | `prepare` before the block's snapshot; SMART-LIST-1 builds that step | 2, 3 |
+| 6 limits | measured, in the contract; places by turns, one ceiling of 576 MB over calculations, rules and queries; one run a question a page | 1, 2 |
+| 7 query on a query | refused; what it rests on is worked out by the platform; one walk of the design for all queries; a broken one goes idle alone | 1, 2 |
+| 8 money and stock | `uses` beside `looksUp` refused; the platform writes what a record is called and what a row is; twice the same refused | 1, 2 |
+| 9 the process without logins | ADR-0096 has the condition; all kinds run through one `runCompanyCode`; not on the signed-in server | 2 |
+| 9a to 9g | answer kinds, handed rows, values, handles, envelope, kept answers, a limit is an answer | 1 |
 
 ## Doors that change
 `logic-block.ts` (`looksUp`), `company-query.ts` (new: the declaration as a source), `company-query-run.ts` (new: read, run, check), the isolate's limits by kind, `saveLogicBlock` apply, approver's words, form, assistant's guidance, `removeCompanyRule`. Stays closed in the real sign-in: `saveLogicBlock` is in `STAFF_KINDS_NEVER_OPENED`. A design without `looksUp` keeps its bytes.
 
 ## Slices
-1. contract(COMPANY-CODE). 2. Source declaration, checks, running (pure, with a reader handed in). 3. Reading through the gateway; PostgreSQL proof. 4. Customize: form, words, taking off, ten real rows. 5. Assistant. 6. Sources of engines and figures of reports as reads; `conditions` of SMART-LIST-1 as what narrows a read.
+1. contract(COMPANY-CODE), then its second text after the read. 2. The declaration as a source, the design checks, running and checking (pure, with a reading door handed in). 3. Reading through the gateway; roles; PostgreSQL proof on a made-up type, two trades. 4. Customize: form, words, taking off, ten real rows. 5. Assistant. 6. Engines' sources and reports as reads; SMART-LIST-1's `conditions` as what narrows a read; the source in lists.
 
 ## Figures by hand
 Three loaders, idle 25, 12 and 40 days; two refused requests: 2 rows (40 and 25). A person who may not see one shop: 1 row, and nothing says there was another. Rows over the limit: refused in words.
 
-## Asked of the orchestrator (nothing waits)
-1. SMART-LIST-1's `EngineReadAt` needs `asPerson`, the gateway's reads for the person and snapshot at hand: its readers "ask for no right", and a query has to be read through the gateway. 2. A source should be able to declare questions with starting values; until then a query stands in a list with its starting values. 3. The SECURITY read of this design: slices 3 to 6 wait for it.
+## Open, for others
+1. SMART-LIST-1: the step `prepare`, and a source that declares questions with starting values. Until then a query with a question that starts empty cannot stand in a list, and says so. 2. The process without logins (slice 3 of COMPANY-RULES-1): `runCompanyCode` is its one place. Until it exists no customer's program runs on the signed-in server.

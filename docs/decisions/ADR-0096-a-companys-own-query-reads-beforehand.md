@@ -20,13 +20,22 @@ calls; plan 10.4 keeps queries declarative.
 ## Decision
 
 1. A logic block may say what it reads (`looksUp`). The platform reads that, through the gateway every page uses, as the person
-   looking and the company it runs for, in one read-only snapshot. Then it runs the program on the plain values.
+   looking and the company it runs for, in one read-only snapshot. It closes the snapshot. Then it runs the program on the plain
+   values, with no connection held.
 2. There is no host call. The sandbox keeps no exit: no network, secret, clock, randomness, SQL or name of a table.
 3. Its result is a list of typed rows and an entry of the shared catalogue `engine-sources.ts`. It has no page and no reader of its own.
 4. A query changes nothing. It cannot propose, post, pay, send, sign or approve.
-5. A value hidden from the person stops the query in words before the program runs. Rows the person may not see are not mentioned.
+5. Everything a read names counts as shown: columns, narrowing, order and links. Any of it kept from the person stops the query in
+   words before the program runs. A person kept to their own records gets no answer worked out from a part, unless the design says
+   "only your own records", and then every use of the rows says it too. A company they have no right in is not mentioned.
 6. Every limit refuses in words. A part is never given as the whole.
-7. A record a row links to must be one the program was handed.
+7. A record a row links to must be one the program was handed. The platform writes what it is called.
+8. The reader is a person who asks, live. A paper, an e-mail, a customer's link, a schedule, an automation and a company rule are
+   refused by the reading function itself. CODE-FLOW-1 may open a line of its own, on the terms for kept answers in the contract.
+9. No value of an answer decides about money, stock or a right. An act reads the record again under its own locks.
+10. **Condition.** ADR-0073 says: "Before anyone outside the platform team can write guest code, it runs in a process that holds no
+    login and cannot read another process's logins." Until that process exists, a program written by a customer, or by the assistant
+    for one, does not RUN on the signed-in server. Closing it for writing is only half.
 
 ## Alternatives
 
