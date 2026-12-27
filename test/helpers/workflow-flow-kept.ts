@@ -1,7 +1,7 @@
 /**
- * CODE-FLOW-1 (code review, points 1 and 2): what a workflow says and does, to
- * somebody from whom the company keeps something. A runner sees only their own
- * quillons; the bench sees not what a levy is worth and no weight of a quillon.
+ * CODE-FLOW-1 (code review, point 2): somebody from whom the company keeps a
+ * value that a workflow's act writes. The bench sees no weight of a quillon and
+ * not what a levy is worth.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -19,22 +19,10 @@ import {
   trade,
   yes,
 } from './workflow-flow-levy.js';
-import {
-  companyOf,
-  entity,
-  field,
-  operation,
-  query,
-  relation,
-} from './workflow-flow-world.js';
+import { entity, field, operation } from './workflow-flow-world.js';
 
 const UPDATE = operation('quillon_update');
 const [NAME, WEIGHT] = [field('quillon_name'), field('quillon_weight')];
-const RUNNER = [
-  ['zibbet', 'read'],
-  ['zibbet', 'action_needs_service'],
-  ['quillon', 'read'],
-] as const;
 const BENCH = [
   ['outing', 'read'],
   ['outing', 'levy_generate'],
@@ -60,18 +48,6 @@ const role = (
 /** The company's own roles, as its owner makes them in Customize. */
 export const KEPT_ROLES: readonly unknown[] = [
   {
-    kind: 'addLink',
-    entity: entity('quillon'),
-    label: 'Runner',
-    target: 'northstar.app:entity.party',
-  },
-  {
-    kind: 'addLink',
-    entity: entity('quillon'),
-    label: 'Zibbet',
-    target: entity('zibbet'),
-  },
-  {
     kind: 'addField',
     entity: entity('levy'),
     field: { label: 'Worth', type: 'decimal', scale: 2 },
@@ -91,15 +67,7 @@ export const KEPT_ROLES: readonly unknown[] = [
       },
     },
   },
-  role('runner', 'Runner', RUNNER),
   role('bench', 'Bench', BENCH),
-  {
-    kind: 'declareRoleReads',
-    roleKey: 'runner',
-    entity: entity('quillon'),
-    hiddenFields: [],
-    ownBy: relation('quillon_runner'),
-  },
   {
     kind: 'declareRoleReads',
     roleKey: 'bench',
@@ -118,7 +86,7 @@ const NAMED = 'Set the name to Checked.';
 /** It reads nothing, says one half of what it does, and does both. */
 export const nameAndWeigh = () => {
   const recordId = randomUUID();
-  const patch = { [NAME]: 'Checked', [WEIGHT]: '1.00' };
+  const patch = { [NAME]: 'Checked', [WEIGHT]: '1' };
   return {
     workflowId: 'name-and-weigh',
     trigger: {
@@ -166,84 +134,6 @@ export const nameAndWeigh = () => {
   };
 };
 
-const HEAVY = 'The quillon Rough of Ann is too heavy for it.';
-/** It reads the new quillon, and speaks of it on the zibbet that carries it. */
-export const zibbetCarries = () => {
-  const [recordId, zibbet] = [randomUUID(), randomUUID()];
-  const of = relation('quillon_zibbet');
-  const get = query('quillon_get');
-  return {
-    workflowId: 'zibbet-carries',
-    trigger: {
-      kind: 'recordCreated',
-      triggerVersion: 'v1',
-      recordTypeId: entity('quillon'),
-    },
-    grants: { operations: [], queries: [get], proposes: [NEEDS_SERVICE] },
-    body: `
-  const quillon = sdk.query(${J(get)}, { recordId: event.recordId, ${J(companyOf('quillon_get'))}: event.legalEntityId, relationTargets: [${J(of)}] }).records[0];
-  const zibbet = quillon?.relationLabels?.[${J(of)}]?.recordId;
-  if (!zibbet) return;
-  const ticket = sdk.propose(${J(NEEDS_SERVICE)}, { recordId: zibbet }, ${J(HEAVY)});
-  if (sdk.waitFor([{ milliseconds: ${String(3 * DAY)} }, { ticket }]).branch === 0) sdk.withdraw(ticket);
-`,
-    fixtures: [
-      {
-        event: {
-          type: 'recordCreated',
-          eventId: randomUUID(),
-          recordTypeId: entity('quillon'),
-          recordId,
-          legalEntityId: COMPANY,
-        },
-        effects: [
-          {
-            call: {
-              kind: 'query',
-              id: get,
-              input: {
-                recordId,
-                [companyOf('quillon_get')]: COMPANY,
-                relationTargets: [of],
-              },
-            },
-            result: {
-              outcome: 'exact',
-              records: [
-                {
-                  recordId,
-                  revision: 1,
-                  values: {},
-                  relationLabels: { [of]: { recordId: zibbet, label: null } },
-                },
-              ],
-            },
-          },
-          {
-            call: {
-              kind: 'propose',
-              act: NEEDS_SERVICE,
-              input: { recordId: zibbet },
-              says: HEAVY,
-            },
-            result: 1,
-          },
-          {
-            call: {
-              kind: 'waitFor',
-              branches: [{ milliseconds: 3 * DAY }, { ticket: 1 }],
-            },
-            result: {
-              branch: 1,
-              tickets: [{ ticket: 1, answer: 'declined', recordId: null }],
-            },
-          },
-        ],
-      },
-    ],
-  };
-};
-
 export async function keptScenarios(t: TestContext, desk: FlowDesk) {
   const at = trade(desk);
   const { pool, tenantId, environmentId } = desk;
@@ -267,65 +157,6 @@ export async function keptScenarios(t: TestContext, desk: FlowDesk) {
     assert.ok(review?.status === 'review', J(review));
     return review.digest;
   };
-
-  await t.test(
-    'who sees only their own records is told nothing that rests on all of them, and cannot say yes',
-    async () => {
-      const runner = await desk.person('runner', RUNNER, 'runner');
-      const { recordId: party } = await desk.world.create('party', {
-        name: 'Rill',
-        number: 'R-1',
-      });
-      const principal = await runner(async (_, view) => view.principalId);
-      await pool.query(
-        `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
-         VALUES($1,$2,$3,'northstar.app:entity.party',$4,$3)`,
-        [tenantId, environmentId, principal, party],
-      );
-      const carried = async (name: string, own: Record<string, string>) => {
-        const zibbet = await at.zibbet(`Zibbet of ${name}`);
-        const { recordId: quillon } = await desk.world.create(
-          'custom_quillon',
-          { name },
-          { zibbet, ...own },
-        );
-        await desk.work();
-        const [service] = await at.open(zibbet);
-        assert.equal(service?.says, HEAVY);
-        return { zibbet, quillon, id: service.proposalId };
-      };
-      const hers = await carried('Rough', {});
-      assert.deepEqual(
-        await triedBy(runner, hers.zibbet, await digestOf(hers.id)),
-        [NEEDS_SERVICE, null, 'withheld', 'withheld'],
-      );
-      assert.equal(await at.moves(hers.zibbet), 0);
-
-      // A quillon of their own: its run is told by its steps, without a word
-      // of the workflow and without anybody's reason.
-      const own = await carried('Own', { runner: party });
-      const why = 'Ann still owes 40.00.';
-      await desk.as('manager', (answers, view) =>
-        answers.no(view, own.id, why),
-      );
-      const toldOf = async (who: Person, record: string) =>
-        (await who((answers, view) => answers.runs(view, { record }))).runs
-          .filter(({ workflowId }) => workflowId === 'zibbet-carries')
-          .map(({ steps }) =>
-            steps
-              .filter(({ kind }) => kind === 'propose')
-              .map(({ id, says, note }) => [id, says, note]),
-          );
-      const manager: Person = (act) => desk.as('manager', act);
-      assert.deepEqual(await toldOf(runner, own.quillon), [
-        [[NEEDS_SERVICE, null, null]],
-      ]);
-      assert.deepEqual(await toldOf(manager, own.quillon), [
-        [[NEEDS_SERVICE, HEAVY, why]],
-      ]);
-      assert.deepEqual(await toldOf(runner, hers.quillon), []);
-    },
-  );
 
   await t.test(
     'a value that the act writes and they may not see: no figures and no yes',

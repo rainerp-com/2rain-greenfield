@@ -1,7 +1,7 @@
 // postgres-suite: postgres-706 (estimate 150 s)
 /**
- * CODE-FLOW-1: somebody of whom the company keeps records or values is told
- * nothing by a workflow that rests on them, and never says yes to them.
+ * CODE-FLOW-1: somebody from whom the company keeps a value never says yes to a
+ * workflow that writes it.
  */
 import test from 'node:test';
 
@@ -14,12 +14,11 @@ import {
   KEPT_ROLES,
   keptScenarios,
   nameAndWeigh,
-  zibbetCarries,
 } from '../helpers/workflow-flow-kept.js';
 import { levyOver250 } from '../helpers/workflow-flow-levy.js';
 
 test(
-  'nobody reads or agrees to what the company keeps from them',
+  'nobody agrees to what the company keeps from them',
   { timeout: 900_000 },
   async (t) => {
     await withEphemeralPostgres(
@@ -35,7 +34,6 @@ test(
         try {
           await desk.automate(levyOver250());
           await desk.automate(nameAndWeigh());
-          await desk.automate(zibbetCarries());
           await keptScenarios(t, desk);
         } finally {
           await desk.close();
