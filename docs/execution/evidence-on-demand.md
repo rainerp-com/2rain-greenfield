@@ -107,8 +107,38 @@ GitHub assigns the run title before it reads the diff. A quick request that
 selects full dispatches a run named **CI full** and waits for its conclusion.
 Follow the full link in the promotion job summary. A promoted pull request tests
 the original synthetic merge. The dispatcher uses the parent carrying that exact
-workflow version and the child verifies the parent SHA. Cite the run that executed the tests. New packet records carry a
-standalone line such as `CI tier: full https://github.com/AnserBeg/2rain-greenfield/actions/runs/12345`.
+workflow version and the child verifies the parent SHA.
+
+A packet record that lands through a pull request carries the line
+`CI tier: pull request`, from its first commit. Nothing is pasted in afterwards:
+main takes a pull request only through the queue, and the queue only with a green
+`CI gate`, so GitHub holds the run. Finish the record before the full run and do
+not push a commit only to cite it. A record on the fallback train
+(`candidate/*`) still names its run:
+`CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/12345`.
+
+### A small change after a full run (CI-SMALL-CHANGES-1)
+
+When everything that changed since a full run on the same base is tests, test
+helpers, expected-red controls or packet records, the next push of the pull
+request does not run full again. It runs the quick jobs, the changed tests, the
+tests that reach a changed helper, and every file of each database shard that was
+red or never finished. The `Select CI tier` job prints the decision and the reason.
+
+It still runs full when any other file changed, main moved, a red or unfinished
+job is not a plain database shard, a helper is named in a script or a workflow,
+the files take more than 25 minutes, or anything is unclear. The merge queue
+always runs everything on the exact commit.
+
+So, after a red full run:
+
+1. Let the run finish. Stopped early, it leaves jobs without an answer, and the
+   next push is full again.
+2. Cure every red, test the cures in files mode, and push them once.
+3. Do not merge main only to be up to date; the queue does that.
+
+Open a pull request as a draft while it is still being worked on. A draft gets the
+quick jobs at each push and no full run; marking it ready for review starts one.
 
 A selectable Critical change on a `packet/` ref stays quick. Database migrations
 match the shared `db/` path and promote to full. Quick can run explicitly changed
@@ -118,8 +148,7 @@ one with `gh workflow run ci.yml --ref packet/<id> -f tier=full`. Check the
 tested SHA when citing a pull request run, which tests a synthetic merge.
 
 For the merge queue, lanes may open PRs from `packet/<ID>` with
-`docs/execution/packets/<ID>.md` in the PR. Cite the PR's actual CI run URL before
-queueing. The orchestrator queues each PR and completes its Critical read first
+`docs/execution/packets/<ID>.md` in the PR. The orchestrator queues each PR and completes its Critical read first
 if it touches `.github/` or an AGENTS.md §4 Critical path. Migration and rung PRs
 take the train until MERGE-QUEUE-1 control 4 is green and HOT-FILES-1 is on main.
 The orchestrator batches the landed ledger and review-log rows by train.

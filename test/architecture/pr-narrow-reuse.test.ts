@@ -1,0 +1,429 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test, { type TestContext } from 'node:test';
+
+// CI-SMALL-CHANGES-1: after a full run, a cure in tests only repeats what it
+// can change and what was not green, not everything. Each case uses a scratch
+// git repository and recorded GitHub answers; nothing touches the network.
+
+type Git = (...args: string[]) => string;
+type Decision = {
+  narrow: boolean;
+  reason?: string;
+  files?: string[];
+  notGreen?: string[];
+  since?: string;
+  runId?: number;
+};
+type Get = (path: string) => Promise<unknown>;
+const load = async <T>(name: string) =>
+  (await import(pathToFileURL(resolve(`.github/scripts/${name}`)).href)) as T;
+const narrow = () =>
+  load<{
+    decideNarrow: (input: object) => Promise<Decision>;
+    narrowOutputs: (decision: object) => string;
+    patiently: (get: Get, wait?: () => Promise<void>) => Get;
+  }>('pr-narrow-reuse.mjs');
+
+const full =
+  "if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'";
+const WORKFLOW = `name: CI
+jobs:
+  select:
+    name: Select CI tier and covered tests
+  promote:
+    name: Run full CI on the selected commit
+    if: needs.select.outputs.promote == 'true'
+  quality:
+    name: Clean install, quality, and build
+    if: needs.select.outputs.promote == 'false'
+  node-suites:
+    name: Compiler, integration, agent and selected tests
+    if: needs.select.outputs.promote == 'false'
+  postgres:
+    ${full}
+    name: PostgreSQL schema and isolation (shard \${{ matrix.shard }})
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build
+        if: matrix.shard == 2
+        run: corepack pnpm build
+  browser:
+    ${full}
+    name: Browser
+  reachability:
+    name: Executed-file reachability (\${{ needs.select.outputs.tier }} \${{ inputs.merge_sha || github.sha }})
+    if: \${{ !cancelled() && needs.select.outputs.promote != 'true' }}
+  ci-gate:
+    name: CI gate
+    if: always()
+`;
+const shard = (n: number) => `PostgreSQL schema and isolation (shard ${n})`;
+const pg = (name: string) => `test/postgres/${name}.test.ts`;
+const PR = 7;
+
+function world(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-small-changes-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const raw: Git = (...args) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const write = (path: string, body: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), body);
+  };
+  const commit = (files: Record<string, string | null>) => {
+    raw('checkout', '-q', 'packet/LANE');
+    for (const [path, body] of Object.entries(files))
+      if (body === null) raw('rm', '-q', path);
+      else write(path, body);
+    raw('add', '-A');
+    raw('commit', '-q', '--allow-empty', '-m', 'step');
+    return raw('rev-parse', 'HEAD');
+  };
+  const merge = (base: string, head: string) => {
+    raw('checkout', '-q', '--detach', base);
+    raw('merge', '-q', '--no-ff', '--no-edit', head);
+    return raw('rev-parse', 'HEAD');
+  };
+  raw('init', '-qb', 'main');
+  raw('config', 'user.name', 'Fixture');
+  raw('config', 'user.email', 'fixture@example.invalid');
+  raw('commit', '-q', '--allow-empty', '-m', 'root');
+  raw('checkout', '-q', '-b', 'packet/LANE');
+  const tagged = (n: number, seconds: number, body = '') =>
+    `// postgres-suite: postgres-${n} (estimate ${seconds} s)\n${body}`;
+  const base = commit({
+    '.github/workflows/ci.yml': WORKFLOW,
+    'src/a.ts': 'export const a = 1;\n',
+    'scripts/tool.sh': 'echo reach-tool\n',
+    'test/helpers/near.ts': 'export const near = 1;\n',
+    'test/helpers/middle.ts': "import './near.js';\n",
+    'test/helpers/reach-tool.ts': 'export const wide = 1;\n',
+    [pg('first')]: tagged(1, 100),
+    [pg('second')]: tagged(2, 100),
+    [pg('second-too')]: tagged(2, 200),
+    [pg('third')]: tagged(3, 100, "import '../helpers/middle.js';\n"),
+    [pg('long')]: tagged(4, 1450),
+  });
+  raw('branch', '-qf', 'main', base);
+  const previous = commit({ 'src/a.ts': 'export const a = 2;\n' });
+  let id = 40;
+  const runs: Record<string, object[]> = {};
+  const queue: object[] = [];
+  const commits: Record<string, object> = {};
+  const jobs: Record<number, object[]> = {};
+  // A full run of `head`: every job green, but for the ones named otherwise.
+  const ran = (
+    head: string,
+    conclusions: Record<string, string | null> = {},
+    changes: object = {},
+  ) => {
+    const sha = merge(base, head);
+    id++;
+    runs[head] = [
+      ...(runs[head] ?? []),
+      {
+        id,
+        run_attempt: 1,
+        event: 'workflow_dispatch',
+        head_sha: head,
+        display_title: `CI full · ${sha}`,
+        ...changes,
+      },
+    ];
+    commits[sha] = {
+      sha,
+      tree: { sha: raw('rev-parse', `${sha}^{tree}`) },
+      parents: [{ sha: base }, { sha: head }],
+    };
+    const names = [
+      'Clean install, quality, and build',
+      'Compiler, integration, agent and selected tests',
+      ...[1, 2, 3, 4].map(shard),
+      'Browser',
+    ];
+    jobs[id] = names.map((name) => ({
+      name,
+      conclusion: name in conclusions ? conclusions[name] : 'success',
+    }));
+    return id;
+  };
+  const get: Get = (path) => {
+    const listing = (all: object[]) =>
+      Promise.resolve({ total_count: all.length, workflow_runs: all });
+    let match = /head_sha=([0-9a-f]{40})&event=workflow_dispatch/u.exec(path);
+    if (match) return listing(runs[match[1]!] ?? []);
+    if (path.includes('event=merge_group')) return listing(queue);
+    match = /^git\/commits\/([0-9a-f]{40})$/u.exec(path);
+    if (match && commits[match[1]!]) return Promise.resolve(commits[match[1]!]);
+    match = /^actions\/runs\/(\d+)\/attempts\/1\/jobs\?/u.exec(path);
+    const found = match && jobs[Number(match[1])];
+    if (found)
+      return Promise.resolve({ total_count: found.length, jobs: found });
+    return Promise.reject(new Error(`HTTP 404 ${path}`));
+  };
+  const decide = async (
+    head: string,
+    { onto = base, plan = { tier: 'full', promote: 'true' }, env = {} } = {},
+  ) => {
+    const { decideNarrow } = await narrow();
+    const { runGit } = await load<{ runGit: (cwd: string) => Git }>(
+      'pr-records-reuse.mjs',
+    );
+    merge(onto, head);
+    return decideNarrow({
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_REF: 'refs/pull/7/merge',
+        GITHUB_REPOSITORY: 'owner/repo',
+        ...env,
+      },
+      event: {
+        pull_request: {
+          number: PR,
+          head: { sha: head, repo: { full_name: 'owner/repo' } },
+          base: { sha: onto },
+        },
+      },
+      plan,
+      git: runGit(dir),
+      get,
+    });
+  };
+  return { raw, commit, merge, ran, decide, queue, base, previous, tagged };
+}
+
+test('a cure in a test repeats that test and the whole red shard, not all of full', async (t) => {
+  const w = world(t);
+  const run = w.ran(w.previous, { [shard(2)]: 'failure' });
+  const head = w.commit({
+    [pg('second')]: w.tagged(2, 100, '// cured\n'),
+    'docs/execution/packets/LANE.md': 'the cure\n',
+    'test/evidence/LANE.expected-red.json': '{}\n',
+  });
+  const decision = await w.decide(head);
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(decision.files, [pg('second-too'), pg('second')]);
+  assert.deepEqual(decision.notGreen, [shard(2)]);
+  assert.equal(decision.runId, run);
+  assert.equal(decision.since, w.previous);
+  const { narrowOutputs } = await narrow();
+  assert.equal(
+    narrowOutputs(decision),
+    `tier=quick\nfiles=${JSON.stringify(decision.files)}\nbrowser=false\npromote=false\nreused_run=${run}\n`,
+  );
+  assert.match(
+    narrowOutputs({ files: ['apps/web/test/browser/a.spec.ts'], runId: 1 }),
+    /^browser=true$/mu,
+  );
+});
+
+test('a changed test runs again though its shard was green, and an empty commit repeats only what was not green', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { [shard(2)]: 'cancelled' });
+  const empty = w.commit({});
+  assert.deepEqual((await w.decide(empty)).files, [
+    pg('second-too'),
+    pg('second'),
+  ]);
+  const head = w.commit({ [pg('third')]: w.tagged(3, 100, '// edited\n') });
+  assert.deepEqual((await w.decide(head)).files, [
+    pg('second-too'),
+    pg('second'),
+    pg('third'),
+  ]);
+});
+
+test('anything but tests, helpers, controls and records runs full', async (t) => {
+  for (const files of [
+    { 'src/a.ts': 'export const a = 3;\n' },
+    { '.github/workflows/ci.yml': `${WORKFLOW}# edited\n` },
+    { 'package.json': '{}\n' },
+    { 'db/migrations/1.sql': 'select 1;\n' },
+    { 'test/fixtures/x.json': '{}\n' },
+    { 'test/helpers/new.ts': 'export {};\n' },
+    { 'test/compiler/performance-budget.test.ts': '\n' },
+    { [pg('second')]: null },
+  ] as Record<string, string | null>[]) {
+    const w = world(t);
+    w.ran(w.previous, { [shard(2)]: 'failure' });
+    const cure = w.commit(files);
+    // Also when a harmless commit follows it.
+    for (const head of [cure, w.commit({ [pg('third')]: w.tagged(3, 9) })]) {
+      const decision = await w.decide(head);
+      assert.equal(decision.narrow, false, Object.keys(files)[0]);
+    }
+  }
+});
+
+test('a red or unfinished job that is not a plain shard runs full', async (t) => {
+  for (const [name, conclusion] of [
+    ['Browser', 'failure'],
+    ['Browser', null],
+    ['Compiler, integration, agent and selected tests', 'failure'],
+    // Shard 1 also checks the schema: running its files is not the same.
+    [shard(1), 'failure'],
+  ] as const) {
+    const w = world(t);
+    w.ran(w.previous, { [name]: conclusion });
+    const decision = await w.decide(
+      w.commit({ [pg('third')]: w.tagged(3, 9) }),
+    );
+    assert.equal(decision.narrow, false, name);
+    assert.match(decision.reason!, /cannot be repeated alone/u);
+  }
+});
+
+test('the nearest answer for a job counts, and a red one of the same commit is not outvoted', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { [shard(2)]: 'failure', [shard(3)]: 'cancelled' });
+  const cured = w.commit({ [pg('second')]: w.tagged(2, 100, '// cured\n') });
+  // The second run was stopped early: shard 3 never finished in either.
+  w.ran(cured, { [shard(3)]: 'cancelled', Browser: 'cancelled' });
+  const head = w.commit({ 'docs/execution/packets/LANE.md': 'x\n' });
+  const decision = await w.decide(head);
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(decision.notGreen, [shard(3)]);
+  // Changed since the oldest run that gave an answer (Browser): it runs again.
+  assert.deepEqual(decision.files, [pg('second'), pg('third')]);
+  w.ran(cured, { [shard(2)]: 'failure' });
+  assert.deepEqual((await w.decide(head)).notGreen, [shard(2)]);
+});
+
+test('a helper repeats the tests that reach it, and a wide or scripted one runs full', async (t) => {
+  const w = world(t);
+  w.ran(w.previous);
+  const near = w.commit({ 'test/helpers/near.ts': 'export const near = 2;\n' });
+  assert.deepEqual((await w.decide(near)).files, [pg('third')]);
+  const wide = w.commit({ 'test/helpers/reach-tool.ts': 'export {};\n' });
+  const decision = await w.decide(wide);
+  assert.equal(decision.narrow, false);
+  assert.match(decision.reason!, /also named in scripts\/tool\.sh/u);
+});
+
+test('more than 25 minutes of files runs full', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { [shard(4)]: 'failure' });
+  assert.equal((await w.decide(w.commit({}))).narrow, true);
+  const decision = await w.decide(
+    w.commit({ [pg('third')]: w.tagged(3, 100, '// edited\n') }),
+  );
+  assert.match(decision.reason!, /more than 1500 s/u);
+});
+
+test('a moved base, a repeated run, a red queue entry or no earlier run is full', async (t) => {
+  const w = world(t);
+  const head = w.commit({ [pg('third')]: w.tagged(3, 9) });
+  assert.match((await w.decide(head)).reason!, /no full run/u);
+  w.ran(w.previous);
+  assert.equal((await w.decide(head)).narrow, true);
+  w.raw('checkout', '-q', 'main');
+  w.raw('commit', '-q', '--allow-empty', '-m', 'main moved');
+  const moved = w.raw('rev-parse', 'HEAD');
+  assert.match((await w.decide(head, { onto: moved })).reason!, /no full run/u);
+  w.queue.push({
+    id: 9,
+    head_branch: `gh-readonly-queue/main/pr-${PR}-${w.base}`,
+    conclusion: 'failure',
+  });
+  assert.match((await w.decide(head)).reason!, /queue run 9/u);
+  w.queue.length = 0;
+  w.ran(w.previous, {}, { run_attempt: 2 });
+  assert.match((await w.decide(head)).reason!, /was run again/u);
+});
+
+test('the queue, main and a plan that is no promoted full run never narrow', async (t) => {
+  const w = world(t);
+  w.ran(w.previous);
+  const head = w.commit({ [pg('third')]: w.tagged(3, 9) });
+  for (const options of [
+    { env: { GITHUB_EVENT_NAME: 'merge_group' } },
+    { env: { GITHUB_REF: 'refs/heads/gh-readonly-queue/main/pr-7' } },
+    { env: { GITHUB_REF: 'refs/heads/main' } },
+    { env: { GITHUB_REPOSITORY: 'other/repo' } },
+    { plan: { tier: 'quick', promote: 'false' } },
+  ])
+    assert.equal((await w.decide(head, options)).narrow, false);
+});
+
+test('a server error is asked again twice, any other error is not', async () => {
+  const { patiently } = await narrow();
+  const asked = async (messages: string[]) => {
+    let count = 0;
+    const get = patiently(
+      () => {
+        const message = messages[count++];
+        return message
+          ? Promise.reject(new Error(message))
+          : Promise.resolve('answer');
+      },
+      () => Promise.resolve(),
+    );
+    const result = await get('x').catch((error: Error) => error.message);
+    return [result, count];
+  };
+  assert.deepEqual(await asked(['HTTP 502', 'HTTP 503']), ['answer', 3]);
+  assert.deepEqual(await asked(['HTTP 502', 'HTTP 502', 'HTTP 502']), [
+    'HTTP 502',
+    3,
+  ]);
+  assert.deepEqual(await asked(['HTTP 404']), ['HTTP 404', 1]);
+});
+
+test('a draft gets the quick jobs, ready for review gets full, and the queue always full', async () => {
+  const { withPromotion } = await load<{
+    withPromotion: (plan: object, how: object) => Record<string, unknown>;
+  }>('ci-selection.mjs');
+  const plan = { tier: 'full', reason: 'db/x.sql' };
+  const how = { forced: false, mainPush: false, draft: false };
+  assert.deepEqual(withPromotion(plan, how), { ...plan, promote: true });
+  const draft = withPromotion(plan, { ...how, draft: true });
+  assert.deepEqual([draft.tier, draft.promote], ['quick', false]);
+  for (const other of [{ forced: true }, { mainPush: true }])
+    assert.deepEqual(withPromotion(plan, { ...how, draft: true, ...other }), {
+      ...plan,
+      promote: false,
+    });
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(
+    ci,
+    /^ {2}pull_request:\n(?: {4}#.*\n)* {4}types: \[opened, synchronize, reopened, ready_for_review\]$/mu,
+  );
+});
+
+test('ci.yml asks only for a pull request, after the records rule, and gives the files time', () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(
+    ci,
+    /- id: narrow_reuse\n {8}if: github\.event_name == 'pull_request' && steps\.records_reuse\.outputs\.reused_run == ''\n/u,
+  );
+  for (const name of ['tier', 'promote', 'files', 'browser', 'reused_run'])
+    assert.match(
+      ci,
+      new RegExp(
+        `^ {6}${name}: .*steps\\.records_reuse\\.outputs\\.${name} \\|\\| steps\\.narrow_reuse\\.outputs\\.${name}\\b`,
+        'mu',
+      ),
+      name,
+    );
+  const suites = ci.slice(ci.indexOf('\n  node-suites:'));
+  assert.match(
+    suites.slice(0, suites.indexOf('    steps:')),
+    /timeout-minutes: \$\{\{ needs\.select\.outputs\.tier == 'quick' && 45 \|\| 25 \}\}/u,
+  );
+});

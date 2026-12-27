@@ -37,8 +37,8 @@ const WALK_LIMIT = 50;
 const RUN_LIMIT = 6;
 const FILE_LIMIT = 60;
 // The architecture job takes 19 to 27 minutes on every tier. The selected
-// files run beside it, one after another, so up to 20 minutes add no wait.
-export const SECONDS_LIMIT = 1200;
+// files run beside it, one after another, so up to 25 minutes add little wait.
+export const SECONDS_LIMIT = 1500;
 const SECONDS_WITHOUT_ESTIMATE = 180;
 
 const isTest = (path) =>

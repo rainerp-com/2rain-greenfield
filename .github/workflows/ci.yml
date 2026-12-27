@@ -531,7 +531,7 @@ jobs:
     if: needs.select.outputs.promote == 'false'
     name: Compiler, integration, agent and selected tests
     runs-on: ubuntu-24.04
-    # CI-SMALL-CHANGES-1: a quick run may carry up to 20 minutes of selected
+    # CI-SMALL-CHANGES-1: a quick run may carry up to 25 minutes of selected
     # database tests here, beside the architecture job's 19 to 27.
     timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 45 || 25 }}
     steps:
