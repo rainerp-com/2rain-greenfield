@@ -697,6 +697,8 @@ const DECLARATION_PATH = 'relations[].relationId';
  * `all`, `any` and `not` name no path of their own. */
 const NESTED_CONDITION =
   /^(formulaRules\[\]\.predicate)(?:\.terms\[\]|\.term)+/u;
+/** The path a use is known by. Both walks below name it here. */
+const namedPath = (path: string) => path.replace(NESTED_CONDITION, '$1');
 
 export interface LinkReference {
   readonly path: string;
@@ -734,7 +736,7 @@ export function collectLinkReferencePaths(
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
       if (value === relationId && path !== DECLARATION_PATH)
-        found.add(path.replace(NESTED_CONDITION, '$1'));
+        found.add(namedPath(path));
       return;
     }
     if (Array.isArray(value)) {
@@ -769,7 +771,7 @@ export function linkReferencePaths(definition: unknown): LinkReferencePaths {
   );
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
-      if (path !== DECLARATION_PATH) found.get(value)?.add(path);
+      if (path !== DECLARATION_PATH) found.get(value)?.add(namedPath(path));
     } else if (Array.isArray(value))
       for (const item of value) walk(item, `${path}[]`);
     else if (value !== null && typeof value === 'object')

@@ -269,7 +269,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await owes(['10', '10', '0', '0', '7', '3'], 'after the rest shipped');
         assert.match(
           await prepareSlip(o, 'Order 1'),
-          /Nothing was taken from stock No slip was prepared: nothing is left to take/u,
+          /Nothing was taken from stock No slip was prepared\. Check that every line has an item, a place and a quantity that is still to take\./u,
           'a slip was prepared for more than was ordered',
         );
         const billTwo = await billTaken(o, 'Order 1', {
