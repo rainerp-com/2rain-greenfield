@@ -3,6 +3,10 @@
 Read `AGENTS.md` — it is the single operating doctrine for this repository
 (rewritten 2026-09-04; it is short).
 
+- **Everything is a general block (owner, 2026-12-26; the most important rule).**
+  Never build, offer or charter something for one form, page, record type or
+  module. An example the owner gives ("like a supplier bill") is an example, not
+  the scope. `AGENTS.md` §2 says what this means and how it is proved.
 - Program authority: `docs/greenfield-north-star-erp-platform-plan.md`.
 - What is next: `docs/execution/current-plan.md`, top section only.
 - What landed: `docs/execution/ledger.md`. What is open: `gh pr list`.
