@@ -407,6 +407,7 @@ import { availablePopups } from '../../../packages/runtime/src/popup-actions.js'
 import {
   AddressProjectionSchema,
   SavedAddressSchema,
+  isContactEntity,
 } from '@north-star/canonical-model';
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
@@ -21517,7 +21518,7 @@ const contactEntity = (
   surfaces
     .filter((one) => one.lifecycle === 'active')
     .map((one) => surfaceSourceEntityId(view, one))
-    .find((id) => id?.split(':entity.')[1] === 'party') ?? null;
+    .find((id) => id !== null && isContactEntity(id)) ?? null;
 
 /** Whether this address opens the contacts' list or one of them. */
 export function showsContacts(
@@ -21525,11 +21526,9 @@ export function showsContacts(
   url: URL,
 ): boolean {
   const selection = selectSurface(view, url.href);
-  return (
-    !('statusCode' in selection) &&
-    surfaceSourceEntityId(view, selection.selected)?.split(':entity.')[1] ===
-      'party'
-  );
+  if ('statusCode' in selection) return false;
+  const shown = surfaceSourceEntityId(view, selection.selected);
+  return shown !== null && isContactEntity(shown);
 }
 
 /** ROLE-SHARED-1: the way to that page, on the contacts' list and record, for

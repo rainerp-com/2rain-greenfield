@@ -49,6 +49,9 @@ const OWN_COMPANY_FIELDS = [
 ] as const;
 export const isCompanyEntity = (entityId: string): boolean =>
   entityId.split(':entity.')[1] === 'legal_entity';
+/** The contacts every company shares: customers and suppliers. */
+export const isContactEntity = (entityId: string): boolean =>
+  entityId.split(':entity.')[1] === 'party';
 
 /** An older runtime would drop these ticks from a role it reviews. */
 export const PRESS_TICKS_OPERATION_READER = 261;
