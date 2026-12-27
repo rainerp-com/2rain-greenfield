@@ -85,7 +85,10 @@ const EngineActionTarget = z.strictObject({
   kind: z.literal('engineAction'),
   action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
   /** The operations it rests on; their rights are asked at every press. */
-  operationIds: z.array(id).min(1).max(8),
+  operationIds: z.array(id).max(64),
+  /** Absent, all of them. `any`: the engine asks the exact right of what was
+   * answered, and there may be no operation at all. */
+  needs: z.literal('any').optional(),
   /** What the entry was when the company agreed to it. */
   contractVersion: digest,
 });
@@ -364,6 +367,7 @@ export function stepOptions(
       schemaVersion: 'v6',
       action: entry.kind,
       operationIds: [...offer.operationIds],
+      ...(offer.needs && { needs: offer.needs }),
       contractVersion: buttonContract(entry),
     },
     fields: flatAsks(entry.button.asks).map(({ path, ask }) => ({
@@ -684,7 +688,8 @@ export function checkEngineButton(
       throw new Error('This button starts no engine action.');
     if (
       revision.target.kind !== 'engineAction' ||
-      revision.target.operationIds.join() !== target.operationIds.join()
+      revision.target.operationIds.join() !== target.operationIds.join() ||
+      revision.target.needs !== target.needs
     )
       throw new Error('The operation contract changed.');
     for (const { binding, source, asked } of revision.inputs) {
@@ -726,6 +731,14 @@ export function checkButtonShape(surface: Row, revision: PopupRevision): void {
     throw new Error('The page has no such place for a button.');
   if ((buttonPlace(revision) === 'part') !== (revision.part !== undefined))
     throw new Error('Say which part of the page the button stands in.');
+  // Without an operation nothing would ask a right: only an engine may say that
+  // it asks the whole of it itself.
+  if (
+    revision.target.kind === 'engineAction' &&
+    !revision.target.operationIds.length &&
+    revision.target.needs !== 'any'
+  )
+    throw new Error('The button names no operation whose right is asked.');
   if (
     !revision.actionId.startsWith(
       revision.surface.split(':')[0] + ':action.custom_',

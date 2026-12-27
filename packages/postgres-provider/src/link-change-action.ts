@@ -6,6 +6,7 @@
  * that says where a booked record that is stock sits is one more such link: its
  * write asks the stock and the bookings, and moves nothing.
  */
+import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { linkChangeTypeOf } from '../../canonical-model/src/change-history.js';
@@ -39,7 +40,11 @@ import {
 } from './module-runtime-interpreter.js';
 import { recordChoices } from './record-choices.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { rehearseConfirmedSteps } from './record-writer-transaction.js';
+import {
+  withoutReadSnapshot,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -579,6 +584,39 @@ export function changeLinkEngine(options: {
       expectedRevision: at.revision,
       target: to,
     };
+    const write = (grant: string, key: string) =>
+      operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: place.operationId,
+          input,
+          confirmationGrant: grant,
+          idempotencyKey: key,
+        },
+        mediation.issueInvocation(view, 'UI', thing.company ?? undefined),
+      );
+    // The write itself says whether its stock is there and nothing is booked,
+    // under its own locks; what it wrote is undone.
+    try {
+      const key = randomUUID();
+      await withoutReadSnapshot(() =>
+        rehearseConfirmedSteps(
+          options.pool,
+          trustedContextForRequestRuntimeView(view),
+          key,
+          () =>
+            write(
+              mediation.issueOrdinaryGrant(view, place.operationId, input),
+              key,
+            ),
+        ),
+      );
+    } catch (error) {
+      const why = placeRefusal(error);
+      if (why) return why;
+      throw error;
+    }
     return {
       kind: 'review',
       parts: [
@@ -605,17 +643,7 @@ export function changeLinkEngine(options: {
         if (proof === null) return { kind: 'refused', reason: 'changed' };
         await mediation.resolveConfirmationGrant(view, proof);
         try {
-          await operationGateway.invoke(
-            view,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId: place.operationId,
-              input,
-              confirmationGrant: proof,
-              idempotencyKey: requestKey,
-            },
-            mediation.issueInvocation(view, 'UI', thing.company ?? undefined),
-          );
+          await write(proof, requestKey);
         } catch (error) {
           const why = placeRefusal(error);
           if (why) return why;
@@ -786,11 +814,23 @@ export function changeLinkEngine(options: {
 
   return Object.freeze({
     kind: 'changeLink',
-    may: async (view: RequestRuntimeView, thing: StepThing) => {
+    may: async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      answers: StepAnswers,
+    ) => {
+      // Who may change one link may not change every other: the one answered.
       const place = placeOf(view, thing.entityId!);
       return (
-        (await links.may(view as never, thing.entityId!, thing.company)) ||
-        (place !== null && (await mayPlace(view, place, thing.company)))
+        (await links.may(
+          view as never,
+          thing.entityId!,
+          thing.company,
+          answers.link || undefined,
+        )) ||
+        (place !== null &&
+          (!answers.link || answers.link === place.relationId) &&
+          (await mayPlace(view, place, thing.company)))
       );
     },
     /** No button where no link can change at this stage. */

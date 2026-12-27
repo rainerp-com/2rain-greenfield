@@ -19,7 +19,7 @@ import type { LayoutDefinition } from '../../packages/canonical-model/src/layout
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { engineGateway } from '../helpers/engine-press.js';
+import { engineGateway, placedButton } from '../helpers/engine-press.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -95,6 +95,8 @@ const STEPS: readonly Step[] = [
   },
 ];
 
+/** A role that may change the firing and not the spare one. */
+const ONE_LINK = 'moulds-one-link';
 const composed = composeSteps(STEPS);
 
 test(
@@ -108,6 +110,15 @@ test(
         const runtime = await openComposedApplicationRuntime({
           compiledApplication: installableRelease(
             composed.changes.map(({ patch }) => patch),
+            (authored) => {
+              // As “Not for these roles” writes it for a role of the company.
+              authored.operationRoleNarrowings = [
+                {
+                  operationId: `${N}operation.${MOULDS}_set_spare_firing`,
+                  roleKey: ONE_LINK,
+                },
+              ];
+            },
           ),
           databaseUrl,
           tenantSlug: 'change-link',
@@ -278,6 +289,41 @@ test(
               gateway.read(view, press(own.actionId), { to: south }),
             );
             assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            // Who may change one link reaches no other by a forged answer: not at
+            // the review, and not at the yes.
+            await give({ company: null });
+            await pool.query(
+              `UPDATE platform.current_policy_roles SET role_key=$1
+            WHERE role_id IN (SELECT role_id FROM platform.current_policy_memberships
+              WHERE principal_id=$2 AND revoked_at IS NULL)`,
+              [ONE_LINK, at.principalId],
+            );
+            const brought = press(placedButton('changeLink', MOULDS, 'detail'));
+            const asked = await run('buyer', (view) =>
+              gateway.read(view, brought, null),
+            );
+            assert.ok(asked?.kind === 'ask', JSON.stringify(asked));
+            const [which] = asked.asks;
+            assert.deepEqual(
+              which?.type === 'choice' &&
+                which.choices?.map(({ label }) => label),
+              ['Firing'],
+            );
+            const forged = { link: link('spare_firing'), to: south };
+            const allowed = await run('manager', (view) =>
+              gateway.read(view, brought, forged),
+            );
+            assert.ok(allowed?.kind === 'review', JSON.stringify(allowed));
+            for (const answer of [
+              await run('buyer', (view) => gateway.read(view, brought, forged)),
+              await run('buyer', (view) =>
+                gateway.agree(view, brought, forged, allowed),
+              ),
+            ])
+              assert.ok(
+                answer?.kind === 'refused' && answer.reason === 'notAllowed',
+                JSON.stringify(answer),
+              );
             // Who may not read firings is offered none by name.
             await give({ company: null, without: [`${FIRINGS}_read`] });
             const unnamed = await run('buyer', (view) =>

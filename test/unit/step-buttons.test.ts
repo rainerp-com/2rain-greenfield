@@ -367,7 +367,7 @@ for (const entry of entries)
     for (const effect of stepEffects(entry)) assert.ok(said.includes(effect));
     assert.match(
       said,
-      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+      /The button gives nobody a right\. (?:Only who holds “[^”:]+”|Who may do it is asked)/u,
     );
     const press = pressOf(option, revision);
     const view = viewOf(after);
@@ -386,7 +386,10 @@ for (const entry of entries)
       ...engine,
       may: () => Promise.resolve(false),
     });
-    for (const gateway of [denied, elsewhere]) {
+    // Where the offer says `any`, the engine's own answer is the whole right.
+    const { needs } = option.target as { readonly needs?: 'any' };
+    if (needs) assert.match(said, / or |Who may do it is asked/u);
+    for (const gateway of needs ? [elsewhere] : [denied, elsewhere]) {
       const at = {
         surfaceId: option.surface,
         company: COMPANY,

@@ -204,6 +204,13 @@ export interface StepAskLines {
  * whoever put the button there. */
 export type StepOffer = {
   readonly operationIds: readonly string[];
+  /**
+   * Absent: the right of every one of them is asked. `any`: a person may hold
+   * the right to one and not to another, so the engine's own `may` is the whole
+   * right: it asks the exact one of what was answered, when the button is
+   * drawn, at the review and at the yes. Then there may be no operation.
+   */
+  readonly needs?: 'any';
 } & (
   | { readonly entityId: string; readonly sourceId?: undefined }
   | { readonly sourceId: string; readonly entityId?: undefined }
@@ -331,27 +338,24 @@ const TIME_COMPARED = {
   before:
     'The entry itself is compared again under the lock. The stage and the approval of its record, which only the sentences speak of, are compared before that.',
 } as const;
-/** The types with a link that may change on a saved record. */
+/** The types with a link that may change on a saved record, by the operation of
+ * each link: who may change one may not change every other. */
 const linksThatChange = ({
-  operationsOf,
   operationsWith,
 }: DesignIndex): readonly StepOffer[] => {
   const sets = operationsWith('setRelationEffect');
-  return !sets.length
-    ? []
-    : // A posting says which link is the place of a booked record.
-      changeableLinks({
-        operations: [...sets, ...operationsWith('registeredCapabilityEffect')],
-      }).map(({ entityId, operationId }) => ({
-        entityId,
-        // Its right is that of the type's edit; the engine asks the link's own.
-        operationIds: [
-          String(
-            operationsOf(entityId, 'updateRecordEffect')[0]?.operationId ??
-              operationId,
-          ),
-        ],
-      }));
+  if (!sets.length) return [];
+  const of = new Map<string, string[]>();
+  // A posting says which link is the place of a booked record.
+  for (const { entityId, operationId } of changeableLinks({
+    operations: [...sets, ...operationsWith('registeredCapabilityEffect')],
+  }))
+    of.set(entityId, [...(of.get(entityId) ?? []), operationId]);
+  return [...of].map(([entityId, operationIds]) => ({
+    entityId,
+    operationIds,
+    needs: 'any',
+  }));
 };
 /** INTERCO-STOCK-1: a move between own companies is made and posted as two
  * ordinary stock documents, so it rests on the actions of one. */

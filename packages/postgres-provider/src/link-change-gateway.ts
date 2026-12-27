@@ -188,8 +188,14 @@ export interface LinkChangeGateway {
     | readonly { readonly relationId: string; readonly now: string | null }[]
     | null
   >;
-  /** Whether this person holds the right to change any link of the type. */
-  may(view: never, entityId: string, company: string | null): Promise<boolean>;
+  /** Whether this person holds the right to change this link of the type;
+   * without one, any of them. */
+  may(
+    view: never,
+    entityId: string,
+    company: string | null,
+    relationId?: string,
+  ): Promise<boolean>;
 }
 
 /** Codes of the writer whose own sentence a person can act on. */
@@ -911,9 +917,14 @@ export function createLinkChangeGateway(options: {
       view: RequestRuntimeView,
       entityId: string,
       company: string | null,
+      relationId?: string,
     ) {
-      for (const { operationId } of actions(view, entityId))
-        if (await mayPress(view, operationId, company)) return true;
+      for (const { operationId, effect } of actions(view, entityId))
+        if (
+          (relationId === undefined || effect.relationId === relationId) &&
+          (await mayPress(view, operationId, company))
+        )
+          return true;
       return false;
     },
   });

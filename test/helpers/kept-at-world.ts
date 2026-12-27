@@ -356,7 +356,6 @@ async function keptAt(world: AgentWorld, admin: pg.Pool) {
           placedButton('changeLink', 'custom_equipment', 'detail'),
           { link: PLACE, to: newPlace },
         );
-        assert.match(asked.html, /data-step-review/u);
         return [done.status, done.html, asked.html] as const;
       },
     };

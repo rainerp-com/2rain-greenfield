@@ -7,22 +7,27 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 **The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form, the general review. A company makes, renames, moves and takes off each button in Customize, on its own record types, without us. The seven doors below fail the test today: their code goes.
 
 ## Where this stands
-- Door 1 is done: `changeLink` (`link-change-action.ts`) carries a changeable link and Kept at. Next: door 2.
+- Design read: REVISE at 2b45e9b3e, direction right; its seven points and the conditions for Merge duplicate stand as rulings and are taken over below. BATCH-282 is merged (cba37c6eb).
+- Done: point 1 (`needs`), door 1a, door 1b.
+- Next: doors 3, 4, 5, 6, 2a, 7; then TICK-ACT-1 is merged and door 2b follows.
 
 ## The doors
 | Door | Entry: stands on, asks | Reads; what the yes compares; a repeat | What the block lacks | What goes |
 |---|---|---|---|---|
-| 1a Change a link | `changeLink`, a record: which link (a company fixes it: "Change customer"), to whom, leave it empty, what is suggested with it too | values, lines and totals that follow, links that stop, papers, what stays; compared under its locks by the engine's own rehearsal; the form's key | asks of type record answered by a general search; the history's way of telling a change as a part; a refusal that names what stands in the way | `link-change.ts` of the web, `?changeLink=`, the panel "Links that may be changed" |
-| 1b Kept at | the same entry: it is a link too | the old and the new place, links that stop | nothing more | `place-change.ts`, `placeAction`, its panel |
-| 2a Mark as sent, take it back | `markSent`, `takeBackSent`, a record: day, how, to whom; why | the paper and what was recorded; the form's key | nothing more | `sendAction`, its panel |
-| 2b Email a paper | `emailPaper` (`onlyByYes: sends`), a record: address, subject, words | the address and where it is from, the emails before, the PDF itself; under its locks; the form's key | a long text; a file as a part of a review; something made once for a form and kept with it (the PDF) | `emailAction`, its panel and pages |
-| 3 Merge duplicate | `mergeDuplicate`, a record: the other one, which of the two stays | both records field by field, what moves, what stands in the way; under its locks; the form's key | two records side by side as a part | `record-merge.ts` of the web, `?merge=`, its link |
-| 4 Fill lines from | `fillLines`, a record: from what | the rows it adds; compared by the engine's claim; the form's key | rows to tick, an amount in each | "Review lines to add", its buttons |
-| 5 Expired lot | `dateLot`, `allowExpiredLot`, beside a row of lots: day, why; how many, why | the lot, its day, what is there; compared by the engine; the engine's own receipt | nothing more, if the lots are a source of rows | the two forms on `?lotExpiry=` |
+| 1a Change a link | `changeLink`, a record: which link (a company fixes it: "Change customer"), to whom, leave it empty, what is suggested with it too | what follows, links that stop, papers, what stays; under its locks by the engine's own rehearsal; the form's key | `needs: any`; a record found by its name; a change told as the history tells it; a refusal that lists what stands in the way | `?changeLink=`, its page and panel |
+| 1b Kept at | the same entry | both places, links that stop; its write rehearsed; the form's key | nothing more | `placeAction`, its panel |
+| 2a Mark as sent, take it back | `markSent`, `takeBackSent`, a record: day, how, to whom; why | the paper and what was recorded; the form's key | an ask an engine closes for a person, with a sentence | `sendAction`, its panel |
+| 2b Email a paper | `emailPaper` (sends), a record: address, subject, words | one engine half with TICK-ACT-1's `sendReminder`; an address that is hidden stands in no digest, hint, part or answer | TICK-ACT-1 brings it: a file as a value, a longer text | the record half of `emailAction`; the customer statement keeps its own (debt) |
+| 3 Merge duplicate | `mergeDuplicate`, a record: the other one, which stays | both field by field, every effect, all that stands in the way; stock under its locks, credits owed before the run; the form's key | two records side by side as a part | `?merge=`, its page and link |
+| 4 Fill lines from | `fillLines`, a record: from what | the rows it adds and what follows them, no ticks; the engine's claim; the form's key | nothing more | "Review lines to add", its buttons |
+| 5 Expired lot | `dateLot`, `allowExpiredLot`, the record of the item: which lot, day, why; how many | the lot, its day; the form's key goes into both inserts | nothing more | the two forms on `?lotExpiry=`; the list, the switch and the company's rule stay |
 | 6 Clock in on named work | `clockInNamed`, a record: what the work is | whose clock, what it makes; the form's key | nothing more | the box on a record |
-| 7 Customer access | `customerAccess`, a record: give, replace, revoke, ask to sign | who and what; the yes stays the passkey's, at the sign-in's own address | an act that goes on at another address; a secret shown once | the typed IDs |
+| 7 Customer access | `customerAccess` (gives access), a record: which of the seven acts | what is offered; no yes, no key and no secret here | an act that goes on at another address | nothing at the sign-in |
 
-A place of a page takes three buttons today; with these doors a record needs more, so the limit goes up for every place.
+A place of a page took three buttons; it takes 16 now.
 
 ## Meeting points
-TICK-ACT-1 ticks rows of a LIST and has `sendReminder` (`send-reminder.ts`) with the same three asks as `emailPaper`; "rows to tick" here are rows an engine offers inside one form. SMART-LIST-1 owns `engine-sources.ts`.
+TICK-ACT-1 ticks rows of a LIST; nothing here competes with it. Shared files: `step-engines.ts`, `step-button.ts`, `step-catalog.ts`. SMART-LIST-1 owns `engine-sources.ts`.
+
+## Filed
+- `lost-says` "a press that found nothing to bill" is red on the base 106e1f7c9 too, so it is not from here.

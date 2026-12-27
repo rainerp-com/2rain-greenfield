@@ -236,7 +236,9 @@ export interface StepNothing {
 export interface StepEngine {
   readonly kind: string;
   /** The whole right, beyond that of the operations it rests on: in the other
-   * company too, on this very record. It names no reason to who may not. */
+   * company too, on this very record. It names no reason to who may not. Where
+   * its offer says `any`, nothing else asks: with an answer it asks the exact
+   * operation of that answer, without one whether there is any for them. */
   may(
     view: RequestRuntimeView,
     thing: StepThing,
@@ -643,6 +645,8 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
+    // Its engine asks the exact right of what was answered.
+    if (target.needs === 'any') return engine.may(view, thing, answers);
     const { company } = entry.button;
     // The company answered, or before that any the person has.
     const asked = !company

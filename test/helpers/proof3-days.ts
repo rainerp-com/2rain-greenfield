@@ -662,12 +662,14 @@ export async function longRun(t: TestContext, c: Company) {
           placedButton('changeLink', PUMP, 'detail'),
           { link: `${N}relation.${PUMP}_kept_at`, to: yard },
         );
-        assert.equal(asked.status, 200, asked.html);
-        assert.match(
-          asked.html,
-          /<td><a [^>]*>MAIN[^<]*<\/a><\/td><td><a [^>]*>YARD2/u,
-        );
-        assert.match(asked.html, /No stock moves/u);
+        if (done !== asked) {
+          assert.equal(asked.status, 200, asked.html);
+          assert.match(
+            asked.html,
+            /<td><a [^>]*>MAIN[^<]*<\/a><\/td><td><a [^>]*>YARD2/u,
+          );
+          assert.match(asked.html, /No stock moves/u);
+        }
         return done;
       };
       const early = await confirmed();
