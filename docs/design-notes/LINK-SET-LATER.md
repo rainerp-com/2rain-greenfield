@@ -127,7 +127,7 @@ unknown, other-company and archived** (A5). A record id can exist in two compani
 company predicate (C17). The database foreign key (`module-storage-materializer.ts:1509-1515`) is the last defence. Create has the
 same read-grant gap today; not closed here (§8).
 
-### 3.4 Required links
+### 3.4 Required links (overtaken: slice 3 changes a required link to another record and never clears it, `docs/execution/packets/LINK-SET-LATER-S3.md`)
 A *required* link cannot be cleared or re-pointed here (it cannot be null; "requiring after the fact" is Owed in
 CUSTOMIZE-LINK-LATER). Optional links only: set, change, clear.
 
@@ -191,6 +191,8 @@ Each reference it finds is classified; an unclassified one means no operation is
 Workflow conditions and declared reports that name a relation are classified by the collector before S3 (unclassified blocks emission).
 
 ## 5. Slices (reordered, P8; amended by A1-A9)
+
+Built as slice 3, with S4 and S5 in it: `docs/execution/packets/LINK-SET-LATER-S3.md` (`declareLinkLater`; what rests on a link is asked of the record; the review runs the write and undoes it). What it says stands before S3 to S5 below.
 
 1. **S1 Writer and refusals (storage-free).** `setRelationEffect` in catalog parser, gateway, interpreter; the effect schema refuses
    confirmation `'none'` (R2); read grant (P3); one failure for four target cases (A5); change-approval refusal and validation rules

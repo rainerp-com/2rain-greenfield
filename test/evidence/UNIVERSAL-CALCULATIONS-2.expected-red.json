@@ -23,8 +23,8 @@
       "name": "read-link-not-relinkable",
       "claim": "(a) A link a formula reads has no set-later operation (deny by default for an unclassified dependent), so the stored value cannot silently disagree with a changed link.",
       "file": "packages/canonical-model/src/link-set-dependents.ts",
-      "original": "        : 'unclassified',",
-      "replacement": "        : 'emit',",
+      "original": "      : 'unclassified',",
+      "replacement": "      : 'emit',",
       "test": {
         "files": ["test/unit/universal-calculations-2.test.ts"]
       },

@@ -4,6 +4,7 @@ import {
   startingValueCopies,
   startingValueReads,
   startingValues,
+  startsByPlaces,
   type CompiledStartingValue,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
@@ -139,11 +140,23 @@ interface StoredDefinition {
     readonly fieldId: string;
     readonly logicalType?: string;
   }[];
+  readonly relations?: readonly {
+    readonly relationId: string;
+    readonly sourceEntity: { readonly targetId: string };
+  }[];
   readonly fields: readonly {
     readonly fieldId: string;
     readonly entity: { readonly targetId: string };
   }[];
 }
+
+/** The links of linked records a rule goes through. */
+const linksFollowed = (rule: StartingValueDeclaration): readonly string[] =>
+  [
+    rule.through,
+    ...(rule.next ?? []).map(({ through }) => through),
+    rule.otherwise?.kind === 'linked' ? rule.otherwise.through : undefined,
+  ].filter((id) => id !== undefined);
 
 /** The starting values of one release, each with all it was made of. */
 export function startsIn(state: Uint8Array): readonly FormerStart[] {
@@ -162,9 +175,15 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
     add(fieldId, rest);
   }
   for (const rule of rules) add(rule.fieldId, startingValueReads(rule));
-  const owner = new Map(
-    definition.fields.map((field) => [field.fieldId, field.entity.targetId]),
-  );
+  const owner = new Map([
+    ...definition.fields.map(
+      (field) => [field.fieldId, field.entity.targetId] as const,
+    ),
+    // LINK-START-1: a link that a link starts from, or that is followed.
+    ...(definition.relations ?? []).map(
+      (link) => [link.relationId, link.sourceEntity.targetId] as const,
+    ),
+  ]);
   const money = new Set(
     (definition.logicalFields ?? [])
       .filter(({ logicalType }) => logicalType === 'money')
@@ -187,10 +206,15 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
       entityId: rule.entityId,
       fieldId: rule.fieldId,
       basisFieldId: rule.basisFieldId,
-      referenceValueFieldId: rule.referenceValueFieldId,
+      ...(rule.referenceValueFieldId !== undefined && {
+        referenceValueFieldId: rule.referenceValueFieldId,
+      }),
+      ...(startsByPlaces(rule) && { places: true as const }),
       sources: Object.freeze([
         ...new Set(
-          startingValueReads(rule).flatMap((id) => owner.get(id) ?? []),
+          [...startingValueReads(rule), ...linksFollowed(rule)].flatMap(
+            (id) => owner.get(id) ?? [],
+          ),
         ),
       ]),
       from: Object.freeze([...from]),

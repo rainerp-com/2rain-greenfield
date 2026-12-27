@@ -10,6 +10,7 @@ import {
 } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
+import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
@@ -87,6 +88,11 @@ export interface ComposedApplicationServerOptions {
    * use it to serve a metadata-only variation through the unchanged runtime.
    */
   readonly compiledApplication?: unknown;
+  /**
+   * STARTER-2: the ready-made companies, instead of the ones shipped with the
+   * release. A test stands a second one beside the first.
+   */
+  readonly starters?: readonly StarterDefinition[];
   readonly databaseUrl: string;
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
@@ -409,6 +415,7 @@ export async function startComposedApplication(
           cashFlow: runtime.cashFlow,
         }),
         whoHas: runtime.whoHas,
+        kindShort: runtime.kindShort,
         stockTracking: runtime.stockTracking,
         dailyStock: runtime.dailyStock as never,
         // SALES-TAX-T2 and T8: the local demo only; closed in the real sign-in.
@@ -431,6 +438,7 @@ export async function startComposedApplication(
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
         lineCostMoves: runtime.lineCostMoves as never,
+        linkChanges: runtime.linkChanges as never,
         recordNumbers: runtime.recordNumbers as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
@@ -660,7 +668,11 @@ function servedAcknowledgement(
 export async function openCustomizeService(
   options: Pick<
     ComposedApplicationServerOptions,
-    'compiledApplication' | 'databaseUrl' | 'tenantSlug' | 'draftingProvider'
+    | 'compiledApplication'
+    | 'databaseUrl'
+    | 'tenantSlug'
+    | 'draftingProvider'
+    | 'starters'
   > & {
     /**
      * The isolated compile's wall-clock bound. The live eval raises it on a
@@ -725,6 +737,15 @@ export async function openCustomizeService(
     draftingModel: () => configuredDraftingModel(options.draftingProvider),
     firstPartyAuthored,
     localDemoIdentity: true,
+    // STARTER-2: the ready-made companies, as data shipped with the release.
+    starters:
+      options.starters ??
+      (JSON.parse(
+        await readFile(
+          new URL('../../web/release/starters.json', import.meta.url),
+          'utf8',
+        ),
+      ) as readonly StarterDefinition[]),
     migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
       .pathname,
     providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,

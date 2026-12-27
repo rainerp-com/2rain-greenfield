@@ -157,6 +157,7 @@ const KIND_EFFECTS: Readonly<
   // MONEY-ASKS-1: more than the price is refused, or shown.
   declareHeldMoney: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
+  declareLinkLater: LIFECYCLE,
   // READ-SCOPE-1: what a role of the company does not see.
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
@@ -264,6 +265,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareDayClock: 'Adds a clock for the whole day',
   declareHeldMoney: 'Says whether held money is part of the price',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
@@ -446,6 +448,16 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     : 'Changes the words on the invoice lines of';
 }
 
+/** KIND-COUNT-1: what a role asks for by kind, or null for its other choices. */
+function slotKindPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('byKind' in choices)) return null;
+  return choices.byKind === null
+    ? 'Stops asking for what is booked by its kind'
+    : 'Lets what is booked be asked for by its kind';
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
@@ -458,6 +470,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
+    slotKindPhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
@@ -497,7 +510,9 @@ export function changeMemberKindEffects(member: {
     slotStockPhrase(member) !== null ||
     slotExchangePhrase(member) !== null ||
     slotCorrectionsPhrase(member) !== null ||
-    slotLossesPhrase(member) !== null
+    slotLossesPhrase(member) !== null ||
+    // Its read of how many are free is a right of its own.
+    slotKindPhrase(member) !== null
   )
     return ['permission', 'stock'];
   const carriesStock =

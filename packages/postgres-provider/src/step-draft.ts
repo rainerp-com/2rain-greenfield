@@ -282,10 +282,33 @@ export async function readStepDraft(
       lines,
     };
   });
+  // LOST-SAYS-1: a line that this press did not write stood on it before.
+  let joins = false;
+  if (!posted)
+    for (const relation of storage.relations) {
+      if (
+        joins ||
+        relation.targetEntityId !== type.entityId ||
+        relation.ownership !== 'parentScopedChild'
+      )
+        continue;
+      const { rows } = await withModuleRole(() =>
+        client.query<{ stood: boolean }>(
+          `SELECT EXISTS (SELECT FROM ${fulfillmentTable(storage.entities.find((e) => e.entityId === relation.sourceEntityId)!)}
+             WHERE tenant_id=north_star_internal.trusted_tenant_id()
+               AND environment_id=north_star_internal.trusted_environment_id()
+               AND ${identifier(relation.relationColumn.physicalName)}=ANY($1::uuid[]) AND archived_at IS NULL
+               AND xmin<>pg_current_xact_id()::xid) AS stood`,
+          [recordIds],
+        ),
+      );
+      joins = rows[0]!.stood;
+    }
   return {
     stepId,
     entityId: type.entityId,
     recordIds,
+    ...(joins ? { joins: true as const } : {}),
     digest: digestOf({ kind: request.kind, ...drafted }),
     ...(await companyDayOf(client, entity, recordIds[0]!, withModuleRole)),
   };

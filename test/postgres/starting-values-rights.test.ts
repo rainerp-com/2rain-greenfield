@@ -140,7 +140,11 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
     ben,
   );
   assert.ok(!(ITEM_PRICE in own.readBack.values));
-  assert.doesNotMatch(JSON.stringify(own.readBack), /plus 60|"32/u);
+  // Whole amounts only: a record ID may begin with 32.
+  assert.doesNotMatch(
+    JSON.stringify(own.readBack),
+    /plus 60|"32(?:\.0+)?"|32\.00/u,
+  );
   assert.equal(
     Number((await s.read(ana, PARTS, own.recordId)).values[ITEM_PRICE]),
     32,

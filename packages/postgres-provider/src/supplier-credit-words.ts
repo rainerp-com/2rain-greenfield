@@ -1,4 +1,8 @@
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import {
+  billPriceSentence,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
 import { fraction, display } from './inventory-valuation.js';
 
 /**
@@ -10,6 +14,12 @@ export function supplierCreditRefusal(error: unknown): string | undefined {
   const message = error instanceof Error ? error.message : '';
   if (message === 'billClaim.goodsReturned')
     return 'Goods of this bill went back to the supplier, so the bill stays as it is. Usually the supplier’s credit note for those goods corrects it, and the bill is not voided. Only when all of them are taken in again can the bill be voided; if a credit is entered for them already, void that credit first.';
+  // BILL-PRICE-1: the difference of a bill's price; its one shared refusal is
+  // that of any cost whose goods cannot be followed.
+  const price = billPriceSentence(message);
+  if (price) return price;
+  if (message === 'stockCost.notBooked')
+    return stockCostSentence(message) ?? undefined;
   const [, key, detail = ''] =
     /^supplierCredit\.([a-z][A-Za-z]+)(?:: (.*))?$/u.exec(message) ?? [];
   if (key === 'moreThanReturned') {

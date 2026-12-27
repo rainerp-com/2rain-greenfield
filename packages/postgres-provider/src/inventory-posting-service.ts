@@ -60,13 +60,15 @@ import {
   noteLostCommit,
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
+import { closedThroughWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import {
   recordWriterAttempt,
   writerConnection,
 } from './record-writer-transaction.js';
 import { passesThrough } from './direct-delivery.js';
 import { recordCreations } from './record-creation-occurrences.js';
-import { ExchangeMoveRefused } from './record-holds.js';
+import { asRuntime, ExchangeMoveRefused } from './record-holds.js';
 import {
   givingHosts,
   holdForWaiting,
@@ -118,7 +120,10 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
-import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
+import {
+  billPriceSentence,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
 import { openingItem, stockDifferenceSentence } from './stock-difference.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
@@ -6731,10 +6736,26 @@ async function enforcePeriodLock(
   const closedThrough = result.rows[0]!.closedThrough;
   if (closedThrough && Date.parse(effectiveAt) <= closedThrough.getTime()) {
     const lock = closedThrough.toISOString();
+    // LOST-SAYS-1: the day a person reads is the company's own.
+    // Whatever happens to that read, this is still the refusal.
+    const calendar = await asRuntime(client, () =>
+      companyAccountHorizon(client, legalEntityId),
+    ).catch(() => null);
     throw postingError(
       'INVENTORY_PERIOD_CLOSED',
       `effectiveAt ${effectiveAt} is at or before closedThrough ${lock}`,
-      { closedThrough: lock, effectiveAt, legalEntityId },
+      {
+        closedThrough: lock,
+        ...(calendar && {
+          closedThroughWords: closedThroughWords(
+            lock,
+            calendar.zone,
+            calendar.boundary,
+          ),
+        }),
+        effectiveAt,
+        legalEntityId,
+      },
     );
   }
 }
@@ -13896,11 +13917,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
-        : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-          (stockFinishSentence(named) ??
-          stockTransferSentence(named) ??
-          stockDifferenceSentence(named) ??
-          STOCK_BOOKS_REFUSALS[named])
+        : /^billPrice\.before(?:Bill|Void): /u.test(named)
+          ? billPriceSentence(named)
+          : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
+            (stockFinishSentence(named) ??
+            stockTransferSentence(named) ??
+            stockDifferenceSentence(named) ??
+            STOCK_BOOKS_REFUSALS[named])
       : undefined;
   if (booksRefusal)
     return postingError(

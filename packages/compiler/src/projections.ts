@@ -5,10 +5,12 @@ import {
 } from '../../canonical-model/src/monthly-books.js';
 import {
   bindChangeHistories,
+  bindLinkChangeTypes,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
 import {
   pricedValues,
+  startingEvidence,
   startingValues,
 } from '../../canonical-model/src/starting-value-schema.js';
 import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
@@ -50,6 +52,10 @@ import {
   LINKED_PAPER_SURFACE_READER,
   printsLinkedRecords,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  LINKED_NAME_SURFACE_READER,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -154,6 +160,11 @@ import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
+import {
+  declaresLaterLink,
+  laterLinkOf,
+  laterLinks,
+} from '../../canonical-model/src/link-later.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
   compiledCapabilityDeclarations,
@@ -1076,6 +1087,10 @@ export function lowerBaseProjectionPayloads(
               documents.templates?.revisions.some(printsLinkedRecords)
                 ? LINKED_PAPER_SURFACE_READER
                 : 0,
+              // PAPER-NAMES-1: nor whose field a printed one is.
+              documents.templates?.revisions.some(printsLinkedNames)
+                ? LINKED_NAME_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1337,6 +1352,20 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       changeHistories: bindChangeHistories(verificationPackageRevision),
+    };
+  }
+  // LINK-SET-LATER S3: the types whose link may change, with every name what
+  // follows from it can need.
+  if (declaresLaterLink(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      linkChangeTypes: bindLinkChangeTypes(
+        verificationPackageRevision,
+        laterLinks(verificationPackageRevision).map((one) => one.entityId),
+      ),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
@@ -1855,6 +1884,11 @@ function resolvedEffect(
       );
     return { ...effect, keeps };
   }
+  // LINK-SET-LATER S3: the kinds of thing asked of a record before its link
+  // changes, worked out from the whole design at each compile, so a part that
+  // came later is asked too.
+  if (effect.kind === 'setRelationEffect' && effect.later)
+    return { ...effect, asks: laterLinkOf(original, effect.relationId).asks };
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
     candidate.transitions.some(
@@ -4119,10 +4153,7 @@ function operationInputContract(
   );
   // LOOKUP-KEEP-1: where a starting value came from is nobody's input.
   const startEvidence = new Set(
-    startingValues(lineTotals.resolved).flatMap((rule) => [
-      rule.basisFieldId,
-      rule.referenceValueFieldId,
-    ]),
+    startingValues(lineTotals.resolved).flatMap(startingEvidence),
   );
   // A move that asks for such a field looks nothing up.
   const looked = moveArgumentFields
@@ -4284,7 +4315,12 @@ function operationInputContract(
         ? relations.map((relation) => ({
             archiveBehavior: relation.archiveBehavior,
             relationId: relation.relationId,
-            required: relation.required,
+            // LINK-START-1: one that starts by itself may be left out.
+            required:
+              relation.required &&
+              !lineTotals.resolved?.some(
+                (r) => r.fieldId === relation.relationId,
+              ),
             ...(relationTargets
               ? { targetEntityId: relation.targetEntity.targetId }
               : {}),

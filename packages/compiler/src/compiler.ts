@@ -240,6 +240,7 @@ import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
+import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
@@ -1380,6 +1381,32 @@ function compileApplicationInternal(
             askProblem.subject,
           ),
           rule: askProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // LINK-SET-LATER S3: nor is a link changed that something fixed rests on.
+  const fixedLink = laterLinkProblem(
+    packageRevision,
+    (id) =>
+      packageRevision.entities.find(
+        ({ entityId }) =>
+          entityId ===
+          packageRevision.relations.find((r) => r.relationId === id)
+            ?.targetEntity.targetId,
+      )?.label ?? id,
+  );
+  if (fixedLink)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.effect.later',
+            packageRevision.package.packageId,
+          ),
+          rule: fixedLink,
         },
       ],
       maximumDiagnostics,

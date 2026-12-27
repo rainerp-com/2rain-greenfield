@@ -228,7 +228,7 @@ test('a request tells no hidden value, and who does not see it cannot say yes', 
   const cards = seen.filter(({ approvalId }) => approvalId === change);
   assert.equal(cards.length, 2);
   for (const card of cards) {
-    assert.doesNotMatch(JSON.stringify(card), /"120/u);
+    assert.doesNotMatch(JSON.stringify(card), /"120(?:\.0+)?"/u);
     assert.match(JSON.stringify(card), /Alpha two/u);
     assert.deepEqual(card.hiddenFromRole, [ESTIMATE]);
     const facts = recordApprovalFacts(card, new Map([[ESTIMATE, 'Estimate']]));

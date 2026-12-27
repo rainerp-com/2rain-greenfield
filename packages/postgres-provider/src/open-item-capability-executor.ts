@@ -17,6 +17,7 @@ import {
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
+  heldForRelationId,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_CARRY_IN_CAPABILITY,
@@ -167,6 +168,10 @@ import {
   type SuppliedLineProblem,
 } from './supplied-line-words.js';
 import {
+  priceDifferenceSummary,
+  type PriceDifference,
+} from './bill-price-words.js';
+import {
   creditedGoodsSummary,
   supplierCreditRefusal,
   type CreditedGoods,
@@ -179,6 +184,7 @@ import {
   recordWriterAttempt,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -302,6 +308,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   // SHOP-RESULT-1A: the invoice's lines now name another one than was booked.
   creditMarkUnknown:
     'The invoice was booked for more than one shop, department or place, and one of its lines now names another one than it was booked for. So the books do not say whose income goes back. Correct it with a journal entry instead.',
+  // BILL-PRICE-1: a part of that bill is in stock or in cost of sales, on no line of it.
+  creditOtherPrice:
+    'This bill was issued at another price than its goods came in at, and the difference is in stock and in cost of sales. So its lines cannot be taken back one by one. Send the goods back to the supplier and credit what was sent back, or enter a credit note for an amount that names no line of the bill.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   // SALES-TAX-T3A: a release from before tax was turned on, put back.
@@ -2524,8 +2533,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const given = (
       item.posting?.counterRole.dimensionLinks ??
       item.credits?.invoice.dimensionLinks ??
-      // SHOP-RESULT-2: a price difference takes the mark of the goods.
-      (item.returned
+      // SHOP-RESULT-2, BILL-PRICE-1: a price difference takes the mark of the goods.
+      (item.returned || marked?.legs.some(({ dimensions }) => dimensions)
         ? goodsKinds(view).map((dimensionId) => ({ dimensionId }))
         : [])
     ).map(({ dimensionId }) => dimensionId);
@@ -2690,6 +2699,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       worth?.reads ?? [],
     );
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
+    let otherPrice:
+      | { difference: PriceDifference; currency: string; minorUnit: number }
+      | undefined;
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     // STEPS-2 (c): inside a confirmed list, on what its steps before made.
@@ -2803,6 +2815,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                /** BILL-PRICE-1: where a bill's other price goes. */
+                priceDifference?: PriceDifference;
                 /** SALES-TAX-T7A: each tax typed as printed, and ours. */
                 printedTax?: readonly {
                   name: string;
@@ -2897,6 +2911,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (plan.returnedGoods)
             creditedGoods = {
               goods: plan.returnedGoods,
+              currency,
+              minorUnit: plan.minorUnit,
+            };
+          if (plan.priceDifference)
+            otherPrice = {
+              difference: plan.priceDifference,
               currency,
               minorUnit: plan.minorUnit,
             };
@@ -3138,6 +3158,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           money: { currency, total },
           columns,
           rows,
+          // LOST-SAYS-1: the code each line gets, where the rules give it.
+          ...(binding.tax?.rules && binding.tax.lineTaxCodeFieldId
+            ? {
+                lineCells: {
+                  fieldId: binding.tax.lineTaxCodeFieldId,
+                  values: Object.fromEntries(
+                    draft.taxLines.map(({ lineId, code }) => [lineId, code]),
+                  ),
+                },
+              }
+            : {}),
         };
       },
     );
@@ -3162,6 +3193,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             creditedGoods.goods,
             creditedGoods.currency,
             creditedGoods.minorUnit,
+          )}`,
+        };
+      if (otherPrice)
+        return {
+          ...reviewed,
+          summary: `${reviewed.summary} ${await priceDifferenceSummary(
+            this.context.queryGateway,
+            view,
+            company,
+            binding.item.entityId,
+            otherPrice.difference,
+            otherPrice.currency,
+            otherPrice.minorUnit,
           )}`,
         };
       if (!credits || !counted) return reviewed;
@@ -3581,6 +3625,43 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * legs. The source's own posting is checked at commit (the apply leg's
    * deferred end check, once the store resolves this binding's legs).
    */
+  /**
+   * LINK-SET-LATER S3: the record money is held for, before the hold and the
+   * payment: whose it is and what it is worth stay as they were read until the
+   * hold stands, and who changes its customer meanwhile finds the hold.
+   */
+  async #holdHeldFor(
+    client: PoolClient,
+    request: Execution,
+    hold: ItemStorage,
+    prepared: Prepared,
+  ): Promise<void> {
+    const { entities, relations } = this.context.projection(
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    const link = relations.find(
+      (one) =>
+        one.relationId === heldForRelationId(hold.binding.entityId) &&
+        one.sourceEntityId === hold.binding.entityId,
+    );
+    const heldFor = entities.find(
+      (one) => one.entityId === link?.targetEntityId,
+    );
+    if (!link || !heldFor) return;
+    await client.query(
+      `SELECT FROM ${fulfillmentTable(heldFor)} r
+        WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id=
+          (SELECT h.${quoteFulfillmentIdentifier(link.relationColumn.physicalName)} FROM ${hold.table} h
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3)
+        FOR SHARE`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        prepared.recordId,
+      ],
+    );
+  }
+
   async #issueTarget(
     client: PoolClient,
     request: Execution,
@@ -3601,12 +3682,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     /** MONEY-ASKS-1: the figures of a hold above what its record bills. */
     let above: string | null | undefined;
     await withModuleRuntimeRole(client, async () => {
+      // BATCH-278: the customer's turn first, as a list of steps takes it before
+      // its rows; who changes the customer of that record never waits for it.
       const counterparty = await this.#counterparty(
         client,
         request,
         target,
         prepared,
       );
+      await this.#holdHeldFor(client, request, target, prepared);
       const ends = [
         { id: prepared.recordId, item: target },
         { id: end.recordId, item: source },

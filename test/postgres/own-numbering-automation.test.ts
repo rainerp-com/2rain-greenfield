@@ -15,6 +15,7 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { RecordCreatedTriggerSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
   provisionLocalDemoAuthorization,
@@ -246,6 +247,51 @@ test(
           await execution.step(scope, (await run()).run_id).catch(() => null);
           assert.deepEqual(await jobs(), made, 'made twice');
           assert.ok(first.recordId);
+
+          // STARTER-2: a live workflow whose stored body is damaged does not
+          // take the Customize page away, nor the way back on it.
+          const page = async () => {
+            const shown = await renderCustomizeScreen(
+              service,
+              '/?customize',
+              null,
+            );
+            assert.equal(shown.statusCode, 200, shown.html.slice(0, 2000));
+            assert.match(shown.html, /Live workflows/u);
+            assert.match(shown.html, /Roll back the latest change/u);
+            return shown.html;
+          };
+          assert.match(await page(), /data-starter-id="distribution"/u);
+          // The store holds body and digest together; here it no longer does.
+          await pool.query(
+            'ALTER TABLE platform.workflow_body_blobs DROP CONSTRAINT workflow_body_blobs_check',
+          );
+          for (const [damaged, code] of [
+            ['{"body":"sdk.changed();"}', /sdk\.changed/u],
+            ['not a workflow', /stored code of this workflow cannot be read/u],
+          ] as const) {
+            const client = await pool.connect();
+            try {
+              await client.query('SET session_replication_role = replica');
+              const { rowCount } = await client.query(
+                'UPDATE platform.workflow_body_blobs SET bundle=$1 WHERE body_digest=$2',
+                [Buffer.from(damaged), bodyDigest],
+              );
+              assert.equal(rowCount, 1);
+            } finally {
+              await client.query('SET session_replication_role = origin');
+              client.release();
+            }
+            const html = await page();
+            assert.match(html, code);
+            assert.match(html, /data-starter-unreadable/u);
+            assert.doesNotMatch(html, /data-starter-id/u);
+            const step = await service.draftStarter('distribution', [
+              { step: 'purchase-orders', name: 'Purchase orders' },
+            ]);
+            assert.ok(step.outcome.status === 'refused');
+            assert.match(step.outcome.message, /cannot be read now/u);
+          }
         } finally {
           await workerPool.end();
           await runtimePool.end();

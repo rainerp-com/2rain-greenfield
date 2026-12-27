@@ -65,6 +65,7 @@ import { recordChangesRead } from './record-changes-read.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
+import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { createRecordNumberingGateway } from './give-numbers.js';
 import { workLogReadModel } from './work-log.js';
@@ -873,6 +874,16 @@ export function composeServingGateways(
     mediation: operationMediation,
     queryGateway,
   });
+  // LINK-SET-LATER S3: a link of a saved record goes to another one.
+  const linkChanges = createLinkChangeGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    // Not `storage`: that is there only where files are set up, and the page
+    // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+  });
   // NUMBER-OWN-1: numbers for records from before their type was numbered.
   const recordNumbers = createRecordNumberingGateway({
     pool: runtimePool,
@@ -894,6 +905,7 @@ export function composeServingGateways(
     pressTold,
     recordMerges,
     lineCostMoves,
+    linkChanges,
     recordNumbers,
     operationGateway,
     queryGateway,
@@ -1303,6 +1315,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewEligibility']>
   ): ReturnType<SemanticOperationGateway['previewEligibility']> {
     return (await this.#gateway(args[0])).previewEligibility(...args);
+  }
+
+  // LINK-START-1: read as the write would read it, never from a page snapshot.
+  override async suggestLinks(
+    ...args: Parameters<SemanticOperationGateway['suggestLinks']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.suggestLinks(...args));
   }
 
   override async previewLineFill(

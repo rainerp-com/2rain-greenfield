@@ -592,6 +592,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareStartingValue | yes (schema) | yes | - |
 | declareKeptWhile | yes (schema) | yes | - |
 | declareKeptLinks | yes (schema) | yes | - |
+| declareLinkLater | yes (schema) | yes | - |
 | declareDocumentEmail | yes (schema) | yes | - |
 | addWorkPlan | yes (schema) | yes | - |
 | addMeterReading | yes (schema) | yes | - |

@@ -116,13 +116,18 @@ export function inOwnUnit(
   return units % step === 0n ? exactDecimal(units / BigInt(per)) : null;
 }
 
-/** Quantity times price in cents, rounded once, half to even. */
-export function orderLineAmount(quantity: string, price: string): string {
+/** Quantity times price in cents, rounded once, half to even; `byTheLine`: as
+ * a line that works its amount out itself rounds it, half away from zero. */
+export function orderLineAmount(
+  quantity: string,
+  price: string,
+  byTheLine = false,
+): string {
   const one = 10n ** BigInt(PLACES);
-  const cents = roundHalfEvenRatio(
-    exactUnits(quantity) * exactUnits(price) * 100n,
-    one * one,
-  );
+  const exact = exactUnits(quantity) * exactUnits(price) * 100n;
+  const cents = byTheLine
+    ? (2n * exact + one * one) / (2n * one * one)
+    : roundHalfEvenRatio(exact, one * one);
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 }
 
@@ -159,6 +164,21 @@ export interface PastSupplier {
   readonly noPrice?: 'otherUnit' | 'notShown';
   readonly currency: string | null;
   readonly placeId: string | null;
+}
+/** PRICE-LIST-ANY-1: a price asked for one line of an order. */
+export interface AskedPrice {
+  readonly itemId: string;
+  readonly supplierId: string;
+  /** '': not known yet; the one the supplier asks in, where it is one. */
+  readonly currency: string;
+  /** In the item's own unit. */
+  readonly quantity: string;
+}
+/** What the line would start from. */
+export interface AnsweredPrice {
+  readonly price: string | null;
+  readonly note: string;
+  readonly currency: string;
 }
 export interface BuyingFacts {
   /** On orders that do not count as on order yet, in the item's own unit. */

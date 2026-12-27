@@ -59,6 +59,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { requireCommit } from '../helpers/archived-commit.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 
@@ -121,6 +122,7 @@ test('hosted card collection settles a declared invoice', async () => {
       // legacy purchase-order approval types, which today's compiler refuses.
       // X30's commit on that same main (b3b23c0cc) retires them; its declared
       // approval readers are stripped so the archived reader still reads it.
+      requireCommit(RETIRED_APPROVALS_BASE);
       const lineage = hostedCardLineage(
         withoutCapabilityMoves(
           JSON.parse(

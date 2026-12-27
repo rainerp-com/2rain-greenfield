@@ -3395,6 +3395,7 @@ const NAMES_ONLY_LIST_KEYS: ReadonlySet<string> = new Set([
   'outputMode',
   'pageOffset',
   'pageSize',
+  'recordIds',
   'relationLabels',
   'schemaVersion',
   'search',

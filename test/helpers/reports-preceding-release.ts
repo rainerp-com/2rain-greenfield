@@ -11,16 +11,19 @@ import {
 } from '../../packages/customization/src/index.js';
 import { applicationBeforeStockCountWorkflow } from './application-before-stock-count-workflow.js';
 
+import { requireCommit } from './archived-commit.js';
 import { reportsPredecessor } from './archived-runtime-process.js';
 
 export { reportsPredecessor };
-export const readArchivedJson = (revision: string, file: string) =>
-  JSON.parse(
+export const readArchivedJson = (revision: string, file: string) => {
+  requireCommit(revision);
+  return JSON.parse(
     execFileSync('git', ['show', revision + ':' + file], {
       encoding: 'utf8',
       maxBuffer: 32 * 1024 * 1024,
     }),
   );
+};
 
 export const readReportsPredecessor = (file: string) =>
   readArchivedJson(reportsPredecessor, file);

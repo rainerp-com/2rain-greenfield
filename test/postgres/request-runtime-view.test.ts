@@ -101,6 +101,7 @@ import {
   normalizedBytes,
 } from '../compiler/helpers.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
+import { requireCommit } from '../helpers/archived-commit.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import {
   admitEmptyPlanRelease,
@@ -117,6 +118,8 @@ test(
   { timeout: 600_000 },
   async () => {
     const archivedRevision = STOCK_COUNT_PRECEDING_READER;
+    requireCommit(archivedRevision);
+    requireCommit(STOCK_COUNT_RELEASE_REVISION);
     const releasePath = 'apps/web/release/app.compiled.json';
     const old = JSON.parse(
       (
@@ -290,6 +293,7 @@ test(
   'AI-UNDO-1: the archived pre-merge reader serves its own release and refuses a v3 reversibility release by agent-discovery floor 5',
   { timeout: 900_000 },
   async () => {
+    requireCommit(AI_UNDO_PRECEDING_READER);
     const releasePath = 'apps/web/release/app.compiled.json';
     const old = JSON.parse(
       (
@@ -2334,6 +2338,7 @@ test(
   { timeout: 600_000 },
   async () => {
     const preceding = '45f25fe3d67c882a82ee1d04c26d76d5567c4255';
+    requireCommit(preceding);
     const bytes = normalizedBytes(stockIssueFixture().app);
     const declaring = serializeRelease({
       normalizedDefinitionBytes: bytes,

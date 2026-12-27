@@ -50,6 +50,7 @@ import { draftSlotCorrections } from './booking-slot-corrections.js';
 import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
+import { draftSlotKind } from './booking-slot-kind.js';
 import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
@@ -61,6 +62,7 @@ import {
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
 
+import { placeToken } from '../../canonical-model/src/linked-names.js';
 import { WorkflowDefinitionSchema } from '../../canonical-model/src/schemas.js';
 import {
   workflowTriggerDrafterLines,
@@ -897,6 +899,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for stopping the charge before the booked record is back (addBookingSlotTasks with action allowChargeStop or removeChargeStop): whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotChargeStop.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotKinds?.length
+      ? [
+          'Booking roles that book one thing by its name, for asking for some of a kind as well (addBookingSlotTasks with action askByKind or stopByKind): the record types that can be the kinds (kinds), the dates of the thing from which it can count (days), what is chosen today (byKind), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotKinds.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2652,6 +2660,8 @@ function convertMember(
         setting.action === 'removeChargeStop'
       )
         return [draftSlotStop(local().bookingSlotChargeStop ?? [], setting)];
+      if (setting.action === 'askByKind' || setting.action === 'stopByKind')
+        return [draftSlotKind(local().bookingSlotKinds ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : setting.action === 'takePeriod' || setting.action === 'leavePeriod'
@@ -3528,7 +3538,20 @@ export function documentTemplatePromptLines(
     choices
       .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
       .join(', ');
-  return [
+  // PAPER-NAMES-1: every link a paper can follow, once. The fields at its end
+  // stand with their own record type.
+  const links = new Map<string, string>();
+  for (const { queries, tables, linked = [] } of listed)
+    for (const { names = [] } of [
+      ...queries,
+      ...tables,
+      ...linked,
+      ...linked.flatMap(({ lines }) => lines),
+    ])
+      for (const { place } of names)
+        for (const { relationId, queryId } of place.via)
+          links.set(relationId, queryId);
+  const targetsLines = [
     'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate); the columns of linked records, and of what stands under each, are the fields listed with their own record type:',
     ...listed.flatMap((target) => [
       `- ${target.entityId} — ${JSON.stringify(target.label)}`,
@@ -3559,18 +3582,26 @@ export function documentTemplatePromptLines(
         const layout = revision.layout
           .map((block) =>
             block.kind === 'field'
-              ? `field ${block.fieldId}`
+              ? `field ${placeToken(block)}`
               : block.kind === 'table'
-                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                ? `table ${block.parentRelationId} [${block.columns.map(placeToken).join(', ')}]`
                 : block.kind === 'worked'
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
-                    ? `linked records ${block.relationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map((c) => c.fieldId).join(', ')}] under each` : ''}`
+                    ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
                     : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
       }),
     ]),
+  ];
+  return [
+    ...targetsLines,
+    ...(links.size
+      ? [
+          `A paper may print a field of a linked record: write link>field, or link>link>field, where a header field or a column is asked for; never an amount. The fields are those listed with the record type the link leads to. Links: ${[...links].map(([relation, query]) => `${relation} → ${query}`).join(', ')}`,
+        ]
+      : []),
   ];
 }

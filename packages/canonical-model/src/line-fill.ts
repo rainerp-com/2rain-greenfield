@@ -1,5 +1,9 @@
 import { taxReasonFieldIds } from './document-tax-schema.js';
-import { pricedValues, startingValues } from './starting-value-schema.js';
+import {
+  pricedValues,
+  startingEvidence,
+  startingValues,
+} from './starting-value-schema.js';
 import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
@@ -220,10 +224,7 @@ export function lineFillGuardedFields(
   );
   const workedOutIds = new Set<string>([
     // LOOKUP-KEEP-1: only the server says what was looked up and where.
-    ...startingValues(pkg.resolvedValues).flatMap((rule) => [
-      rule.basisFieldId,
-      rule.referenceValueFieldId,
-    ]),
+    ...startingValues(pkg.resolvedValues).flatMap(startingEvidence),
     ...(pkg.derivedDecimals ?? []).map((d) => d.fieldId),
     ...(pkg.derivedTotals ?? []).map((d) => d.fieldId),
     ...(pkg.rollups ?? []).map((d) => d.fieldId),

@@ -223,6 +223,11 @@ export interface SharedListQueryRequest {
   readonly pageOffset: number;
   readonly parentScope: SharedListParentScope | null;
   readonly referenceScope?: SharedListParentScope;
+  /**
+   * PAPER-NAMES-1: only these records of the list, at most a hundred: what
+   * many rows link to, in one read. It narrows what the person may read.
+   */
+  readonly recordIds?: readonly string[];
   readonly fieldFilters?: readonly {
     readonly fieldId: string;
     readonly value: string;
@@ -408,6 +413,7 @@ export function parseSharedListArguments(
     parentScope: parentScopeValue,
     fieldFilters: fieldFiltersValue,
     referenceScope: referenceScopeValue,
+    recordIds: recordIdsValue,
     relatedFilter: relatedFilterValue,
     referenceLabels: referenceLabelsValue,
     outputMode: outputModeValue,
@@ -433,6 +439,8 @@ export function parseSharedListArguments(
   ]);
   const parentScope = parseParentScope(parentScopeValue);
   const referenceScope = parseParentScope(referenceScopeValue);
+  const recordIds =
+    recordIdsValue === undefined ? undefined : parseRecordIds(recordIdsValue);
   const fieldFilters =
     fieldFiltersValue === undefined
       ? undefined
@@ -580,6 +588,7 @@ export function parseSharedListArguments(
     matchMode: list.matchMode,
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
+    ...(recordIds ? { recordIds } : {}),
     ...(fieldFilters ? { fieldFilters } : {}),
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
@@ -603,6 +612,7 @@ export function parseSharedListArguments(
     pageOffset,
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
+    ...(recordIds ? { recordIds } : {}),
     ...(fieldFilters ? { fieldFilters } : {}),
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
@@ -1236,6 +1246,20 @@ function assertCanonicalId(
   ) {
     throw malformed(`${name} must be a canonical ID`);
   }
+}
+
+function parseRecordIds(value: ImmutableJsonValue): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > 100 ||
+    value.some(
+      (id) => typeof id !== 'string' || !canonicalRecordIdPattern.test(id),
+    ) ||
+    new Set(value).size !== value.length
+  )
+    throw malformed('list recordIds are one to a hundred distinct record ids');
+  return Object.freeze([...(value as readonly string[])]);
 }
 
 function parseParentScope(

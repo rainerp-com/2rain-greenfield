@@ -47,6 +47,35 @@ env:
   # in all. Without a limit some took 11 to 24 minutes, their job's own time.
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '60'
+  # CI-CHECKOUT-1: the step before each checkout runs this text: `one` commit or
+  # the `whole` history, four tries, the pause between them growing (100 seconds
+  # in all). actions/checkout then finds the commit there and keeps it. The same
+  # commit, the same address and the same read-only token as that action's.
+  CI_COMMIT: ${{ inputs.merge_sha || github.sha }}
+  DOWNLOAD: |
+    set -uo pipefail
+    export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+    export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+    git init -q . && git config gc.auto 0 || exit 1
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" || exit 1
+    # The ref tells actions/checkout's own fetch what is here already.
+    want=(--no-tags --depth=1 origin "+$CI_COMMIT:refs/remotes/origin/ci-commit")
+    if [ "$1" = whole ]; then
+      want=(origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$CI_COMMIT")
+    fi
+    try=1
+    for pause in 10 30 60 0; do
+      if git fetch -q --no-recurse-submodules "${want[@]}"; then
+        exec git checkout -q --force --detach "$CI_COMMIT"
+      fi
+      if [ "$pause" = 0 ]; then break; fi
+      try=$((try + 1))
+      echo "The download of $CI_COMMIT failed; try $try of 4 starts in $pause seconds."
+      sleep "$pause"
+    done
+    echo "::error::GitHub did not deliver $CI_COMMIT in four tries. Run the failed job again."
+    exit 1
   # Downloads from a retried run can see artifacts from earlier attempts.
   # Scope the artifact names as well as the run ID inside each report.
   REACHABILITY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -72,6 +101,11 @@ jobs:
       browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run }}
     steps:
+      - name: Download the commit under test
+        env:
+          CI_COMMIT: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
@@ -162,6 +196,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -192,6 +230,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -222,6 +264,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -257,6 +303,10 @@ jobs:
     outputs:
       broken: ${{ steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure' }}
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -356,11 +406,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -373,6 +427,8 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-${{ matrix.part }}
       - name: Run unit tests part ${{ matrix.part }}
         run: corepack pnpm test:unit:core:${{ matrix.part }}
       - name: Retain unit executed-file evidence
@@ -404,11 +460,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -421,6 +481,8 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-compile-perf unit-walkthroughs
       # COMPILE-PERF-3 times one cold isolated compile of the combined
       # application against the worker's unchanged 90 s wall clock. Run beside
       # the walkthrough files (node runs three at a time here) it took 84.4 s
@@ -457,11 +519,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -474,6 +540,10 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        env:
+          CI_FILES: ${{ needs.select.outputs.files }}
+        run: node --import tsx test/helpers/older-commits.ts compiler integration agent contracts quick
       - name: Run compiler tests
         run: corepack pnpm test:compiler
       - name: Run integration tests
@@ -534,6 +604,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -591,6 +665,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -650,6 +728,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -691,7 +773,8 @@ jobs:
           [
             1,
             4,
-            7,
+            6,
+            8,
             10,
             12,
             15,
@@ -705,17 +788,18 @@ jobs:
             39,
             42,
             45,
-            48,
-            51,
-            54,
-            57,
-            60,
-            63,
-            66,
-            69,
-            72,
-            75,
-            78,
+            47,
+            735,
+            52,
+            55,
+            58,
+            61,
+            64,
+            67,
+            70,
+            73,
+            76,
+            730,
             81,
             84,
             87,
@@ -732,8 +816,623 @@ jobs:
             120,
             123,
             126,
+            128,
+            131,
+            134,
+            136,
+            139,
+            142,
+            145,
+            148,
+            151,
+            156,
+            159,
+            162,
+            166,
+            169,
+            174,
+            180,
+            185,
+            194,
+            210,
+            229,
+            234,
+            237,
+            240,
+            243,
+            246,
+            250,
+            253,
+            257,
+            261,
+            264,
+            272,
+            275,
+            280,
+            283,
+            287,
+            296,
+            299,
+            303,
+            307,
+            311,
+            314,
+            317,
+            320,
+            324,
+            327,
+            331,
+            335,
+            345,
+            349,
+            352,
+            355,
+            358,
+            365,
+            372,
+            379,
+            384,
+            390,
+            395,
+            398,
+            401,
+            407,
+            410,
+            413,
+            421,
+            424,
+            427,
+            430,
+            442,
+            447,
+            455,
+            461,
+            464,
+            469,
+            472,
+            475,
+            488,
+            491,
+            494,
+            499,
+            502,
+            506,
+            509,
+            512,
+            520,
+            524,
+            531,
+            534,
+            540,
+            543,
+            548,
+            554,
+            560,
+            567,
+            570,
+            573,
+            583,
+            601,
+            678,
+            173,
+            178,
+            201,
+            226,
+            255,
+            266,
+            276,
+            289,
+            292,
+            322,
+            337,
+            371,
+            382,
+            432,
+            460,
+            485,
+            545,
+            557,
+            576,
+            182,
+            304,
+            415,
+            496,
+            579,
+            403,
+            448,
+            515,
+            581,
+            336,
+            550,
+            582,
+            363,
+            480,
+            517,
+            466,
+            367,
+            340,
+            526,
+            565,
+            342,
+            377,
+            555,
+            599,
+            618,
+            733,
+            590,
+            591,
+            593,
+            677,
+            419,
+            196,
+            434,
+            437,
+            674,
+            587,
+            205,
+            208,
+            213,
+            597,
+            636,
+            697,
+            216,
+            218,
+            588,
+            452,
+            457,
+            228,
+            600,
+            609,
+            613,
+            616,
+            623,
+            711,
+            643,
+            707,
+            602,
+            669,
+            673,
+            698,
+            723,
+            620,
+            621,
+            671,
+            718,
+            690,
+            721,
+            702,
+            709,
+            682,
+            639,
+            655,
+            683,
+            625,
+            659,
+            632,
+            684,
+            634,
+            640,
+            668,
+            626,
+            646,
+            658,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 1
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build the compiled application for the PostgreSQL production smoke test
+        if: matrix.shard == 189
+        run: corepack pnpm build
+      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
+      # files are its producer's (the `// postgres-suite:` tags).
+      - name: Run PostgreSQL shard ${{ matrix.shard }}
+        run: corepack pnpm test:postgres:${{ matrix.shard }}
+      - name: Run non-C locale determinism probe
+        if: matrix.shard == 1
+        run: corepack pnpm test:locale
+      - name: Retain PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
+  # with more, GitHub runs none of them (run 51253024542). Written whole by
+  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
+  postgres-b:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
+        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
+        # (scripts/postgres-shards.mjs): every general shard, the longest
+        # estimate first so long jobs start before short ones. The estimates
+        # are the median hosted seconds of runs 51603553722, 51626438236 and
+        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
+        shard:
+          [
+            2,
+            5,
+            7,
+            9,
+            11,
+            13,
+            16,
+            19,
+            22,
+            25,
+            28,
+            31,
+            34,
+            37,
+            40,
+            43,
+            728,
+            48,
+            50,
+            53,
+            56,
+            59,
+            62,
+            65,
+            68,
+            71,
+            74,
+            77,
+            79,
+            82,
+            85,
+            88,
+            91,
+            94,
+            97,
+            100,
+            103,
+            106,
+            109,
+            112,
+            115,
+            118,
+            121,
+            124,
+            715,
             129,
             132,
+            727,
+            137,
+            140,
+            143,
+            146,
+            149,
+            153,
+            157,
+            160,
+            163,
+            167,
+            171,
+            177,
+            181,
+            186,
+            203,
+            224,
+            230,
+            235,
+            238,
+            241,
+            244,
+            247,
+            251,
+            254,
+            259,
+            262,
+            268,
+            273,
+            277,
+            281,
+            285,
+            288,
+            297,
+            300,
+            305,
+            308,
+            312,
+            315,
+            318,
+            321,
+            325,
+            328,
+            333,
+            343,
+            347,
+            350,
+            353,
+            356,
+            361,
+            368,
+            373,
+            380,
+            385,
+            393,
+            396,
+            399,
+            405,
+            408,
+            411,
+            414,
+            422,
+            425,
+            428,
+            431,
+            443,
+            450,
+            458,
+            462,
+            467,
+            470,
+            473,
+            482,
+            489,
+            492,
+            497,
+            500,
+            503,
+            507,
+            510,
+            513,
+            521,
+            525,
+            532,
+            537,
+            541,
+            544,
+            549,
+            558,
+            561,
+            568,
+            571,
+            574,
+            585,
+            630,
+            164,
+            175,
+            184,
+            202,
+            227,
+            258,
+            267,
+            279,
+            290,
+            301,
+            329,
+            359,
+            374,
+            386,
+            444,
+            465,
+            495,
+            546,
+            563,
+            577,
+            188,
+            346,
+            433,
+            514,
+            580,
+            404,
+            449,
+            535,
+            589,
+            478,
+            551,
+            154,
+            364,
+            481,
+            518,
+            339,
+            417,
+            486,
+            527,
+            595,
+            529,
+            566,
+            387,
+            605,
+            675,
+            734,
+            192,
+            604,
+            392,
+            584,
+            193,
+            197,
+            435,
+            438,
+            199,
+            204,
+            206,
+            211,
+            214,
+            598,
+            676,
+            712,
+            217,
+            219,
+            221,
+            454,
+            592,
+            231,
+            603,
+            611,
+            614,
+            629,
+            726,
+            617,
+            716,
+            720,
+            654,
+            670,
+            686,
+            710,
+            635,
+            667,
+            641,
+            693,
+            725,
+            691,
+            622,
+            704,
+            649,
+            692,
+            647,
+            657,
+            688,
+            633,
+            628,
+            642,
+            713,
+            637,
+            662,
+            699,
+            627,
+            648,
+            705,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 1
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build the compiled application for the PostgreSQL production smoke test
+        if: matrix.shard == 189
+        run: corepack pnpm build
+      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
+      # files are its producer's (the `// postgres-suite:` tags).
+      - name: Run PostgreSQL shard ${{ matrix.shard }}
+        run: corepack pnpm test:postgres:${{ matrix.shard }}
+      - name: Run non-C locale determinism probe
+        if: matrix.shard == 1
+        run: corepack pnpm test:locale
+      - name: Retain PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-c:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
+        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
+        # (scripts/postgres-shards.mjs): every general shard, the longest
+        # estimate first so long jobs start before short ones. The estimates
+        # are the median hosted seconds of runs 51603553722, 51626438236 and
+        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
+        shard:
+          [
+            3,
+            732,
+            731,
+            687,
+            610,
+            14,
+            17,
+            20,
+            23,
+            26,
+            29,
+            32,
+            35,
+            38,
+            41,
+            44,
+            46,
+            49,
+            51,
+            54,
+            57,
+            60,
+            63,
+            66,
+            69,
+            72,
+            75,
+            78,
+            80,
+            83,
+            86,
+            89,
+            92,
+            95,
+            98,
+            101,
+            104,
+            107,
+            110,
+            113,
+            116,
+            119,
+            122,
+            125,
+            127,
+            130,
+            133,
             135,
             138,
             141,
@@ -829,568 +1528,6 @@ jobs:
             575,
             594,
             664,
-            173,
-            178,
-            201,
-            226,
-            255,
-            266,
-            276,
-            289,
-            292,
-            322,
-            337,
-            371,
-            382,
-            432,
-            460,
-            485,
-            545,
-            557,
-            576,
-            182,
-            304,
-            415,
-            496,
-            579,
-            403,
-            448,
-            515,
-            581,
-            336,
-            550,
-            582,
-            363,
-            480,
-            517,
-            466,
-            367,
-            618,
-            487,
-            528,
-            341,
-            376,
-            383,
-            388,
-            391,
-            586,
-            604,
-            392,
-            418,
-            195,
-            198,
-            436,
-            439,
-            587,
-            205,
-            208,
-            213,
-            597,
-            216,
-            218,
-            588,
-            452,
-            457,
-            231,
-            603,
-            611,
-            614,
-            629,
-            643,
-            669,
-            635,
-            621,
-            670,
-            623,
-            639,
-            655,
-            666,
-            633,
-            628,
-            642,
-            619,
-            638,
-            665,
-            627,
-            630,
-            652,
-          ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
-      - name: Set up pinned Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - name: Enable Corepack
-        run: corepack enable
-      - name: Install frozen dependencies
-        run: bash scripts/ci-install.sh
-      - name: Begin executed-file evidence run
-        run: node --import tsx test/helpers/begin-reachability-run.ts
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
-      - name: Build the compiled application for the PostgreSQL production smoke test
-        if: matrix.shard == 189
-        run: corepack pnpm build
-      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
-      # files are its producer's (the `// postgres-suite:` tags).
-      - name: Run PostgreSQL shard ${{ matrix.shard }}
-        run: corepack pnpm test:postgres:${{ matrix.shard }}
-      - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
-        run: corepack pnpm test:locale
-      - name: Retain PostgreSQL executed-file evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: test-results/reachability/postgres-${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
-  # with more, GitHub runs none of them (run 51253024542). Written whole by
-  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
-  postgres-b:
-    needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
-    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
-        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
-        # (scripts/postgres-shards.mjs): every general shard, the longest
-        # estimate first so long jobs start before short ones. The estimates
-        # are the median hosted seconds of runs 51603553722, 51626438236 and
-        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
-        shard:
-          [
-            2,
-            5,
-            8,
-            11,
-            13,
-            16,
-            19,
-            22,
-            25,
-            28,
-            31,
-            34,
-            37,
-            40,
-            43,
-            46,
-            49,
-            52,
-            55,
-            58,
-            61,
-            64,
-            67,
-            70,
-            73,
-            76,
-            79,
-            82,
-            85,
-            88,
-            91,
-            94,
-            97,
-            100,
-            103,
-            106,
-            109,
-            112,
-            115,
-            118,
-            121,
-            124,
-            127,
-            130,
-            133,
-            136,
-            139,
-            142,
-            145,
-            148,
-            151,
-            156,
-            159,
-            162,
-            166,
-            169,
-            174,
-            180,
-            185,
-            194,
-            210,
-            229,
-            234,
-            237,
-            240,
-            243,
-            246,
-            250,
-            253,
-            257,
-            261,
-            264,
-            272,
-            275,
-            280,
-            283,
-            287,
-            296,
-            299,
-            303,
-            307,
-            311,
-            314,
-            317,
-            320,
-            324,
-            327,
-            331,
-            335,
-            345,
-            349,
-            352,
-            355,
-            358,
-            365,
-            372,
-            379,
-            384,
-            390,
-            395,
-            398,
-            401,
-            407,
-            410,
-            413,
-            421,
-            424,
-            427,
-            430,
-            442,
-            447,
-            455,
-            461,
-            464,
-            469,
-            472,
-            475,
-            488,
-            491,
-            494,
-            499,
-            502,
-            506,
-            509,
-            512,
-            520,
-            524,
-            531,
-            534,
-            540,
-            543,
-            548,
-            554,
-            560,
-            567,
-            570,
-            573,
-            583,
-            599,
-            164,
-            175,
-            184,
-            202,
-            227,
-            258,
-            267,
-            279,
-            290,
-            301,
-            329,
-            359,
-            374,
-            386,
-            444,
-            465,
-            495,
-            546,
-            563,
-            577,
-            188,
-            346,
-            433,
-            514,
-            580,
-            404,
-            449,
-            535,
-            589,
-            478,
-            551,
-            154,
-            364,
-            481,
-            518,
-            339,
-            417,
-            340,
-            526,
-            565,
-            342,
-            377,
-            555,
-            605,
-            590,
-            591,
-            189,
-            607,
-            419,
-            196,
-            434,
-            437,
-            199,
-            204,
-            206,
-            211,
-            214,
-            598,
-            217,
-            219,
-            221,
-            454,
-            592,
-            233,
-            608,
-            612,
-            615,
-            596,
-            654,
-            672,
-            651,
-            641,
-            671,
-            649,
-            647,
-            657,
-            674,
-            644,
-            631,
-            661,
-            634,
-            640,
-            668,
-            645,
-            646,
-            658,
-          ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
-      - name: Set up pinned Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - name: Enable Corepack
-        run: corepack enable
-      - name: Install frozen dependencies
-        run: bash scripts/ci-install.sh
-      - name: Begin executed-file evidence run
-        run: node --import tsx test/helpers/begin-reachability-run.ts
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
-      - name: Build the compiled application for the PostgreSQL production smoke test
-        if: matrix.shard == 189
-        run: corepack pnpm build
-      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
-      # files are its producer's (the `// postgres-suite:` tags).
-      - name: Run PostgreSQL shard ${{ matrix.shard }}
-        run: corepack pnpm test:postgres:${{ matrix.shard }}
-      - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
-        run: corepack pnpm test:locale
-      - name: Retain PostgreSQL executed-file evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: test-results/reachability/postgres-${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-  postgres-c:
-    needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
-    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
-        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
-        # (scripts/postgres-shards.mjs): every general shard, the longest
-        # estimate first so long jobs start before short ones. The estimates
-        # are the median hosted seconds of runs 51603553722, 51626438236 and
-        # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
-        shard:
-          [
-            3,
-            6,
-            9,
-            610,
-            14,
-            17,
-            20,
-            23,
-            26,
-            29,
-            32,
-            35,
-            38,
-            41,
-            44,
-            47,
-            50,
-            53,
-            56,
-            59,
-            62,
-            65,
-            68,
-            71,
-            74,
-            77,
-            80,
-            83,
-            86,
-            89,
-            92,
-            95,
-            98,
-            101,
-            104,
-            107,
-            110,
-            113,
-            116,
-            119,
-            122,
-            125,
-            128,
-            131,
-            134,
-            137,
-            140,
-            143,
-            146,
-            149,
-            153,
-            157,
-            160,
-            163,
-            167,
-            171,
-            177,
-            181,
-            186,
-            203,
-            224,
-            230,
-            235,
-            238,
-            241,
-            244,
-            247,
-            251,
-            254,
-            259,
-            262,
-            268,
-            273,
-            277,
-            281,
-            285,
-            288,
-            297,
-            300,
-            305,
-            308,
-            312,
-            315,
-            318,
-            321,
-            325,
-            328,
-            333,
-            343,
-            347,
-            350,
-            353,
-            356,
-            361,
-            368,
-            373,
-            380,
-            385,
-            393,
-            396,
-            399,
-            405,
-            408,
-            411,
-            414,
-            422,
-            425,
-            428,
-            431,
-            443,
-            450,
-            458,
-            462,
-            467,
-            470,
-            473,
-            482,
-            489,
-            492,
-            497,
-            500,
-            503,
-            507,
-            510,
-            513,
-            521,
-            525,
-            532,
-            537,
-            541,
-            544,
-            549,
-            558,
-            561,
-            568,
-            571,
-            574,
-            585,
-            601,
             170,
             176,
             191,
@@ -1428,63 +1565,85 @@ jobs:
             338,
             366,
             523,
-            486,
-            527,
-            595,
-            529,
-            566,
-            387,
+            487,
+            528,
+            341,
+            376,
+            383,
+            388,
             606,
-            192,
-            602,
-            593,
-            584,
-            193,
-            197,
-            435,
-            438,
+            694,
+            391,
+            586,
+            189,
+            607,
+            418,
+            195,
+            198,
+            436,
+            439,
             200,
             440,
             207,
             212,
             215,
-            636,
+            619,
+            679,
+            729,
             451,
             220,
             223,
             456,
-            228,
-            600,
-            609,
-            613,
-            616,
-            617,
+            680,
+            233,
+            608,
+            612,
+            615,
+            714,
+            596,
+            661,
+            685,
+            719,
             656,
-            673,
-            667,
+            672,
+            695,
+            717,
+            651,
+            724,
             663,
-            622,
+            701,
+            689,
+            700,
+            696,
+            708,
+            666,
             624,
             650,
             660,
-            625,
-            659,
-            632,
+            722,
+            644,
+            631,
+            681,
             653,
-            637,
-            662,
-            626,
-            620,
-            648,
+            638,
+            665,
+            703,
+            645,
+            652,
+            706,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1495,6 +1654,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1528,6 +1689,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1559,6 +1724,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1592,6 +1761,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1626,6 +1799,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1657,6 +1834,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1690,6 +1871,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1721,6 +1906,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1752,6 +1941,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1766,6 +1959,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run browser tests
@@ -1799,6 +1994,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1835,6 +2034,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1871,6 +2074,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1905,6 +2112,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1940,6 +2151,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1954,6 +2169,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-surfaces
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run surfaces browser tests
@@ -1974,6 +2191,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2020,6 +2241,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2034,6 +2259,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-customization
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run customization browser tests
@@ -2055,6 +2282,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2090,6 +2321,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2124,11 +2359,15 @@ jobs:
     # Main's slowest green was 17.9 minutes, 7.5 of them installing Chromium.
     timeout-minutes: 30
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2139,6 +2378,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-rules
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run customization rules browser tests
@@ -2162,6 +2403,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download whole
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2196,6 +2441,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2278,6 +2527,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -2562,6 +2815,11 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
+      - name: Download the commit under test
+        env:
+          CI_COMMIT: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}

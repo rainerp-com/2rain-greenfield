@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "packet": "BATCH-277",
+  "entries": [
+    {
+      "name": "b277-other-company-on-the-list",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Company separation: the list of the day never tells what another company asks of a kind both use.",
+      "original": "x WHERE x.company=k.company AND x.places>0",
+      "replacement": "x WHERE x.places>0",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-company.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-company.test.ts",
+          "name": "North asks: South reads nothing, and its goods go",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-277-kind-company.test.ts",
+          "name": "South asks itself: it is said, and the goods stay",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b277-lost-one-given",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Bookings: a lost machine of a kind is given to nobody.",
+      "original": "      IF north_star_internal.booking_unit_lost(unit_diary.resource_key) THEN RAISE EXCEPTION 'booking.resourceBlocked'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-bare.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-bare.test.ts",
+          "name": "lost: two are free, a good one is given",
+          "expected": "the lost one is never given"
+        }
+      ]
+    },
+    {
+      "name": "b277-lost-one-counted",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Bookings: a lost machine is not one of those that are free.",
+      "original": "  stopped:=stopped||ARRAY(SELECT x FROM unnest(keys) x WHERE north_star_internal.booking_unit_lost(x));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-bare.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-bare.test.ts",
+          "name": "lost: two are free, a good one is given",
+          "expected": "3 !== 2"
+        },
+        {
+          "file": "test/postgres/batch-277-kind-bare.test.ts",
+          "name": "taken back: one more is free",
+          "expected": "3 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "b277-list-takes-the-kind",
+      "file": "db/migrations/0352_kind_count.sql",
+      "claim": "Bookings and stock: a list of steps, such as the undo of a loss, takes the kind's row with the machine, before any stock.",
+      "original": "       OR EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key\n         WHERE m.class_key=d.resource_key AND (u.tenant_id",
+      "replacement": "       OR false AND EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key\n         WHERE m.class_key=d.resource_key AND (u.tenant_id",
+      "test": {
+        "files": ["test/postgres/batch-277-kind-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-kind-races.test.ts",
+          "name": "the loss taken back, the other brought back",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "b277-followed-customer",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Money: a customer that follows another link brings its prices to the lines.",
+      "original": "    relinked,\n    ...(prepared?.links ?? []),\n  ])) {",
+      "replacement": "    relinked,\n  ])) {",
+      "test": {
+        "files": ["test/postgres/batch-277-item-fills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "the customer follows the place, and the lines the customer",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "the check refuses the new price of one line: all keep theirs and say so",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "a place whose customer has two equal prices is refused whole",
+          "expected": "to be strictly unequal to"
+        },
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "30 lines ask again when the place is changed",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b277-price-of-before",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Money: another quantity without a price is refused, and the old price never stays in silence.",
+      "original": "      const typeable = prices && relinked === null && !otherParty;",
+      "replacement": "      const typeable = false as boolean;",
+      "test": {
+        "files": ["test/postgres/batch-277-supplier-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-supplier-price.test.ts",
+          "name": "BATCH-277: ordered at the supplier’s own price, billed dearer",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "b277-price-comes-last",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "claim": "Money: a price is asked for the quantity that starts by itself, so after it.",
+      "original": "        !one.prices,\n    ),\n    // BATCH-277: a price is asked for a quantity, a unit and a day that may\n    // start from a record themselves, so it comes after them.\n    ...starts.filter((one) => one.prices && !isCurrency(one)),\n",
+      "replacement": "        !isCurrency(one),\n    ),\n",
+      "test": {
+        "files": ["test/postgres/batch-277-item-fills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-277-item-fills.test.ts",
+          "name": "the quantity starts from the place, before the price is asked: 12 at 9.00",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b277-refusal-tells-the-price",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "claim": "Permissions: a refusal tells no price; who presses may be somebody from whom it is hidden.",
+      "original": "${found.refusal ?? found.basis ?? 'Nothing was found'}",
+      "replacement": "${found.basis ?? 'Nothing was found'}",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a refusal over a price tells neither the figure nor its list",
+          "expected": "a refusal tells a price that may be hidden"
+        }
+      ]
+    }
+  ]
+}

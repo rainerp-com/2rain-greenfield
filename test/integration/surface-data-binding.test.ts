@@ -16623,6 +16623,18 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
   await refresh({ [name(line, 'sales_order_line_ordered_quantity')]: '12' });
   assert.equal(shown('sales_order_line_unit_price'), '9.5');
   assert.equal(shown('sales_order_line_list_price'), '9.5');
+  // PRICE-LIST-ANY-1: goods that come back have the price of as many sold, as
+  // the server finds it: 2 back at 11, 12 back at 9.5.
+  for (const [quantity, price] of [
+    ['-2', '11'],
+    ['-12', '9.5'],
+  ] as const) {
+    await refresh({
+      [name(line, 'sales_order_line_ordered_quantity')]: quantity,
+    });
+    assert.equal(shown('sales_order_line_unit_price'), price, quantity);
+    assert.equal(shown('sales_order_line_list_price'), price, quantity);
+  }
   // A typed price stays when the quantity moves again; the list price moves.
   await refresh({
     [name(line, 'sales_order_line_unit_price')]: '13',
