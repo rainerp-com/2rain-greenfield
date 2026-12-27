@@ -1760,7 +1760,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
       : '';
 
   const fileLink = (
-    context.data && 'fileImports' in context.data
+    create && context.data && 'fileImports' in context.data
       ? (context.data.fileImports ?? [])
       : []
   )

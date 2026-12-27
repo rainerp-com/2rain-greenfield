@@ -278,7 +278,7 @@ test('own rights, one company, and nothing behind a door without a press', async
         };
         try {
           await door(
-            'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6)',
+            'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,NULL,NULL,NULL)',
             [
               randomUUID(),
               PUMP,
