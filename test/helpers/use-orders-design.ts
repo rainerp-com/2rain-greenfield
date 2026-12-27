@@ -14,7 +14,10 @@ import { syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = resolve(import.meta.dirname, '../..');
+// A process a test starts may stand in another folder; it is told the root.
+const root = process.env.NORTH_STAR_TEST_ROOT ?? process.cwd();
+process.env.NORTH_STAR_TEST_ROOT = root;
+const self = resolve(root, 'test/helpers/use-orders-design.ts');
 const release = resolve(root, 'apps/web/release');
 const frozen = resolve(root, 'test/fixtures/orders-design');
 const REDIRECTED =
@@ -27,6 +30,12 @@ function redirected(path: unknown): unknown {
   const local = full.slice(release.length + 1);
   return REDIRECTED.test(local) ? resolve(frozen, local) : path;
 }
+
+if (
+  !fs.existsSync(resolve(frozen, 'app.authored.json')) ||
+  !fs.existsSync(self)
+)
+  throw new Error(`Run this test from the repository root, not ${root}`);
 
 const MARK = Symbol.for('north-star.test.orders-design');
 const marked = globalThis as unknown as Record<symbol, true | undefined>;
@@ -45,7 +54,7 @@ if (!marked[MARK]) {
   wrap(fs, ['existsSync', 'readFileSync', 'readdirSync', 'statSync']);
   wrap(fs.promises, ['readFile', 'readdir', 'stat']);
   syncBuiltinESMExports();
-  const again = `--import=${pathToFileURL(import.meta.filename).href}`;
+  const again = `--import=${pathToFileURL(self).href}`;
   if (!process.env.NODE_OPTIONS?.includes(again))
     process.env.NODE_OPTIONS =
       `${process.env.NODE_OPTIONS ?? ''} --import=tsx ${again}`.trim();
