@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/LINES-FOLLOW-1` from `packet/BATCH-276` `0b441ccf4`. Critical: stock, bookings of stock (holds), rights. Trades: a repair and a sale from stock. No new role, permission, ledger role, account or tax rule; no question that stops a part. Design read of `e2b38dfd7`: REVISE with seven cures, all taken (`origin/claude/review-LINES-FOLLOW-1`).
+Branch `packet/LINES-FOLLOW-1` from `packet/BATCH-276` `0b441ccf4`. Critical: stock, bookings of stock (holds), rights. Trades: a repair and a sale from stock. No new role, permission, ledger role, account or tax rule; no question that stops a part. Design read of `e2b38dfd7`: REVISE with seven cures, all taken. Code read of `7bffff5e9`: REVISE with one point (P1), cured below (`origin/claude/review-LINES-FOLLOW-1`).
 
 ## What a person gets
 A company ticks it in Customize; without a tick a design keeps its bytes and its refusals. Operation reader 256 (provisional), migration 0348 (provisional).
@@ -13,7 +13,7 @@ A company ticks it in Customize; without a tick a design keeps its bytes and its
 5. **My own requests** (`operationRoleNarrowings[].own`). A role adds as before and changes, removes, brings back, moves and gives an item only to lines it made. One declaration, on the action that edits the lines.
 
 ## How it holds
-- **Does this record hold?** One question for the save, the put-back and the plan of stock keys: its stage, or a live hold a move placed, and no decline that waits.
+- **Does this record hold?** One question for the save, the put-back and the plan of stock keys: its stage, or a live hold a move placed, and no decline that waits. P1 of the code read: where no stage always holds, a changed line did not move its hold (held 6 where 4 is asked); it does now, for a save, a removal, another item and a put-back, and an edit of the record takes its stock keys by the same question. A record that never held holds nothing.
 - **Put back** needs part returns and `held`. The press answers "Send them again?" with yes itself. Refused with the reason, nothing written: what left on a closed day, books closed today, a waiting slip, a stage without Put back, a sum that does not fit, other figures than were read, a missing right. The assistant, an import and an automatic step keep today's refusal; so does a line lowered by a change of its record, and goods the supplier delivered to the customer.
 - **Billed**: no line goes below what an issued invoice bills of it, whatever billed it; the sentence names the invoice to who may open it and says "Credit it first".
 - **Locks** (ADR-0094 point 9): every stock key in one sorted call; line, slips, record and every record that waits, in one ID order; read again against what was shown; one plan of the entries; post; then the line. Choosing an item: the new item's key is in the first call.
@@ -31,8 +31,8 @@ A company ticks it in Customize; without a tick a design keeps its bytes and its
 LINES-MOVE-1 moves a hold with a line to another record: it reads the same rows; `help` never crosses records; a moved line keeps its maker, and its move belongs to the set above. PICK-LIST-1 reads what is held and needs no change. KIND-COUNT-1 restates `staff_member_closed_part`: one last text at the join.
 
 ## Controls
-`test/evidence/LINES-FOLLOW-1.expected-red.json`, 16, each red for its own reason and restored by `expected-red run`:
-- Holds: `lf-lowered-frees`, `lf-own-line-first`, `lf-only-spare`, `lf-held-by-its-hold`.
+`test/evidence/LINES-FOLLOW-1.expected-red.json`, 17, each red for its own reason and restored by `expected-red run`:
+- Holds: `lf-lowered-frees`, `lf-own-line-first`, `lf-only-spare`, `lf-held-by-its-hold`, `lf-no-stage-always-holds`.
 - Put back: `lf-back-as-read`, `lf-back-exact`, `lf-back-left-closed`, `lf-back-billed`.
 - Item later: `lf-item-by-a-person`, `lf-item-slip-waits`, `lf-words-not-billed`.
 - Own lines: `lf-own-judged`, `lf-own-company`, `lf-own-maker`, `lf-own-every-action`. Sign-in: `lf-closed-for-staff`.
@@ -45,7 +45,7 @@ Node 22.22.2, PostgreSQL 16, no real Docker, as root.
 - Unit: 523 files, 7,246 tests. Red on the first run: four lists or pins this packet adds to, the new refusals that an opened record and a list step did not know yet (added), and one time limit on a full machine (alone 5 of 5). The corrected files run whole again: green.
 - Compiler 249, one skipped: two time limits red on the full machine, alone 7 of 7. Integration 483 of 483. Architecture 433 of 437; the four that need real Docker containers are not judged here, nor is `test-lock-observability` (two of it need a user who is not root).
 - Database picture made on a `C.utf8` cluster: one line changes; `migrations` 10 of 10 there.
-- PostgreSQL, own files: `lines-follow` 15, `-back` 14, `-item` 9, `-own` 5, `-edges` 6, `-clicks` 1 (Chromium), all green on fresh installs.
+- PostgreSQL, own files: `lines-follow` 15, `-ways` 11 (the design of P1; red before its cure), `-back` 14, `-item` 9, `-own` 5, `-edges` 6, `-clicks` 1 (Chromium), all green on fresh installs after the cure.
 - PostgreSQL, neighbours, all green: `taken-line` 9, `approval-composes` 12, `waiting-stock` 10, `waiting-stock-doors` 4, `put-back-part` 6, `part-for-record-hold` 6, `parts-by-section` 8, `direct-delivery-doors` 11, `taken-line-clicks` 1, `hold-writers` 9, `waiting-stock-leaves` 8, `waiting-stock-back` 5, `line-stock-hold` 8, `put-back-owed` 6, `part-for-record-races` 7, `part-for-record-form` 1, `direct-delivery-money` 1, `role-reads` 12, `docgen-bill` 21, `bill-taken` 23, `by-name-narrows-holders` 1, `ready-to-bill` 13, `ready-lines` 7, `parts-by-section-button` 8, `held-session` 6, `direct-delivery-clicks` 1.
 
 ## Test it yourself
@@ -54,6 +54,9 @@ Node 22.22.2, PostgreSQL 16, no real Docker, as root.
 3. Take 5, lower the line to 3 and save: answer "Put 2 EA back" with one yes.
 4. Add a line "seal, about 40 mm" without an item, press the bill button, then choose the item on that line.
 5. "Let a role change only the lines it made itself": as that role, change a line of a colleague.
+
+## For the join
+The nine points of the code read stand; none is built here, for their pieces are not on this base. First of them: `staff_member_closed_part` starts from the last text on the tip and gets only this packet's two rows.
 
 ## Filed
 - The page offers the fields of every line to a role held to its own lines; the refusal comes with Save, in words.
