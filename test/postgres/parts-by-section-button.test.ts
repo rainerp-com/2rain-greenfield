@@ -204,10 +204,17 @@ test('a saved line goes to another section by one button and one yes', (t) =>
           400,
         );
         await stands(frame);
-        const done = await post(line, form);
-        assert.match(
-          words(done.html),
-          /Line 1 of .* counts for Sections Gate now/u,
+        // Pressed twice at the same moment: it moves once, and both answers say
+        // where the line stands now. None says that nothing was done.
+        const both = await Promise.all([post(line, form), post(line, form)]);
+        for (const { status, html } of both) {
+          assert.equal(status, 200, words(html));
+          assert.match(words(html), /ine.* counts for Sections Gate now/u);
+        }
+        assert.ok(
+          both.some(({ html }) =>
+            /Line 1 of .* counts for Sections Gate now/u.test(words(html)),
+          ),
         );
         await stands(gate);
         assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);

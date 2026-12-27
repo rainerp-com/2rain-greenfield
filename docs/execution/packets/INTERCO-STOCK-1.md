@@ -4,7 +4,7 @@
 
 Status: CODE FINAL, waits for the read of the entry
 CI tier: pull request
-Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with the named contract commit 6c459ef95d of BUTTON-ACTS-1 (BATCH-281 below it) merged in. Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional.
+Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with BUTTON-ACTS-1 merged in up to 31ec381146 (BATCH-281 below it). Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional.
 Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
 
 **Question for the owner (the orchestrator asks it):** may a company let a role of its own do this? Prepared in ONE place, `north_star_internal.stock_company_move_right`, which asks only the present rights. Until then nothing changes.
@@ -12,7 +12,7 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 ## The act, for every block
 - `STEP_CATALOG.moveToCompany` stands on every record type; it asks from, from place, to, to place and up to 100 lines of goods, and starts with the company, the product or the place it was pressed on. `takeMoveBack` stands on the stock document and shows only on half of a move that still stands. Both say `onlyByYes: posts`, are no step, rule or import, and rest on the stock document's own three actions.
 - The engine half (`company-move-step.ts`: may, read, run, did) turns answers into the engine's words and back and decides nothing. The engine (`company-moves.ts`) knows no page and no block. No private wire: only the catalogue is read.
-- The yes, in this order: the right in both companies; did this very form move already (then it says what); the comparison with what was read; the engine, again under its locks.
+- The yes, in this order: did this very form of this person move already (then it says what); the right in both companies; the comparison with what was read; the engine, again under its locks.
 - `locks` is null, so a move never shares a transaction: it writes two journal entries, which the ledger lets one move do. The order of its locks is below.
 
 **Widened for all:** `record-choices.ts` (a record of any type by its name; before, only the web's own code had it); `DesignIndex.operation` (an action by its ID, no second walk); the assistant reads each act once and not once for every page (the prompt grew by 62 kB with this act, now by 7); a named record may say its own company, so both documents open; a value of the record is offered only to what is asked once.
@@ -45,7 +45,8 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 
 ## The last read (REVISE at c7dfec21a, two points)
 1. **One form pressed twice at once.** With BUTTON-ACTS-1's 12f3c69445 `did` is asked again after every refusal that is not the right. Tested through the button: 8 of 12, both answers say that the goods went, 19.60 and 39.20.
-2. **A wait that ran out is no refusal.** The engine has no words of its own for it any more and hands it to whoever asked: "not known yet, the same yes again" is the shared confirm's (point 41).
+2. **A wait that ran out is no refusal.** The engine has no words of its own for it any more and hands every fault of the machinery to the shared confirm (BUTTON-ACTS-1's e905e90596): "It is not known yet whether this was done", and the SAME yes under the same key. Tested through the button: the other company's books held past the wait, two posts of one form, both "not known yet"; then the same yes again, twice: moved once.
+3. **What this person's own form did** is told also when the act was closed or a right went away since (`platform.stock_company_move_did`): that the goods went, and nothing more.
 Also: a missing right no longer says that nothing was moved; a move that went and cannot be read says so; a yes that ran out is "read it again"; the review says to make no invoice for the same goods as well; a list kept per company gets its company in `record-choices.ts`; the page of an ordinary adjustment is read in `count-books-scrap.test.ts`.
 
 Tax: `north_star_internal.companies_taxed` (0379), one function with INTERCO-BILL-1.
@@ -75,12 +76,10 @@ INTERCO-REPORT-1: balance sheet accounts of the pair only, nothing to add to its
 
 ## Controls (22, each run red and restored in the sandbox)
 receiver-takes-an-average · half-a-move-stands · one-company-is-enough · assistant-may · tax-not-asked · tax-one-side · one-side-in-books · other-day · changed-figures · undo-with-later-cost · undo-after-they-left · lock-late · books-late · amounts-shown · amounts-on-the-document · closed-here · lot-two-dates · currency · booked-unseen · other-account · lost-answer · unseen-change (all `ics-`).
-Four control files of other packets name pages the contract commit deleted (CLOCK-FIX-1, LOOSE-ENDS-271, NUMBER-OWN-1, PARTS-BY-SECTION-1): BUTTON-ACTS-1's to re-point. Until then `check:expected-red` is red as a whole; mine ran in a throwaway copy without those four.
-
 Not run: the seventeen older controls that now name 0380; their test files are green and their texts are found.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16; no CI run)
-- Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; compiler; unit parts 5 and compile-perf; the lane's nine PostgreSQL files (59 tests); 20 older ones of the functions and files touched (transfer-in-books, stock-books-receive, count-books and its four, merge-stock, merge-records, ledger-intercompany and its gateway, unit-stock-books, document-stock-issue, builder-line-billing, inventory-posting, inventory-reconciliation-shipments, parts-by-section-button, own-numbering and its clicks, clock-corrections).
+- Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; compiler; unit parts 5 and compile-perf; the lane's nine PostgreSQL files (61 tests); 20 older ones of the functions and files touched (transfer-in-books, stock-books-receive, count-books and its four, merge-stock, merge-records, ledger-intercompany and its gateway, unit-stock-books, document-stock-issue, builder-line-billing, inventory-posting, inventory-reconciliation-shipments, parts-by-section-button, own-numbering and its clicks, clock-corrections).
 - Red here AND on the untouched contract commit 6c459ef95d, so BUTTON-ACTS-1's or its base's: unit "stage 1 grows by at most 2 kB" (16,596 B), "an older runtime refuses…", "every button in the shell renderers…", "no reader of a change document…", "every kind of field Customize knows…", "every obligation kind…"; integration "SECTION-BLOCKS-s1"; architecture "every migration-targeted control…" (0378), "a stale language-coverage digest…", the two SurfaceRuntime scans (`step-button.ts`) and four of the test lock (shared or exclusive lease).
 - Red in this sandbox only: four architecture tests that plant containers or wait for a busy lock (no docker here); three of them checked on BATCH-279, red there as well. `check:schema` differs in nothing but the order of the two overloads of `attest_booking_approval`, which this sandbox sorts the other way round. Unit part 2 lost `language-conformance-ledger` to a lack of memory; run alone it is green (24).
 - Customer B's pins moved in the offers, the assistant's text and one kind's words: the two new acts, told once.
