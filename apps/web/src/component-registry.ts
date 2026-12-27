@@ -282,6 +282,20 @@ import {
   type TaxReportAsk,
   TIE_WARNING,
 } from './tax-report.js';
+import {
+  owedSentence,
+  stepSentence,
+  TOGETHER_NOTES,
+  TOGETHER_PARAMETER,
+  TOGETHER_TITLE,
+  togetherRefusal,
+  unmatchedName,
+  unsetSentence,
+  type CompaniesTogetherAnswer,
+  type TogetherAsk,
+  type TogetherCompany,
+} from './companies-together.js';
+import type { TogetherAmounts } from '../../../packages/postgres-provider/src/companies-together.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -11592,6 +11606,95 @@ export function taxReportBody(
   };
 }
 
+/* INTERCO-REPORT-1: all companies together. Its words are in `companies-together.ts`. */
+export function companiesTogetherBody(
+  ask: TogetherAsk,
+  answer: CompaniesTogetherAnswer | null,
+  companies: readonly TogetherCompany[],
+): string {
+  const nameOf = (id: string) =>
+    companies.find((c) => c.recordId === id)?.label ?? '';
+  const h = escapeHtml;
+  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${TOGETHER_PARAMETER}" value=""><fieldset><legend>Companies</legend>${companies
+    .map(
+      (c) =>
+        `<label class="tax-tick"><input type="checkbox" name="company" value="${h(c.recordId)}"${ask.companies.includes(c.recordId) ? ' checked' : ''}> ${h(c.label)}</label>`,
+    )
+    .join(
+      '',
+    )}</fieldset><label>From <input type="date" name="from" required value="${h(ask.from)}"></label><label>Through <input type="date" name="through" required value="${h(ask.through)}"></label><button type="submit">Show</button></form>`;
+  const top = `<header><h1>${TOGETHER_TITLE}</h1></header>${form}`;
+  if (!answer)
+    return `${top}<p>Choose two companies or more, and the first and the last day.</p>`;
+  if (answer.kind !== 'together')
+    return `${top}<p role="alert" data-together="${answer.kind}">${h(togetherRefusal(answer, nameOf))}</p>`;
+  const amount = (value: string) =>
+    `<td class="print-amount">${h(groupedAmount(value))}</td>`;
+  const cells = (row: TogetherAmounts) =>
+    [...row.companies, row.between, row.together].map(amount).join('');
+  const table = (
+    name: 'income' | 'balance',
+    lines: typeof answer.income.lines,
+    sums: readonly string[],
+  ) =>
+    `<div class="print-table"><table data-together-table="${name}"><thead><tr><th scope="col">Account</th><th scope="col">Type</th>${[
+      ...answer.companies.map(nameOf),
+      'Between the companies',
+      'Together',
+    ]
+      .map((head) => `<th scope="col" class="print-amount">${h(head)}</th>`)
+      .join('')}</tr></thead><tbody>${lines
+      .map(
+        (line) =>
+          `<tr><th scope="row">${h(`${line.code} ${line.label}`.trim())}${line.only ? ` <small>${h(nameOf(line.only))}</small>` : ''}</th><td>${TOGETHER_TYPES[line.class]}</td>${cells(line)}</tr>`,
+      )
+      .join('')}</tbody><tfoot>${sums.join('')}</tfoot></table></div>`;
+  const sum = (name: string, row: TogetherAmounts) =>
+    `<tr><th scope="row" colspan="2">${name}</th>${cells(row)}</tr>`;
+  /** A line that only "Together" has: it belongs to no single company. */
+  const last = (name: string, value: string) =>
+    `<tr><th scope="row" colspan="2">${h(name)}</th>${'<td></td>'.repeat(answer.companies.length + 1)}${amount(value)}</tr>`;
+  const { income, balance, owed, steps, unset, currency } = answer;
+  if (currency === null)
+    return `${top}<p data-together="nothing">Nothing is booked in these companies up to ${h(answer.through)}.</p>`;
+  const apart = owed.filter((row) => row.difference !== null);
+  return `${top}<p>${h(currency)}</p><section class="print-section"><h2>Income statement, ${h(answer.from)} to ${h(answer.through)}</h2>${table(
+    'income',
+    income.lines,
+    [
+      sum('Income', income.income),
+      sum('Costs', income.cost),
+      sum('Result', income.result),
+    ],
+  )}<h3>${TOGETHER_NOTES.steps}</h3>${
+    steps.length
+      ? `<ul data-together-steps>${steps.map((step) => `<li>${h(stepSentence(step, nameOf))}</li>`).join('')}</ul>`
+      : `<p>${TOGETHER_NOTES.noSteps}</p>`
+  }<p>${h(TOGETHER_NOTES.papers)}</p></section><section class="print-section"><h2>Balance sheet on ${h(answer.through)}</h2>${table(
+    'balance',
+    balance.lines,
+    [
+      sum('Assets', balance.assets),
+      ...apart.map((row) => last(unmatchedName(row, nameOf), row.signed)),
+      sum('Liabilities and equity', balance.claims),
+      last(balance.balanced ? 'Balanced' : 'Out of balance', balance.left),
+    ],
+  )}<h3>${TOGETHER_NOTES.owed}</h3>${
+    owed.length
+      ? `<ul data-together-owed>${[...apart, ...owed.filter((row) => row.difference === null)].map((row) => `<li${row.difference === null ? '' : ' data-together-difference'}>${h(owedSentence(row, currency, nameOf))}</li>`).join('')}</ul>`
+      : unset.length
+        ? ''
+        : `<p>${TOGETHER_NOTES.noOwed}</p>`
+  }${unset.map(([one, other]) => `<p data-together-unset>${h(unsetSentence(nameOf(one), nameOf(other)))}</p>`).join('')}</section>`;
+}
+const TOGETHER_TYPES = {
+  income: 'Income',
+  expense: 'Cost',
+  asset: 'Asset',
+  liability: 'Liability',
+  equity: 'Equity',
+} as const;
+
 /** MERGE-RECORDS-1: the record page's one line about a merged duplicate. */
 export function mergedNoticeHtml(
   standing: RecordMergeStanding,
@@ -12188,7 +12291,12 @@ function renderRecordInquirySection(section?: RecordInquirySection): string {
   });
   return (
     '<section class="panel"><h2>Reports</h2><nav aria-label="Record reports">' +
-    navigation.join(' · ') +
+    [
+      ...navigation,
+      ...(section.together
+        ? [`<a href="${escapeHtml(section.together)}">${TOGETHER_TITLE}</a>`]
+        : []),
+    ].join(' · ') +
     '</nav>' +
     (page
       ? recordInquiryContent(url, page.queryId, page.report, allowed)

@@ -422,6 +422,8 @@ export async function startComposedApplication(
           taxReasons: runtime.taxReasons,
           draftProofs: runtime.draftProofs,
           taxReport: runtime.taxReport,
+          // INTERCO-REPORT-1: the same.
+          companiesTogether: runtime.companiesTogether,
         }),
         stockNumbers: runtime.stockNumbers,
         creditsWaiting: runtime.creditsWaiting,

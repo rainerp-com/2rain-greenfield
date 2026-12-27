@@ -377,6 +377,13 @@ import {
   type TaxReportGateway,
 } from './tax-report.js';
 import {
+  readTogetherAsk,
+  TOGETHER_TITLE,
+  togetherHref,
+  type CompaniesTogetherGateway,
+  type TogetherCompany,
+} from './companies-together.js';
+import {
   landingWords,
   readRecordMergeAsk,
   type LandingPart,
@@ -731,6 +738,7 @@ import {
   groupedReportHtml,
   mergedNoticeHtml,
   openAccountsBody,
+  companiesTogetherBody,
   taxReportBody,
   duePageBody,
   firstPageBody,
@@ -1410,6 +1418,8 @@ export interface SurfaceRuntimeGateways {
   ) => Promise<TaxReasons | null>;
   /** SALES-TAX-T8: the tax report; absent in the real sign-in. */
   readonly taxReport?: TaxReportGateway;
+  /** INTERCO-REPORT-1: absent where the page is closed. */
+  readonly companiesTogether?: CompaniesTogetherGateway;
   /** SALES-TAX-T5: proofs that bear on a draft to a customer; as above. */
   readonly draftProofs?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -3986,16 +3996,25 @@ async function renderSurfaceRuntimeWithDataInContext(
     (!workspaceContext?.selectedRecordId ||
       workspaceContext.selectedRecordId === data.records[0]!.recordId)
   ) {
-    data = {
-      ...data,
-      inquirySection: await recordInquirySection(
-        view,
-        gateways.queryGateway,
-        binding.query.queryId,
-        data.records[0]!.recordId,
-        url,
-      ),
-    };
+    const company = data.records[0]!.recordId;
+    const inquirySection = await recordInquirySection(
+      view,
+      gateways.queryGateway,
+      binding.query.queryId,
+      company,
+      url,
+    );
+    if (
+      inquirySection.statement &&
+      (await togetherCompanies(view, gateways)).some(
+        ({ recordId }) => recordId === company,
+      )
+    )
+      inquirySection.together = togetherHref({
+        companies: [company],
+        ...inquirySection.statement,
+      });
+    data = { ...data, inquirySection };
   }
   let writeDraft:
     (() => Promise<FieldDraftOutcome | FieldReviewOutcome>) | undefined;
@@ -20252,6 +20271,86 @@ export async function renderTaxReport(
       title,
     ),
     statusCode,
+  });
+}
+
+/**
+ * INTERCO-REPORT-1: the companies this person may put together: those they see
+ * in the company list AND whose statements they may read. One alone is none.
+ */
+async function togetherCompanies(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+): Promise<readonly TogetherCompany[]> {
+  const gateway = gateways.companiesTogether;
+  if (!gateway) return [];
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const readable = await gateway
+    .offered(
+      view,
+      companies.map(({ recordId }) => recordId),
+    )
+    .catch((): readonly string[] => []);
+  return readable.length < 2
+    ? []
+    : companies
+        .filter(({ recordId }) => readable.includes(recordId))
+        .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+}
+
+/** INTERCO-REPORT-1: the statements of several companies; it only reads. */
+export async function renderCompaniesTogether(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  const asked = readTogetherAsk(url);
+  if (!asked || !gateways.companiesTogether)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await togetherCompanies(view, gateways);
+  // The columns stand as the form lists the companies, whatever the address.
+  const order = companies.map(({ recordId }) => recordId);
+  const ask = {
+    ...asked,
+    companies: [...asked.companies].sort(
+      (a, b) => order.indexOf(a) - order.indexOf(b),
+    ),
+  };
+  // Only the companies of the form may be asked for; any other one, there or
+  // not, refuses the whole in the same words.
+  const answer =
+    !companies.length ||
+    !ask.companies.every((id) =>
+      companies.some(({ recordId }) => recordId === id),
+    )
+      ? ({ kind: 'unavailable' } as const)
+      : !ask.companies.length ||
+          (ask.companies.length === 1 && !(ask.from && ask.through))
+        ? null
+        : await gateways.companiesTogether.read(view, ask);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel open-accounts" data-together-page>${companiesTogetherBody(ask, answer, companies)}</section>`,
+      null,
+      false,
+      null,
+      TOGETHER_TITLE,
+    ),
+    statusCode:
+      !answer || answer.kind === 'together'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : answer.kind === 'failed'
+            ? 503
+            : 422,
   });
 }
 
