@@ -2,55 +2,61 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282. No new role, permission, grant or migration.
-**RULE ZERO, the test.** Which blocks make this? A saved view of a list, and the logic block (`saveLogicBlock`) widened to say which view it draws. Can a company build the same in Customize without us? Yes: with the calculation form or the assistant. We ship no drawing.
+Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(COMPANY-CODE) 2 of CODE-READ-1 (b58b6cdb03) merged. No migration, role, permission, grant or dependency.
+**RULE ZERO, the test.** Which blocks make this? A saved view of a list, and the logic block (`saveLogicBlock`) widened to say which view it draws. Can a company build the same in Customize without us? Yes: by clicking (`drawing-clicks.test.ts`, on a type it made itself) or with the assistant. We ship none, and a test holds that.
 
-## What exists
-- Rows of a view in ONE statement, as the person looking, whole or refused: `exportDeclaredList` (`apps/web/src/surface-runtime.ts:11895`), with hidden fields taken out first (`withheld-fields.ts`, `viewServes`). A drawing gets exactly these rows.
-- The sandbox, without any host call: `logic-block-isolate-worker.ts`; two equal runs, budgets, places: `logic-block-runtime.ts`; examples at drafting, approval and release: `logic-block-verification.ts`, `releaseLogicBlockIssues`.
-- Places where a saved view stands already: its list's page, a role's first page (`first-page.ts`, part `list` with `view`), count cards.
+## Questions for the owner
+1. **Who changed it last.** The line above a drawing says the DAY of the last approval. The NAME needs a new database read (names of colleagues are given out only for a record's history): a new grant, so it was not built. May everyone who sees a drawing read who approved it?
+2. **Scripts in the browser: not here; the reviewer's advice and mine is no.** They would add zoom, dragging, a clock, live answers. Data could leave by a request, the address of the frame or window, a new window, a link the script presses, name lookups (preconnect, WebRTC), a message to the page, the clipboard, timing. An address of its own, `default-src 'none'`, no navigation and no popups stop most; name lookups and WebRTC are not fully stopped in every browser. Zoom, full screen and reloading can come from the platform, for every drawing.
+3. To tell him: drawings show in the local demo only. In the real sign-in the table stands there until a company's programs run in a process without logins (ADR-0096, 10).
 
 ## Blocks that exist near this one
 | Block | Answer | Why |
 |---|---|---|
-| Logic block, `saveLogicBlock` | WIDENED (`draws`) | same code, form, examples, versions, approval; new is one output kind, `picture` |
-| Saved view, `saveListView` | left, it is what is drawn | its rows, filters and rights stay the list's own; taking the drawing off leaves the table |
-| Board, calendar, map | left | drawn by us from fixed parts; a company cannot give them a shape |
-| Company rule, workflow body | left | they answer or act; a drawing does neither |
-| `removeCompanyRule` | widened with CODE-READ-1 | takes a program off; no second member |
-| First page, record part, report | read it (slices 3, 4) | a view stands there; a drawn view is drawn there |
+| Logic block, `saveLogicBlock` | WIDENED (`draws`, output kind `picture`) | same code, form, examples, versions, approval |
+| Saved view, first page | left; a drawn view is drawn there | rows, filters and rights stay the list's own; taking the drawing off leaves the table |
+| Board, calendar, map | left | drawn by us from fixed parts |
+| Company rule, workflow body | left | they answer or act |
+| `removeCompanyRule` | WIDENED | takes a drawing off too; no second member |
 
-## The contract
-`draws` on a logic block: the list, the saved view (or all rows), and which column fills which value, by the list's own columns: text as the list shows it, whole numbers with their places, days, yes or no. Every row also has `record`, its ID. The program is given `rows`, `today` (the company's day) and `notShown` (names of columns kept from this person; their values are empty). Its one output is a picture.
-**A picture is a TREE, not text**: `{ tag, class?, style?, attributes?, record?, children }`, plus `rules` for classes (hover, dark, narrow, wide, print). HTML, CSS and SVG of free design, but no markup is ever parsed: a customer's name is always text, so nothing can break out of it. The platform walks the tree against closed lists of tags, attributes, properties and value functions, writes the HTML itself, and lists what it dropped.
-Shown in a frame at an address of the same list page (`drawing=frame`), so company, filters, search and rights are the list's.
+## What is built
+- `draws`: list, view, which column fills which value, the word for "not shown", height. The program gets `rows` (each with its `record`) and the company's day; it gives back a TREE. `drawing-start.ts` begins a working drawing for any list; the assistant writes the same member, after the general blocks; the form, the approver's words, changing and taking off.
+- On the list page, in a frame; as a table by one press; over the whole window for a wall (reads itself again every 2 minutes); on a role's first page (two at most, a third is a link). "See it with your own records" before anybody says yes, for who may open Customize.
+- Order, always: a place, the view's rows in one snapshot as the person looking, closed, the program twice, checked, written. Read by the list's own pages, so a list without a CSV (every list a company makes) can be drawn.
 
-## Threats, and what stops each
-| Threat | What stops it |
+## The four lists (`canonical-model/src/picture.ts`; everything else refuses the whole drawing)
+1. **Parts and what may stand in them.** In a line: text span strong em small sub sup br svg. On a page: those and div section p h1-h4 ul ol dl table figure hr. div section li dd th td figure(+figcaption) hold a page; p h1-h4 dt figcaption caption span strong em small sub sup hold a line; ul ol: li; dl: dt dd; table: caption thead tbody tfoot, then tr, then th td; svg g: g path rect circle ellipse line polyline polygon text; text tspan: text, tspan. A link is no part: any part but ul ol dl table thead tbody tfoot tr br hr tspan may name a `record`; links do not nest.
+2. **Attributes.** aria-label lang role(img group list listitem presentation); th td: colspan rowspan; svg: width height x y dx dy x1 y1 x2 y2 cx cy r rx ry viewBox preserveAspectRatio points d transform.
+3. **Styles.** 131 layout, colour and text properties (`PICTURE_PROPERTIES`; no content, filter, blend, animation, cursor). A value is taken apart into numbers with a known unit, hex colours, listed words and listed functions and written anew; no quote, `url`, `var`, `@`, `\`, `:` or `;` can stand in it. Movement at most 2 s. Selectors are the platform's: a class, on hover, dark, narrow, wide, print.
+4. **Policy, whole.** `default-src 'none'; style-src 'sha256-…'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-top-navigation-by-user-activation`, `nosniff`, `no-store`, `no-referrer`. Only a page that holds a drawing gets `frame-src 'self'`.
+
+**Limits:** 500 rows, 5,000 parts, 32 deep, 200 rules, 256 KB from the program, 400 KB sent, heap, instructions and time of `COMPANY_CODE_LIMITS`; 1 place a customer, 4 a server. Over one: a sentence, never a part.
+
+## Security read of 04a2b04c3: REVISE (origin/claude/review-CODE-SCREEN-1, f4edec10c); cures as written, but for what is named
+| Point | Built |
 |---|---|
-| A picture, font or style that calls out | no tag or attribute that loads; no `url`, `image`, `src`, `@`, `\` in a value; and the frame's policy `default-src 'none'`, its one style sheet allowed by hash |
-| An address with data in it | the program never gives an address: `record` is an ID, looked up among the rows given, else dropped; the platform writes the address |
-| Markup through a customer's name | no parser; every text is escaped by the platform |
-| A drawing that imitates the sign-in | no input, form, button; the platform's line OUTSIDE the frame on every page, wall and paper: the company's own drawing, and who changed it last |
-| It covers or reaches the page around it | a frame with `sandbox` (no script, no form, no popup, an origin of its own); a link goes to the whole window only by a person's press |
-| A record of another company, or one not readable | the rows come from the list's one read as that person; the record's page asks again |
-| Hidden values | taken out before the program; `notShown` names the column, never a value or a count; a view that goes by one is not offered |
-| Never ends, or 50 MB | instruction, memory, time, row, node, depth and byte limits; refused in words, never cut |
-| A frame in the frame | no such tag; `frame-src` is none inside |
-| The wrong reader of a kept answer | nothing is kept; `no-store` |
-| Another code runs than was approved | exists: the stored program must be what the shown code compiles to |
+| 1 frame as the whole window | answered only for `iframe` and `same-origin`, else the list; sandbox in the policy too; the line above and below inside |
+| 2 what is parsed | the lists; 1,000 made-up trees read by a real browser are the trees that were given (`drawing.spec.ts`) |
+| 3 line, height, paper | the fixed words, in sight while scrolling; height out of a list in the design; NOT built: sheets for paper. A drawing does not print and says so; the table prints |
+| 4 what is worked out | "Only your own records"; "not shown" is a state of its own; what cannot do without a hidden value is the table; words for a place without a row |
+| 5 nothing dropped in silence | anything outside a list refuses the whole; a link nobody was handed is left off; the platform names every link by its record |
+| 6 one contract | its limits, words and order; the program's digest in the address. `runCompanyCode` came after b58b6cdb03: at the join `drawing-run.ts` passes through it, and with it the one ceiling of memory |
+| 7 real rows and copies | the model gets the program and columns, never a row or a picture; an ID in a design is refused |
+| 8 nothing shipped | `drawings-not-shipped.test.ts`, with a planted one |
 
-## Doors that change
-`logic-block.ts` (`draws`, port `picture`); new `picture.ts` (the closed lists and the rebuilding, pure); the isolate (limits by kind, deeper output, the tag helper); `saveLogicBlock` apply, approver's words, form, assistant's guidance; the list page (frame, "Show as a table", wall) and `app-server.ts`: ONLY a page that shows a drawing gets `frame-src 'self'`, only the frame's own answer `frame-ancestors 'self'`. `saveLogicBlock` is in `STAFF_KINDS_NEVER_OPENED`, so it stays closed in the real sign-in. An older server shows the table.
+## Open slices
+Sheets for paper; a menu entry for a view; a record part (RECORD-PARTS-1), beside a report, and rows of a source or own query (SMART-LIST-1, CODE-READ-1): each needs its lane's code joined first. The question fields of a query come with it.
 
-## Slices
-1. The picture: lists, rebuilding, program, examples (pure). 2. The view drawn on its list page, as a table by one click, on a wall, on paper; loading, nothing to show, failed; Customize and the approver. 3. First page; a menu entry for a view. 4. The assistant; real rows before asking for approval. 5. Record part, beside a report, rows of a source or own query: when RECORD-PARTS-1, SMART-LIST-1 and CODE-READ-1 have landed.
+## Gates
+@@GATES@@
 
-## Figures by hand
-A yard of 4 machines: 2 free, 1 out, 1 in repair: four shapes, four links. Who may not see repairs: three, and no gap that tells.
+## Filed
+- In the local demo the acting person is a `SameSite=Strict` cookie, and a press inside the frame counts as from another site: a record opened from a drawing may open as "Buyer". The real sign-in uses `Lax`.
+- `drawing`, `drawingDraft`, `program` are new address words: lines under `general` when packet/BLOCKS-ONLY-1 is joined.
+- Browsers tried: Chromium only; Firefox and Safari are not on this machine.
+- CODE-READ-1 edits the same places of `logic-block.ts`, the runtime, form and approver's words: 15 files to join by hand.
 
-## Scripts in the browser: NOT here, the owner's next question
-They would add: zoom, drag to look, a clock, live answers without a new page. Ways data could leave: a request (fetch, socket, beacon, picture, font, form, worker), changing the address of the frame or the window, opening a window, a link pressed by the script, name lookups (preconnect, WebRTC), a message to the page around it, the clipboard, timing that another tab reads. What would stop it: an address of its own that holds no session, the same `default-src 'none'`, no top navigation at all (the platform follows links itself, by a message holding only a row's number), no popups. Name lookups and WebRTC are NOT fully stopped by a policy in every browser: that rest is the risk to decide on.
-
-## Asked
-1. The SECURITY read of this design. 2. No change of another lane's contract is needed.
+## Test it yourself
+1. Local demo, Customize, "Lists, views and boards", "Draw a view your own way": choose a list, "Start a drawing", "Run examples", "Draft drawing", "See it with your own records". Approve and activate.
+2. Open the list: cards, each opens its record. "Show as a table", "Fill the screen". Search: the drawing narrows as well.
+3. In the code, change a tag to `script` and run the examples: it is refused by name.

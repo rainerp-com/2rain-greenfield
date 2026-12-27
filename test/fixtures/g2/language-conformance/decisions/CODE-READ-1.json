@@ -1,0 +1,32 @@
+{
+  "packet": "CODE-READ-1",
+  "rationale": {
+    "unobserved": "A company's own query is an opt-in tenant member; no release we ship holds one. test/unit/company-code.test.ts covers the contract, which is refused at saving until its lane opens it. Written on packet/CODE-SCREEN-1 for contract(COMPANY-CODE) 2; the lane's own file takes its place at the join."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].draws.$presence\n      - authoredLanguage:$.logicBlocks[].draws.columns[].decimals.$presence\n      - authoredLanguage:$.logicBlocks[].draws.columns[].hidden.$presence\n      - authoredLanguage:$.logicBlocks[].draws.height.narrow\n      - authoredLanguage:$.logicBlocks[].draws.height.wide\n      - authoredLanguage:$.logicBlocks[].draws.today.$presence\n      - authoredLanguage:$.logicBlocks[].draws.viewId.$presence\n      - authoredLanguage:$.logicBlocks[].inputs[].columns[].optional\n      - authoredLanguage:$.logicBlocks[].inputs[].columns[].optional.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.asks.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].choices.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].fixed\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].fixed.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].recordOf.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].start.addDays.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].start.kind\n      - authoredLanguage:$.logicBlocks[].looksUp.asks[].start.value\n      - authoredLanguage:$.logicBlocks[].looksUp.gives.columns[].value.kind\n      - authoredLanguage:$.logicBlocks[].looksUp.gives.kind\n      - authoredLanguage:$.logicBlocks[].looksUp.gives.sameBy.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.gives.standsFor.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].as\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].as.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].decimals.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].itself\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].from.kind\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].only.$presence\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].onlyOwn\n      - authoredLanguage:$.logicBlocks[].looksUp.reads[].onlyOwn.$presence\n      - authoredLanguage:$.logicBlocks[].outputs[].columns[].optional\n      - authoredLanguage:$.logicBlocks[].outputs[].columns[].optional.$presence\n    \n  operator:",
+    "authoredLanguage:$.logicBlocks[].looksUp.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].choices.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].fixed",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].fixed.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].recordOf.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].start.addDays.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].start.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].start.value",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.columns[].value.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.sameBy.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.standsFor.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].as",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].as.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].decimals.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].itself",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].from.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].only.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].onlyOwn",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].onlyOwn.$presence",
+    "authoredLanguage:$.logicBlocks[].outputs[].columns[].optional",
+    "authoredLanguage:$.logicBlocks[].outputs[].columns[].optional.$presence"
+  ]
+}

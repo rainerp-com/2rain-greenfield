@@ -2201,6 +2201,13 @@ beforehand, through the gateway every page uses, as the person looking, in one s
 program gets plain values, has no host call and gives typed rows to the shared catalogue of
 sources. It can look; it changes nothing. General blocks are tried first.
 
+A company's own drawing (owner, 2026-12-27, CODE-SCREEN-1: "it should be able to create
+what ever screen with what ever visual, with links to records, not actually able to change
+anything though") is a calculation block that draws one saved view. It gets that view's
+rows as the person looking may read them and gives back a tree of parts from closed lists.
+The platform writes the page from it, in a frame without scripts, and every link itself. The
+table stays one press away. What we ship uses none.
+
 A company rule (owner, 2026-12-23, COMPANY-RULES-1) belongs to one customer's app only.
 It runs only when a person presses an action, on the same host with the same limits. It
 answers yes or no to steps that the approved design binds to it from the platform's
