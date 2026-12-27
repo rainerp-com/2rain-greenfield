@@ -314,12 +314,17 @@ export async function findStartingPrice(
     : { none: `No price in ${ask.currency}` };
 }
 
+/** A value found, and what a refusal says of it where its words tell more. */
+export interface StartingFound extends StartingValue {
+  readonly refusal?: string;
+}
+
 /** The price, where its field keeps all of its places. It is never rounded: at
  * 0.125 a thousand are 125.00, and 130.00 is somebody's money. */
 export function startingPriceOf(
   rule: CompiledStartingValue,
   found: FoundPrice | { readonly none: string },
-): StartingValue {
+): StartingFound {
   if ('none' in found) return { value: null, basis: found.none };
   const { value } = startingValueOf(rule, { source: found.value });
   return sameStartingValue(value, found.value)
@@ -327,5 +332,8 @@ export function startingPriceOf(
     : {
         value: null,
         basis: `The price is ${plain(found.value)}, more decimal places than this field keeps, so type it: ${found.basis}`,
+        // A refusal is read by whoever pressed, also by somebody from whom
+        // the price is hidden: it tells neither the figure nor its list.
+        refusal: 'The price has more decimal places than this field keeps',
       };
 }

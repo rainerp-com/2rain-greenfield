@@ -223,6 +223,7 @@ import {
   findStartingPrice,
   rankedPriceSql,
   startingPriceOf,
+  type StartingFound,
 } from './starting-prices.js';
 import { baseUnitOf, lastPaidPrice } from './last-paid-price.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -8739,6 +8740,7 @@ async function resolveStartingValues(
     let found: {
       readonly value: StartingValue['value'];
       readonly basis: string | null;
+      readonly refusal?: string;
     };
     try {
       found = await readStartingValue(
@@ -8804,7 +8806,7 @@ async function resolveStartingValues(
       }
       throw failure(
         'MODULE_STARTING_VALUE_REFUSED',
-        `${found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
+        `${found.refusal ?? found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
         fieldId,
       );
     }
@@ -9799,7 +9801,7 @@ async function readStartingValue(
   /** The record itself, where the source stands on it. */
   own: Readonly<Record<string, ImmutableJsonValue>> | null,
   reader: PriceReader,
-): Promise<StartingValue> {
+): Promise<StartingFound> {
   if (rule.prices)
     return readStartingPrice(
       client,
@@ -9894,7 +9896,7 @@ async function readStartingPrice(
   update: boolean,
   own: Readonly<Record<string, ImmutableJsonValue>>,
   reader: PriceReader,
-): Promise<StartingValue> {
+): Promise<StartingFound> {
   const nothing = (basis: string): StartingValue => ({ value: null, basis });
   const parents = new Set([
     ...prices.party.via,

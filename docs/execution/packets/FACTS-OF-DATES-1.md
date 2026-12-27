@@ -1,8 +1,8 @@
 # FACTS-OF-DATES-1 — months, weeks and days between two dates in any worked-out field, and a condition on a link
 
-Status: CODE FINAL again after the review; the difference from 3b8c2ea82 waits to be read
+Status: BUILT (accepted by the code review at fcf5f4564; finished by BATCH-279; full CI rides the batch)
 CI tier: pending full
-Lane 2026-12-26, `packet/FACTS-OF-DATES-1` from `packet/BATCH-276` f40dd0efc. Batch 279. No new role, permission, account, tax rule or dependency. No question for the owner. Migrations 0348 and 0349 and the reader rungs (operation 256, 257; query 256) are provisional.
+Lane 2026-12-26, `packet/FACTS-OF-DATES-1` from `packet/BATCH-276` f40dd0efc. Batch 279. No new role, permission, account, tax rule or dependency. No question for the owner. Joined in batch 279 as migrations 0357 and 0358 and the reader rungs operation 263 and 264, query 256; the numbers below are the lane's own.
 
 ## What an owner can do now
 1. **Months, weeks and days in a formula**: `months([Out], [Back]) * 160 + then_weeks([Out], [Back]) * 40 + then_days([Out], [Back]) * 8`. Whole months by the calendar, then whole weeks of what is left, then the days left; a started day counts. One function (`civil-calendar.ts`), which the price block now asks too. Each date is of the record, its header or a linked record. The second before the first: empty.

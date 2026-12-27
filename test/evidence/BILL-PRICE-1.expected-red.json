@@ -375,6 +375,16 @@
         },
         {
           "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a shop archived since it took the goods",
+          "expected": "the difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "the whole way and back, to the cent at every step",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
           "name": "a job of two shops, and goods it makes itself",
           "expected": "the difference stands on the wrong shop"
         }
@@ -428,6 +438,11 @@
           "file": "test/postgres/bill-price-races.test.ts",
           "name": "the rest of the order arrives beside its first bill",
           "expected": "an act holds the order and waits for the item"
+        },
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "two bills for the same goods: one of them",
+          "expected": "The reviewed document changed"
         }
       ]
     },

@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/linked-paper-signed.test.ts",
           "name": "the total has its own permission, then the customer reads and signs it",
-          "expected": "nor who signed such a paper"
+          "expected": "who signed is told only of a paper that is not kept back"
         }
       ]
     },

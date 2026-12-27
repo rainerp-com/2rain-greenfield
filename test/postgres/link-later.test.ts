@@ -9,11 +9,18 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
   effects,
+  linkLaterPages,
   readIn,
   reasonOf,
   type Preview,
@@ -340,6 +347,44 @@ test('a link of a saved record goes to another one', async (t) => {
       [{ text: 'Maple Farm (K-1)' }, { text: 'Oak Hill (K-2)' }],
     );
   });
+
+  await t.test(
+    'BATCH-278: a server without files changes the customer as well',
+    async () => {
+      const { id, line } = await order();
+      const { world } = s.w;
+      const runtime = await createComposedApplicationRuntime({
+        compiledApplication: world.compiledApplication,
+        databaseUrl: world.databaseUrl,
+        tenantSlug: 'agent-world',
+        migrationsDirectory,
+        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+        localDemoIdentity: true,
+        queryPolicyNarrowing: 'none',
+        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+        writeInvariants: INVENTORY_WRITE_INVARIANTS,
+      });
+      try {
+        assert.equal(runtime.documents, null, 'this server has no files');
+        const there = linkLaterPages({
+          run: (actor, body) =>
+            runtime.entry.run(
+              { headers: { cookie: `northstar-demo-actor=${actor}` } },
+              body,
+            ),
+          gateway: runtime.linkChanges,
+        });
+        const at = there.ask(ORDERS, 'customer', id, oak);
+        const seen = await there.look(at);
+        assert.equal(seen.kind, 'preview', JSON.stringify(seen));
+        assert.equal(reasonOf(await there.yes(at, seen as Preview)), 'changed');
+      } finally {
+        await runtime.close();
+      }
+      assert.deepEqual(await figures(id, line), forOak);
+    },
+  );
 
   await t.test('rights: who may not, and what is not told', async () => {
     const { id, line } = await order();
