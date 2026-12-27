@@ -53,8 +53,8 @@ export interface ToldRow {
   readonly input: ImmutableJsonValue;
   /** All that the run had read by then. */
   readonly reads: readonly { readonly call: { readonly id: string } }[];
-  /** Once the act has run: the type it made and those of its lines. */
-  readonly makes?: readonly string[];
+  /** The record is one that the act made: the types of its lines. */
+  readonly madeLines?: readonly string[];
 }
 export interface ToldHost<View> {
   readonly mayRead: (view: View, row: ToldRow) => Promise<boolean>;

@@ -424,16 +424,23 @@ function flowReads({ queries, readStep, mayReadEngine }: FlowReadOptions) {
     (!(await ownOnly(view, id, company)) &&
       (await nothingKept(view, id, company)));
 
-  /** All that a record holds that an act made, and its lines. That they may
-   * read this very record was asked; its lines are theirs as it is. */
+  /** All that a record holds that an act made, and its lines: by its type, and
+   * as this very record comes back to them. Its lines are theirs as it is. */
   const madeShown = async (
     view: RequestRuntimeView,
-    [recordType, ...lineTypes]: readonly string[],
-    company: string,
+    row: ToldRow,
+    lineTypes: readonly string[],
   ) => {
-    const record = recordQuery(view, recordType!);
+    const company = row.company_id;
+    const record = recordQuery(view, row.record_type);
     if (!record || !(await nothingKept(view, record.queryId, company)))
       return false;
+    const found = await recordFor(
+      view,
+      { recordTypeId: row.record_type, recordId: row.record_id },
+      company,
+    );
+    if (!found || found.withheldFieldIds?.length) return false;
     const cut = await ownOnly(view, record.queryId, company);
     for (const lineType of lineTypes) {
       const lines =
@@ -483,7 +490,7 @@ function flowReads({ queries, readStep, mayReadEngine }: FlowReadOptions) {
             ))
           )
             return false;
-        return !row.makes || madeShown(view, row.makes, row.company_id);
+        return !row.madeLines || madeShown(view, row, row.madeLines);
       },
     };
   };
@@ -721,15 +728,12 @@ export function createWorkflowAnswers(options: {
         act: null,
         input: null,
         reads: [],
-        makes: [
-          recordTypeId,
-          ...storage.relations.flatMap((one) =>
-            one.ownership === 'parentScopedChild' &&
-            one.targetEntityId === recordTypeId
-              ? [one.sourceEntityId]
-              : [],
-          ),
-        ],
+        madeLines: storage.relations.flatMap((one) =>
+          one.ownership === 'parentScopedChild' &&
+          one.targetEntityId === recordTypeId
+            ? [one.sourceEntityId]
+            : [],
+        ),
       });
       const found = told?.rests
         ? await recordFor(view, made, row.company_id)
