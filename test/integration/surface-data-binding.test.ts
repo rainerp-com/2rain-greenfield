@@ -17515,17 +17515,67 @@ test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the 
   for (const number of ['PO-D1', 'PO-D2', 'PO-D3'])
     purchase(number, '2026-10-03T00:00:00.000Z');
   const now = new Date('2026-10-02T12:00:00.000Z');
-  const read = (company: string | null) =>
+  const read = (
+    company: string | null,
+    queryGateway = f.gateways.queryGateway,
+  ) =>
     launcherDigest(
       f.view,
       today.launcher!,
       f.surfaces,
       company,
-      f.gateways.queryGateway,
+      queryGateway,
       now,
       () => undefined,
     );
   const digest = await read(scope);
+  assert.equal(digest.notes, undefined);
+  // CODE-READ-1: rows a company's program gave keep their mark in both panels,
+  // once for each list, and an empty panel says it too.
+  const real = f.gateways.queryGateway;
+  const invoke = async (...asked: Parameters<typeof real.invoke>) => {
+    const result = await real.invoke(...asked);
+    return result.listCoverage &&
+      asked[1].queryId.endsWith(':query.expected_receipt_list')
+      ? {
+          ...result,
+          listCoverage: {
+            ...result.listCoverage,
+            workedOut: {
+              by: 'Late orders',
+              asAt: '2026-10-02T12:00:00.000Z',
+              onlyOwn: true as const,
+            },
+          },
+        }
+      : result;
+  };
+  const marked = await read(
+    scope,
+    // Over an empty object: the gateway itself is frozen.
+    new Proxy({} as typeof real, {
+      get: (_none, name) => {
+        const own: unknown = Reflect.get(real, name, real);
+        return name === 'invoke'
+          ? invoke
+          : typeof own === 'function'
+            ? (own.bind(real) as unknown)
+            : own;
+      },
+    }),
+  );
+  assert.equal(marked.notes?.due.length, 1);
+  const own =
+    /: Only from the records that are your own\. Worked out by “Late orders”/gu;
+  const shownDigest = renderLauncherDigest(marked);
+  assert.equal(
+    shownDigest.match(own)?.length,
+    marked.notes!.due.length + marked.notes!.recent.length,
+  );
+  assert.match(
+    renderLauncherDigest({ ...marked, recent: undefined, due: [] }),
+    /your own\..*Nothing is due in the next seven days/u,
+  );
   assert.deepEqual(
     digest.due?.map((row) => row.title).sort(),
     ['PO-D1', 'PO-D2', 'PO-D3'],
