@@ -2,6 +2,14 @@ import { STRUCTURAL_LIMITS_V0 } from './constants.js';
 
 /** The authored nodes use canonical v6. Projection readers pin the position profile. */
 export const VALIDATION_NODE_VERSION = 'v6' as const;
+/**
+ * ROLE-LINE-1: asks whether a tick of the person's role shows the shared
+ * record a rule reads through a link, in the company of the record that is
+ * written. A read held in that one company is no answer to it: a shared
+ * record takes a read held in every company.
+ */
+export const LINKED_RULE_READ_POLICY_INPUT_KIND =
+  'linkedRuleReadPolicyInput' as const;
 export const VALIDATION_POSITION_PROFILE =
   'northstar.formula-validation-position/v1' as const;
 

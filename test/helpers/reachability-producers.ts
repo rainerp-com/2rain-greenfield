@@ -359,6 +359,7 @@ export const reachabilityProducers = [
     'test/unit/batch-279-named-work.test.ts',
     'test/unit/refusal-words.test.ts',
     'test/unit/fee-with-time.test.ts',
+    'test/unit/role-line.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
