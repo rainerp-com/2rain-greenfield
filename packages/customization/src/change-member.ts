@@ -458,6 +458,8 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     return (target as { readonly facts?: readonly unknown[] }).facts?.length
       ? 'Says when a button is there on'
       : 'Takes the condition off a button on';
+  // STAGE-BILLS-1: nor does saying what its lines are.
+  if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')
     return 'Adds a button that undoes a press on';
   if (target?.kind === 'moveLines')

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   CanonicalIdSchema,
   CanonicalSignedDecimalStringSchema,
+  billRulesSchema,
   COLLECT_LOOKUP_CAP,
   collectPriceTermSchema,
   TAX_CODE_PATTERN,
@@ -355,6 +356,14 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       button: id,
       facts: z.array(RecordFact).max(3),
     }),
+    // STAGE-BILLS-1: what the lines of a live billing button are: an agreed
+    // total, an extra, never billed, waiting; a difference that is charged on;
+    // a deposit that follows them. Null takes all of it off.
+    z.strictObject({
+      kind: z.literal('rules'),
+      button: id,
+      rules: billRulesSchema(id).nullable(),
+    }),
   ]),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedGenerationIdsSchema.optional(),
@@ -478,7 +487,8 @@ export function recordGenerationIds(
   return patch.ids ||
     patch.target.kind === 'words' ||
     patch.target.kind === 'ready' ||
-    patch.target.kind === 'condition'
+    patch.target.kind === 'condition' ||
+    patch.target.kind === 'rules'
     ? patch
     : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }

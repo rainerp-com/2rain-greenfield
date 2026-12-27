@@ -275,7 +275,7 @@ export const reachabilityProducers = [
     'test/unit/link-later.test.ts',
     'test/unit/facts-of-dates-count.test.ts',
     'test/unit/shop-several.test.ts',
-    'test/unit/own-company-bills.test.ts',
+    'test/unit/bill-rules.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -356,7 +356,7 @@ export const reachabilityProducers = [
     'test/unit/link-later-counted.test.ts',
     'test/unit/rent-stops-customize.test.ts',
     'test/unit/batch-279-named-work.test.ts',
-    'test/unit/declare-own-company-bills-customize.test.ts',
+    'test/unit/bill-rules-draft.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -524,6 +524,7 @@ export const reachabilityProducers = [
     'test/unit/company-time.test.ts',
     'test/unit/facts-of-dates-design.test.ts',
     'test/unit/work-plan-times.test.ts',
+    'test/unit/declare-own-company-bills-customize.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -607,6 +608,7 @@ export const reachabilityProducers = [
     'test/unit/lock-order.test.ts',
     'test/unit/when-then-design.test.ts',
     'test/unit/line-move.test.ts',
+    'test/unit/own-company-bills.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

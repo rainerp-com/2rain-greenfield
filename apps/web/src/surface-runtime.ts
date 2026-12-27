@@ -7434,7 +7434,7 @@ export function renderReadyLines(
     if (read.status === 'withheld')
       return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
     const rows = read.rows.map(
-      ({ record, customer, since, amount, unchosen }) => {
+      ({ record, customer, since, amount, unchosen, waits }) => {
         return `<tr>${[
           readyCell(
             heads[0]!,
@@ -7451,7 +7451,9 @@ export function renderReadyLines(
               ...(unchosen ? [chooseItems(unchosen)] : []),
             ]
               .map(escapeHtml)
-              .join('<br>'),
+              .join('<br>') +
+              // STAGE-BILLS-1: what of it waits, and for what.
+              (waits ?? []).map((why) => `<p>${escapeHtml(why)}</p>`).join(''),
           ),
           readyCell(
             heads[3]!,

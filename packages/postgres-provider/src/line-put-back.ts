@@ -34,6 +34,7 @@ import {
   putBackOperations,
 } from '../../runtime/src/line-put-back.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { standingOf } from './bill-rules-read.js';
 import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
 import { planJournalEntries } from './entry-plan.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
@@ -113,6 +114,9 @@ const asksOf = (
  * below what an issued invoice bills of it, whatever billed it and whether or
  * not its design locks billed lines: by what was taken, as much as is billed and
  * not credited; as ordered, the line as it stands. The sentence, or null.
+ *
+ * STAGE-BILLS-1: nor a line that the agreed total of its record stands for: it
+ * is billed with that total, so it is held as billed work is.
  */
 export async function lineBelowBilled(
   client: PoolClient,
@@ -156,6 +160,18 @@ export async function lineBelowBilled(
         decimalUnits(asks) >= decimalUnits(line.quantity ?? '0')))
   )
     return null;
+  const as = item
+    ? 'given another item'
+    : write.effectKind === 'archiveRecordEffect'
+      ? 'removed'
+      : `lowered to ${unitsDecimal(asks === null ? 0n : decimalUnits(asks))}`;
+  const which = `Line ${line.number}${line.sku ? ` · ${line.sku}` : ''}`;
+  const standing = await standingOf(
+    { client, storage: target, view, company },
+    { entityId: binding.host.entity, recordId: line.hostId },
+  );
+  if (standing.lines.get(write.recordId)?.covered)
+    return `${which}: the agreed total of its record stands for it, so it cannot be ${as}. Make it an extra on top, or take the agreed total off first.`;
   const { rows } = await client.query<{ id: string; issued: boolean }>(
     'SELECT line_id::text AS id, issued FROM north_star_internal.open_item_line_invoiced($1,$2)',
     [write.entityId, write.recordId],
@@ -190,19 +206,13 @@ export async function lineBelowBilled(
     reader,
   );
   const unit = line.baseUnit ? ` ${line.baseUnit}` : '';
-  return `Line ${line.number}${line.sku ? ` · ${line.sku}` : ''}: ${
+  return `${which}: ${
     claims.length === issued.length
       ? `${unitsDecimal(taken)}${unit} of it`
       : 'it'
   } ${claims.length === issued.length && taken !== decimalUnits('1') ? 'are' : 'is'} billed on ${
     named?.join(' and ') ?? 'an issued invoice'
-  }, so it cannot be ${
-    item
-      ? 'given another item'
-      : write.effectKind === 'archiveRecordEffect'
-        ? 'removed'
-        : `lowered to ${unitsDecimal(stays)}`
-  }. Credit it first.`;
+  }, so it cannot be ${as}. Credit it first.`;
 }
 
 interface Asked {
