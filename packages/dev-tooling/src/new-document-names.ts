@@ -85,7 +85,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   for (const line of found) console.error(`GENERAL BLOCK: ${line}`);
   if (found.length > 0) {
     console.error(
-      "Shared code may not name one document type or field: read the definition, so a form or record a customer makes works too (AGENTS.md section 2). A word that is truly another system's own goes in externalNames of test/architecture/first-party-names.policy.json, with its reason.",
+      "Shared code may not name one document type or field: read the definition, so a form or record a customer makes works too (AGENTS.md). A word that is truly another system's own goes in externalNames of test/architecture/first-party-names.policy.json, with its reason.",
     );
     process.exitCode = 1;
   } else

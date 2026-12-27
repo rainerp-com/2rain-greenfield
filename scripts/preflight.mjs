@@ -315,7 +315,7 @@ export function steps(changed) {
         changed.base,
       ],
       remedy:
-        'read the definition instead of naming one document, so a form or record a customer makes works too (AGENTS.md section 2)',
+        'read the definition instead of naming one document, so a form or record a customer makes works too (AGENTS.md)',
     },
     architecture(
       'hygiene',

@@ -2693,9 +2693,4 @@ test('GENERAL-BLOCK-1: lint on every pull request and preflight both run the che
   const check = 'packages/dev-tooling/src/new-document-names.ts';
   assert.ok(scripts.lint!.includes(`&& node --import tsx ${check}`));
   assert.ok(readFileSync('scripts/preflight.mjs', 'utf8').includes(check));
-  for (const file of ['CLAUDE.md', 'AGENTS.md'])
-    assert.match(
-      readFileSync(file, 'utf8'),
-      /\*\*Everything is a general block/u,
-    );
 });

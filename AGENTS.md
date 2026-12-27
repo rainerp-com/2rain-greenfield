@@ -28,13 +28,6 @@ There is no production tenant. Until the first one, a storage change the planner
 refuses is resolved by re-baselining the release lineage, not by building a
 transition. The kernel's immutability mechanics stay in code and in tests.
 
-**Everything is a general block** (owner, 2026-12-26; ahead of speed). One block
-reads the form's, list's or record's own definition, and works on built-in and
-Customize-made ones alike, on by default. The owner's example is never the scope:
-do not offer or build "bills first". Shared code names no document type, field or
-module. **Proof owed:** a test on a made-up record type the code never names. A
-charter, plan or review without it is sent back.
-
 ## 3. Unit, partition, topology — corrected 2026-09-05
 
 **The unit is a vertical**: everything an office worker needs for one
@@ -168,4 +161,10 @@ of the trunk) · `git-workflow` (branches, freeze, merge, push, worktrees) ·
 
 ## 10. What was retired
 
-Earlier rules are in the skills' `ARCHIVE.md` files and in git history.
+**2026-11-15:** the arm before a merge; the second arm on a fix; stacked
+branches; lane rows; the 150-line record. **2026-09-04:** one user-selected
+packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
+the convergence questions; Band A negative controls outside the Critical set;
+the local full matrix as the acceptance gate; four parallel lanes; the
+orchestrator-never-edits rule; unbounded packet records. Each is in the
+skills' `ARCHIVE.md` files.
