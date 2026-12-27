@@ -20,12 +20,17 @@ Unchanged: the merge queue runs everything on the exact commit. A pull request f
 ## Replayed on real runs, as they stood at each push
 | Push | Decision |
 |---|---|
-REPLAY_HERE
+| 275, second (`307a7a577`) | small: 11 files, about 22 minutes, 3 shards not green |
+| 275, third (`907cee3cb`) | small: 6 files, about 16 minutes, 2 shards not green |
+| 276, third (`8f2afafe9`) | full: the run before was stopped with 42,562 s of files open |
+| 272 (`baa638c00`), 274 (`2b9e9fda4`), 278 (`0802053dc`), CI-CHECKOUT-1 (`4ca7829e6`, `ea650ec22`) | full: the run before was stopped before its composed, sales or browser jobs ended |
+| 273 (`9751c211b`, an empty commit) | full: the run before was stopped before language coverage |
 
 The rule needs answers to reuse: a run stopped early gives none. Hence the new line in `AGENTS.md`: let a red run finish, cure every red, push once.
 
 ## Gates
-GATES_HERE
+- `pr-narrow-reuse` 12 of 12, `ci-tiers` 16 of 16, `pr-records-reuse` 18 of 18; `ci-checkout`, `main-push`, `broken-build-stop`, `ci-main-push` green.
+- ESLint and Prettier on the changed files, `regen-shared --check` and `check:expected-red` green.
 
 ## Not verified
 - The rule has not yet decided on a live pull request; that needs it on main, or a second push of this one.
