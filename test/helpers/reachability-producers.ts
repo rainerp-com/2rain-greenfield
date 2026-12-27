@@ -130,6 +130,7 @@ export const reachabilityProducers = [
     'test/unit/csv-sheet.test.ts',
     'test/unit/engine-one-list-away.test.ts',
     'test/unit/source-report-rights.test.ts',
+    'test/unit/stored-start-removals.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -216,6 +217,8 @@ export const reachabilityProducers = [
     'test/unit/engine-buttons-stored.test.ts',
     'test/unit/engine-written.test.ts',
     'test/unit/source-report-walks.test.ts',
+    'test/unit/reworded-kinds-1.test.ts',
+    'test/unit/stored-start-kinds.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-10.test.ts',
@@ -302,6 +305,8 @@ export const reachabilityProducers = [
     'test/unit/engine-sources.test.ts',
     'test/unit/source-lists.test.ts',
     'test/unit/source-report.test.ts',
+    'test/unit/reworded-kinds-2.test.ts',
+    'test/unit/change-kind-ids.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -388,6 +393,9 @@ export const reachabilityProducers = [
     'test/unit/step-buttons.test.ts',
     'test/unit/view-conditions.test.ts',
     'test/unit/ticked-button-customize.test.ts',
+    'test/unit/reworded-kinds-3.test.ts',
+    'test/unit/stored-release-proof.test.ts',
+    'test/unit/stored-parents.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -474,6 +482,7 @@ export const reachabilityProducers = [
     'test/unit/closed-parts-kept.test.ts',
     'test/unit/source-report-form.test.ts',
     'test/unit/record-parts.test.ts',
+    'test/unit/reworded-kinds-4.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -559,6 +568,7 @@ export const reachabilityProducers = [
     'test/unit/role-sends.test.ts',
     'test/unit/declare-own-company-bills-customize.test.ts',
     'test/unit/source-report-lists.test.ts',
+    'test/unit/stored-start-chains.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -644,6 +654,7 @@ export const reachabilityProducers = [
     'test/unit/companies-together-sums.test.ts',
     'test/unit/own-company-bills.test.ts',
     'test/unit/source-report-replay.test.ts',
+    'test/unit/stored-start-combined.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -7,14 +7,15 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7. Integrator lane: no
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type.
 
 ## Where this stands
-Joined: SMART-LIST-1, BOOKS-REPORT-1, TICK-ACT-1, RECORD-PARTS-1.
-Next, all accepted: WRITTEN-AT-APPLY-1, IMPORT-BOOKS-1 `5b6a4ff0d` (note 66), ROLLBACK-DRIFT-2 `48c0e17d9` with its one point cured here (note 67), then BATCH-282 `4740b4b0b`. Not all pieces are joined.
+Joined: SMART-LIST-1, BOOKS-REPORT-1, TICK-ACT-1, RECORD-PARTS-1, WRITTEN-AT-APPLY-1.
+Next, all accepted: IMPORT-BOOKS-1 `5b6a4ff0d` (note 66), ROLLBACK-DRIFT-2 `48c0e17d9` with its one point cured here (note 67), then BATCH-282 `4740b4b0b`. Not all pieces are joined.
 
 ## Pieces
 | Piece | Joined at | Migration, reader |
 |---|---|---|
 | SMART-LIST-1 | `096b5d556`, then `c1122b140` (accepted at `7573d72eb`, after it records only) | 0386, pages 273 and 274 |
 | BOOKS-REPORT-1 | `27ccbdd11` | 0387, page 275 |
+| WRITTEN-AT-APPLY-1 | `a0f514cd9` (accepted at `e4ba7fdd9`; after it its record) | approved_changes, none |
 | RECORD-PARTS-1 | `5d6722e5e` (accepted at `51b597b45`; after it its record) | 0389, page 276 |
 | TICK-ACT-1 | `0ba8a9e52` (accepted at `f39663eb3`; after it SMART-LIST-1's cure, one test, records) | 0388, operation 275 |
 

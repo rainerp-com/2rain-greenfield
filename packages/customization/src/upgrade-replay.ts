@@ -29,6 +29,7 @@ import {
 import {
   applyOne,
   customPermissionBindings,
+  settleApplied,
   type AppliedCustomization,
 } from './apply.js';
 import {
@@ -1010,6 +1011,8 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
+      // Made as recorded, or passed over where that is no longer possible
+      // (`madeAsRecorded`): here it only never is a conflict.
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
@@ -1038,6 +1041,7 @@ export function replayCustomizationPatches(
         });
         return report;
       }
+      if (original) settleApplied(original);
       const created =
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
@@ -1138,7 +1142,9 @@ export function replayCustomizationPatches(
             });
         }
         for (const id of created) {
+          // One taken off later is passed over where its place is taken.
           if (
+            !retiredBooking &&
             target.has(id) &&
             !(
               patch.kind === 'addRecordType' &&
@@ -1203,6 +1209,7 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            settleApplied(trial);
             if (
               original &&
               patch.kind === 'addRecordType' &&
