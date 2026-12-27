@@ -23,7 +23,11 @@ Who may write: `app_package_revisions`, `tenant_releases` and `customization_pat
 | A shape today's parser refuses | Still refused (section 5). |
 | Another company's release | Every read names company and environment, under row security for the same company; the row read must say the same company again. |
 
-**What is given up, openly.** Somebody who owns the database and rewrites design, all parts, manifest, root, approval, staff proof and evidence so that they agree is not found. The replay did not stop that person either: they could write a fitting change.
+**The changes behind a live upgrade.** The approval of an upgrade copies its list from the upgrade's own row, and the ERP's login may write such rows. So every load also compares that list with the changes of the design the upgrade came from, as before; it reads, it compiles nothing.
+
+**What is given up, openly.** Somebody who OWNS the database can stay unseen by rewriting rows together: a live change with its digest and the approval's list of changes (two rows), or design, parts, manifest, root and approval. No load reads the signed terms, the staff proof or the evidence, so those need not fit. The replay saw such a design at the next save; it did not stop that person either, who could write a fitting change. Approvals from before the migration without signed terms (made on the command line) are taken as they stand.
+
+**The way back.** The older version does not start on the migrated database (it refuses a migration it has no file for). So a fault is fixed forward, or the backup from before is put back.
 
 ## 2. What is compared, and with what
 - **Draft:** live release, proved as above, plus the new change. Its release is stored, as today.
