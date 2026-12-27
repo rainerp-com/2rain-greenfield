@@ -15,6 +15,11 @@ type PatchOf<K extends SingleCustomizationPatch['kind']> = Extract<
 >;
 
 const OLDER: Readonly<Record<string, Brings>> = {
+  /** BOM-1: a record's lines from the record one of its links names. */
+  declareLineFill: (member) => ({
+    entityId: (member as unknown as PatchOf<'declareLineFill'>).recordType,
+    acts: [{ action: 'fillLines' }],
+  }),
   /** MOVE-IN-BOOKS-1: where a booked record sits may be put right. */
   addBookingSlotTasks: (member, design) => {
     const { choices } = member as unknown as PatchOf<'addBookingSlotTasks'>;

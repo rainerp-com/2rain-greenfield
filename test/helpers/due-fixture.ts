@@ -43,8 +43,12 @@ export const dueDefinition = (chain?: readonly Json[]) =>
   normalizeApplicationPackage(dueAuthored(chain));
 
 /** The compiled application an owner's changes give, ready to install. */
-export function dueRelease(chain: readonly Json[] = dueChain()) {
+export function dueRelease(
+  chain: readonly Json[] = dueChain(),
+  place?: (authored: Record<string, unknown>) => void,
+) {
   const authored = dueAuthored(chain);
+  place?.(authored as Record<string, unknown>);
   authored.package = base().package;
   return rentalApplication(
     authored as never,

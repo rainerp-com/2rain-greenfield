@@ -38,7 +38,7 @@
       "Late": 1,
       "Reminders to send": 1,
       "Send this email?": 1,
-      "${title}": 2
+      "${title}": 1
     },
     "apps/web/src/customize-screen.ts": {
       "${escapeHtml(`Calculate a field of ${target.label}`)}": 1,
@@ -51,9 +51,6 @@
     },
     "apps/web/src/file-import-page.ts": {
       "Import ${h(target.entityLabel)} from a file": 1
-    },
-    "apps/web/src/link-change.ts": {
-      "${escapeHtml(title)}": 1
     },
     "apps/web/src/map-view.ts": {
       "' +": 1
@@ -98,7 +95,6 @@
       "Held money not used": 1,
       "Issue unavailable": 1,
       "Journals that repeat": 1,
-      "Lines added": 1,
       "My time": 1,
       "No month is due now": 1,
       "Not changed": 1,
@@ -115,7 +111,6 @@
       "Ready to check": 1,
       "Ready to check: ${escapeHtml(selected.label)}": 1,
       "Record approvals": 1,
-      "Review lines to add": 1,
       "This line has not been earned": 1,
       "View not available": 2,
       "repeatName": 2,
@@ -194,10 +189,6 @@
       "page": "Sales tax",
       "replacedBy": "after BUTTON-ACTS-1"
     },
-    "RECORD_MERGE_PARAMETER": {
-      "page": "Merge duplicate",
-      "replacedBy": "after BUTTON-ACTS-1"
-    },
     "STOCK_NUMBER_PARAMETER": {
       "page": "Where did this number go",
       "replacedBy": "after BOOKS-REPORT-1"
@@ -221,10 +212,6 @@
     "MY_RESULT_PARAMETER": {
       "page": "My result",
       "replacedBy": "after BOOKS-REPORT-1"
-    },
-    "LINK_CHANGE_PARAMETER": {
-      "page": "Change what a record is linked to",
-      "replacedBy": "after BUTTON-ACTS-1"
     },
     "PICK_CHOICE": {
       "page": "What the pick list is made of",
@@ -316,7 +303,6 @@
     "'export'",
     "'field'",
     "'fileName'",
-    "'find'",
     "'formFill'",
     "'formula'",
     "'guide'",
@@ -328,7 +314,6 @@
     "'inquiry'",
     "'item'",
     "'journal'",
-    "'keep'",
     "'layout'",
     "'limit'",
     "'lineFill'",
@@ -411,12 +396,10 @@
     "apps/web/src/daily-stock.ts#*",
     "apps/web/src/due-again.ts#*",
     "apps/web/src/grouped-report.ts#*",
-    "apps/web/src/link-change.ts#*",
     "apps/web/src/list-declaration.ts#*",
     "apps/web/src/map-view.ts#*",
     "apps/web/src/my-result.ts#*",
     "apps/web/src/open-accounts.ts#*",
-    "apps/web/src/record-merge.ts#*",
     "apps/web/src/surface-client.ts#*",
     "apps/web/src/surface-composition.ts#*",
     "apps/web/src/surface-runtime.ts#*",

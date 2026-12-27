@@ -420,7 +420,6 @@ import {
 } from './tax-report.js';
 import {
   landingWords,
-  readRecordMergeAsk,
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
@@ -692,7 +691,6 @@ import {
   APPROVAL_VALUE_HIDDEN_SENTENCE,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
-import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
   ledgerRefusalSentence,
@@ -785,7 +783,6 @@ import {
   taxSettingsBody,
   budgetPasteBody,
   type BudgetPasteState,
-  recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
   renderEmailPanel,
@@ -12494,187 +12491,6 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
     }
   }
-  if (submission.lineFill) {
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
-    const recordId = url.searchParams.get('record');
-    const fill = recordFills(view, binding.query.sourceEntityId).find(
-      (f) => f.id === submission.lineFill,
-    );
-    if (!fill || !recordId || selection.selected.surfaceRole !== 'record')
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
-    try {
-      if (submission.confirmationGrant) {
-        const result = await gateways.operationGateway.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: fill.id,
-            idempotencyKey: submission.idempotencyKey,
-            confirmationGrant: submission.confirmationGrant,
-            input: {
-              recordId,
-              expectedRevision: Number(submission.expectedRevision),
-              arguments: { previewDigest: submission.previewDigest },
-            },
-          },
-          gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
-          ),
-        );
-        if (result.outcome !== 'succeeded')
-          return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
-        // RECORD-FOLLOWS-1: what was left alone is said once, on this page.
-        const said = pressNotes(result.capabilityResult);
-        if (said.notes.length)
-          return {
-            statusCode: 200,
-            html: shellDocument(
-              view,
-              selection.surfaces,
-              selection.navigation,
-              selection.selected,
-              `<section class="panel" role="status"><h1>Lines added</h1>${pressNotesHtml(said)}<a class="primary-action" href="${escapeHtml(url.pathname + url.search)}">Open the record</a></section>`,
-            ),
-          };
-        return {
-          statusCode: 303,
-          location: url.pathname + url.search,
-          html: '',
-        };
-      }
-      const preview = await gateways.operationGateway.previewLineFill(
-        view,
-        fill.id,
-        recordId,
-      );
-      const ordinary = gateways.operationMediation.issueConfirmationGrant(
-        view,
-        fill.id,
-        preview.input,
-      );
-      // RECORD-FOLLOWS-1: the lines may need records that follow them. A
-      // refusal of theirs is said below; any other is the confirmation's own.
-      const follows = await gateways.operationGateway
-        .previewFollows(
-          view,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: fill.id,
-            idempotencyKey: randomUUID(),
-            confirmationGrant: ordinary,
-            input: preview.input,
-          },
-          gateways.operationMediation.issueInvocation(view, 'UI'),
-        )
-        .catch((error: unknown) => {
-          if (error instanceof RecordFollowsRefusal) throw error;
-          return null;
-        });
-      const grant = await gateways.operationMediation.renderConfirmationGrant(
-        view,
-        ordinary,
-      );
-      const editor = selection.surfaces.find(
-        (s) => s.documentEditor?.parentRelationId === fill.targetLines,
-      )?.documentEditor;
-      const fields = [
-        ...(editor?.lineFields ?? []),
-        ...(editor?.lineRelations ?? []),
-      ];
-      const label = (id: string) =>
-        fields.find((f) => f.fieldId === id)?.label ??
-        id.split('.').at(-1)!.replaceAll('_', ' ');
-      const filled = [...fill.map, ...(fill.amounts ?? [])];
-      const table = reviewPairs(
-        filled.map((p) => ('label' in p ? p.label : label(p.to))),
-        preview.rows.map((row) =>
-          filled.map((p) =>
-            String(row.values[p.to] ?? row.relations[p.to] ?? ''),
-          ),
-        ),
-      );
-      const hidden = Object.entries({
-        lineFill: fill.id,
-        confirmationGrant: grant,
-        expectedRevision: preview.input.expectedRevision,
-        previewDigest: preview.input.arguments.previewDigest,
-        idempotencyKey: randomUUID(),
-      })
-        .map(
-          ([k, v]) =>
-            '<input type="hidden" name="' +
-            k +
-            '" value="' +
-            escapeHtml(String(v)) +
-            '">',
-        )
-        .join('');
-      return {
-        statusCode: 200,
-        html: shellDocument(
-          view,
-          selection.surfaces,
-          selection.navigation,
-          selection.selected,
-          '<section class="panel"><h1>Review lines to add</h1>' +
-            table +
-            pressNotesHtml({
-              notes: preview.notes ?? [],
-              nothingDrafted: false,
-            }) +
-            '<form method="post">' +
-            hidden +
-            (follows ? followsFields(follows.sentences, follows.digest) : '') +
-            '<button>Confirm fill</button></form></section>',
-        ),
-      };
-    } catch (error) {
-      if (error instanceof RecordFollowsReview)
-        return renderFollowsQuestion(
-          'the lines to add',
-          submission,
-          requestUrl,
-          error,
-        );
-      const messages: Record<string, string> = {
-        'lineFill.stalePreview': 'The records changed. Review the lines again.',
-        'lineFill.targetNotEmpty':
-          'This fill already has live lines on the record.',
-        'lineFill.sourceAlreadyFilled':
-          'These lines were already added from this source. Remove them first, or add again after the source changes.',
-        'lineFill.unknownSourceFilled':
-          'This record has lines from an earlier fill that did not record its source. Remove the lines that fill added first.',
-        'lineFill.stateRefused':
-          'The record is no longer in an editable state.',
-        'lineFill.roundsToZero': 'A nonzero quantity would round to zero.',
-        'lineFill.nonpositiveBatch': 'The template batch must be positive.',
-        'lineFill.missingOperand':
-          'A quantity needed for this fill is missing.',
-      };
-      const message =
-        error instanceof LineFillRefusal
-          ? messages[error.code]
-          : error instanceof RecordFollowsRefusal
-            ? plainRefusalSentence(error)
-            : undefined;
-      return {
-        statusCode: 422,
-        html: shellDocument(
-          view,
-          selection.surfaces,
-          selection.navigation,
-          selection.selected,
-          '<p role="alert">' +
-            escapeHtml(message ?? 'The lines are unavailable for this fill.') +
-            '</p>',
-        ),
-      };
-    }
-  }
   if (submission.templateAction) {
     const scope = legalEntitySelectionForSurface(
       binding,
@@ -15397,12 +15213,12 @@ async function submitStepButton(
   await loadShellMenu(view, gateways);
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,
-    link: (entityId, recordId, own) =>
-      mergeRecordLink(
-        view,
-        selection.surfaces,
-        own ?? company,
-      )(entityId, recordId),
+    link: (entityId, recordId, own, archived) =>
+      mergeRecordLink(view, selection.surfaces, own ?? company)(
+        entityId,
+        recordId,
+        archived,
+      ),
     // A form keeps its key until it has done its work, so that it is never done
     // twice; the button on a page starts another one.
     requestKey: UUID_PATTERN.test(asked.yes.requestKey)
@@ -15620,19 +15436,6 @@ async function hostedActions(
   );
 }
 
-function recordFills(
-  view: RuntimeViewContract.RequestRuntimeView,
-  entityId: string,
-) {
-  return parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).flatMap((op) =>
-    'lineFill' in op && op.lineFill?.targetEntity === entityId
-      ? [op.lineFill]
-      : [],
-  );
-}
-
 function renderSelectedSurface(
   view: RuntimeViewContract.RequestRuntimeView,
   { navigation, selected, surfaces }: SelectedSurface,
@@ -15676,26 +15479,6 @@ function renderSelectedSurface(
       view,
     }),
   );
-  const record =
-    data.status === 'READY' && selected.surfaceRole === 'record'
-      ? data.records[0]
-      : null;
-  const fills =
-    record && !record.archived
-      ? recordFills(view, record.entityId).filter((f) =>
-          f.allowedStates.some((s) => s === record.values[f.stateField]),
-        )
-      : [];
-  const fillActions = fills
-    .map(
-      (f) =>
-        '<form method="post"><button class="secondary-action" name="lineFill" value="' +
-        escapeHtml(f.id) +
-        '">Fill lines from ' +
-        escapeHtml(f.sourceLink.split('.').at(-1)!.replaceAll('_', ' ')) +
-        '</button></form>',
-    )
-    .join('');
   const pageHeading =
     selected.archetype === 'map' ||
     selected.archetype === 'calendar' ||
@@ -15741,7 +15524,7 @@ function renderSelectedSurface(
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -21949,160 +21732,6 @@ function mergeRecordLink(
         })
       : null;
   };
-}
-
-const MERGE_CHOICES = 20;
-
-/** Live records of the duplicate's type that match, as the List names them. */
-async function mergeChoices(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateway: SemanticQueryGateway,
-  entityId: string,
-  duplicateId: string,
-  company: string | null,
-  search: string,
-) {
-  const list = namedListFor(view, entityId);
-  if (!list) return [];
-  const { nameField, query } = list;
-  const scope = query.legalEntityScope;
-  const { records } = requireSharedListResult(
-    await gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        includeArchived: false,
-        ...(scope && company
-          ? {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }
-          : {}),
-        list: {
-          schemaVersion: SHARED_LIST_QUERY_VERSION,
-          cursor: null,
-          pageSize: Math.min(MERGE_CHOICES, query.maximumResultCount),
-          search,
-          matchMode: 'substring',
-          sort: [{ fieldId: nameField, direction: 'ascending' }],
-          relationLabels: [],
-        },
-      },
-    }),
-  );
-  return records
-    .filter((record) => !record.archived && record.recordId !== duplicateId)
-    .map((record) => {
-      const shown = (field: string) => {
-        const value = record.displayValues?.[field] ?? record.values[field];
-        return typeof value === 'string' &&
-          value.trim() &&
-          !record.withheldFieldIds?.includes(field)
-          ? value.trim()
-          : null;
-      };
-      return {
-        recordId: record.recordId,
-        name: shown(nameField) ?? 'Name not shown',
-        detail: query.selections
-          .map(({ fieldId }) => fieldId)
-          .filter(
-            (field) =>
-              field !== nameField && /_(?:number|code|sku|name)$/u.test(field),
-          )
-          .flatMap((field) => shown(field) ?? [])
-          .join(' · ')
-          .slice(0, 120),
-      };
-    });
-}
-
-/** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */
-export async function renderRecordMerge(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'recordMerges' | 'queryGateway' | 'taxSettings'
-  >,
-  submission: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  await loadShellMenu(view, gateways);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const ask = readRecordMergeAsk(url);
-  const merges = gateways.recordMerges;
-  if (!ask || !merges || (submission && !ask.keepId))
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const pair = ask.keepId
-    ? {
-        entityId: ask.entityId,
-        duplicateId: ask.duplicateId,
-        keepId: ask.keepId,
-      }
-    : null;
-  const answer = !pair
-    ? null
-    : submission
-      ? await merges.confirm(view as never, {
-          ...pair,
-          token: submission.mergeToken ?? '',
-          digest: submission.mergeDigest ?? '',
-          stockToken: submission.mergeStockToken ?? null,
-          requestKey: submission.mergeKey ?? '',
-        })
-      : await merges.preview(view as never, pair);
-  const standing = pair
-    ? null
-    : await merges.standing(view as never, ask.entityId, ask.duplicateId);
-  const company =
-    answer && answer.kind !== 'refused'
-      ? answer.company
-      : (standing?.company ?? null);
-  const found = standing?.mayMerge
-    ? await mergeChoices(
-        view,
-        gateways.queryGateway,
-        ask.entityId,
-        ask.duplicateId,
-        company,
-        ask.search,
-      )
-    : [];
-  const link = mergeRecordLink(view, selection.surfaces, company);
-  const gone =
-    answer?.kind === 'merged' ? answer.duplicate.recordId : undefined;
-  const { title, html } = recordMergeBody(
-    ask,
-    standing,
-    answer,
-    found,
-    (entityId, recordId) => link(entityId, recordId, recordId === gone),
-    randomUUID(),
-  );
-  return Object.freeze({
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<section class="panel record-merge">${html}</section>`,
-      null,
-      false,
-      null,
-      title,
-    ),
-    statusCode:
-      answer?.kind === 'refused'
-        ? answer.reason === 'notFound' || answer.reason === 'unavailable'
-          ? 404
-          : answer.reason === 'notAllowed'
-            ? 403
-            : 409
-        : !pair && !standing
-          ? 404
-          : 200,
-  });
 }
 
 /** How long one press goes on adding pasted rows, before it says "Go on". */

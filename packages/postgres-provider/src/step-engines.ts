@@ -75,6 +75,8 @@ export interface StepRecord {
   readonly entityId: string;
   readonly recordId: string;
   readonly label: string;
+  /** It is archived: its page is reached as such. */
+  readonly archived?: true;
   /** Its own company, where that is another than the page's. */
   readonly company?: string;
 }
@@ -130,6 +132,17 @@ export type StepPart =
       readonly zone: string;
       readonly changes: readonly RecordChange[];
     }
+  /** Two records side by side, field by field, each value as its own page shows
+   * it. What this person may not see of one is not shown of either, so nobody
+   * learns that the two differ there. */
+  | {
+      readonly kind: 'sides';
+      readonly heads: readonly [string, string];
+      readonly records: readonly [StepRecord, StepRecord];
+      readonly zone: string;
+      /** `from` is the first record's value, `to` the second one's. */
+      readonly fields: readonly RecordChange[];
+    }
   /** Something the person may not see: said, never shown as nothing. */
   | { readonly kind: 'withheld'; readonly says: string };
 
@@ -173,8 +186,10 @@ export interface StepYes {
 export interface StepDone {
   readonly kind: 'done';
   readonly says: readonly string[];
-  /** What it made. */
+  /** What it made, or changed. */
   readonly made?: readonly StepRecord[];
+  /** What it was pressed on is archived now, so its page leads nowhere. */
+  readonly gone?: true;
   /** What it had to leave out, a sentence each. */
   readonly left?: readonly string[];
   /** It ended on a fault; what was done before stays. */

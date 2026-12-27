@@ -9,7 +9,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import { linkChangeTypeOf } from '../../canonical-model/src/change-history.js';
 import { changeableLinks } from '../../canonical-model/src/link-set.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
@@ -29,6 +28,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { entityWords } from '../../runtime/src/time-words.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import { designWords, type DesignWords } from './design-words.js';
 import type {
   LinkChangeAnswer,
   LinkChangeAsk,
@@ -288,46 +288,6 @@ export function changeLinkEngine(options: {
       company,
     )) === 'eligible';
 
-  /** What a link is called on the forms and lists of its type. */
-  const wordsOf = (view: RequestRuntimeView, entityId: string) => {
-    const { payload } = view.projections.surface;
-    const type = linkChangeTypeOf(payload, entityId);
-    const { surfaces = [] } = payload as {
-      readonly surfaces?: readonly {
-        readonly list?: {
-          readonly columns?: readonly {
-            readonly field?: string;
-            readonly label: string;
-          }[];
-        };
-        readonly documentEditor?: {
-          readonly headerRelations?: readonly {
-            readonly fieldId?: string;
-            readonly label: string;
-          }[];
-        };
-      }[];
-    };
-    return {
-      own: type?.label ?? entityWords(entityId),
-      link: (relationId: string): string =>
-        type?.fields.find(({ id }) => id === relationId)?.label ??
-        surfaces
-          .flatMap(({ list, documentEditor }) => [
-            ...(documentEditor?.headerRelations ?? []).map((one) => ({
-              id: one.fieldId,
-              label: one.label,
-            })),
-            ...(list?.columns ?? []).map((one) => ({
-              id: one.field,
-              label: one.label,
-            })),
-          ])
-          .find(({ id }) => id === relationId)?.label ??
-        'Link',
-    };
-  };
-
   /** The record as the place's own read answers; null: not theirs to open. */
   const placed = async (
     view: RequestRuntimeView,
@@ -405,7 +365,7 @@ export function changeLinkEngine(options: {
 
   const refusalOf = (
     answer: Refused,
-    words: ReturnType<typeof wordsOf>,
+    words: DesignWords,
     link: string,
   ): StepRefused => {
     if (answer.reason === 'moved')
@@ -447,7 +407,7 @@ export function changeLinkEngine(options: {
     view: RequestRuntimeView,
     ask: LinkChangeAsk,
     seen: Preview,
-    words: ReturnType<typeof wordsOf>,
+    words: DesignWords,
   ): Awaited<ReturnType<StepEngine['read']>> => {
     const { about } = seen;
     const link = words.link(ask.relationId);
@@ -556,7 +516,7 @@ export function changeLinkEngine(options: {
     place: Place,
     to: string,
     targetEntityId: string,
-    words: ReturnType<typeof wordsOf>,
+    words: DesignWords,
   ): Promise<Awaited<ReturnType<StepEngine['read']>>> => {
     const at = await placed(view, place, thing);
     if (!at) return { kind: 'refused', reason: 'notFound' };
@@ -690,7 +650,7 @@ export function changeLinkEngine(options: {
     answers: StepAnswers,
     given: Parameters<StepEngine['read']>[3],
   ): ReturnType<StepEngine['read']> => {
-    const words = wordsOf(view, thing.entityId!);
+    const words = designWords(view, thing.entityId!);
     const all = await changeable(view, thing);
     if (!all) return { kind: 'refused', reason: 'notFound' };
     if (!all.length) return { kind: 'refused', reason: 'stage' };

@@ -69,12 +69,14 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { fillLinesEngine } from './line-fill-action.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
+import { mergeDuplicateEngine } from './record-merge-action.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import {
   createStepButtonGateway,
@@ -952,6 +954,12 @@ export function composeServingGateways(
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
+    fillLinesEngine({
+      ...acting,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     changeLinkEngine({
       ...acting,
       pool: runtimePool,

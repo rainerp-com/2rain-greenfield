@@ -53,7 +53,6 @@ import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runt
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
   renderBudgetPaste,
-  renderRecordMerge,
   returnShown,
   withLandingNotice,
   withMergedNotice,
@@ -71,7 +70,6 @@ import {
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -1620,42 +1618,6 @@ async function handleRequest(
     ) {
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderMyResult(view, url, gateways),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
-    if (
-      gateways?.recordMerges &&
-      url.searchParams.has(RECORD_MERGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.mergeToken ||
-          !submission.mergeDigest ||
-          !submission.mergeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderRecordMerge(view, url, gateways, submission),
       );
       writeHtml(
         response,

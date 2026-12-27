@@ -61,6 +61,7 @@ import {
 } from '../helpers/own-company-bills-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
+import { fillFixture } from '../helpers/line-fill-fixture.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -116,9 +117,12 @@ const moulds = design([
     change: 'yes',
   },
 ]);
+/** A record whose lines are added from another one. */
+const fills = fillFixture().authored as unknown as Row;
 const DESIGNS = [
   kilns,
   moulds,
+  fills,
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
   composeSteps([
@@ -388,7 +392,8 @@ for (const entry of entries)
     });
     // Where the offer says `any`, the engine's own answer is the whole right.
     const { needs } = option.target as { readonly needs?: 'any' };
-    if (needs) assert.match(said, / or |Who may do it is asked/u);
+    if (needs)
+      assert.match(said, /the exact right of what was chosen is asked again/u);
     for (const gateway of needs ? [elsewhere] : [denied, elsewhere]) {
       const at = {
         surfaceId: option.surface,

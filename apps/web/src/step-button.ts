@@ -104,7 +104,10 @@ const statusOf = (answer: StepAnswer): number =>
 type Said = (value: StepValue) => string;
 /** What changes on a record in the words of its own page: what, from, to. */
 export type ChangesInWords = (
-  part: Extract<StepPart, { readonly kind: 'recordChanges' }>,
+  part: Pick<
+    Extract<StepPart, { readonly kind: 'recordChanges' }>,
+    'changes' | 'zone'
+  >,
 ) => readonly (readonly [what: string, from: string, to: string])[];
 const sentence = (one: StepSentence, said: Said): string =>
   typeof one === 'string' ? h(one) : one.map(said).join('');
@@ -126,6 +129,11 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
       return rows.length
         ? `<h2>${h(part.title ?? 'What changes')}</h2><div class="data-table-wrap"><table class="review-pairs" data-step-record-changes><thead><tr>${['What', 'Now', 'After'].map((head) => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.map(([what, from, to]) => `<tr><td data-column-label="What">${h(what)}</td><td data-column-label="Now">${h(from)}</td><td data-column-label="After">${h(to)}</td></tr>`).join('')}</tbody></table></div>`
         : '';
+    }
+    case 'sides': {
+      const [first, second] = part.records;
+      const rows = words({ changes: part.fields, zone: part.zone });
+      return `<div class="data-table-wrap"><table class="review-pairs" data-step-sides><thead><tr><th scope="col"></th>${part.heads.map((head) => `<th scope="col">${h(head)}</th>`).join('')}</tr></thead><tbody><tr><th scope="row"></th><td data-column-label="${h(part.heads[0])}">${said(first)}</td><td data-column-label="${h(part.heads[1])}">${said(second)}</td></tr>${rows.map(([what, one, other]) => `<tr><th scope="row">${h(what)}</th><td data-column-label="${h(part.heads[0])}">${h(one)}</td><td data-column-label="${h(part.heads[1])}">${h(other)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     case 'withheld':
       return `<p data-step-withheld>${h(part.says)}</p>`;
@@ -189,6 +197,7 @@ export function stepPage(
       entityId: string,
       recordId: string,
       company?: string,
+      archived?: boolean,
     ) => string | null;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
@@ -200,7 +209,12 @@ export function stepPage(
   const { button } = answer;
   const said: Said = (value) => {
     if (typeof value === 'string') return h(value);
-    const href = page.link(value.entityId, value.recordId, value.company);
+    const href = page.link(
+      value.entityId,
+      value.recordId,
+      value.company,
+      value.archived,
+    );
     return href ? `<a href="${h(href)}">${h(value.label)}</a>` : h(value.label);
   };
   /** The stage stands before the rest: a button of the form that names another
@@ -221,7 +235,7 @@ export function stepPage(
   const whole = (html: string) => ({
     title: button.title,
     status: statusOf(answer),
-    html: `<header><h1>${h(button.title)}</h1></header>${html}<p><a href="${h(page.url)}" data-step-back>Back</a></p>`,
+    html: `<header><h1>${h(button.title)}</h1></header>${html}${answer.kind === 'done' && answer.gone ? '' : `<p><a href="${h(page.url)}" data-step-back>Back</a></p>`}`,
   });
   switch (answer.kind) {
     case 'refused':

@@ -229,6 +229,22 @@ export interface RecordMergeGateway {
     entityId: string,
     recordId: string,
   ): Promise<RecordMergeStanding | null>;
+  /** Whether this person may archive and edit records of the type there. */
+  may(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string | null,
+  ): Promise<boolean>;
+  /** The archive a merge is written by; null: the type is not merged. */
+  archives(view: RequestRuntimeView, entityId: string): Promise<string | null>;
+  /** The links of the type, and what its fields and links are called. */
+  fields(
+    view: RequestRuntimeView,
+    entityId: string,
+  ): Promise<{
+    readonly links: readonly string[];
+    readonly label: (id: string) => string;
+  }>;
   preview(
     view: RequestRuntimeView,
     pair: MergePair,
@@ -1299,6 +1315,40 @@ export function createRecordMergeGateway(options: {
         alike: may
           ? await alikeOf(view, type.entity, recordId, side.company)
           : [],
+      };
+    },
+    async may(
+      view: RequestRuntimeView,
+      entityId: string,
+      company: string | null,
+    ) {
+      const release = await options.release(view.release.releaseId);
+      const type = typeOf(view, release, entityId);
+      return type !== null && mayMerge(view, type, company);
+    },
+    async archives(view: RequestRuntimeView, entityId: string) {
+      const release = await options.release(view.release.releaseId);
+      return typeOf(view, release, entityId)?.archive ?? null;
+    },
+    async fields(view: RequestRuntimeView, entityId: string) {
+      const { definition } = await options.release(view.release.releaseId);
+      const { entities, fields, relations } =
+        definition as V6NormalizedApplicationPackage;
+      const links = relations.filter(
+        (one) =>
+          one.lifecycle !== 'retired' &&
+          one.ownership === 'reference' &&
+          one.sourceEntity.targetId === entityId,
+      );
+      const target = new Map<string, string>(
+        links.map((one) => [one.relationId, one.targetEntity.targetId]),
+      );
+      return {
+        links: [...target.keys()],
+        label: (id: string) =>
+          fields.find(({ fieldId }) => fieldId === id)?.label ??
+          entities.find((one) => one.entityId === target.get(id))?.label ??
+          'Link',
       };
     },
     preview,

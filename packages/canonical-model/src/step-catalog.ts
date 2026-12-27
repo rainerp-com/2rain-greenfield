@@ -40,6 +40,8 @@ export type StepEngineKind =
   | 'removeTime'
   | 'giveNumbers'
   | 'changeLink'
+  | 'mergeDuplicate'
+  | 'fillLines'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -432,6 +434,48 @@ const NO_BILL_THERE =
   'This cannot become a bill in another company here, or you may not open it or make bills there. Nothing was made.';
 const NOT_NAMED_HERE =
   'You cannot say here which record is which company. You need the right to set up the books of that company, and to read the books of the other one. Nothing was changed.';
+/** BOM-1: the types whose lines are added from a linked record. A fill is an
+ * action of its own for each link, under the right of the type's edit. */
+const fillsLines = ({
+  part,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] =>
+  part('lineFills').flatMap(({ targetEntity }) => {
+    const entityId = String(targetEntity);
+    const [edit] = operationsOf(entityId, 'updateRecordEffect');
+    return edit
+      ? [{ entityId, operationIds: [String(edit.operationId)], needs: 'any' }]
+      : [];
+  });
+/** MERGE-RECORDS-1: a type whose records are archived and edited by actions of
+ * its own. A line belongs to its record, and a company is no record to merge. */
+const mergesRecords = ({
+  operationsOf,
+  operationsWith,
+  part,
+}: DesignIndex): readonly StepOffer[] => {
+  const lines = new Set(
+    part('relations')
+      .filter(({ ownership }) => ownership === 'parentScopedChild')
+      .map(({ sourceEntity }) => String((sourceEntity as Row).targetId)),
+  );
+  return operationsWith('archiveRecordEffect').flatMap(
+    ({ operationId, effect }) => {
+      const entityId = String(((effect as Row).entity as Row).targetId);
+      const [edit] = operationsOf(entityId, 'updateRecordEffect');
+      return edit &&
+        !lines.has(entityId) &&
+        !entityId.endsWith(':entity.legal_entity')
+        ? [
+            {
+              entityId,
+              operationIds: [String(operationId), String(edit.operationId)],
+            },
+          ]
+        : [];
+    },
+  );
+};
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
 
@@ -727,6 +771,125 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  fillLines: engine('fillLines', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads the lines before they are added',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Fill lines',
+      does: 'It adds lines to the record from the lines of a record it is linked with, as many of each as the record says.',
+      asks: [
+        {
+          id: 'from',
+          label: 'From',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: fillsLines },
+      reads: [
+        'every line that will be added, and how much of each',
+        'amounts that stay empty, and why',
+        'the records that follow the new lines',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        stalePreview: 'The records changed. Review the lines again.',
+        claimMismatch: 'The records changed. Review the lines again.',
+        targetNotEmpty: 'This fill already has live lines on the record.',
+        sourceAlreadyFilled:
+          'These lines were already added from this source. Remove them first, or add again after the source changes.',
+        unknownSourceFilled:
+          'This record has lines from an earlier fill that did not record its source. Remove the lines that fill added first.',
+        stateRefused: 'The record is no longer in an editable state.',
+        roundsToZero: 'A nonzero quantity would round to zero.',
+        nonpositiveBatch: 'The template batch must be positive.',
+        missingOperand: 'A quantity needed for this fill is missing.',
+        sourceUnavailable: 'The lines are unavailable for this fill.',
+        unwritableTarget: 'The lines are unavailable for this fill.',
+        requiresReadCommitted: 'The lines are unavailable for this fill.',
+        follows: 'A record that follows these lines cannot be made.',
+      },
+      again:
+        'The same lines are never added twice from one state of their source.',
+      undo: 'Remove the lines that were added.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  mergeDuplicate: {
+    ...engine('mergeDuplicate', ['record', 'value', 'figures'], {
+      notAStep: 'a person looks at both records before one of them goes away',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Merge duplicate',
+        does: 'It puts away one of two records that were made for the same thing. It is archived and leads to the one that stays, and its stock moves there.',
+        asks: [
+          {
+            id: 'other',
+            label: 'The other record',
+            type: 'record',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'stays',
+            label: 'Which one stays',
+            type: 'choice',
+            required: true,
+            starts: 'now',
+          },
+        ],
+        offered: { byDesign: mergesRecords },
+        reads: [
+          'both records side by side, as far as the person may see them',
+          'what is open on the one that goes away',
+          'its stock and what that is worth',
+          'every effect, one by one',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          unavailable: 'Records of this type cannot be merged.',
+          notFound: 'That record does not exist, or you cannot open it.',
+          sameRecord: 'Choose another record: this is the same one.',
+          otherCompany:
+            'These records belong to different companies, so they cannot be merged.',
+          archived:
+            'This record is archived. Restore it first if it still has to be merged.',
+          keepArchived:
+            'The record that would stay is archived. Restore it or choose another one.',
+          mergedElsewhere:
+            'This record was already merged into another record.',
+          notAllowed:
+            'You need the right to edit and to archive records of this type to merge them.',
+          changed:
+            'Something changed since you looked. Nothing was merged. Check the preview again.',
+          stockPeriod:
+            'Today is in a closed stock period, so no stock can move. Nothing was merged.',
+          stockReserved:
+            'Some of this stock is held for something else. Release it first. Nothing was merged.',
+          stockBooks:
+            "This company's books do not accept the stock move today. Check that the books are open and that every receipt of both items is posted. Nothing was merged.",
+          stockApproval:
+            'This much stock may only be moved with an approval, which a merge cannot ask for. Nothing was merged.',
+          stage:
+            'A record of this type cannot be archived at its present stage, so it cannot be merged. Nothing was merged.',
+          stockRefused: 'The stock could not be moved. Nothing was merged.',
+          open: 'It cannot be merged yet: something on it is not finished.',
+        },
+        again: 'A second press finds the record merged already and says so.',
+        undo: 'Restore the record that went away. Once its stock has moved it cannot be restored; the review says so before the yes.',
+        compared: {
+          before:
+            'Both records, what is open on them and the stock are compared again under their locks. Credits that are still owed to the customer are compared before that only.',
+        },
+        keys: 'form',
+      },
+    }),
+    also: ['movesStock', 'posts'],
+  },
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
     notAStep: 'it goes over all records of the list, a part at a time',
     button: {

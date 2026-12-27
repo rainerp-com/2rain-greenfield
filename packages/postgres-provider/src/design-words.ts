@@ -1,0 +1,63 @@
+/**
+ * BUTTON-ACTS-2: what a record type, its links and the columns of its lines are
+ * called in this release, for whoever puts an act into words. A form's own name
+ * comes first, then a list's; an ID is never shown.
+ */
+import { linkChangeTypeOf } from '../../canonical-model/src/change-history.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { entityWords } from '../../runtime/src/time-words.js';
+
+interface Named {
+  readonly fieldId?: string;
+  readonly field?: string;
+  readonly label: string;
+}
+interface Editor {
+  readonly parentRelationId?: string;
+  readonly headerRelations?: readonly Named[];
+  readonly lineFields?: readonly Named[];
+  readonly lineRelations?: readonly Named[];
+}
+const surfacesOf = (view: RequestRuntimeView) =>
+  (
+    view.projections.surface.payload as {
+      readonly surfaces?: readonly {
+        readonly list?: { readonly columns?: readonly Named[] };
+        readonly documentEditor?: Editor;
+      }[];
+    }
+  ).surfaces ?? [];
+const local = (id: string) => {
+  const words = id.split('.').at(-1)!.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+export function designWords(view: RequestRuntimeView, entityId: string) {
+  const type = linkChangeTypeOf(view.projections.surface.payload, entityId);
+  const surfaces = surfacesOf(view);
+  return {
+    own: type?.label ?? entityWords(entityId),
+    link: (relationId: string): string =>
+      type?.fields.find(({ id }) => id === relationId)?.label ??
+      surfaces
+        .flatMap(({ list, documentEditor }) => [
+          ...(documentEditor?.headerRelations ?? []),
+          ...(list?.columns ?? []),
+        ])
+        .find((one) => (one.fieldId ?? one.field) === relationId)?.label ??
+      local(relationId),
+    /** A column of the lines that belong to their record by this relation. */
+    column: (parentRelationId: string, id: string): string => {
+      const editor = surfaces.find(
+        ({ documentEditor }) =>
+          documentEditor?.parentRelationId === parentRelationId,
+      )?.documentEditor;
+      return (
+        [...(editor?.lineFields ?? []), ...(editor?.lineRelations ?? [])].find(
+          ({ fieldId }) => fieldId === id,
+        )?.label ?? local(id)
+      );
+    },
+  };
+}
+export type DesignWords = ReturnType<typeof designWords>;

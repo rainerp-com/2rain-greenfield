@@ -233,9 +233,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
-    '<button type="submit" class="secondary-action">': 2,
+    '<button type="submit" class="secondary-action">': 1,
     // BUTTON-ACTS-1: Give numbers and Move the line left with their pages.
-    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
     // (its yes is one of the plain submits below).
@@ -306,7 +305,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // own page from a type's list; no step of a declared Task.
     '<button class="primary-action">': 2,
     '<button class="secondary-action">': 1,
-    '<button>': 3,
+    '<button>': 2,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
@@ -335,7 +334,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
-    '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
     '<button type="submit" class="primary-action">': 2,
