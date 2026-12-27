@@ -12,8 +12,9 @@ communicating between engines and blocks". Pre-made pages are fine, made from bl
 
 1. **Never build what a company could not put together itself in Customize.** No
    hand-made page, list, report, form, worklist, button or record type. NEVER.
-2. **A block is missing? Stop the feature. Build the general block first.** A
-   missing block is never a reason to write the page by hand.
+2. **A block is missing? Stop the feature. Build the general block first.** Widen
+   one that exists; a new one is the last way out, and the record says why. A missing
+   block is never a reason to write the page by hand.
 3. **A ready-made page is saved design made of blocks**, which Customize can open,
    change, copy and take off.
 4. **Engines are general.** Money, stock, tax, bookings and checks stay code. An
