@@ -124,6 +124,24 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.ok(!sentAnyway.html.includes('name="previewSave"'));
         assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
+        // ROLE-SHARED-1: two boxes wait for a name of their own; sent all the
+        // same they are not previewed.
+        const own = [
+          ['rolePartiesAdd', 'addParties'],
+          ['roleMonthPrepare', 'prepareMonth'],
+        ] as const;
+        const first = (await visit(builder)).html;
+        for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
+          assert.equal(
+            first.includes(label),
+            !own.some(([, one]) => one === tick),
+            label,
+          );
+        for (const [part, tick] of own) {
+          const early = await visit(builder, await form(['customers', tick]));
+          assert.ok(!early.html.includes('name="previewSave"'), tick);
+          await setStaffPart(f, 'open-kinds', part);
+        }
         const opened = (await visit(builder)).html;
         for (const label of Object.values(ROLE_CHOICE_LABELS))
           assert.ok(opened.includes(label), label);
@@ -131,6 +149,14 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           opened,
           /name="previewRoleChoice" value="[^"]*" checked/u,
         );
+
+        // What a right does nothing for is said before the role is saved.
+        const both = await visit(
+          builder,
+          await form(['addParties', 'customers', 'prepareMonth']),
+        );
+        assert.match(both.html, /data-role-choice="addParties"/u);
+        assert.match(both.html, /data-role-choice="prepareMonth"/u);
 
         const ticks = ['customers', 'openFiles', 'reportFigures'] as const;
         const on = await send(ticks);

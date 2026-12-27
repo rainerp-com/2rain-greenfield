@@ -456,6 +456,7 @@ const suiteDefinitions = [
       'test/unit/reverse-on-surface.test.ts',
       'test/unit/role-choices.test.ts',
       'test/unit/role-reads.test.ts',
+      'test/unit/role-shared.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/sales-tax-form.test.ts',

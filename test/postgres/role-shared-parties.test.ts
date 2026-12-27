@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial (estimate 200 s)
+// postgres-suite: postgres-730 (estimate 95 s)
 /**
  * ROLE-SHARED-1, tick A: a role of one company adds a customer or supplier and
  * corrects the plain fields of one that no other company uses. Everything else
@@ -553,6 +553,94 @@ test('a role adds customers and suppliers for its own company', async (t) => {
     );
 
     await t.test(
+      'where the design sends emails to the contact text, it is filled once',
+      async () => {
+        const mailed = party('C-303', 'Mailed Contact');
+        await w.press(
+          PRIYA,
+          'party_create',
+          {
+            ...mailed,
+            values: {
+              ...mailed.values,
+              [field('party_contact_summary')]: 'pat@example.test',
+            },
+          },
+          { tick: north },
+        );
+        // The design of this release names no such field; one that does is
+        // stood in for, in a transaction that is taken back.
+        const inDesign = (fields: readonly string[]) =>
+          w
+            .trusted(async (client) => {
+              await client.query(
+                `CREATE OR REPLACE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS
+                  $$ SELECT '{"documentEmails":[{"addressFieldId":"northstar.app:field.party_contact_summary"}]}'::jsonb $$`,
+              );
+              const { rows } = await client.query<{ kept: string[] }>(
+                "SELECT platform.role_party_correctable($1,$2)->'kept' AS kept",
+                [north, mailed.recordId],
+              );
+              assert.deepEqual(rows[0]!.kept, [field('party_contact_summary')]);
+              await client.query(
+                "SELECT platform.role_party_press($1,'northstar.app:operation.party_create',gen_random_uuid(),NULL,$2,NULL)",
+                [north, [field('party_name'), field('party_contact_summary')]],
+              );
+              await client.query(
+                "SELECT platform.role_party_press($1,'northstar.app:operation.party_update',$2,NULL,$3,NULL)",
+                [north, mailed.recordId, fields.map(field)],
+              );
+              throw new Error('allowed');
+            }, w.priyaId)
+            .catch((error: Error) => error.message);
+        assert.equal(await inDesign(['party_name']), 'allowed');
+        assert.equal(
+          await inDesign(['party_contact_summary']),
+          'rolePress.email',
+        );
+      },
+    );
+
+    await t.test('both ticks on one role, and what neither opens', async () => {
+      role = await w.giveRole(
+        north,
+        ['legal_entity_read'],
+        ['addParties', 'customers', 'prepareMonth'],
+      );
+      const both = party('C-304', 'Both Ticks');
+      await w.press(PRIYA, 'party_create', both, { tick: north });
+      const company = await w.page(PRIYA, {
+        surface: `${NS}surface.legal_entity_detail`,
+        record: north,
+      });
+      assert.match(pageText(company.html), /Match statement lines/u);
+      // The list has the way in, and nothing of the owner's.
+      const eligible = (operation: string, companyId: string | null) =>
+        w.app.entry.run(PRIYA, (view) =>
+          w.app.operationGateway.previewTaskEligibility(
+            view,
+            [`${NS}operation.${operation}`],
+            companyId,
+          ),
+        );
+      // What an import page, the assistant and every other page ask before
+      // they offer anything: the tick is no right to them.
+      for (const companyId of [null, north])
+        for (const operation of [
+          'party_create',
+          'party_update',
+          'party_role_create',
+          'bookkeeping_recognition_run',
+          'bookkeeping_bank_match',
+        ])
+          assert.equal(
+            await eligible(operation, companyId),
+            'ineligible',
+            operation,
+          );
+    });
+
+    await t.test(
       'taken off: the next press is refused, on the open page too',
       async () => {
         const open = await w.page(PRIYA, { roleContact: 'new' });
@@ -594,6 +682,46 @@ test('a role adds customers and suppliers for its own company', async (t) => {
           ),
           /rolePress\.denied/u,
         );
+      },
+    );
+
+    await t.test(
+      'where people sign in, the database keeps each tick closed by its own name',
+      async () => {
+        // What was opened is stood in for, in a transaction that is taken back.
+        const waits = async (
+          choices: readonly string[],
+          opened: readonly string[],
+        ) =>
+          w
+            .trusted(async (client) => {
+              await client.query(
+                `CREATE OR REPLACE FUNCTION north_star_internal.staff_open_change_kinds(t uuid,e uuid) RETURNS text[]
+                   LANGUAGE sql STABLE AS $$ SELECT ARRAY[${opened.map((one) => `'${one}'`).join(',')}]::text[] $$`,
+              );
+              const { rows } = await client.query<{ waits: boolean }>(
+                'SELECT north_star_internal.staff_part_waits($1,$2,$3) AS waits',
+                [...w.scope, JSON.stringify({ role: { choices } })],
+              );
+              throw new Error(rows[0]!.waits ? 'waits' : 'open');
+            })
+            .catch((error: Error) => error.message);
+        const add = ['addParties', 'customers'];
+        assert.equal(await waits(add, ['roleChoices']), 'waits');
+        assert.equal(
+          await waits(add, ['roleChoices', 'roleMonthPrepare']),
+          'waits',
+        );
+        assert.equal(
+          await waits(add, ['roleChoices', 'rolePartiesAdd']),
+          'open',
+        );
+        assert.equal(await waits(['prepareMonth'], ['roleChoices']), 'waits');
+        assert.equal(
+          await waits(['prepareMonth'], ['roleChoices', 'roleMonthPrepare']),
+          'open',
+        );
+        assert.equal(await waits(['customers'], ['roleChoices']), 'open');
       },
     );
 
