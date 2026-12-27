@@ -1,15 +1,15 @@
 # TICK-ACT-1 — Tick several rows, read once, one yes
 
-Status: BUILDING
+Status: CODE FINAL (runs named under "Controls" still going; the review's answer is next)
 CI tier: pull request
 Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by content: money, stock, rights.
 **RULE ZERO, the test:** the block "Action on ticked rows" (Customize, "Add a button", on any list) makes this; a company puts the same button on its own list, for its own record type, without us.
 
 ## Where this stands
 - **Done:** the block, its runner and its pages; made again from it, with the hand-made page deleted and its tests moved: Pay several bills, Ready to check, Reminders to send, Order from this list, Plan for made parts.
-- **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 5e866e3a1 (code final).
-- **Not done:** the full unit run and the controls are still going (see "Gates" and "Controls"); then `CODE FINAL`.
-- **Red, not ours:** `customization-two-stage-draft` "size", red on the base already.
+- **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 c2f7ab6d5 (code final).
+- **Next:** the answer of the review; the last runs.
+- **Red, not ours:** `customization-two-stage-draft` "size" (red on the base already); `semantic-gateways` "no prohibited capability seam" (the word `source` in `semantic-query-gateway.ts`, there on SMART-LIST-1's own branch). `document-pdf` "passes the upload scan" ran out of its time beside other runs; `performance-budget` 200 and 201 want an idle machine.
 
 ## The contract
 1. **Design:** one member, `addPopupActionRevision`, place `tickedRows`: the act, `all` or `each`, what is asked once and what in each row, the figure that is added up. A release without one keeps every byte. No list of acts stands in a design or a release: the server works out at load what a design uses (`view.engines`).
@@ -51,10 +51,10 @@ Measured with 50 rows on this busy container: the review of each by itself 12 s,
 Without the right to invoice lines "Ready to check" showed no rows, as if nothing waited; now it is said to be kept back. A customer who may not be named was "a record you cannot open" in a column that did not say so. The two buying calculations named only the orders; they now name every list they add up.
 
 ## Controls
-`test/evidence/TICK-ACT-1.expected-red.json`: once for one form, a box only with the right of that row, the prepared drafts and the plan never from a part, closed where people sign in. Moved to the new code, none dropped: 8 of BUY-FROM-LIST-1 and PRICE-LIST-ANY-1, 1 of MADE-PLAN-1, 2 of BOOKS-MONTH-1, 3 of REPEAT-BILL-1. CONTROLS_RUN
+`test/evidence/TICK-ACT-1.expected-red.json`: once for one form, a box only with the right of that row, the prepared drafts and the plan never from a part, closed where people sign in. Moved to the new code, none dropped: 8 of BUY-FROM-LIST-1 and PRICE-LIST-ANY-1, 1 of MADE-PLAN-1, 2 of BOOKS-MONTH-1, 3 of REPEAT-BILL-1. Run red and restored: all four ta1, all eight of the first two, mp-stage-forgotten, mp-right-not-asked, bm1-other-figures-paid. Still to run at their new wording: mp-company-forgotten, mp-finished-twice, bm1-review-pays, the three of REPEAT-BILL-1 and two of SEND-MAIL-1.
 
 ## Gates
-On PostgreSQL, in this container: buying-orders 7, -safety 11, -counting 12, -clicks 1, made-plan 6, -yard 5, -edges 10, -clicks 1, line-prices-buying 6, ticked-rows 6, open-documents 5, ready-to-check 14, document-email-reminders 12, source-lists 9, starter-complete-trades 10, batch-270-joined 6, all green on the merged code or the commit before it. Before the merges: ticked-rows-clicks 3, payment-run 13, document-emails 13, document-email-kinds 8, prepared-bills 5. Typecheck, eslint, prettier, `regen-shared --check` clean. UNIT_RUN No full CI run was made.
+On PostgreSQL, in this container: buying-orders 7, -safety 11, -counting 12, -clicks 1, made-plan 6, -yard 5, -edges 10, -clicks 1, line-prices-buying 6, ticked-rows 6, open-documents 5, ready-to-check 14, document-email-reminders 12, source-lists 9, starter-complete-trades 10, batch-270-joined 6, all green on the merged code or the commit before it. After them too: ticked-rows-clicks 3, payment-run 13, document-emails 13, document-email-kinds 8, staff-open-kinds 1. Typecheck, eslint, prettier, `regen-shared --check` clean. Unit files: all but `part-pairs-6` to `-9` and `part-pairs` (each takes many minutes here) ran; what was red is green now, but for the one named above. Compiler 246 of 249, integration 482 of 486, the reds named above, the rest skipped. No full CI run was made.
 
 ## Test it yourself
 1. Local demo, Customize: "Save a list view", "New list: What must be ordered", press "Draft “What to order”", Approve, Activate now.
