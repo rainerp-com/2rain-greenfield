@@ -1097,6 +1097,51 @@ test('a wait that ran out or a broken connection is “not known yet”, with th
   );
 });
 
+test('a fault while asking whether it was done is never a “no”', async () => {
+  const { company: _company, ...rest } = invented;
+  void _company;
+  for (const keys of ['derived', 'form'] as const) {
+    const entry = inventedEntry({ ...rest, keys, asks: [invented.asks[6]!] });
+    await withEntry(entry, async () => {
+      const option = allPopupOptions(defOf(kilns)).find(
+        ({ engine }) => (engine?.kind as string) === 'sendFiring',
+      )!;
+      const made = popupCommand([option], command(option));
+      const view = viewOf(applied(kilns, made));
+      const press = pressOf(option, { ...made } as unknown as PopupRevision);
+      const answers = { note: 'x' };
+      const did: string[] = [];
+      let broken = false;
+      const gateway = gatewayOf(
+        engineOf(entry, did, {
+          // It was made, and its name in the other company cannot be read.
+          did: () =>
+            broken
+              ? Promise.reject(new Error('no name for you'))
+              : Promise.resolve(null),
+        }),
+        { receipts: () => keys === 'form' && did.includes('run') },
+      );
+      const review = await gateway.read(view, press, { answers, search: {} });
+      assert.ok(review?.kind === 'review');
+      const yes = {
+        digest: review.digest,
+        proof: null,
+        requestKey: randomUUID(),
+        carry: null,
+      };
+      const first = await gateway.confirm(view, press, answers, yes);
+      assert.equal(first?.kind, 'done');
+      broken = true;
+      const again = await gateway.confirm(view, press, answers, yes);
+      // The receipt of the form's own key says it; keys made from it do not.
+      assert.equal(again?.kind, keys === 'form' ? 'done' : 'unknown');
+      assert.doesNotMatch(JSON.stringify(again), /Something changed/u);
+      assert.equal(did.filter((one) => one === 'run').length, 1);
+    });
+  }
+});
+
 test('a form keeps its key until it has done its work', () => {
   const requestKey = randomUUID();
   const button = {

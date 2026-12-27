@@ -247,12 +247,12 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${form}">': 1,
   },
   // BUTTON-ACTS-1: the one form and review of every engine's act. Anchored is
-  // the company's own button; the yes, Go on, Review, Edit, Look again, Search
+  // the company's own button; the yes, the same yes again, Go on, Review, Edit, Look again, Search
   // and More lines are steps of the page it opens.
   'apps/web/src/step-button.ts': {
     anchored: 1,
     '<button class="primary-action" name="stepStage" value="review">': 1,
-    '<button class="primary-action">': 2,
+    '<button class="primary-action">': 3,
     '<button class="secondary-action">': 2,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
