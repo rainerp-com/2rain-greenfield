@@ -9,7 +9,9 @@
       "original": "    answered >= 0\n      ? answered\n      : standings.findIndex((one) => 'met' in one && one.met);",
       "replacement": "    standings.findIndex(\n      (one) => ('met' in one && one.met) || standings.indexOf(one) === answered,\n    );",
       "test": {
-        "files": ["test/integration/workflow-flow.test.ts"]
+        "files": [
+          "test/integration/workflow-flow.test.ts"
+        ]
       },
       "kills": [
         {
@@ -26,7 +28,9 @@
       "original": "  sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {\n",
       "replacement": "  sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {\n    ...({ workflowMayPrepare: true } as object),\n",
       "test": {
-        "files": ["test/unit/step-buttons.test.ts"]
+        "files": [
+          "test/unit/step-buttons.test.ts"
+        ]
       },
       "kills": [
         {
@@ -43,7 +47,9 @@
       "original": "  if (move?.approval !== undefined || operation.changeApproval !== undefined)",
       "replacement": "  if (operation.changeApproval === null)",
       "test": {
-        "files": ["test/integration/workflow-flow.test.ts"]
+        "files": [
+          "test/integration/workflow-flow.test.ts"
+        ]
       },
       "kills": [
         {
@@ -65,7 +71,9 @@
       "original": "    if (!kept.includes(workflow.workflowId)) return false;",
       "replacement": "    if (kept.length >= 0) return false;",
       "test": {
-        "files": ["test/unit/workflow-triggers.test.ts"]
+        "files": [
+          "test/unit/workflow-triggers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -82,12 +90,24 @@
       "original": "const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];",
       "replacement": "const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS.slice(2)];",
       "test": {
-        "files": ["test/unit/workflow-triggers.test.ts"]
+        "files": [
+          "test/unit/workflow-triggers.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/workflow-triggers.test.ts",
           "name": "a kept workflow whose start is gone rests: it stops no upgrade and no other change, and is refused only when it is drafted",
+          "expected": "RETIRED_TARGET"
+        },
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "recordCreated replays clean over a label rename, and a retired record type is no conflict: it rests",
+          "expected": "RETIRED_TARGET"
+        },
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "recordTransitioned replays clean over a state label rename, and a retired record type is no conflict: it rests",
           "expected": "RETIRED_TARGET"
         }
       ]
@@ -99,7 +119,9 @@
       "original": "  return (await isAutomation()) === run ? null : 'notAPerson';",
       "replacement": "  return run || !(await isAutomation()) ? null : 'notAPerson';",
       "test": {
-        "files": ["test/unit/company-query-who.test.ts"]
+        "files": [
+          "test/unit/company-query-who.test.ts"
+        ]
       },
       "kills": [
         {
@@ -116,7 +138,9 @@
       "original": "      (written === null || written === 'read') &&\n      (await host.mayReadRests(view, row));",
       "replacement": "      (written === null || written === 'read');",
       "test": {
-        "files": ["test/unit/approval-read-state.test.ts"]
+        "files": [
+          "test/unit/approval-read-state.test.ts"
+        ]
       },
       "kills": [
         {
@@ -133,7 +157,9 @@
       "original": "    for (const plans of may.own.values()) if (plans.length) return false;\n",
       "replacement": "",
       "test": {
-        "files": ["test/integration/workflow-flow.test.ts"]
+        "files": [
+          "test/integration/workflow-flow.test.ts"
+        ]
       },
       "kills": [
         {
@@ -150,7 +176,9 @@
       "original": "  IF p.status <> 'done' THEN RAISE EXCEPTION 'workflow.nothingDone'; END IF;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/workflow-proposals.test.ts"]
+        "files": [
+          "test/postgres/workflow-proposals.test.ts"
+        ]
       },
       "kills": [
         {
@@ -167,7 +195,9 @@
       "original": "      WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),false) THEN RETURN false; END IF;",
       "replacement": "      WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),true) THEN RETURN false; END IF;",
       "test": {
-        "files": ["test/postgres/workflow-proposals.test.ts"]
+        "files": [
+          "test/postgres/workflow-proposals.test.ts"
+        ]
       },
       "kills": [
         {
@@ -184,7 +214,9 @@
       "original": "  IF NOT FOUND OR own.archived OR own.company IS DISTINCT FROM i.legal_entity_id THEN RETURN false; END IF;",
       "replacement": "  IF NOT FOUND OR own.archived THEN RETURN false; END IF;",
       "test": {
-        "files": ["test/postgres/workflow-proposals.test.ts"]
+        "files": [
+          "test/postgres/workflow-proposals.test.ts"
+        ]
       },
       "kills": [
         {
@@ -201,7 +233,9 @@
       "original": "    THEN RAISE EXCEPTION 'workflow.changedMeanwhile'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
-        "files": ["test/postgres/workflow-proposals-told.test.ts"]
+        "files": [
+          "test/postgres/workflow-proposals-told.test.ts"
+        ]
       },
       "kills": [
         {
@@ -218,7 +252,9 @@
       "original": "      (await operations.previewTaskEligibility(\n        own,\n        [row.act],\n        row.company_id,\n      )) !== 'eligible' ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/workflow-proposals-told.test.ts"]
+        "files": [
+          "test/postgres/workflow-proposals-told.test.ts"
+        ]
       },
       "kills": [
         {
