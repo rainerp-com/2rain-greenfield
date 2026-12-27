@@ -273,8 +273,18 @@
       "kills": [
         {
           "file": "test/postgres/ready-to-check.test.ts",
+          "name": "a person prepares what is due: one draft for each period, once, whoever presses again",
+          "expected": "0 !== 2"
+        },
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
           "name": "an earlier month that cannot be reviewed holds back the later one of its record",
           "expected": "a later month goes before one that was left out"
+        },
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "an earlier month that changed after it was read holds back the later one at the press",
+          "expected": "An earlier row of the same record was not done"
         }
       ]
     },
