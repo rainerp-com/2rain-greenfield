@@ -9,12 +9,16 @@ import test from 'node:test';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { NS } from '../helpers/change-history-fixture.js';
+import { mayChange } from '../helpers/link-later-change.js';
+import { linkLaterPages } from '../helpers/link-later-world.js';
 import {
   PART,
   PARTY,
   PUMP,
   pumpField,
   said,
+  shopRelease,
+  takesFile,
   withShop,
 } from '../helpers/file-import-world.js';
 
@@ -172,4 +176,74 @@ test('what was changed since stays, and what the design fills in is said', async
       },
     );
   });
+});
+
+test('BATCH-281: a record whose link was changed later stays when its import goes back', async () => {
+  await withShop(
+    async (w) => {
+      const { runtime } = w.f.app;
+      const makers = await w.bring(
+        'party',
+        'Party number,Party name\nS-1,Harbour Supply\nS-2,Twin Parts\n',
+        { [`kind:${NS}:option.supplier`]: 'yes' },
+        { name: 'suppliers.csv' },
+      );
+      assert.match(said(makers.html), /Added 2 records/u);
+      const made = await w.bring(
+        'custom_pump',
+        'Code,Name,Supplier\nP-1,Pump 1,Harbour Supply\nP-2,Pump 2,Harbour Supply\n',
+        {},
+        { name: 'two.csv' },
+      );
+      assert.match(said(made.html), /Added 2 records/u, said(made.html));
+      const code = physicalNameFor('column', pumpField('code'));
+      const one = (await w.live(PUMP)).find((row) => row[code] === 'P-1')!;
+      const twin = (await w.live(PARTY)).find((row) =>
+        Object.values(row).includes('Twin Parts'),
+      )!;
+      const pages = linkLaterPages({
+        run: (actor, body) =>
+          runtime.entry.run(
+            { headers: { cookie: `northstar-demo-actor=${actor}` } },
+            body,
+          ),
+        gateway: runtime.linkChanges,
+      });
+      const changed = await pages.change(
+        pages.ask(
+          'custom_pump',
+          'supplier',
+          String(one.record_id),
+          String(twin.record_id),
+          w.f.scope,
+        ),
+      );
+      assert.equal(changed.kind, 'changed', JSON.stringify(changed));
+      const words = said(
+        (
+          await w.post('custom_pump', {
+            importAction: 'takeBack',
+            importId: made.importId!,
+          })
+        ).html,
+      );
+      assert.match(words, /Taken back: 1 record archived/u, words);
+      assert.match(
+        words,
+        /Pump 1 \(P-1\) It was changed after the import\./u,
+        words,
+      );
+      assert.deepEqual(
+        (await w.live(PUMP)).map((row) => row[code]),
+        ['P-1'],
+        'a pump whose supplier was changed since went with its import',
+      );
+    },
+    shopRelease([
+      takesFile(PUMP),
+      takesFile(PARTY),
+      takesFile(PART),
+      mayChange('custom_pump', ['supplier']),
+    ]),
+  );
 });

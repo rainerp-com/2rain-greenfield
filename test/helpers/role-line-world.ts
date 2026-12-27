@@ -319,10 +319,10 @@ export async function saidOf(work: Promise<unknown>): Promise<string> {
   }
 }
 
-export async function lineWorld(name: string) {
+export async function lineWorld(name: string, more: readonly unknown[] = []) {
   const w = await roleReadsWorldOf(
     name,
-    installed((authored) => authored, lineChanges),
+    installed((authored) => authored, [...lineChanges, ...more]),
   );
   const at = [w.tenant, w.environment];
   const grantsOfAna = (

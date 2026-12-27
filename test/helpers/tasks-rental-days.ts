@@ -385,7 +385,7 @@ export async function prices(r: Rental, d: Days) {
       const done = await pages.change(
         pages.ask(HIRE, 'customer', holder, customer),
       );
-      assert.equal(done.kind, 'done', JSON.stringify(done));
+      assert.equal(done.kind, 'changed', JSON.stringify(done));
       assert.match(await said(r, nora, HIRE, holder), name);
     }
   });
