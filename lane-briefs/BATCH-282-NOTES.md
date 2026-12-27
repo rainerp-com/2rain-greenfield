@@ -9,3 +9,8 @@ LEDGER-FILE-1 ACCEPT 9c7c79897, BUILT f0171c9f6 (e18585512). Next free migration
 - One shared refusal for sales tax (from INTERCO-STOCK-1).
 - Migration 0362 is claimed by both and by STAGE-BILLS-1 (which keeps it); reader 268 is provisional.
 - INTERCO-REPORT-1 ACCEPT 24eee8f23 (d38258e22): migration 0353 (six controls name it) and shard 730 provisional; make the classified count, button list and schema picture anew; the sentence on papers must also cover bills made with "Make the bill" once INTERCO-BILL-1's reading is in; all companies share the 2 s of one statement: measure on the joined tree.
+
+## INTERCO-STOCK-1 (engine only), ACCEPT d212284b4 (claude/review-INTERCO-STOCK-1, 715117a36)
+- Renumber its migrations 0363 and 0364 above everything of 280 and 281; snapshot, table count, shards and CLASSIFIED anew. Neither batch restates the two functions it replaces (checked at 0d200c9aa and 78441c555): check again at the join.
+- It joins without a screen; the act becomes one STEP_CATALOG entry with batch 283 (BUTTON-ACTS-1).
+- Filed: after a move and its undo an earlier added cost can no longer be taken back, nor an earlier bill with a price difference voided (refused in words).
