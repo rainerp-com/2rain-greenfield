@@ -545,9 +545,12 @@ export function orderedForRead(
         (b) => b.binding.host.entity === record.entityId,
       );
       if (!bound) return null;
+      const { entityId: orderEntityId, lineEntityId } = bound.order;
       const order = {
-        orderEntityId: bound.order.entityId,
-        orderLineEntityId: bound.order.lineEntityId,
+        orderEntityId,
+        ...(lineEntityId !== `${orderEntityId}_lines` && {
+          orderLineEntityId: lineEntityId,
+        }),
       };
       const withheld = {
         ...order,
