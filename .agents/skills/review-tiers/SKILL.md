@@ -12,7 +12,8 @@ Before any other question: does this diff make a page, list, report, form or
 button by hand, let an engine know a page or a block, or wire one to the other
 outside the shared catalogues (`AGENTS.md`, RULE ZERO)? Then the answer is REVISE,
 however right the figures are, and also when the brief asked for it. Code
-in a company's sandbox is no breach; a private door for a module of ours is. This is checked before the join, not after the merge. The test sees
+in a company's sandbox is no breach, within the limits of plan 10.4; a private door
+for a module of ours is, and so is a screen of ours drawn by sandbox code. This is checked before the join, not after the merge. The test sees
 headings, addresses and change kinds; a panel, a list, a button or a branch in an old
 page is yours to find.
 

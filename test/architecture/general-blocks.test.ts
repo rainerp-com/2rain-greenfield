@@ -17,9 +17,12 @@ import { MONTHLY_BOOK_PARTS } from '../../packages/canonical-model/src/monthly-b
  */
 const HOW = [
   'RULE ZERO: do not list a page you made by hand. Build or widen the general block and make the page from it.',
-  'Three honest ways: a refusal goes through `messageBody` (message-render.ts), which is not counted;',
-  'a new GENERAL component gets its heading in the list AND a line under `general` that names the test on a made-up record type;',
-  'a new change kind says in its line which general block it is. The list is read as Critical.',
+  '`headings`, `addresses` and `handMadePages` only lose lines, or change the words of a line that stands.',
+  'What is new and GENERAL stands under `general`, and is read as Critical:',
+  '- a heading of a general component, "file | words | how often", with the test on a made-up record type;',
+  '- an address a general component reads, with the words which component it is.',
+  'A refusal goes through `messageBody` (message-render.ts), which is not counted.',
+  'A new change kind says in its line which general block it is.',
 ].join('\n');
 
 interface Baseline {
@@ -37,7 +40,7 @@ type Sources = ReadonlyMap<string, string>;
 const PAGE_ROOTS = ['apps/web/src', 'apps/api/src'];
 const KINDS = 'packages/customization/src/change-kinds';
 const HEADING =
-  /<h1\b[^>]*>([\s\S]{0,60}?)(?:<\/h1>|$|[\r\n])|\bbuyingHeading\(\s*([^\r\n]{0,60})/gu;
+  /<h1\b[^>]*>([\s\S]{0,60}?)(?:<\/h1>|$|[\r\n])|\bbuyingHeading\(\s*('[^'\n]*'|"[^"\n]*"|\x60[^\x60\n]*\x60|[\w.]+)/gu;
 const NAME = String.raw`('[^'\n]*'|"[^"\n]*"|\x60[^\x60\n]*\x60|[A-Za-z_][\w.]*)`;
 const ADDRESSES = [
   new RegExp(
@@ -82,16 +85,15 @@ function headingsOf(files: Sources): Record<string, Record<string, number>> {
   return all;
 }
 
-/** A name in capitals or in quotes says itself; a bare one is listed with its file. */
+/** A name in capitals or in quotes says itself. A variable is listed as `file#*`,
+ * so that giving it another name changes nothing. */
 function addressesOf(files: Sources): Set<string> {
   const all = new Set<string>();
   for (const [file, text] of files)
     for (const pattern of ADDRESSES)
       for (const match of text.matchAll(pattern)) {
         const name = (match[1] ?? '').replace(/^["`]|["`]$/gu, "'");
-        all.add(
-          /^(?:'|[A-Z][A-Z\d_]*$)/u.test(name) ? name : `${file}#${name}`,
-        );
+        all.add(/^(?:'|[A-Z][A-Z\d_]*$)/u.test(name) ? name : `${file}#*`);
       }
   return all;
 }
@@ -120,11 +122,23 @@ function problemsOf(
         Object.entries(own).map(([words, n]) => `${file} | ${words} | ${n}`),
       ),
     );
-  both('page heading', flat(headingsOf(pages)), flat(listed.headings));
+  const general = Object.keys(listed.general);
+  both(
+    'page heading',
+    flat(headingsOf(pages)),
+    new Set([
+      ...flat(listed.headings),
+      ...general.filter((one) => one.includes(' | ')),
+    ]),
+  );
   both(
     'page address',
     addressesOf(pages),
-    new Set([...listed.addresses, ...Object.keys(listed.handMadePages)]),
+    new Set([
+      ...listed.addresses,
+      ...Object.keys(listed.handMadePages),
+      ...general.filter((one) => !one.includes(' | ')),
+    ]),
   );
   both('change kind', new Set(kinds), new Set(Object.keys(listed.changeKinds)));
   both(
@@ -197,16 +211,33 @@ test('RULE ZERO: one page swapped for another is seen, and so is a page that is 
   );
 });
 
-test('RULE ZERO: a general component names its test on a made-up record type', () => {
-  const listed = new Set(
-    Object.entries(baseline.headings).flatMap(([file, own]) =>
-      Object.keys(own).map((words) => `${file} | ${words}`),
+test('RULE ZERO: a new general component has one honest way in, and names its proof', () => {
+  const file = 'apps/web/src/rows-view.ts';
+  const extra = {
+    [file]: '`<h1>${h(surface.label)}</h1>`; url.searchParams.get(name)',
+  };
+  const heading = `${file} | \${h(surface.label)} | 1`;
+  assert.equal(now(extra).length, 2);
+  assert.deepEqual(
+    problemsOf(
+      new Map([...pages, ...Object.entries(extra)]),
+      kinds,
+      MONTHLY_BOOK_PARTS,
+      {
+        ...baseline,
+        general: {
+          ...baseline.general,
+          [heading]: 'test/architecture/general-blocks.test.ts',
+          [`${file}#*`]: 'the rows view of any record type',
+        },
+      },
     ),
+    [],
   );
-  for (const [heading, proof] of Object.entries(baseline.general)) {
-    assert.ok(listed.has(heading), `${heading} is no listed heading`);
-    assert.ok(existsSync(proof), `${heading}: ${proof} does not exist`);
-  }
+  for (const [one, proof] of Object.entries(baseline.general))
+    if (one.includes(' | '))
+      assert.ok(existsSync(proof), `${one}: ${proof} does not exist`);
+    else assert.ok(proof.length > 10, `${one}: say which component reads it`);
 });
 
 test('RULE ZERO: an engine brings no page of its own', () => {

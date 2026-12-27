@@ -44,18 +44,24 @@ nothing can be hard coded". Pre-made pages are fine, made from blocks.
 **Code in the sandbox is always allowed where it is needed.** Owner: AI may write
 code for a customer, "for certain special queries or workflows"; "everything else is
 blocks and engines". It is kept with that company, seen by it alone, changed and taken
-off by it, runs in the sandbox, reads only what the person may read, and acts only
-through the shared safe actions. It never posts, pays or sends by itself.
+off by it, runs in the sandbox and reads only what the person may read. It only
+proposes, through the shared safe actions. It never posts, pays, sends, signs or
+approves by itself, and has no network access. The limits of plan 10.4 stand.
 
 **We build with the same things.** Owner: pre-made screens, features and modules are
 fine, "but we too will use those same blocks, engines and AI code within sandbox". No
 private door for us: what our modules use, every company can use, and a company can
 open, change, copy and take off what we made. OUR code outside the sandbox for one
-company, page, feature or module is a breach.
+company, page, feature or module is a breach. What we ship uses sandbox code to find,
+calculate or propose, never to draw a page, list, form or button.
 
 **Not meant**: signing in, Customize itself, the general "read it and say yes" step,
 refusals and error messages. They are the platform the blocks run on. Batches 277 to
 281 were accepted before the rule: their hand-made pages are debt, on the list.
+
+RULE ZERO decides what a thing is made of, never who may do what: every rule on
+security, access, money, approval and company separation in the plan and the ADRs
+stands above it.
 
 ## 1. What this repository is
 
