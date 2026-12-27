@@ -21,11 +21,11 @@ Branch `packet/IMPORT-BOOKS-1` from `packet/BATCH-281` 8ff7509bbb, with `contrac
 2. **Door** (`refusalIn`): a type that books, bills or is signed opens only with a step of the engine that books it; a type whose rows are read as figures (a budget) only with `same`. It asks what the design declares, never a name. One walk of the design for all types, counted by a test (10 and 200 types).
 3. **Read**: what reads two ways (1,200 or Jan-27) is asked or refused by its row. A typed total counts every row, also those there already or refused; one for each currency.
 4. **The yes** is an HMAC over every row, amount, old value, total and figure of the engine. At the press all rows are tried again and compared, then written. Without a step: all or none. With one: each record and its step in one transaction (the ledger takes one opening entry in each, 0272); a refusal after that stops the rest, and the page says what is in and what is not, with both sums; a row whose answer was lost is "not known yet", never "not in".
-5. **Once**: with `same` the record's ID comes from company, type and key, and the key is asked again under the lock of the type. The same list as a file, pasted, or under other headings brings nothing twice.
+5. **Once**: with `same` the record's ID comes from company, type and key, and the key is asked again under the lock of the type. The same list as a file, pasted, or under other headings brings nothing twice. A row is remembered by the record it became: one that stands under another name is refused and named; only an archived or voided one may come again. The currency said for all rows is compared like a column.
 6. **Replace** is the type's own Edit by that person's right, on the revision that was read; both values are shown. Never with a step, never where two records fit; what the person may not see is "cannot be brought in".
-7. **Taking back** runs the undo of the step that ran, stored with the import; without the right to it there is no way back. A replaced row stays and is named with what stood there.
+7. **Taking back** runs the undo of the step that ran, stored with the import; without the right to it there is no way back. A replaced row stays and is named with what stood there, kept field by field: what the role of the reader does not see is “something you may not see”.
 
-8. **Written when drafted** (point 32). The page a budget or old bills bring (`writes`, `rows-pages.ts`) and the names of columns (`labels`) are written into the change by its drafter; applying copies them. A compiled page names the operation of its step and nothing of the catalogue; what the step asks and says is read when somebody opens it (`file-import-part.ts`). An ask of ours that is changed, new or gone stops no release, change or upgrade: that page is idle, is not there, and Customize says why. A new page is judged as it is drafted (`fileImportDraftProblem`). `rows-pages-replay` proves it, with bytes taken at the base. A company that has the engine on already is offered the page filled in.
+8. **Written when drafted** (point 32). The page a budget or old bills bring (`writes`, `rows-pages.ts`) and the names of columns (`labels`) are written into the change by its drafter; applying copies them. A compiled page names the operation of its step and nothing of the catalogue; what the step asks and says is read when somebody opens it (`file-import-part.ts`). An ask of ours that is changed, new or gone stops no release, change or upgrade: that page is idle, is not there, and Customize says why. A new page is judged as it is drafted (`fileImportDraftProblem`). `rows-pages-replay` proves it, with bytes taken at the base. A company that has the engine on already is offered the page filled in; the engine says which (`RowStep.starts`, `rows-taken.ts`), and the block names none.
 
 Doors: `/?importFile` (more words, `importPage`), `record_file_import` stated again and `file_import_changes` (0379), operation reader 273. Both numbers are provisional. No new address, role, permission, account or tax rule. Closed in the real sign-in as before (`STAFF_KINDS_AFTER_OWN_REVIEW`).
 
@@ -60,9 +60,19 @@ Customize, "Records from a file", a type of yours, "its list takes a file of rec
 ## Questions
 None that stops work.
 
+## Code review 1 (REVISE at f8bb06e1f0, `reviews/IMPORT-BOOKS-1-code.md`): each point
+1. Same list after the name was edited: cured (contract 5). `import-rows-edges` by the ordinary Edit; `import-rows-clicks` for money. An ISSUED receipt's own Edit is for drafts only, so that story needs a type whose Edit stays open; the test puts the name there past the pages, and the books stay.
+2. File upload: the reader takes `currency:` and `total:` once each, on these pages only. Pressed as the real form with a real file: in the browser (budget-like page, old dues), over HTTP, and signed in with its token (`staff-file-import`).
+3. 300.00 USD beside 300.00 CAD: refused, “its currency is CAD, not USD” (`opening-bills`).
+4. Hidden field at “Take this import back”: cured in 0379 (`before_values`, a field for each value).
+5. A move without `same`: works, a row goes by its own content; tested with and without `same`.
+6. A typed total whose column is left out: nothing goes on, and the page says which.
+7. Engines by name: done here, not left for the join. What an engine says of its rows stands with the engine.
+Also “(-100.00)”, “--100.00”: two signs, refused in plain words. Controls added: `ib-row-became`, `ib-said-currency`, `ib-hidden-before`, `ib-total-without-column`.
+Filed, not touched (the note orders nothing of them): the other seven remarks under “Filed” of the review.
+
 ## Where this stands
-- Done: all seven parts of the brief, the design read's seven points, notes 1 to 41 that touch this lane. Both hand-made pages are deleted. Nothing is half done.
-- Next step: answer the code review of the commit whose first line has CODE FINAL IMPORT-BOOKS-1; then `BUILT IMPORT-BOOKS-1` and line 3 here.
-- Ran at e62126268c: architecture, all seven unit parts, compiler, compile time, walkthroughs, integration. Red: only what "Red on the base too" and "Where it meets others" name, and container guards that need a real docker.
-- After it only `record-file-import.ts` changed (a lost answer is not "not in"): `opening-bills` 20 and `import-rows-edges` 6 ran again, green. All 18 controls ran at e62126268c or later: red, and green again.
+- Done: the last note, points 1 to 7 and the minus sign, with a test each. Code pushed up to 9fa548e15c.
+- Running: the controls on the files that changed; then architecture, unit, compiler, integration; then CODE FINAL.
+- Green at 9fa548e15c: types, eslint, `regen-shared --check`, database picture; PostgreSQL `import-rows-edges` 11, `opening-bills` 21, `staff-file-import` 1, `import-rows-clicks` 5.
 - Not run: the full PostgreSQL suite, browser, performance.
