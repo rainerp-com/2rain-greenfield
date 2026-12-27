@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "SCAN-1",
+  "entries": [
+    {
+      "name": "scan-hidden-record",
+      "claim": "A code never tells of a record the person may not open.",
+      "file": "packages/postgres-provider/src/record-codes.ts",
+      "original": "if (typeOf(view, e) && (await mayOpen(view, company, record)))",
+      "replacement": "if (typeOf(view, e) && (r || (await mayOpen(view, company, record))))",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a code gives nobody a right",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "scan-right-in-database",
+      "claim": "The database asks for the right to change a record before it puts a code on it.",
+      "file": "db/migrations/0378_record_codes.sql",
+      "original": "made_id uuid:=gen_random_uuid(); BEGIN\n  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN",
+      "replacement": "made_id uuid:=gen_random_uuid(); BEGIN\n  IF permission IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a code gives nobody a right",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "scan-other-company",
+      "claim": "Nobody puts a code on a record of another company by naming their own.",
+      "file": "packages/postgres-provider/src/record-codes.ts",
+      "original": "if (!type || !(await mayOpen(view, company, record)))\n      throw new RecordCodeRefusal('notFound');\n    const owner",
+      "replacement": "if (!type) throw new RecordCodeRefusal('notFound');\n    const owner",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "each company has codes of its own",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
