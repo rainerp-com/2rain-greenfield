@@ -1,5 +1,52 @@
-Verdict: REVISE
-bf8a085d1b545c50077a68b512f0ac35e20b0bcc
+Verdict: ACCEPT
+cd35628c0e89603ae05ab8f9b2cc57f60cea087e
+
+The cures of the six points, bf8a085d1..cd35628c0, -- packages apps db test. Read with git only, nothing was run. All six are cured.
+**Accepted with TWO cures that the join has to make (J1, J2 below), each with its test.** Neither bills a wrong amount; both leave a bill or a line unnamed. They sit in functions that batch 279 rewrote, so they are merged by hand there anyway. Names and amounts are invented.
+
+## The six
+1. **Billed twice, several units: cured.** `#suppliedFence` asks every record of the row (fence cells, hold, all sources) and stops at the first with a total. Tests: 540.00 alone refused; 200.00 + 270.00 + 270.00 on one draft refused; the way out bills 200.00.
+2. **Credit limit: cured.** `owedParts` works from the lines as they will stand; a written mark is a change; `storedLine` reads the mark. Figures right: 314.00 (14.00 over), 464.00 (164.00), 364.00 (64.00); the total written on an open job passes, 150.00 + 150.01 does not.
+3. **Deposit: cured.** `billRulesProblem` refuses it on a share button without stages.
+4. **0.00: cured.** `agreedPriceOf().nothing`; an empty total is still refused. Slips that wait are still asked.
+5. **The undo's number: cured** (`stopNamed`), and a void that let go no longer blocks. This cure opened J1.
+6. **Taken parts that wait: cured** for 54.00 alone. One way round is left: J2.
+
+## To cure at the join (conditions of this ACCEPT)
+- **J1. An issued bill of ANOTHER record is no longer seen by the undo.** `draftsOf` now asks `billedLines` of the pressed record and its lines only. A step may bill a linked record, or the record a line belongs to (`above`); a line of such a bill is not in that answer, so it counts as "nothing stands" and the undo goes on in silence. Before the cure it was refused.
+  *Unit line, "Returned" bills the order's delivery 45.00; the draft is issued as B-104; "Undo returned": the stage goes back, B-104 stands, nothing is said.* It is not billed twice afterwards: the claim holds.
+  Cure: ask what stands of the LINES the press supplied (by line ID), whatever record they bill; a line that cannot be found stands. Test: that 45.00, issued: refused; void: goes on.
+- **J2. A part that is "never billed" hides one that waits.** `openTaken` gets lines without the never ones, but units of all of them: such a unit has "no price", the answer is `withheld`, and neither the list (earlier stage) nor the closing words say anything. It was so at bf8a085d1 too; I missed it.
+  *Seal kit 54.00 waits, a rag of our own 10.00 is never billed, both taken: 54.00 is named nowhere.*
+  Cure: pass over units of lines the rules leave out; a unit whose line is gone stays `withheld`. Test: those two parts.
+
+## Join on BATCH-279 (4add99dd1)
+Both state or change:
+- **`press-steps.ts` `takeBackPlan` / `whatStays` / `keysOfTakeBack`.** `whatStays` stops at a step that left a receipt and has no `acts`: "Bill costs" is one, so EVERY undo of this piece would be refused. It must pass over bill steps whose lines `draftsOf` takes off, and only those. `keysOfTakeBack().records` must name the draft lines and their bills: the later locks are NOWAIT there. The digest holds both `stays` and the removals; the answer holds `stays` and `says`.
+- **`unbilled-lines-read.ts`.** 279's `lines()` wraps `billable()` and builds the answer anew: with a line whose item is not chosen it DROPS `waits`. Spread the answer; amount null, `unchosen` and `waits` live together, in `ready()` and `bill-stage-words.ts` too.
+- **`credit-limit-kept.ts` `lineChange`.** Keep `marked` AND `write.moved`; the moved line brings its stored mark to the new record.
+- **`docgen-bill.ts`.** "Nothing new to bill" carries `nothingLeft` AND `onDraft`; the gateway's branch keeps both. A line without its item takes neither its amount nor a difference.
+- **`step-locks.ts`, `record-follows-host.ts`.** 279's order (all keys, coverage, diaries, rows), every key list sorted with `billKeyOrder`; the total's key first, also for the undo.
+- **Migration:** 0348 becomes 0362 (or the next free). `staff_member_closed_part` and `staff_part_waits` from 0361's text, plus `kind=rules` in each: 0361 has `moveLines`, `condition` and the rest, 0348 has not. `bookings_of_records` and `open_item_supplied_by_receipt` are new and meet nothing.
+- **Readers:** operation 256 is taken, up to 266: 267. Surface 257 and 258 are taken: 259. Shards 675 to 681: 777 to 783.
+- Made again: pins, staff kinds, part pairs, schema picture, reachability, `ci.yml`, controls that point at 0348.
+- **LINES-MOVE-1:** its `still` asks `agreedPriceOf`, which answers for a marked total after the merge: both records are refused by themselves. No code owed, only the test.
+
+Joined tests owed, figures by hand:
+1. "Complete" with 128.00 + 54.00 on a draft, then the undo: the draft is gone; J1; an undo of a list that also holds `collect` is still refused in words.
+2. A line does not leave, nor come to, a job with an agreed total of 150.00 (work 214.00 or 80.00), nor does the total itself; also with 0.00.
+3. Limit 300.00: a line of 214.00 marked extra moves to another customer-equal job; and a changed customer (LINK-SET-LATER S3) on a job with 150.00 for 314.00 counts 150.00.
+4. 54.00 that waits beside a line without its item: both are named; J2.
+5. Rent stopped on day 9, unit home on day 14: freight 60.00 waits until day 14; the total of 200.00 covers the rent.
+6. Running time under an agreed total is not billed, and the action says so.
+7. After the total is issued, lowering, putting back or choosing the item of a covered line bills nothing beside it.
+8. Two at one moment, both orders: the closing action against its undo, and against a line move.
+9. Every row of the last closed-part text, this piece's too.
+
+## Filed
+- Of a bill credited in full and not freed, the undo goes on without a word that this work is billed no more.
+
+# Earlier: the full code review of bf8a085d1 (REVISE)
 
 The one full code review of STAGE-BILLS-1 (the design read of b9d0f089a is at 78d450ee8). Read with git only; nothing was run, so every
 point below is from the code. All eight rulings are answered and the record names no code that is missing. Six points, all with small cures. Names and amounts are invented.
