@@ -2563,6 +2563,10 @@ async function buttonsOfLines(
 ): Promise<ReadonlyMap<string, readonly StepButtonShown[]>> {
   const found = new Map<string, readonly StepButtonShown[]>();
   if (!gateways.stepButtons) return found;
+  // Finding the page of a line reads the binding of many pages; an application
+  // without such a button anywhere has nothing to find.
+  if (!readCompiledSurfaceManifest(view).surfaces.some(hasEngineButtons))
+    return found;
   for (const child of composition.children) {
     const entityId =
       isLineTable(child) &&
