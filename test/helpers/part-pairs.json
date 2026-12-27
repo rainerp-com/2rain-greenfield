@@ -469,7 +469,9 @@
     ["stage.plain","stock.lines","step.takes","paper.template","paper.readDays","step.ownField"],
     ["paper.template","paper.readDays","booking.tracked","step.handOver","view.rows","step.return"],
     ["books.bill","time.job","raise.billTime","paper.template","paper.readDays","step.clock"],
-    ["raise.once","stage.plain","step.follows","paper.template","paper.readDays","step.makes"]
+    ["raise.once","stage.plain","step.follows","paper.template","paper.readDays","step.makes"],
+    ["time.task","time.taskNamed","record.links","link.changes"],
+    ["link.changes","time.job","time.day","time.dayStart","record.links"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1557,7 +1559,11 @@
     ["view.charge","paper.readDays"],
     ["raise.billTaken","step.bills"],
     ["raise.credit","step.bills"],
-    ["rule.partsBilled","step.bills"]
+    ["rule.partsBilled","step.bills"],
+    ["paper.readDays","link.changes"],
+    ["time.taskNamed","paper.readDays"],
+    ["time.dayStart","paper.readDays"],
+    ["record.links","time.dayStart"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2943,7 +2949,8 @@
     ["time.dayStart","number.name"],
     ["time.dayStart","record.starts"],
     ["approval.lines","time.taskNamed"],
-    ["line.second","paper.readDays"]
+    ["line.second","paper.readDays"],
+    ["time.dayStart","record.links"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},
