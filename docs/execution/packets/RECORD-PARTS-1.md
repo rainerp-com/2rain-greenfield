@@ -1,6 +1,6 @@
 # RECORD-PARTS-1 — a part of a record page that an engine fills and the company places
 
-Status: BUILDING
+Status: CODE FINAL (gates green in lane but for the reds named below; waits for the code review)
 CI tier: pull request
 
 RULE ZERO, the test: the block is the page layout a company already arranges, with one more kind of member, "What the system
@@ -10,12 +10,6 @@ Base `8ff7509bbb`. Merged for it: SMART-LIST-1 `3cca63dcec` and `2ddd588d78`, BU
 ## Questions for the owner
 None stops the work.
 
-## Where this stands (leaves the record at BUILT)
-Done and pushed: all of the contract above, slices 1 to 3, the points of the notes up to 46, the design read's cures. Nothing is half done.
-At `69d5d38629` (code; only this record changed since): typecheck and lint clean; the seam test names only `step-button.ts`; green on PostgreSQL:
-linked-step (3 files), record-parts (4), step-posting-words, change-history-clicks, charge-so-far, waiting-stock-clicks, due-again-pages, has-now,
-record-invoiced, cost-many, batch-276-undo-order, batch-270-joined, time-clock, sales-tax-proofs-clicks. Running now: the whole unit suite, contract.
-Next step: the commit `CODE FINAL RECORD-PARTS-1`, then the review's notes. Red and why: under "Proof and gates".
 ## Blocks that exist near this one
 | Block | Answer | Why |
 |---|---|---|
@@ -73,8 +67,8 @@ Figures by hand: 120.00 + 80.00 − 150.00 = result -50.00; the technician reads
 the customer"; 10 days and 1 day late, each on its own page. Clicked (`record-parts-made-up`): a harbour and a pottery, an engine of the test,
 added, named, narrowed, conditioned, moved, taken off, a button in a part, a person without the right. `record-parts-budget`: every part placed
 costs no more statements or transactions than before. The page budget has one line over on the base itself (sales order detail 57 for 56).
-Gates: typecheck, lint, format, `regen-shared --check` clean. Unit 7,811 green (counted before the last cure; every file it touches ran again); compiler 246,
-integration 482, contract 202; PostgreSQL about 45 files, those the last cure touches ran again after it. Expected red: 6 controls of ours and 4 moved, each red and
+Gates: typecheck, lint, format, `regen-shared --check` clean. Unit 7,811 green (before the last cure, `69d5d38629`; after it the 397 files that use the web app ran again, `logistics-discovery` alone, for its 90 s limit); compiler 246,
+integration 482, contract 203; PostgreSQL about 45 files, those the last cure touches ran again after it. Expected red: 6 controls of ours and 4 moved, each red and
 restored. NOT green, not ours: 5 kinds of `language-coverage`, the refusal words `SOURCE_LIST_*`, G16-S2 and one wording of `semantic-gateways` (SMART-LIST-1);
 the markup of `step-button.ts` in the seam test (cured at BUTTON-ACTS-1's head); on the base as well: stage-1 size, `owner-clicks-role-technician`, the
 Docker tests, architecture 164, 191, 199, 200, 203. Not run: the whole PostgreSQL suite, and the join with the two lanes' newer heads.
