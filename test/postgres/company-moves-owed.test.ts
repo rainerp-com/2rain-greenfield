@@ -55,7 +55,7 @@ test(
             await closed("clock_timestamp()+interval '1 hour'");
             await m.refused(
               m.goods(SHOP, RENTAL, [{ item, quantity: '4' }]),
-              /Stock is closed for today in RENTAL\. .*Nothing was moved/u,
+              /Stock is closed for today in RENTAL\. .*This press moved nothing/u,
             );
             assert.deepEqual(await m.book(SHOP, item), [6, 3000]);
             assert.deepEqual(await m.book(RENTAL, item), [0, 0]);
@@ -141,7 +141,7 @@ test(
             const letGo = await m.hold(item, '3');
             await m.refused(
               { undoes: moved.moveId },
-              /in DEFAULT is held for .*Nothing was moved/u,
+              /in DEFAULT is held for .*This press moved nothing/u,
             );
             await letGo();
             await m.move({ undoes: moved.moveId });

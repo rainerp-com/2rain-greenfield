@@ -438,6 +438,23 @@
           "expected": "\"kind\":\"moved\""
         }
       ]
+    },
+    {
+      "name": "ics-second-window",
+      "claim": "A second form for the same goods, read before the first one was pressed, is read again: they never go twice unseen.",
+      "file": "db/migrations/0380_company_moves.sql",
+      "original": "'books',books,'before',same.move_id);",
+      "replacement": "'books',books,'before',NULL);",
+      "test": {
+        "files": ["test/postgres/company-moves-step.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-step.test.ts",
+          "name": "a second window with the same goods is read again, and told",
+          "expected": "The goods left DEFAULT"
+        }
+      ]
     }
   ]
 }

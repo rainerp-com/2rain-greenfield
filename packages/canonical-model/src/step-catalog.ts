@@ -344,9 +344,9 @@ const MOVE_REFUSALS = {
     'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.',
   notFound: 'This move does not exist, or you cannot open it.',
   changed:
-    'Something changed since you read this. Read it again before you say yes. Nothing was moved in either company.',
+    'Something changed since you read this. Read it again before you say yes. This press moved nothing in either company.',
   refused:
-    'These goods cannot be moved like this. Nothing was moved in either company.',
+    'These goods cannot be moved like this. This press moved nothing in either company.',
 } as const;
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
