@@ -61,10 +61,17 @@ No, for all: STEP-REQUIRED-1, REPORT-OPENS-1 and ROLE-LINE-1 refuse less; the ot
 - **Faults of the join found by them and cured:** a link inside a nested rule could not be set to "may be changed later" (`linkReferencePaths`, `batch-279-when-later` green again); a robot could stand as the person who opened a paper (`paper_openings`).
 - **Database picture:** made again from every migration at `e194e363a`, the same.
 
+## Gates in the lane (sandbox: Node 22.22.2, PostgreSQL 16, no real Docker)
+- **The tree `97765582f`:** types, production build, eslint and prettier on what changed, boundaries, both release checks, `regen-shared --check`, 8,395 control texts, `git diff --check`: clean. GitHub's quick jobs on it: unit 7,359/0 in seven parts, walkthroughs 519/0, all others green.
+- **Here:** `test:contracts` 93/0, compile-perf 5/0, speed limits 7/0, page budget 1/0 (sales order page 56 of 56). PostgreSQL: 149 files green when last run, some before later commits; the files of the press, stock, prices and import were run after it.
+- **Red here at the end, cured:** two lists of the whole database did not know this batch's functions and column (`standing-authority`, `price-difference-account`). Green after the cure.
+- **Not verified here:** `inventory-backup-restore` (it needs `pg_restore` in a real container), six architecture tests (real Docker, or a user who is not root), the Playwright specs, and every database file outside the 149. The full run covers them.
+
 ## Debt to replace (RULE ZERO)
 Hand-made screens this batch brings: the page "Import … from a file" (IMPORT-FILE-1; IMPORT-BOOKS-1 widens it into the general block) with its panel "Brought in from a file"; the list of records behind a figure on a report page (REPORT-OPENS-1); "Taken off", the files of a record (FILE-OFF-1). Smaller, on pages that stand: "Several numbers" on a line (NUMBERS-MANY-1), "Choose the account first" (BILL-ACCOUNT-1), the amount of now on an approval (APPROVED-AMOUNT-1). ROLE-SEND-1 adds lines to the hand-made email page of SEND-MAIL-1 and to the buttons for customer links.
 
 ## Filed
+- CodeQL names 10 places on the pull request: four patterns on short labels, one name that needs SHA-1, one loader for tests, four test helpers. None is a hole; none was changed.
 - A rule that compares a started value with its own link refuses a later change of that link before the value follows (278): too much is refused, nothing wrong is saved. A role that sees items by the tick alone cannot change such a link either.
 - "If it goes on, their price is reached" is also said after the charge was stopped (words only).
 - CANCELLED-ASKS-1 and FILE-OFF-1 each have a question for the owner in their record.
