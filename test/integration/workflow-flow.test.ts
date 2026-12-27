@@ -15,10 +15,7 @@ import {
 import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
 import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
-import {
-  PROJECTION_FAMILY_IDS,
-  workflowSdkBindingDigest,
-} from '../../packages/compiler/src/index.js';
+import { workflowSdkBindingDigest } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
@@ -36,6 +33,7 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   renderReleaseDiff,
+  restingWorkflows,
 } from '../../packages/customization/src/index.js';
 import { actWords } from '../../packages/customization/src/workflow-start-words.js';
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
@@ -522,14 +520,10 @@ test('an act that cannot be a prepared press is refused when it is drafted, and 
     const { authored, compiled } = flowRelease(more);
     const [workflow] = authored.workflows as { grants: unknown }[];
     const problem = workflowRestsBecause(authored, workflow!);
-    // It never stops a release: what rests is only not in it.
-    assert.equal(
-      parseCompiledApplication(
-        compiled,
-      ).application.compiled.bundle.releaseManifest.projections.some(
-        ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.workflow,
-      ),
-      problem === null,
+    // It never stops a release: that one names it, and nothing starts it.
+    assert.deepEqual(
+      restingWorkflows(parseCompiledApplication(compiled).application.compiled),
+      problem === null ? [] : ['asks'],
     );
     return problem;
   };
