@@ -1,8 +1,8 @@
 # READ-LINK-90-1 — a customer's link stays readable for 1 to 90 days
 
-Status: BUILDING (code complete; gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by content: access from outside. Design accepted at `169f1957d` with eight rulings (`claude/review-READ-LINK-90-1`), all built. No question is open; no right, role or sign-in part is added.
+Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by content: access from outside. Design accepted at `169f1957d` with eight rulings (`claude/review-READ-LINK-90-1`), all built; code accepted at `67d4a2943` (same branch). After it only two test files moved: the pin of the assistant's words and a reviewed decision for the new value. No question is open; no right, role or sign-in part is added.
 
 ## For the owner
 - On the Customize form of a customer link: "Keep it readable for days (1 to 90)", empty until the company fills it in. For a link only to look, and for one that asks to approve or decline. The time to answer stays 14 days at most.
@@ -26,14 +26,22 @@ Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by 
 - For links without the new value: the page after reading offers no answer that would be refused (a record the office already moved on); "Links to send again" shows the newest first, in pages.
 
 ## Where it meets others
-- **LINK-SET-LATER-S3 (278):** 0353 is taken there, so this one moves behind it. `contact_version_allowed` must hold three things: 0349's `linkedNames`, 278's `NOT contact_paper_ended(v)`, and `contact_frozen_source` here. The approver's words already say that another customer on the record ends the link for good; that is true once 278 is joined.
+- **LINK-SET-LATER-S3 (278):** it holds 0353 to 0355 and reader 261, so this one moves behind it. `contact_version_allowed` must hold three things: 0349's `linkedNames`, 278's `NOT contact_paper_ended(v)`, and `contact_frozen_source` here. The approver's words already say that another customer on the record ends the link for good; that is true once 278 is joined.
 - `staff_part_waits` is stated by several pieces: one last text with all rows.
 
 ## Controls
-`test/evidence/READ-LINK-90-1.expected-red.json`, 8: @@CONTROLS@@
+`test/evidence/READ-LINK-90-1.expected-red.json`, 8, each run red as declared and restored here: `read-link-answer-after-its-time`, `-overtaken-answer`, `-line-gone-not-sent-anew`, `-field-still-asks-its-right`, `-count-asks-the-right`, `-closed-in-sql`, `-closed-in-worker`, `-not-for-signing`.
+- Older ones follow their functions to 0353. Run red and restored here: 13 of LINK-DAYS-1 (`-elapsed-hours`, `-other-links-24h`, `-overtaken`, `-dead-like-never`, `-closed-in-sql`, `-closed-in-worker`, `-builder`, `-compiler`, `-answered-kept`, `-session-one-day`, `-one-page`, `-passkey-of-the-day`, `-list-asks-the-right`), `x14-field-disclosure`, `x14-active-predecessor`, `x14-task-address`, `x14-restored-credential`, `paper-names-undisclosed`, `papers-linked-figure-undisclosed`.
+- How: four worktrees side by side, one mutated run for each control, with every test it turned red compared with what it declares. The green runs are those under Gates, not one more for each control. The repository's own runner did both for the four that need no database and for `read-link-line-gone-not-sent-anew`; its first runs found three undeclared tests, declared now.
+- **Not run again:** ten entries of `staff_part_waits`, text unchanged, that only name 0353 now: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `kc1-open-in-sign-in`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `role-choices-wait-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`. The validator finds every text (8083 entries).
 
 ## Gates (cloud sandbox, Node 22.22.2, PostgreSQL 16, the machine's Chromium)
-@@GATES@@
+- New: `read-link` 11 cases and `read-link-clicks` 3 (the company fills in the form, the approver's words, a customer's phone page with a passkey on 1, 3 and 20 June, the published change), 0 failed.
+- The files that touch these links, all green, 0 skipped: `customer-link-days`, `-browser`, `-decisions`, `-uploads`, `-views`, `contract-signatures`, `contract-sign-browser` (with the typed name), `linked-paper-signed`, `hold-edit-customer-decide`, `booking-edges-customer`, `signature-slot-consent-floor`, `signed-move`, `signed-move-approval`, `invoice-words-link`, `paper-names-issued`, `link-set-open-links`, `batch-273-signed`, `merge-records`.
+- Unit 7425 passed and three red, all green when run again: the pin of the assistant's words (of 95 kinds only `declareCustomerLink` differs; customer B's release, choices, prompt and approver's text are the same bytes), the reviewed decision for `readableDays`, and one that refuses an uncommitted tree. The other test files of `test/unit`, `test/compiler`, `apps` and `packages` 194/0. Integration 483/0. Compiler 246, and its two time budgets green when run alone.
+- Types, eslint and prettier on the changed files, `regen-shared --check`, the schema snapshot, expected-red validation: clean.
+- Architecture 451 passed, 6 red that need a real Docker or a user who is not root: "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition", "matrix lock and legacy-process waits fail busy at their bounded deadline", "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
+- **Not run:** full CI; the language coverage report (it needs a whole run); the page of "Links to send again" with more than fifty links; the sender's review page in a browser with an earlier paper (its terms are tested, its sentence is not clicked); a link written before the migration and opened after it.
 
 ## Test it yourself (about five minutes)
 1. In Customize, "Documents and reports", find the form of a document with an Approve and a Decline action. Choose both, type 14 for the days to answer and 90 for the days to read, press Review customer link, and read what the approver reads. With 5 days to read it is refused in words.
@@ -50,3 +58,4 @@ Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by 
 - A link that only stopped because its record is archived cannot be withdrawn until the record is back.
 - The count beside "Links to send again" may be higher than the rows: a record settled since is only seen on the page.
 - A row that cannot be sent because the sender may not show a field reads "It has changed since".
+- From the code review: an answered link that a publication ended is on no list; `contact_decisions` has no index on the link, asked for each ended link when a list opens; after a new passkey the sender's review may name an earlier paper as readable that is already dead; a paper whose newer one was withdrawn still says it can no longer be answered; rows printed from linked records are still asked, so one removed there closes the link; the sender's review shows days in UTC.
