@@ -13,8 +13,9 @@
 -- create and read the bill and its lines in the buying one. Every function answers NULL, or with one
 -- word, to somebody who may not: it never says that there is another company.
 --
--- Locks: a key of the invoice, then its row FOR SHARE (a Void of it waits), then the rows the bill's own
--- create takes in the buying company. Whoever issues or voids there takes nothing of the selling company.
+-- Locks (ADR-0094 point 9): the caller holds the business write fence and the policy epoch; then both
+-- company rows, the lower ID first as 0189 has it (the seller FOR SHARE, the buyer as the bill's create
+-- takes it), then a key of the invoice, then its row FOR SHARE (a Void of it waits), then the create. A restore takes the invoice's key after its bill.
 
 CREATE TABLE platform.intercompany_parties (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
@@ -133,6 +134,16 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.surface-manifest')->'ownCompanyBills', '[]')
 $$;
 
+-- Whether a bill is over: removed, or in the void state of its own type. An open item has no ordinary
+-- moves, so `docgen_raised_over` would call a voided one standing. One that is not there is not over.
+CREATE FUNCTION north_star_internal.intercompany_bill_over(shape jsonb, bill uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE over boolean; BEGIN
+  EXECUTE format('SELECT h.archived_at IS NOT NULL OR h.%I::text = $4 FROM north_star_module.%I h
+      WHERE (h.tenant_id, h.environment_id, h.record_id) = ($1, $2, $3)', shape->>'state', shape->>'table')
+    INTO over USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), bill, shape#>>'{item,states,void}';
+  RETURN coalesce(over, false); END $$;
+
 -- What decides whether this invoice can become a bill. NULL to whoever may not see all of it, and where
 -- the customer was not named as one of our companies: the two cannot be told apart from outside.
 CREATE FUNCTION platform.intercompany_bill_facts(released uuid, company uuid, entity text, record uuid) RETURNS jsonb
@@ -163,28 +174,41 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('buyer', buyer, 'billEntity', bill->>'entity', 'supplierEntity', bill->>'partyEntity', 'supplier', supplier,
     'revision', said->'revision', 'number', said->'number', 'currency', said->'currency', 'total', said->'total', 'lines', said->'lines',
     'issued', coalesce(said->>'state' IN (invoice#>>'{item,states,open}', invoice#>>'{item,states,partiallySettled}', invoice#>>'{item,states,settled}'), false),
-    -- Whatever stands beside the lines is tax, also where the total was worked out by an older release.
-    'taxed', (said->>'total')::numeric IS DISTINCT FROM (said->>'subtotal')::numeric OR EXISTS (SELECT FROM platform.document_tax_assessments a
-      WHERE (a.tenant_id, a.environment_id, a.assessment_id) = (t, e, north_star_internal.tax_live_assessment(company, entity, record)) AND a.tax_total <> 0),
+    -- How tax applies between two own companies is not decided (0363): any registration, any assessment,
+    -- also of 0.00, or an amount beside the lines, whatever release worked it out.
+    'taxed', coalesce(north_star_internal.companies_taxed(company, buyer, entity, record),
+      CASE WHEN (said->>'total')::numeric IS DISTINCT FROM (said->>'subtotal')::numeric THEN 'document' END),
     -- The rule of the consolidated read (0189): one currency in both books, or nothing is added up.
     'otherCurrency', EXISTS (SELECT FROM platform.ledger_balances b WHERE (b.tenant_id, b.environment_id) = (t, e) AND b.company_id IN (company, buyer)
       AND b.currency_code IS DISTINCT FROM said->>'currency'
       GROUP BY b.company_id, b.account_id, b.currency_code HAVING sum(b.debit_total - b.credit_total) <> 0),
     'bill', made.bill_record_id, 'requestKey', made.request_key,
     'standing', made.bill_record_id IS NOT NULL
-      AND NOT made.bill_record_id = ANY (north_star_internal.docgen_raised_over(made.bill_entity_id, ARRAY[made.bill_record_id]))); END $$;
+      AND NOT north_star_internal.intercompany_bill_over(north_star_internal.intercompany_shape(released, made.bill_entity_id), made.bill_record_id)); END $$;
 
 -- The same, once nobody else can make a bill of this invoice and the invoice cannot be voided meanwhile.
 CREATE FUNCTION platform.intercompany_bill_open(released uuid, company uuid, entity text, record uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); shape jsonb; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); shape jsonb; facts jsonb; one uuid;
   -- Who may not see it waits for nobody and holds nothing.
-  IF platform.intercompany_bill_facts(released, company, entity, record) IS NULL THEN RETURN NULL; END IF;
+  buyer uuid := (platform.intercompany_bill_facts(released, company, entity, record)->>'buyer')::uuid; BEGIN
+  IF buyer IS NULL THEN RETURN NULL; END IF;
+  -- The lower ID first. The bill's own create takes the buyer's row FOR NO KEY UPDATE, so it is taken so at once:
+  -- two presses that each held a share of it would wait for one another.
+  FOR n IN 1..2 LOOP
+    one := CASE n WHEN 1 THEN least(company, buyer) ELSE greatest(company, buyer) END;
+    IF one = buyer THEN
+      EXECUTE format('SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3) FOR NO KEY UPDATE',
+          (SELECT v->>'physicalTableName' FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v WHERE v ? 'legalEntityMaster'))
+        USING t, e, one; END IF;
+    IF north_star_internal.ledger_company_live(one, true) IS NULL THEN RETURN NULL; END IF; END LOOP;
   PERFORM pg_advisory_xact_lock(hashtextextended('intercompany-bill:' || t || ':' || e || ':' || record, 0));
   shape := north_star_internal.intercompany_shape(released, entity);
   EXECUTE format('SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3) FOR SHARE', shape->>'table')
     USING t, e, record;
-  RETURN platform.intercompany_bill_facts(released, company, entity, record); END $$;
+  facts := platform.intercompany_bill_facts(released, company, entity, record);
+  -- The customer stands for another company since: its row is not held.
+  RETURN CASE WHEN (facts->>'buyer')::uuid = buyer THEN facts END; END $$;
 
 -- Links the draft that this very transaction made, after comparing it with the invoice. Every refusal of
 -- the page is asked here again: this is the wall, the page only has the words.
@@ -197,7 +221,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF facts IS NULL OR person IS NULL OR bill IS NULL OR request IS NULL THEN RAISE EXCEPTION 'intercompany.unavailable'; END IF;
   IF (facts->>'standing')::boolean THEN RAISE EXCEPTION 'intercompany.billStands'; END IF;
   IF NOT (facts->>'issued')::boolean THEN RAISE EXCEPTION 'intercompany.notIssued'; END IF;
-  IF (facts->>'taxed')::boolean THEN RAISE EXCEPTION 'intercompany.taxed'; END IF;
+  IF facts->>'taxed' IS NOT NULL THEN RAISE EXCEPTION 'intercompany.taxed'; END IF;
   IF (facts->>'otherCurrency')::boolean THEN RAISE EXCEPTION 'intercompany.otherCurrency'; END IF;
   IF (facts->>'lines')::int = 0 THEN RAISE EXCEPTION 'intercompany.noLines'; END IF;
   IF facts->>'supplier' IS NULL THEN RAISE EXCEPTION 'intercompany.supplierMissing'; END IF;
@@ -236,6 +260,32 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR NOT north_star_internal.intercompany_may(released, b.buying_company_id, bill, false) THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('invoiceEntity', b.invoice_entity_id, 'invoice', b.invoice_record_id, 'seller', b.selling_company_id,
     'billEntity', b.bill_entity_id, 'bill', b.bill_record_id, 'buyer', b.buying_company_id); END $$;
+
+-- Whether a removed bill may come back: not one that another bill has replaced since. It would stand
+-- beside that one, or come back as a bill no invoice shows. The invoice makes the next one. The key is the
+-- press's own, so a restore and a new press at one moment never both pass.
+CREATE FUNCTION north_star_internal.intercompany_bill_back(entity text, record uuid) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); invoice uuid; BEGIN
+  SELECT b.invoice_record_id INTO invoice FROM platform.intercompany_bills b
+    WHERE (b.tenant_id, b.environment_id, b.bill_entity_id, b.bill_record_id) = (t, e, entity, record);
+  IF invoice IS NULL THEN RETURN true; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('intercompany-bill:' || t || ':' || e || ':' || invoice, 0));
+  RETURN EXISTS (SELECT FROM platform.intercompany_bills b
+    WHERE (b.tenant_id, b.environment_id, b.bill_record_id) = (t, e, record) AND b.replaced_at IS NULL); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.intercompany_bill_back(text,uuid) FROM PUBLIC;
+-- Asked beside docgen_restore_raised, by the same role.
+GRANT EXECUTE ON FUNCTION north_star_internal.intercompany_bill_back(text,uuid) TO north_star_module_runtime;
+
+-- The last links of this company, as seller or as buyer, whose two papers this person may both read.
+CREATE FUNCTION platform.intercompany_bill_pairs(released uuid, company uuid, most integer) RETURNS SETOF jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT l.link FROM (SELECT b.* FROM platform.intercompany_bills b
+      WHERE (b.tenant_id, b.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+        AND company IN (b.selling_company_id, b.buying_company_id) AND b.replaced_at IS NULL ORDER BY b.made_at DESC, b.bill_record_id LIMIT least(most, 1000)) b
+    CROSS JOIN LATERAL (SELECT platform.intercompany_bill_links(released, b.selling_company_id, b.invoice_entity_id, b.invoice_record_id) AS link) l
+   WHERE l.link IS NOT NULL ORDER BY b.made_at DESC, b.bill_record_id
+$$;
 
 -- The other companies this person may name a record for, and what stands named; NULL without the right.
 CREATE FUNCTION platform.intercompany_parties_read(released uuid, company uuid) RETURNS jsonb
@@ -310,6 +360,7 @@ DO $access$ DECLARE routine text; BEGIN
       'north_star_internal.intercompany_forward()',
       'north_star_internal.intercompany_shape(uuid,text)',
       'north_star_internal.intercompany_may(uuid,uuid,jsonb,boolean)',
+      'north_star_internal.intercompany_bill_over(jsonb,uuid)',
       'north_star_internal.intercompany_declared(uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP;
   FOREACH routine IN ARRAY ARRAY[
@@ -317,6 +368,7 @@ DO $access$ DECLARE routine text; BEGIN
       'platform.intercompany_bill_open(uuid,uuid,text,uuid)',
       'platform.intercompany_bill_link(uuid,uuid,text,uuid,uuid,uuid)',
       'platform.intercompany_bill_links(uuid,uuid,text,uuid)',
+      'platform.intercompany_bill_pairs(uuid,uuid,integer)',
       'platform.intercompany_parties_read(uuid,uuid)',
       'platform.intercompany_party_name(uuid,uuid,uuid,text,text,uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);

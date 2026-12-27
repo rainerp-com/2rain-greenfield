@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { taxLineFieldIds } from './document-tax.js';
 import { active, rows, target } from './record-fact.js';
 
 /**
@@ -60,8 +61,19 @@ interface PaperDates {
 export interface BoundOwnCompanyBill extends OwnCompanyBill {
   readonly invoiceDates: PaperDates;
   readonly billDates: PaperDates;
-  /** The label of each copied cell on the bill's line, in the order of `copies`. */
-  readonly heads: readonly string[];
+  /** Every other cell of the bill and of its lines, for the page that shows
+   * the draft as it stands, with what the design itself filled in. */
+  readonly billCells: {
+    readonly head: readonly ShownCell[];
+    readonly line: readonly ShownCell[];
+  };
+}
+export interface ShownCell {
+  readonly id: string;
+  readonly label: string;
+  /** The record type a link names. */
+  readonly link?: string;
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
 }
 
 type Row = Record<string, unknown>;
@@ -73,19 +85,88 @@ const datesOf = (item: Row | undefined): PaperDates => ({
     dueDateFieldId: String(item.dueDateFieldId),
   }),
 });
+/** What the page shows of a bill beside what it names itself. A total that is
+ * worked out when it is read stands in no draft. */
+function shownCells(def: unknown, billEntityId: string) {
+  const bill = itemOf(def, billEntityId)!;
+  const line = lineEntity(def, bill);
+  const own = new Set<unknown>([
+    ...idsIn(def, 'rollups', 'derivedTotals'),
+    `${billEntityId.replace(':entity.', ':field.')}_name`,
+    `${line.replace(':entity.', ':field.')}_line_number`,
+    (bill.lines as Row).amountFieldId,
+    (bill.lines as Row).relationId,
+    bill.counterpartyRelationId,
+    bill.currencyFieldId,
+    bill.numberFieldId,
+    bill.documentDateFieldId,
+    bill.dueDateFieldId,
+    bill.subtotalFieldId,
+    bill.totalFieldId,
+    bill.appliedFieldId,
+    bill.balanceFieldId,
+    ...rows(def, 'stateMachines').map(
+      (m) => (m.stateField as Row | undefined)?.fieldId,
+    ),
+  ]);
+  const label = (entityId: string) =>
+    String(rows(def, 'entities').find((e) => e.entityId === entityId)?.label);
+  const cells = (entityId: string): ShownCell[] => [
+    ...fieldsOf(def, entityId)
+      .filter(
+        (f) =>
+          !own.has(f.fieldId) &&
+          !String(f.fieldId).includes(':derived_state_field.'),
+      )
+      .map((f) => {
+        const { options } = f.fieldType as {
+          options?: readonly { optionId: string; label: string }[];
+        };
+        return {
+          id: String(f.fieldId),
+          label: String(f.label),
+          ...(options && {
+            options: options.map((o) => ({ id: o.optionId, label: o.label })),
+          }),
+        };
+      }),
+    ...linksOf(def, entityId)
+      .filter((r) => !own.has(r.relationId))
+      .map((r) => ({
+        id: String(r.relationId),
+        label: label(target(r.targetEntity)),
+        link: target(r.targetEntity),
+      })),
+  ];
+  return { head: cells(billEntityId), line: cells(line) };
+}
+/**
+ * Cells of a line that are never offered: how it is taxed (what stands for a
+ * customer is no answer for a supplier's bill), and which account, shop or job
+ * it is booked for. Those are the other company's own to say.
+ */
+function neverCopied(def: unknown, item: Row): Set<unknown> {
+  const rule = (rows(def, 'openItemPostings').find(
+    (r) => r.openItemEntityId === item.entityId,
+  )?.counterRole ?? {}) as Row;
+  return new Set<unknown>([
+    ...rows(def, 'documentTaxes')
+      .filter((tax) => tax.entityId === item.entityId)
+      .flatMap((tax) => taxLineFieldIds(tax)),
+    rule.lineRoleFieldId,
+    rule.stockLineFieldId,
+    rule.costObjectLink,
+    ...((rule.dimensionLinks ?? []) as readonly Row[]).map(
+      (one) => one.lineRelationId,
+    ),
+  ]);
+}
 export const bindOwnCompanyBills = (def: unknown) => ({
   ownCompanyBills: ownCompanyBillsOf(def).map((one): BoundOwnCompanyBill => ({
     ...one,
     invoiceDates: datesOf(itemOf(def, one.invoiceEntityId)),
     billDates: datesOf(itemOf(def, one.billEntityId)),
-    heads: one.copies.map(({ to }) => {
-      const field = rows(def, 'fields').find((f) => f.fieldId === to);
-      const link = rows(def, 'relations').find((r) => r.relationId === to);
-      const named = rows(def, 'entities').find(
-        (e) => e.entityId === target(link?.targetEntity),
-      );
-      return String(field?.label ?? named?.label ?? to);
-    }),
+    billCells: shownCells(def, one.billEntityId),
   })),
 });
 /** The entries of the pinned release, for a page. */
@@ -209,17 +290,30 @@ export function ownCompanyBillHosts(
         (invoice.lines as Row).relationId,
         `${invoiceLine.replace(':entity.', ':field.')}_line_number`,
       ]);
+      const theirs = neverCopied(def, invoice);
+      const ours = neverCopied(def, bill);
       const to = {
         fields: fieldsOf(def, billLine).filter(
-          (f) => !lineSaid.has(f.fieldId) && !filled.has(f.fieldId),
+          (f) =>
+            !lineSaid.has(f.fieldId) &&
+            !filled.has(f.fieldId) &&
+            !ours.has(f.fieldId),
         ),
         links: linksOf(def, billLine).filter(
-          (r) => !lineSaid.has(r.relationId) && r.ownership === 'reference',
+          (r) =>
+            !lineSaid.has(r.relationId) &&
+            r.ownership === 'reference' &&
+            !ours.has(r.relationId),
         ),
       };
       const copies = [
         ...fieldsOf(def, invoiceLine)
-          .filter((f) => !own.has(f.fieldId) && !unstored.has(f.fieldId))
+          .filter(
+            (f) =>
+              !own.has(f.fieldId) &&
+              !unstored.has(f.fieldId) &&
+              !theirs.has(f.fieldId),
+          )
           .flatMap((from) =>
             to.fields
               .filter((f) => fits(from, f))
@@ -234,7 +328,9 @@ export function ownCompanyBillHosts(
         ...linksOf(def, invoiceLine)
           .filter(
             (r) =>
-              !own.has(r.relationId) && shared(def, target(r.targetEntity)),
+              !own.has(r.relationId) &&
+              !theirs.has(r.relationId) &&
+              shared(def, target(r.targetEntity)),
           )
           .flatMap((from) =>
             to.links

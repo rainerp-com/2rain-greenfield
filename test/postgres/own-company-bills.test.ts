@@ -85,11 +85,12 @@ test(
         for (const words of [
           /Company Quayside Rentals/u,
           /Supplier Harbour Repairs/u,
-          /Labour CAD 200\.00/u,
-          /Parts CAD 114\.00/u,
+          /Labour 100 CAD 200\.00/u,
+          /Parts 57 CAD 114\.00/u,
           /Total CAD 314\.00/u,
           new RegExp(`Date ${today()}`, 'u'),
           /Nothing is posted or paid now, and no stock moves/u,
+          /Goods that went to Quayside Rentals as a move of stock .* would be owed twice/u,
         ])
           assert.match(read.text, words);
         assert.deepEqual(await w.bills(), [], 'reading alone made a bill');
@@ -201,7 +202,10 @@ test(
             `UPDATE ${head.name} SET ${head.column(w.id('field', `${INVOICE}_total`))} = 329.70 WHERE record_id=$1`,
             [taxed.recordId],
           );
-          await said(taxed.recordId, /has tax on it.*for your accountant/su);
+          await said(
+            taxed.recordId,
+            /worked out for tax.*for your accountant/su,
+          );
         },
       );
 
@@ -287,10 +291,10 @@ test(
           );
           await (await w.nameThem(w.shop, '', '')).done();
           assert.ok(!(await guards()).includes('ownCompany'));
-          await nothing(
-            first.recordId,
-            'it is still offered after it was taken off',
-          );
+          // Papers that were linked stay so; the next one makes no bill.
+          assert.match((await w.invoicePage(first.recordId)).text, /match/u);
+          const next = await w.invoiceTo(customer);
+          await nothing(next.recordId, 'it is offered after it was taken off');
           await (await w.nameThem(w.shop, 'Quayside', '')).done();
         },
       );

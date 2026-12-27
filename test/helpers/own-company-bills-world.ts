@@ -45,7 +45,7 @@ export const withOwnBills = (
 async function ownWorld(w: MonthlyBooksWorld) {
   const { world, pool, app } = w;
   /** The shop is the company the world starts with. */
-  const shop = COMPANY;
+  const shop: string = COMPANY;
   const rental = randomUUID();
   const succeeded = async (local: string, input: object) => {
     const done = await world.invoke(local, input as never);
@@ -210,6 +210,27 @@ async function ownWorld(w: MonthlyBooksWorld) {
         assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       },
     );
+  /** A registration for sales tax, written past its own form. */
+  const register = async (at: string) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      await client.query(
+        `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
+           registration_number,effective_from,effective_to,receipt_id)
+         VALUES ($1,$2,gen_random_uuid(),$3,'ca','RT-1',(now()-interval '90 days')::date,NULL,gen_random_uuid())`,
+        [w.tenantId, w.environmentId, at],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    return () =>
+      pool.query('DELETE FROM platform.tax_registrations WHERE company_id=$1', [
+        at,
+      ]);
+  };
   const press = async (local: string, recordId: string, action: string) =>
     succeeded(`${local}_${action}`, {
       recordId,
@@ -245,12 +266,12 @@ async function ownWorld(w: MonthlyBooksWorld) {
   };
   const url = (local: string, recordId: string, at: string) =>
     w.recordUrl(local, recordId, {}, at);
-  const invoicePage = (recordId: string, actor?: string) =>
-    w.visit(url(INVOICE, recordId, shop), undefined, actor);
-  const review = (recordId: string) =>
-    w.visit(url(INVOICE, recordId, shop), { ownBillStep: 'review' });
-  const confirm = (recordId: string, read: Page, over = {}) =>
-    w.visit(url(INVOICE, recordId, shop), { ...formOf(read, 'make'), ...over });
+  const invoicePage = (recordId: string, at = shop) =>
+    w.visit(url(INVOICE, recordId, at));
+  const review = (recordId: string, at = shop) =>
+    w.visit(url(INVOICE, recordId, at), { ownBillStep: 'review' });
+  const confirm = (recordId: string, read: Page, over = {}, at = shop) =>
+    w.visit(url(INVOICE, recordId, at), { ...formOf(read, 'make'), ...over });
   const namesUrl = (at: string) =>
     w.listUrl(INVOICE, { ownCompanies: '1' }, at);
   /** Types the two names on “Our own companies” and confirms them. */
@@ -357,6 +378,7 @@ async function ownWorld(w: MonthlyBooksWorld) {
     use,
     press,
     remove,
+    register,
     company,
     succeeded,
     formOf,

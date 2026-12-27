@@ -13860,6 +13860,17 @@ async function prepareMutationBody(
         'This record was raised again from the same source line; archive the one raised since before restoring it.',
         input.recordId,
       );
+    // INTERCO-BILL-1: nor beside the bill that replaced it.
+    const back = await client.query<{ back: boolean }>(
+      'SELECT north_star_internal.intercompany_bill_back($1,$2) AS back',
+      [entity.entityId, input.recordId],
+    );
+    if (back.rows[0]?.back !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'Another bill was made in its place since, so it cannot come back. The invoice it came from makes the next one.',
+        input.recordId,
+      );
   }
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this

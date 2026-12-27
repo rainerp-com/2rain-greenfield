@@ -2,7 +2,7 @@
  * INTERCO-BILL-1: an issued invoice to one of our own companies becomes a DRAFT
  * bill there, once. The bill and each of its lines are made by their own create,
  * with the person's own rights in the buying company; the link is written by the
- * database after it compared the draft with the invoice line by line (0362). All
+ * database after it compared the draft with the invoice line by line (0364). All
  * of it is one transaction. The review a person reads is that very press, undone.
  *
  * Whoever may not read the invoice whole, or may not make and read such a bill in
@@ -16,6 +16,7 @@ import {
   boundOwnCompanyBills,
   type BoundOwnCompanyBill,
   type OwnPaper,
+  type ShownCell,
   type OwnPapers,
 } from '../../canonical-model/src/own-company-bills.js';
 import {
@@ -42,6 +43,7 @@ import { storageOf } from './charge-so-far.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { fieldOf, queryOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import type { OpenAccountsGateway } from './open-accounts.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
@@ -53,7 +55,13 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { moduleRead } from './stock-numbers-read.js';
+import {
+  BusinessWriteFenceError,
+  holdBusinessWriteFence,
+} from './write-fence.js';
 
+/** Links one page looks at, the last made first. */
+export const MOST_OWN_PAIRS = 200;
 /** Lines one press makes: each is a write of its own in one transaction. */
 export const MOST_OWN_LINES = 100;
 /** Money that came in or went out is no credit (as `open-item.ts` has it). */
@@ -62,7 +70,7 @@ const MONEY_ROLES: ReadonlySet<string> = new Set([
   'northstar.ledger:role.undeposited_funds',
 ]);
 
-/** What the database answers of one invoice (0362 `intercompany_bill_facts`). */
+/** What the database answers of one invoice (0364 `intercompany_bill_facts`). */
 interface Facts {
   readonly buyer: string;
   readonly billEntity: string;
@@ -74,7 +82,7 @@ interface Facts {
   readonly total: string;
   readonly lines: number;
   readonly issued: boolean;
-  readonly taxed: boolean;
+  readonly taxed: 'first' | 'second' | 'both' | 'document' | null;
   readonly otherCurrency: boolean;
   readonly bill: string | null;
   readonly requestKey: string | null;
@@ -111,12 +119,19 @@ export interface OwnBillOffer {
   readonly stands: boolean;
   readonly issued: boolean;
 }
+/** One cell as it stands on the draft, to be shown. */
+export interface OwnBillCell {
+  readonly label: string;
+  /** Null: it is empty. A link: the record it names. */
+  readonly value: string | null;
+  /** The record type a link names. */
+  readonly link: string | null;
+}
 export interface OwnBillLine {
   readonly amount: string;
-  /** The copied cells, in the order of the design: text as it is stored. */
-  readonly cells: readonly (string | null)[];
+  readonly cells: readonly OwnBillCell[];
 }
-/** The draft as the engine made it, and undid it again. */
+/** The draft as it stood, read back from its own rows before it was undone. */
 export interface OwnBillDraft {
   readonly billId: string;
   readonly billEntity: string;
@@ -128,13 +143,14 @@ export interface OwnBillDraft {
   readonly due: string | null;
   readonly currency: string;
   readonly total: string;
-  /** For each copied cell, the cell of the bill's line it goes into. */
-  readonly copied: readonly string[];
-  /** The labels of those cells, as the bill's own page names them. */
-  readonly heads: readonly string[];
-  /** Of them, each link and the record type it names. */
-  readonly links: readonly (readonly [cell: string, entityId: string])[];
+  /** What the design of the bill filled in on it by itself. */
+  readonly more: readonly OwnBillCell[];
   readonly lines: readonly OwnBillLine[];
+  /** What was done on the invoice already; the bill is made for all of it. */
+  readonly invoice: {
+    readonly credited: string | null;
+    readonly owed: string | null;
+  };
   /** Stands for all of it: the press compares it before it commits. */
   readonly digest: string;
 }
@@ -192,6 +208,12 @@ export interface OwnCompanyChange {
   readonly record: string | null;
 }
 
+/** Without zeros at its end, as a form gives an amount. */
+const given = <T extends string | null>(value: T): T =>
+  (value !== null && /^-?\d+\.\d+$/u.test(value)
+    ? value.replace(/\.?0+$/u, '')
+    : value) as T;
+
 class Stopped extends Error {
   constructor(
     readonly why: OwnBillStop,
@@ -211,6 +233,15 @@ class Refused extends Error {
   }
 }
 
+/** The two papers of one link, as the database names them. */
+interface Link {
+  readonly invoiceEntity: string;
+  readonly invoice: string;
+  readonly seller: string;
+  readonly billEntity: string;
+  readonly bill: string;
+  readonly buyer: string;
+}
 interface Shape {
   readonly part: BoundOwnCompanyBill;
   readonly invoice: OpenItemTypeBinding;
@@ -333,6 +364,7 @@ export function ownCompanyBills(
     shape: Shape,
     recordId: string,
     key: string,
+    done: OwnBillDraft['invoice'],
   ): Promise<OwnBillDraft> => {
     const { part, invoice, bill, target } = shape;
     const context = trustedContextForRequestRuntimeView(view);
@@ -340,6 +372,20 @@ export function ownCompanyBills(
       pool,
       context,
       async (client) => {
+        // ADR-0094 point 9: what a publish holds first, then the companies, the
+        // invoice and the bill. Taken later, each would wait for the other.
+        if (
+          !(await holdBusinessWriteFence(client, {
+            pointerId: view.pointer.pointerId,
+            releaseId: view.release.releaseId,
+            fence: view.pointer.fence,
+          }))
+        )
+          throw new BusinessWriteFenceError(recordId);
+        await client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [
+          view.tenantId,
+          view.environmentId,
+        ]);
         const facts = await factsOf(
           client,
           view,
@@ -376,7 +422,10 @@ export function ownCompanyBills(
             )
           ).rows[0]!,
           lines: (
-            await client.query<OwnBillLine>(
+            await client.query<{
+              amount: string;
+              cells: readonly (string | null)[];
+            }>(
               `SELECT ${storage.column(line, invoice.lines!.amountFieldId)}::text AS amount,
                       ARRAY[${part.copies.map((c) => `${cell(c.from)}::text`).join(',')}]::text[] AS cells
                  FROM ${storage.table(line)}
@@ -417,11 +466,6 @@ export function ownCompanyBills(
             });
         },
       );
-    /** Without zeros at its end, as a form gives an amount. */
-    const given = (value: string | null) =>
-      value !== null && /^-?\d+\.\d+$/u.test(value)
-        ? value.replace(/\.?0+$/u, '')
-        : value;
     const said = (
       entries: readonly (readonly [string | undefined, string | null])[],
     ) =>
@@ -493,28 +537,121 @@ export function ownCompanyBills(
     const draft = {
       billEntity: bill.entityId,
       buyer: facts.buyer,
-      supplier: facts.supplier!,
       supplierEntity: facts.supplierEntity,
-      reference: facts.number,
-      date: head.date,
-      due: part.billDates.dueDateFieldId === undefined ? null : head.due,
-      currency: facts.currency,
-      total: facts.total,
-      copied: part.copies.map((c) => c.to),
-      lines,
+      ...(await standsAs(view, facts.buyer, shape, billId)),
+      invoice: done,
     };
     return {
       ...draft,
       billId,
-      heads: part.heads,
-      links: part.copies.flatMap(({ to }) => {
-        const link = target.relations.find((r) => r.relationId === to);
-        return link ? [[to, link.targetEntityId] as const] : [];
-      }),
       digest: createHash('sha256')
         .update(JSON.stringify([company, recordId, facts.revision, draft]))
         .digest('hex'),
     };
+  };
+
+  /** The draft as its rows say it, inside the press that made it: also what the
+   * design filled in where the invoice says nothing. */
+  const standsAs = async (
+    view: RequestRuntimeView,
+    buyer: string,
+    { part, bill, target }: Shape,
+    billId: string,
+  ) => {
+    const storage = new LineStockStorage(target);
+    const head = storage.entity(bill.entityId);
+    const line = storage.entity(bill.lines!.entityId);
+    const cells = part.billCells;
+    const hidden = new Set(
+      await fieldsHiddenFromRoles(
+        policy,
+        view,
+        [...cells.head, ...cells.line].map((c) => c.id),
+        [buyer],
+      ),
+    );
+    const text = (entity: typeof head, one: ShownCell) =>
+      one.link
+        ? `${storage.relation(entity, one.id)}::text`
+        : `${storage.column(entity, one.id)}::text`;
+    const list = (entity: typeof head, all: readonly ShownCell[]) =>
+      `ARRAY[${all.map((one) => text(entity, one)).join(',')}]::text[] AS cells`;
+    const shown = (
+      all: readonly ShownCell[],
+      values: readonly (string | null)[],
+    ): OwnBillCell[] =>
+      all.map((one, at) => {
+        const value = values[at] ?? null;
+        const secret = value !== null && hidden.has(one.id);
+        return {
+          label: one.label,
+          value: secret
+            ? 'Not shown to you'
+            : value === null
+              ? null
+              : (one.options?.find((o) => o.id === value)?.label ??
+                (value === 'true' || value === 'false'
+                  ? value === 'true'
+                    ? 'Yes'
+                    : 'No'
+                  : given(value))),
+          link: secret ? null : (one.link ?? null),
+        };
+      });
+    const day = (id: string | undefined) =>
+      id === undefined ? 'NULL::text' : `${storage.column(head, id)}::text`;
+    return withRecordWrite(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, async () => {
+          const own = (
+            await client.query<{
+              reference: string;
+              supplier: string;
+              currency: string;
+              date: string | null;
+              due: string | null;
+              cells: (string | null)[];
+            }>(
+              `SELECT ${storage.column(head, fieldOf(bill.entityId, 'name'))}::text AS reference,
+                      ${storage.relation(head, bill.counterpartyRelationId)}::text AS supplier,
+                      ${storage.column(head, bill.currencyFieldId)}::text AS currency,
+                      ${day(part.billDates.documentDateFieldId)} AS date, ${day(part.billDates.dueDateFieldId)} AS due,
+                      ${list(head, cells.head)}
+                 FROM ${storage.table(head)} WHERE tenant_id=$1 AND environment_id=$2 AND ${storage.id(head)}=$3`,
+              [view.tenantId, view.environmentId, billId],
+            )
+          ).rows[0]!;
+          const lines = (
+            await client.query<{ amount: string; cells: (string | null)[] }>(
+              `SELECT ${storage.column(line, bill.lines!.amountFieldId)}::text AS amount, ${list(line, cells.line)}
+                 FROM ${storage.table(line)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND ${storage.relation(line, bill.lines!.relationId)}=$3
+                  AND ${storage.archived(line)} IS NULL
+                ORDER BY ${storage.column(line, fieldOf(line.entityId, 'line_number'))}`,
+              [view.tenantId, view.environmentId, billId],
+            )
+          ).rows;
+          const total = await client.query<{ total: string }>(
+            'SELECT sum(x)::text AS total FROM unnest($1::numeric[]) x',
+            [lines.map((l) => l.amount)],
+          );
+          return {
+            reference: own.reference,
+            supplier: own.supplier,
+            currency: own.currency,
+            date: own.date,
+            due: own.due,
+            total: total.rows[0]!.total,
+            more: shown(cells.head, own.cells).filter((c) => c.value !== null),
+            lines: lines.map((l) => ({
+              amount: l.amount,
+              cells: shown(cells.line, l.cells),
+            })),
+          };
+        }),
+    );
   };
 
   const answered = (error: unknown): OwnBillPress | null => {
@@ -533,14 +670,26 @@ export function ownCompanyBills(
     throw error;
   };
 
-  /** What credits took off a paper; null when this person may not see them. */
+  const stateColumn = (
+    storage: LineStockStorage,
+    entityId: string,
+    fieldId: string,
+  ) => {
+    const entity = storage.entity(entityId);
+    const derived = entity.derivedStateFields?.find(
+      (d) => d.fieldId === fieldId,
+    )?.physicalName;
+    return derived ? `"${derived}"` : storage.column(entity, fieldId);
+  };
+  /** What credits took off each of these papers; null when this person may not
+   * see all of them. */
   const creditedOf = async (
     view: RequestRuntimeView,
     company: string,
     item: OpenItemTypeBinding,
-    recordId: string,
+    recordIds: readonly string[],
     target: StorageTargetPayloadV1,
-  ): Promise<string | null> => {
+  ): Promise<ReadonlyMap<string, string> | null> => {
     const storage = new LineStockStorage(target);
     const named = itemsOf(view).filter(
       (one) => one.credits?.invoice.entityId === item.entityId,
@@ -559,11 +708,11 @@ export function ownCompanyBills(
         ? [{ application: binding.application, source: binding.source }]
         : [];
     });
+    if (!named.length && !used.length) return new Map();
     const types = [
       ...named.map((one) => one.entityId),
       ...used.flatMap((one) => [one.application.entityId, one.source.entityId]),
     ];
-    if (!types.length) return '0';
     if (
       !(await readsWhole(
         view,
@@ -576,55 +725,48 @@ export function ownCompanyBills(
       ))
     )
       return null;
-    const values: unknown[] = [recordId, company];
-    const state = (entityId: string, fieldId: string) => {
-      const entity = storage.entity(entityId);
-      const derived = entity.derivedStateFields?.find(
-        (d) => d.fieldId === fieldId,
-      )?.physicalName;
-      return derived ? `"${derived}"` : storage.column(entity, fieldId);
-    };
+    const values: unknown[] = [recordIds, company];
     const sums = [
       // A credit note that names the invoice counts whole once it is issued,
       // whether it was used on it yet or not.
       ...named.map((one) => {
         const entity = storage.entity(one.entityId);
+        const of = storage.relation(entity, one.credits!.invoiceRelationId);
         values.push([one.states.draft, one.states.void]);
-        return `SELECT ${storage.column(entity, one.totalFieldId)} AS amount FROM ${storage.table(entity)}
-                 WHERE ${storage.relation(entity, one.credits!.invoiceRelationId)} = $1::uuid AND ${storage.company(entity)} = $2::uuid
-                   AND ${storage.archived(entity)} IS NULL AND ${state(one.entityId, one.stateFieldId)}::text <> ALL($${String(values.length)}::text[])`;
+        return `SELECT ${of} AS paper, ${storage.column(entity, one.totalFieldId)} AS amount FROM ${storage.table(entity)}
+                 WHERE ${of} = ANY($1::uuid[]) AND ${storage.company(entity)} = $2::uuid AND ${storage.archived(entity)} IS NULL
+                   AND ${stateColumn(storage, one.entityId, one.stateFieldId)}::text <> ALL($${String(values.length)}::text[])`;
       }),
       ...used.map(({ application }) => {
         const entity = storage.entity(application.entityId);
-        return `SELECT ${storage.column(entity, application.amountFieldId)} AS amount FROM ${storage.table(entity)}
-                 WHERE ${storage.relation(entity, application.targetRelationId)} = $1::uuid AND ${storage.company(entity)} = $2::uuid
-                   AND ${storage.archived(entity)} IS NULL`;
+        const of = storage.relation(entity, application.targetRelationId);
+        return `SELECT ${of} AS paper, ${storage.column(entity, application.amountFieldId)} AS amount FROM ${storage.table(entity)}
+                 WHERE ${of} = ANY($1::uuid[]) AND ${storage.company(entity)} = $2::uuid AND ${storage.archived(entity)} IS NULL`;
       }),
     ];
     const { rows } = await moduleRead(pool, view, (client) =>
-      client.query<{ amount: string }>(
-        `SELECT coalesce(sum(x.amount), 0)::text AS amount FROM (${sums.join(' UNION ALL ')}) x`,
+      client.query<{ paper: string; amount: string }>(
+        `SELECT x.paper::text AS paper, sum(x.amount)::text AS amount FROM (${sums.join(' UNION ALL ')}) x GROUP BY 1`,
         values,
       ),
     );
-    return rows[0]!.amount;
+    return new Map(rows.map((row) => [row.paper, row.amount]));
   };
 
-  const paperOf = async (
+  /** Papers of one type in one company, as they stand now. */
+  const papersOf = async (
     view: RequestRuntimeView,
     company: string,
     item: OpenItemTypeBinding,
-    recordId: string,
+    recordIds: readonly string[],
     target: StorageTargetPayloadV1,
-  ): Promise<OwnPaper | null> => {
+  ): Promise<ReadonlyMap<string, OwnPaper>> => {
     const storage = new LineStockStorage(target);
     const head = storage.entity(item.entityId);
     const line = storage.entity(item.lines!.entityId);
-    const derived = head.derivedStateFields?.find(
-      (d) => d.fieldId === item.stateFieldId,
-    )?.physicalName;
     const { rows } = await moduleRead(pool, view, (client) =>
       client.query<{
+        id: string;
         state: string;
         gone: boolean;
         number: string;
@@ -633,37 +775,129 @@ export function ownCompanyBills(
         balance: string | null;
         lines: string;
       }>(
-        `SELECT h.${derived ? `"${derived}"` : storage.column(head, item.stateFieldId)}::text AS state,
+        `SELECT h.${storage.id(head)}::text AS id, h.${stateColumn(storage, item.entityId, item.stateFieldId)}::text AS state,
                 h.${storage.archived(head)} IS NOT NULL AS gone, coalesce(h.${storage.column(head, item.numberFieldId)}::text, '') AS number,
                 h.${storage.column(head, item.currencyFieldId)}::text AS currency, h.${storage.column(head, item.totalFieldId)}::text AS total,
                 h.${storage.column(head, item.balanceFieldId)}::text AS balance,
                 (SELECT coalesce(sum(l.${storage.column(line, item.lines!.amountFieldId)}), 0)::text FROM ${storage.table(line)} l
                   WHERE l.${storage.relation(line, item.lines!.relationId)} = h.${storage.id(head)} AND l.${storage.archived(line)} IS NULL) AS lines
            FROM ${storage.table(head)} h
-          WHERE h.${storage.id(head)} = $1::uuid AND h.${storage.company(head)} = $2::uuid`,
-        [recordId, company],
+          WHERE h.${storage.id(head)} = ANY($1::uuid[]) AND h.${storage.company(head)} = $2::uuid`,
+        [recordIds, company],
       ),
     );
-    const row = rows[0];
-    if (!row) return null;
-    const state = row.gone
-      ? 'removed'
-      : row.state === item.states.void
-        ? 'void'
-        : row.state === item.states.draft
-          ? 'draft'
-          : 'issued';
-    return {
-      state,
-      number: row.number,
-      currency: row.currency,
-      total: state === 'issued' ? (row.total ?? row.lines) : row.lines,
-      owed: state === 'issued' ? row.balance : null,
-      credited:
-        state === 'issued'
-          ? await creditedOf(view, company, item, recordId, target)
-          : '0',
-    };
+    const credited = await creditedOf(view, company, item, recordIds, target);
+    return new Map(
+      rows.map((row) => {
+        const state = row.gone
+          ? 'removed'
+          : row.state === item.states.void
+            ? 'void'
+            : row.state === item.states.draft
+              ? 'draft'
+              : 'issued';
+        const issued = state === 'issued';
+        return [
+          row.id,
+          {
+            state,
+            number: row.number,
+            currency: row.currency,
+            // Of a removed or voided one, what it was.
+            total: state === 'draft' ? row.lines : (row.total ?? row.lines),
+            owed: issued ? row.balance : null,
+            credited: !issued
+              ? '0'
+              : credited === null
+                ? null
+                : (credited.get(row.id) ?? '0'),
+          },
+        ] as const;
+      }),
+    );
+  };
+  /** Both papers of each of these links, where this person reads both whole. */
+  const readPairs = async (
+    view: RequestRuntimeView,
+    links: readonly Link[],
+  ): Promise<OwnPapersRead[]> => {
+    const found: OwnPapersRead[] = [];
+    const groups = Map.groupBy(links, (l) =>
+      [l.invoiceEntity, l.seller, l.buyer].join(' '),
+    );
+    for (const group of groups.values()) {
+      const { invoiceEntity, seller, buyer } = group[0]!;
+      const shape = await shapeOf(view, invoiceEntity);
+      if (
+        !shape ||
+        !(await readsInvoice(view, seller, shape)) ||
+        !(await readsBill(view, buyer, shape))
+      )
+        continue;
+      const invoices = await papersOf(
+        view,
+        seller,
+        shape.invoice,
+        group.map((l) => l.invoice),
+        shape.target,
+      );
+      const bills = await papersOf(
+        view,
+        buyer,
+        shape.bill,
+        group.map((l) => l.bill),
+        shape.target,
+      );
+      for (const link of group) {
+        const [invoice, bill] = [
+          invoices.get(link.invoice),
+          bills.get(link.bill),
+        ];
+        if (invoice && bill)
+          found.push({
+            invoice: {
+              entityId: link.invoiceEntity,
+              recordId: link.invoice,
+              company: seller,
+            },
+            bill: {
+              entityId: link.billEntity,
+              recordId: link.bill,
+              company: buyer,
+            },
+            papers: { invoice, bill },
+          });
+      }
+    }
+    return found;
+  };
+  const linksOf = (
+    view: RequestRuntimeView,
+    sql: string,
+    values: readonly unknown[],
+  ) =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ link: Link | null }>(sql, [
+            view.release.releaseId,
+            ...values,
+          ])
+        ).rows.flatMap(({ link }) => link ?? []),
+    );
+  /** What was done on the invoice before the bill is made. */
+  const doneOn = async (
+    view: RequestRuntimeView,
+    company: string,
+    { invoice, target }: Shape,
+    recordId: string,
+  ): Promise<OwnBillDraft['invoice']> => {
+    const paper = (
+      await papersOf(view, company, invoice, [recordId], target)
+    ).get(recordId);
+    return { credited: paper?.credited ?? null, owed: paper?.owed ?? null };
   };
 
   return {
@@ -706,13 +940,15 @@ export function ownCompanyBills(
       const shape = await shapeOf(view, record.entityId);
       if (!shape || !(await readsInvoice(view, company, shape))) return null;
       try {
+        const done = await doneOn(view, company, shape, record.recordId);
         return {
           status: 'ready',
           draft: await rehearseConfirmedSteps(
             pool,
             trustedContextForRequestRuntimeView(view),
             randomUUID(),
-            () => press(view, company, shape, record.recordId, randomUUID()),
+            () =>
+              press(view, company, shape, record.recordId, randomUUID(), done),
           ),
         };
       } catch (error) {
@@ -731,6 +967,7 @@ export function ownCompanyBills(
       const shape = await shapeOf(view, record.entityId);
       if (!shape || !(await readsInvoice(view, company, shape))) return null;
       try {
+        const done = await doneOn(view, company, shape, record.recordId);
         return {
           status: 'made',
           draft: await commitConfirmedSteps(
@@ -744,6 +981,7 @@ export function ownCompanyBills(
                 shape,
                 record.recordId,
                 key,
+                done,
               );
               if (draft.digest !== digest) throw new Changed();
               return draft;
@@ -761,66 +999,98 @@ export function ownCompanyBills(
       company: string,
       record: { readonly entityId: string; readonly recordId: string },
     ): Promise<OwnPapersRead | null> {
-      const parts = partsOf(view).filter(
-        (one) =>
-          one.invoiceEntityId === record.entityId ||
-          one.billEntityId === record.entityId,
-      );
-      if (!parts.length) return null;
-      const { rows } = await withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{
-            link: null | {
-              invoiceEntity: string;
-              invoice: string;
-              seller: string;
-              billEntity: string;
-              bill: string;
-              buyer: string;
-            };
-          }>('SELECT platform.intercompany_bill_links($1,$2,$3,$4) AS link', [
-            view.release.releaseId,
-            company,
-            record.entityId,
-            record.recordId,
-          ]),
-      );
-      const link = rows[0]?.link;
-      const shape = link ? await shapeOf(view, link.invoiceEntity) : null;
       if (
-        !link ||
-        !shape ||
-        !(await readsInvoice(view, link.seller, shape)) ||
-        !(await readsBill(view, link.buyer, shape))
+        !partsOf(view).some(
+          (one) =>
+            one.invoiceEntityId === record.entityId ||
+            one.billEntityId === record.entityId,
+        )
       )
         return null;
-      const [invoice, bill] = [
-        await paperOf(
-          view,
-          link.seller,
-          shape.invoice,
-          link.invoice,
-          shape.target,
-        ),
-        await paperOf(view, link.buyer, shape.bill, link.bill, shape.target),
-      ];
-      return invoice && bill
-        ? {
-            invoice: {
-              entityId: link.invoiceEntity,
-              recordId: link.invoice,
-              company: link.seller,
-            },
-            bill: {
-              entityId: link.billEntity,
-              recordId: link.bill,
-              company: link.buyer,
-            },
-            papers: { invoice, bill },
-          }
-        : null;
+      const links = await linksOf(
+        view,
+        'SELECT platform.intercompany_bill_links($1,$2,$3,$4) AS link',
+        [company, record.entityId, record.recordId],
+      );
+      return (await readPairs(view, links))[0] ?? null;
+    },
+
+    /** The last links of this company, on either side, and whether there are
+     * more than one page looks at. */
+    async pairs(
+      view: RequestRuntimeView,
+      company: string,
+    ): Promise<{
+      readonly pairs: readonly OwnPapersRead[];
+      readonly more: boolean;
+    }> {
+      if (!partsOf(view).length) return { pairs: [], more: false };
+      const links = await linksOf(
+        view,
+        'SELECT platform.intercompany_bill_pairs($1,$2,$3) AS link',
+        [company, MOST_OWN_PAIRS + 1],
+      );
+      return {
+        pairs: await readPairs(view, links.slice(0, MOST_OWN_PAIRS)),
+        more: links.length > MOST_OWN_PAIRS,
+      };
+    },
+
+    /**
+     * For a page that adds companies up: what the linked papers of one pair
+     * still owe at the end of a day, by the open items of that very day (never
+     * by what stands now). `owedToSeller` stands on the seller's receivables,
+     * `owedByBuyer` on the buyer's payables: the smaller of the two is what one
+     * may take out, the rest does not match. Null: this person may not see it.
+     */
+    async owedOnDay(
+      view: RequestRuntimeView,
+      accounts: OpenAccountsGateway,
+      seller: string,
+      buyer: string,
+      day: string,
+    ): Promise<
+      | readonly {
+          readonly currency: string;
+          readonly owedToSeller: string;
+          readonly owedByBuyer: string;
+        }[]
+      | null
+    > {
+      const links = await linksOf(
+        view,
+        'SELECT platform.intercompany_bill_pairs($1,$2,1000) AS link',
+        [seller],
+      );
+      // More than it reads whole is no answer.
+      if (links.length === 1000) return null;
+      const own = links.filter((l) => l.seller === seller && l.buyer === buyer);
+      const [receivable, payable] = await Promise.all([
+        accounts.read(view, {
+          direction: 'receivable',
+          company: seller,
+          day,
+          itemsOf: own.map((l) => l.invoice),
+        }),
+        accounts.read(view, {
+          direction: 'payable',
+          company: buyer,
+          day,
+          itemsOf: own.map((l) => l.bill),
+        }),
+      ]);
+      if (receivable.kind !== 'accounts' || payable.kind !== 'accounts')
+        return null;
+      const [to, by] = [receivable.open ?? [], payable.open ?? []];
+      const amount = (rows: typeof to, currency: string) =>
+        rows.find((r) => r.currency === currency)?.amount ?? '0';
+      return [...new Set([...to, ...by].map((r) => r.currency))]
+        .sort()
+        .map((currency) => ({
+          currency,
+          owedToSeller: amount(to, currency),
+          owedByBuyer: amount(by, currency),
+        }));
     },
 
     /** Our other companies and the records that stand for them here. */

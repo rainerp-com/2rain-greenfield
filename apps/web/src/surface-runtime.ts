@@ -129,13 +129,18 @@ import {
   ownNameField,
   ownNamesForm,
   ownNamesReview,
+  ownPairsPanel,
   ownPapersPanel,
   ownRecordField,
   type OwnCompanyBillsGateway,
   type OwnNameChange,
   type OwnNameRow,
 } from './own-company-bills.js';
-import { MOST_OWN_LINES } from '../../../packages/postgres-provider/src/own-company-bills.js';
+import {
+  MOST_OWN_LINES,
+  type OwnPapersRead,
+} from '../../../packages/postgres-provider/src/own-company-bills.js';
+import { paperDifferences } from '../../../packages/canonical-model/src/own-company-bills.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
@@ -8799,17 +8804,46 @@ async function ownBillPanel(
 ): Promise<string> {
   const gateway = gateways.ownCompanyBills;
   if (!gateway) return '';
-  let papers: Awaited<ReturnType<typeof gateway.papers>>;
+  let papers: string;
   let offer: Awaited<ReturnType<typeof gateway.offer>>;
   try {
-    papers = await gateway.papers(view, company, record);
+    papers = await ownPapersBeside(view, gateways, record, company, surfaces);
     offer = await gateway.offer(view, company, record);
   } catch {
-    // Said, and named to nobody: who may not see it is told the same.
-    return ownBillPanelOf(
-      '<p>What stands between your own companies cannot be shown now. Try again.</p>',
-    );
+    return OWN_PAPERS_UNREAD;
   }
+  return offer?.issued && !offer.stands
+    ? papers +
+        ownBillPanelOf(
+          ownBillButton(
+            await companyNamed(
+              view,
+              surfaces,
+              gateways,
+              record.entityId,
+              offer.buyer,
+            ),
+          ),
+        )
+    : papers;
+}
+/** Said, and named to nobody: who may not see it is told the same. */
+const OWN_PAPERS_UNREAD = ownBillPanelOf(
+  '<p>What stands between your own companies cannot be shown now. Try again.</p>',
+);
+/** Both papers of the link this record has, for whoever may read both. */
+async function ownPapersBeside(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): Promise<string> {
+  const papers =
+    UUID_PATTERN.test(company) && UUID_PATTERN.test(record.recordId)
+      ? await gateways.ownCompanyBills?.papers(view, company, record)
+      : null;
+  if (!papers) return '';
   const named = (id: string) =>
     companyNamed(view, surfaces, gateways, record.entityId, id);
   const link = (one: {
@@ -8820,21 +8854,16 @@ async function ownBillPanel(
     one.recordId === record.recordId
       ? null
       : recordPageHref(view, surfaces, one, one.company);
-  const body =
-    (papers
-      ? ownPapersPanel(
-          papers,
-          {
-            seller: await named(papers.invoice.company),
-            buyer: await named(papers.bill.company),
-          },
-          { invoice: link(papers.invoice), bill: link(papers.bill) },
-        )
-      : '') +
-    (offer?.issued && !offer.stands
-      ? ownBillButton(await named(offer.buyer))
-      : '');
-  return body ? ownBillPanelOf(body) : '';
+  return ownBillPanelOf(
+    ownPapersPanel(
+      papers,
+      {
+        seller: await named(papers.invoice.company),
+        buyer: await named(papers.bill.company),
+      },
+      { invoice: link(papers.invoice), bill: link(papers.bill) },
+    ),
+  );
 }
 
 /** "Make the bill in South": the review, then the one yes. */
@@ -8957,24 +8986,23 @@ async function submitOwnBill(
       s.surfaceRole === 'record' &&
       surfaceSourceEntityId(view, s) === draft.billEntity,
   );
-  const targets = new Map(draft.links);
   const names = new Map<string, string>();
-  for (const line of draft.lines)
-    for (const [i, cell] of line.cells.entries()) {
-      const target = targets.get(draft.copied[i]!);
-      if (cell === null || !target || names.has(cell)) continue;
+  for (const { link, value } of [
+    ...draft.more,
+    ...draft.lines.flatMap((line) => line.cells),
+  ])
+    if (link && value !== null && !names.has(value))
       names.set(
-        cell,
+        value,
         (await recordDisplayName(
           view,
           surfaces,
           gateways,
-          target,
-          cell,
+          link,
+          value,
           draft.buyer,
         )) ?? 'Name not shown',
       );
-    }
   return shell(
     ownBillReview(
       draft,
@@ -8982,7 +9010,7 @@ async function submitOwnBill(
         invoice: draft.reference,
         seller: await named(company),
         buyer,
-        billLabel: billPage?.label ?? 'Bill',
+        billLabel: billPage ? entityLabel(billPage) : 'Bill',
         supplier:
           (await recordDisplayName(
             view,
@@ -8992,12 +9020,8 @@ async function submitOwnBill(
             draft.supplier,
             draft.buyer,
           )) ?? 'Supplier: name not shown',
-        heads: draft.heads,
-        cells: draft.lines.map((line) =>
-          line.cells.map((cell) =>
-            cell === null ? '' : (names.get(cell) ?? cell),
-          ),
-        ),
+        named: ({ link, value }) =>
+          value === null ? '' : link ? names.get(value)! : value,
         back,
       },
       randomUUID(),
@@ -9090,6 +9114,42 @@ async function ownCompaniesPage(
     return rows;
   };
   const rows = await rowsNow(own);
+  // The pairs that do not match, for who may read both papers of each.
+  const { pairs, more } = await gateway.pairs(view, company);
+  const called = new Map([
+    [company, here],
+    ...rows.map((row) => [row.company, row.companyName] as const),
+  ]);
+  const paperLink = (
+    one: OwnPapersRead['invoice'],
+    label: string,
+    number: string,
+  ) => ({
+    name: `${label} ${number || '(draft)'}`,
+    href: recordPageHref(view, surfaces, one, one.company),
+  });
+  const apart = pairs.flatMap((pair) => {
+    const seller = called.get(pair.invoice.company) ?? 'another company';
+    const buyer = called.get(pair.bill.company) ?? 'another company';
+    const said = paperDifferences(pair.papers, seller, buyer);
+    return said.length
+      ? [
+          {
+            said,
+            invoice: paperLink(
+              pair.invoice,
+              `Invoice of ${seller}`,
+              pair.papers.invoice.number,
+            ),
+            bill: paperLink(
+              pair.bill,
+              `bill in ${buyer}`,
+              pair.papers.bill.number,
+            ),
+          },
+        ]
+      : [];
+  });
   const form = (
     problems: readonly string[] = [],
     typed: readonly string[] | null = null,
@@ -9097,7 +9157,15 @@ async function ownCompaniesPage(
     shown = rows,
   ) =>
     shell(
-      ownNamesForm(here, shown, typed, problems, said, list),
+      ownNamesForm(
+        here,
+        shown,
+        typed,
+        problems,
+        said,
+        list,
+        ownPairsPanel(apart, pairs.length, more),
+      ),
       problems.length ? 422 : 200,
     );
   if (!submission) return form();
@@ -13523,7 +13591,18 @@ async function submitSurfaceRuntimeIntentInContext(
         ]
           .filter(Boolean)
           .join(' ') || undefined,
-        freed ? voidDueHtml(freed) : '',
+        (freed ? voidDueHtml(freed) : '') +
+          // INTERCO-BILL-1: what no longer matches is read before the yes.
+          (await ownPapersBeside(
+            view,
+            gateways,
+            {
+              entityId: binding.query.sourceEntityId,
+              recordId: submission.recordId ?? '',
+            },
+            company ?? '',
+            selection.surfaces,
+          ).catch(() => OWN_PAPERS_UNREAD)),
         await arrivalFields(),
       );
     } catch (error) {

@@ -15,6 +15,7 @@ import {
   composeSteps,
   entity,
   field,
+  set,
   STEPS,
   type Step,
 } from './three-in-one-setup.js';
@@ -72,8 +73,40 @@ export const BEFORE_OWN_BILLS: readonly Step[] = [
     },
   },
 ];
+/** What the owner's own design works out on a bill, which no invoice says. */
+const worksOut: Step = {
+  name: 'A bill works out what is approved at once',
+  draft: () =>
+    set([
+      {
+        kind: 'addField',
+        entity: entity(`${BILL}_lines`),
+        field: {
+          label: 'Approved at once',
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Currency' },
+        },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: entity(`${BILL}_lines`),
+        value: {
+          kind: 'derived',
+          fieldId: field(`${BILL}_lines_approved_at_once`),
+          expression: {
+            kind: 'arithmetic',
+            operator: 'multiply',
+            left: { kind: 'field', fieldId: field(`${BILL}_lines_amount`) },
+            right: { kind: 'decimalLiteral', value: '0.5' },
+          },
+        },
+      },
+    ]),
+};
 export const OWN_BILL_STEPS: readonly Step[] = [
   ...BEFORE_OWN_BILLS,
+  worksOut,
   { name: 'Bills between own companies', draft: () => becomesBill() },
 ];
 const made = new Map<readonly Step[], ReturnType<typeof composeSteps>>();

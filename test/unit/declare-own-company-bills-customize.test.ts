@@ -12,6 +12,7 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import {
   bindOwnCompanyBills,
   OWN_COMPANY_BILLS_OPERATION_READER,
+  ownCompanyBillHosts,
   ownCompanyBillsProblem,
 } from '../../packages/canonical-model/src/own-company-bills.js';
 import {
@@ -89,7 +90,10 @@ test('the part is added and taken off again, and leaves no trace', () => {
     OWN_COMPANY_BILLS_OPERATION_READER,
   );
   const [bound] = bindOwnCompanyBills(on).ownCompanyBills;
-  assert.deepEqual(bound!.heads, ['Item']);
+  assert.deepEqual(
+    bound!.billCells.line.map((c) => c.label),
+    ['Item'],
+  );
   assert.equal(
     bound!.billDates.documentDateFieldId,
     field(`${BILL}_document_date`),
@@ -161,6 +165,48 @@ test('what changes nothing, a cell that does not fit and two into one are refuse
     ],
   };
   assert.equal(ownCompanyBillsProblem(forged)?.entityId, entity(INVOICE));
+});
+
+test('how a line is taxed and which account it is booked on is never offered', () => {
+  const on = authored();
+  const cells = (def: Json) =>
+    ownCompanyBillHosts(def)
+      .find((h) => h.billEntityId === entity(BILL))!
+      .copies.map((c) => `${c.from} ${c.to}`);
+  const item = `${field(`${INVOICE}_lines_item`)} ${field(`${BILL}_lines_item`)}`;
+  assert.deepEqual(cells(on), [item]);
+  // The same text cell, once it says something of tax, on either paper.
+  for (const [type, line] of [
+    [INVOICE, `${INVOICE}_lines_item`],
+    [BILL, `${BILL}_lines_item`],
+  ] as const) {
+    for (const key of [
+      'lineTaxCodeFieldId',
+      'lineExemptionReasonFieldId',
+      'lineExemptComponentsFieldId',
+    ])
+      assert.deepEqual(
+        cells({
+          ...on,
+          documentTaxes: [{ entityId: entity(type), [key]: field(line) }],
+        }),
+        [],
+        `${key} of ${type} is offered`,
+      );
+    assert.deepEqual(
+      cells({
+        ...on,
+        openItemPostings: [
+          {
+            openItemEntityId: entity(type),
+            counterRole: { lineRoleFieldId: field(line) },
+          },
+        ],
+      }),
+      [],
+      `the account of ${type} is offered`,
+    );
+  }
 });
 
 test('the approver reads what comes, what never happens by itself, and what stays', () => {
