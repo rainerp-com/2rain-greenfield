@@ -157,6 +157,11 @@
           "file": "test/unit/drawing-frame.test.ts",
           "name": "a value kept from the person is told apart from an empty one, or the drawing is not made",
           "expected": "drawn without what it needs"
+        },
+        {
+          "file": "test/unit/drawing-frame.test.ts",
+          "name": "a link to a record that is not the person’s own is told as not shown, never as a name",
+          "expected": "drawn without a link it needs"
         }
       ]
     },

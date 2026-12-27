@@ -149,7 +149,11 @@ test('a link to a record that is not the person’s own is told as not shown, ne
     { hidden: true },
     'a link kept from the person was handed on as a name',
   );
-  assert.equal(cellsOf(NOT_VISIBLE_TO_YOU, false), 'notShown');
+  assert.equal(
+    cellsOf(NOT_VISIBLE_TO_YOU, false),
+    'notShown',
+    'drawn without a link it needs',
+  );
   assert.notDeepEqual(cellsOf(null, true), { hidden: true });
   assert.notEqual(cellsOf(null, false), 'notShown');
 });
