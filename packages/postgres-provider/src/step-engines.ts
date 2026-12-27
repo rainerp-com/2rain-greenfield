@@ -75,6 +75,8 @@ export interface StepRecord {
   readonly entityId: string;
   readonly recordId: string;
   readonly label: string;
+  /** Its own company, where that is another than the page's. */
+  readonly company?: string;
 }
 export type StepValue = string | StepRecord;
 /** A sentence; one that names records is given in pieces. */

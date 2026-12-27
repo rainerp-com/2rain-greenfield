@@ -1,3 +1,4 @@
+import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
@@ -332,6 +333,13 @@ export const DRAFTING_TOOL: {
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly name: string;
 } = TOOL;
+
+const buttonInputs = (option: PopupOption) =>
+  option.fields.map((f) => ({
+    binding: f.id,
+    label: f.label,
+    sources: f.automatic ? ['entry', 'constant', 'record'] : ['entry'],
+  }));
 
 export function draftingSystemPrompt(targets: CustomizationTargets): string {
   return [
@@ -1210,24 +1218,32 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.popupActions?.length
       ? [
+          // An act is told once, and then only where it can stand: the asks of
+          // an act are the same on every page.
+          ...[
+            ...new Map(
+              targets.popupActions.flatMap((o) =>
+                o.engine && !o.idle ? [[o.engine.kind, o] as const] : [],
+              ),
+            ).values(),
+          ].map((o) =>
+            JSON.stringify({
+              act: o.engine!.kind,
+              operation: o.label,
+              does: o.engine!.button.does,
+              on: o.engine!.button.on,
+              inputs: buttonInputs(o),
+            }),
+          ),
           ...targets.popupActions
             .filter(({ idle }) => !idle)
             .map((o) =>
               JSON.stringify({
                 option: popupOptionId(o),
                 page: o.page,
-                operation: o.label,
-                ...(o.engine && {
-                  does: o.engine.button.does,
-                  on: o.engine.button.on,
-                }),
-                inputs: o.fields.map((f) => ({
-                  binding: f.id,
-                  label: f.label,
-                  sources: f.automatic
-                    ? ['entry', 'constant', 'record']
-                    : ['entry'],
-                })),
+                ...(o.engine
+                  ? { act: o.engine.kind }
+                  : { operation: o.label, inputs: buttonInputs(o) }),
                 recordFields: o.sources.map((s) => ({
                   fieldId: s.id,
                   label: s.label,

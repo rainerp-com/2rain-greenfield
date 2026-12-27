@@ -339,7 +339,7 @@ test(
             assert.match(
               notice,
               new RegExp(
-                `${label} was started by you at .* UTC and was refused at ${literal(row.run_labels[row.next_run]!)}: `,
+                `${label} was started by you at \\d{1,2} \\w+ \\d{4}, \\d\\d:\\d\\d and was refused at ${literal(row.run_labels[row.next_run]!)}: `,
                 'u',
               ),
             );

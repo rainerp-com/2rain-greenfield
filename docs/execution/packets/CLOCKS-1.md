@@ -1,7 +1,7 @@
 # CLOCKS-1 — Two gaps between clocks: a sum that counts a running clock, a day that starts with the first job
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/CLOCKS-1` from `packet/BATCH-276` 0b441ccf4. Critical: hours are billed and costed. Trades: a repair shop (jobs and tasks) and a fabrication shop (works and steps); no trade word in the code. No new role, permission, ledger role, account or tax rule. No question is open.
 
 ## What a company can do now

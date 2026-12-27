@@ -99,7 +99,7 @@ export async function fourPeople(shop: Shop) {
   // The office writes bills; the desk writes invoices and reads no bill.
   await theo.visit(invoice);
   assert.match(await theo.text(), /Invoice of J-1/u);
-  await denied(theo, () => theo.sidebar('Office bill'));
+  assert.ok(!(await theo.hasSidebarEntry('Office bill')));
   await omar.sidebar('Stock counts');
   assert.match(await omar.text(), /New/u);
   await priya.sidebar('Office bill');
@@ -120,7 +120,7 @@ export async function fourPeople(shop: Shop) {
     await ilse.refused(() => ilse.visit(address));
     assert.match(
       await ilse.text(),
-      /You may not open Customer invoices\. Ask who gives out roles here\./u,
+      /You may not open Customer invoices(?: detail)?\. Ask who gives out roles here\./u,
     );
     assert.doesNotMatch(await ilse.text(), /373/u);
   }

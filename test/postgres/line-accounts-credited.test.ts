@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-808 (estimate 170 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

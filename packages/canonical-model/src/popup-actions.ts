@@ -353,9 +353,8 @@ export function stepOptions(
     }),
     label: entry.button.label,
     sources: sources.filter(({ type }) =>
-      flatAsks(entry.button.asks).some(({ ask }) =>
-        FROM_FIELD[ask.type]?.includes(type),
-      ),
+      // Only what is asked once can take a value of the record.
+      entry.button.asks.some((ask) => FROM_FIELD[ask.type]?.includes(type)),
     ),
     existing: existingOf(entry.kind),
     engine: entry,

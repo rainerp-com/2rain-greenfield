@@ -10,6 +10,10 @@ import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
 } from '../../../packages/canonical-model/src/role-reads.js';
+import {
+  isCompanyEntity,
+  pressTickOf,
+} from '../../../packages/canonical-model/src/role-choices.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
@@ -392,6 +396,7 @@ import {
 import {
   messageAttributes,
   messageBody,
+  saidForGeneral,
   surfaceMessage,
 } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
@@ -1624,6 +1629,43 @@ const returnCreditOperations = (
     ),
   );
 
+/**
+ * ROLE-SHARED-1: the company a Task of the company's own page is pressed for by
+ * a tick: that very company, named by the page's address. Null: no tick opens
+ * this press here, and it is refused to a role of one company as before.
+ */
+export function tickCompanyOf(
+  record: { readonly entityId: string; readonly recordId: string },
+  operationId: string,
+): string | null {
+  return isCompanyEntity(record.entityId) &&
+    pressTickOf(operationId) === 'prepareMonth'
+    ? record.recordId
+    : null;
+}
+
+/** Whether the person may press these: by their rights, or one by a tick. */
+async function mayPress(
+  view: RequestRuntimeView,
+  gateway: CompositionGateways['operationGateway'],
+  record: SemanticRecordDto,
+  operationIds: readonly string[],
+  scope: string | null,
+): Promise<boolean> {
+  if (
+    (await gateway.previewTaskEligibility(view, operationIds, scope)) ===
+    'eligible'
+  )
+    return true;
+  const [only, ...more] = operationIds;
+  const company =
+    only !== undefined && !more.length ? tickCompanyOf(record, only) : null;
+  return (
+    company !== null &&
+    (await gateway.previewTickEligibility(view, only!, company)) === 'eligible'
+  );
+}
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -1683,11 +1725,13 @@ export async function loadSurfaceComposition(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
             firstStepGuardHolds(view, surface, record, action) &&
-            (await gateways.operationGateway.previewTaskEligibility(
+            (await mayPress(
               view,
+              gateways.operationGateway,
+              record,
               action.steps.map((step) => step.operation.targetId),
               scope,
-            )) === 'eligible' &&
+            )) &&
             !(await putBackStepBlock(
               view,
               surface,
@@ -1821,11 +1865,13 @@ export async function loadSurfaceComposition(
               binding.value.source === 'record' &&
               binding.value.field === 'recordId',
           ) &&
-          (await gateways.operationGateway.previewTaskEligibility(
+          (await mayPress(
             view,
+            gateways.operationGateway,
+            record,
             [reviewed.operation.targetId],
             scope,
-          )) === 'eligible'
+          ))
         )
           doors.push({
             actionId: action.actionId,
@@ -2517,6 +2563,10 @@ async function buttonsOfLines(
 ): Promise<ReadonlyMap<string, readonly StepButtonShown[]>> {
   const found = new Map<string, readonly StepButtonShown[]>();
   if (!gateways.stepButtons) return found;
+  // Finding the page of a line reads the binding of many pages; an application
+  // without such a button anywhere has nothing to find.
+  if (!readCompiledSurfaceManifest(view).surfaces.some(hasEngineButtons))
+    return found;
   for (const child of composition.children) {
     const entityId =
       isLineTable(child) &&
@@ -8400,6 +8450,10 @@ async function submitTaskStage(
             : null;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
+        const tickCompany = tickCompanyOf(
+          current.data.record,
+          operation.operationId,
+        );
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -8409,14 +8463,16 @@ async function submitTaskStage(
             confirmationGrant: grant,
             idempotencyKey: current.keys[current.next]!,
           },
-          gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            current.data.scope,
-            undefined,
-            (current.prepared?.dates?.follows ?? current.prepared?.follows)
-              ?.digest,
-          ),
+          tickCompany
+            ? gateways.operationMediation.issueTickPress(view, tickCompany)
+            : gateways.operationMediation.issueInvocation(
+                view,
+                'UI',
+                current.data.scope,
+                undefined,
+                (current.prepared?.dates?.follows ?? current.prepared?.follows)
+                  ?.digest,
+              ),
         );
         if (result.outcome !== 'succeeded')
           throw new Error('The operation was refused.');
@@ -8882,7 +8938,7 @@ async function submitTaskStage(
           'The operation could not be verified. Earlier steps may have committed. Retry uses the same inputs and request keys; inspect the order if needed.';
         return taskDocument(
           () =>
-            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2', false, listed?.sentence)}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
+            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2', false, saidForGeneral(ref, listed?.sentence))}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
         );
       }
     } finally {

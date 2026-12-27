@@ -1,8 +1,8 @@
 # IMPORT-FILE-1 — a list takes a file of records: the good rows are saved, the wrong ones come back as a file, and an import can be taken back
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
-Branch `packet/IMPORT-FILE-1` from `packet/BATCH-277` 13bc904ac. Finding F1 of TASKS-BOOKS (task 4). Critical by content: one migration, grants, records written and archived. No role, right, ledger role, account or tax rule; no assistant, no model call. No question for the owner. **Joined in BATCH-281: 0353 is `0377_file_imports`, operation reader 268.**
+CI tier: pull request
+Branch `packet/IMPORT-FILE-1` from `packet/BATCH-277` 13bc904ac. Finding F1 of TASKS-BOOKS (task 4). Critical by content: one migration, grants, records written and archived. No role, right, ledger role, account or tax rule; no assistant, no model call. No question for the owner. **Joined in BATCH-281: 0353 is `0377_file_imports`, operation reader 271.**
 
 ## Claims
 1. **A part of the design** (`fileImports`, Customize "Records from a file", kind `declareFileImport`). Without it a type has no link, no page and the same bytes; customer B's pins moved by additions only (one offer list, one kind). Closed in the real sign-in: the kind stands in `STAFF_KINDS_AFTER_OWN_REVIEW`.

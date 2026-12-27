@@ -1008,9 +1008,13 @@ async function editorResponse(
       );
     }
     line.values[numbered!.number] = null;
-    const hidden = lineInputFields.some(({ fieldId }) =>
-      unseenIn(line, fieldId),
-    );
+    // Asked of the whole form: what is kept from their role is not on theirs.
+    const hidden =
+      operationFor(
+        view,
+        surfaceFor(surfaces, definition.lineFormSurfaceId),
+        'create',
+      ).inputFields?.some(({ fieldId }) => unseenIn(line, fieldId)) === true;
     buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(listedNumbersWords(read.entries, hidden))}</p></div>`;
   };
   /** What is wrong with the numbers of a row, read again against its quantity

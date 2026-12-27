@@ -23,7 +23,7 @@
     {
       "name": "x14-sign-digest-bound",
       "claim": "The challenge's version, digest and consent must equal the obligation's under the lock: a v3 challenge cannot sign a repointed v4.",
-      "file": "db/migrations/0130_contract_signatures.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    OR (c.version_id,c.digest,c.consent_digest) IS DISTINCT FROM (o.version_id,o.digest,o.consent_digest) -- R3: the exact version",
       "replacement": "    OR false -- R3 dropped",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "x14-sign-ceremony-verified",
       "claim": "Only a ceremony the identity service verified signs: a reply with a bad assertion signature (answered, not verified) stores nothing.",
-      "file": "db/migrations/0130_contract_signatures.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    OR cer.verified_at IS NULL -- R5: only a verified assertion signs",
       "replacement": "    OR false -- R5 dropped",
       "test": {
@@ -77,8 +77,8 @@
     {
       "name": "x14-sign-source-current",
       "claim": "The sign writer rechecks the record's terms with revision verification: an edited rate after v3 refuses the v3 signature.",
-      "file": "db/migrations/0130_contract_signatures.sql",
-      "original": "  IF platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true -- R6: the record's terms still match",
+      "file": "db/migrations/0379_role_sends.sql",
+      "original": "  IF (platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true)\n      OR (platform.paper_sender(g.company_id::text,g.entity_id)\n        AND platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true))) IS DISTINCT FROM true -- R6: the record's terms still match",
       "replacement": "  IF false -- R6 dropped",
       "test": {
         "files": ["test/postgres/contract-signatures.test.ts"],

@@ -1,7 +1,7 @@
 # BATCH-278 — LINK-SET-LATER-S3 and LOST-SAYS-1 joined on top of batch 277
 
 Status: BUILT (both pieces joined; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/BATCH-278` from `packet/BATCH-277` `f86d54c5e`, its later heads merged up to `efad477b6` (BUILT), and main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions.
 
 ## Pieces
@@ -59,7 +59,7 @@ Node 22.22.2, 0 failed unless said. The sandbox ran them side by side, partly on
 - Page budget ("SPEED-1 page budget"): green after the cure, no ceiling raised.
 - PostgreSQL and browser: 112 files, 797 tests, 0 failed, counting the last run of each: every file of LINK-SET-LATER-S3 and nearly all of LOST-SAYS-1's, those the notes and the review name, the three `batch-278-*`, and neighbours.
 - Architecture: green on GitHub at `50083dabf` (48 files, orchestrator); here 460 of 466. **The six this sandbox cannot run:** three container tests of `dependency-boundaries`, `matrix lock and legacy-process waits` of `repository-hygiene` (real Docker), and two of `test-lock-observability` (a user that is not root).
-- **Not verified:** the PostgreSQL and browser files that are not among those 112; the time of `customer-link-views` (368 s here, limit 600 s) and of `line-prices` (766 s beside other work, limit 900 s; run before 277's last sentence on a refused price) on GitHub.
+- **Not verified:** the PostgreSQL and browser files that are not among those 112; the time of `customer-link-views` (368 s here, limit 600 s) and of `line-prices` (766 s beside other work, limit 900 s; run before 277's last sentence on a refused price) on GitHub. **On GitHub:** 44 of 44 controls green. The full run at `0802053dc` (https://github.com/rainerp-com/2rain-greenfield/actions/runs/52050869482) found a real fault: every change read the whole design once per link, so two big companies could not go live within 90 s (a change of 100 parts: 133 s). Cured in `26a51e276` and `22a3e4c8a` (63 s), read independently (`claude/review-BATCH-278-compile`, ACCEPT); three tests asked for UTC and follow the company's own time. The next full run at `dc5c545d2` (https://github.com/rainerp-com/2rain-greenfield/actions/runs/52056785618) had two reds, neither in the product: a test took a record ID that begins with 32 for the hidden price 32 (it and three like it now look for the whole amount), and one machine did not start its database container. **Debt to replace (RULE ZERO):** two hand-made screens, “Change customer” and the links that may be changed. **The full run is green, with batch 277 in it: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394 (`7f56ff067`, 778 jobs).** One pull request, 381, lands both.
 
 ## Filed
 - An action that archives a line and also has steps takes the line's own diary after those of its list (as before): its coverage has to come first there.

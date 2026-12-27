@@ -697,6 +697,8 @@ const DECLARATION_PATH = 'relations[].relationId';
  * `all`, `any` and `not` name no path of their own. */
 const NESTED_CONDITION =
   /^(formulaRules\[\]\.predicate)(?:\.terms\[\]|\.term)+/u;
+/** The path a use is known by. Both walks below name it here. */
+const namedPath = (path: string) => path.replace(NESTED_CONDITION, '$1');
 
 export interface LinkReference {
   readonly path: string;
@@ -734,7 +736,7 @@ export function collectLinkReferencePaths(
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
       if (value === relationId && path !== DECLARATION_PATH)
-        found.add(path.replace(NESTED_CONDITION, '$1'));
+        found.add(namedPath(path));
       return;
     }
     if (Array.isArray(value)) {
@@ -750,6 +752,39 @@ export function collectLinkReferencePaths(
   };
   walk(definition, '');
   return [...found].sort();
+}
+
+export type LinkReferencePaths = (relationId: string) => readonly string[];
+
+/**
+ * `collectLinkReferencePaths` for every link of a design in one walk, for a
+ * caller that asks about many. It holds for the design as it is now: a caller
+ * that goes on changing the design asks again.
+ */
+export function linkReferencePaths(definition: unknown): LinkReferencePaths {
+  const shape = definition as DefinitionShape | null;
+  const found = new Map(
+    (shape?.relations ?? []).map((one) => [
+      String(one.relationId),
+      new Set<string>(),
+    ]),
+  );
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === 'string') {
+      if (path !== DECLARATION_PATH) found.get(value)?.add(namedPath(path));
+    } else if (Array.isArray(value))
+      for (const item of value) walk(item, `${path}[]`);
+    else if (value !== null && typeof value === 'object')
+      for (const [key, item] of Object.entries(value))
+        walk(item, path ? `${path}.${key}` : key);
+  };
+  walk(definition, '');
+  return (relationId) => {
+    const paths = found.get(relationId);
+    return paths
+      ? [...paths].sort()
+      : collectLinkReferencePaths(definition, relationId);
+  };
 }
 
 const RANK: Readonly<Record<LinkSetDecision, number>> = {
@@ -770,15 +805,15 @@ export function classifyLinkDependents(
   registry: Readonly<
     Record<string, LinkDependentRule>
   > = LINK_DEPENDENT_REGISTRY,
+  pathsOf: LinkReferencePaths = (id) =>
+    collectLinkReferencePaths(definition, id),
 ): LinkSetClassification {
-  const references = collectLinkReferencePaths(definition, relationId).map(
-    (path): LinkReference => ({
-      path,
-      class: Object.hasOwn(registry, path)
-        ? registry[path]!.class
-        : 'unclassified',
-    }),
-  );
+  const references = pathsOf(relationId).map((path): LinkReference => ({
+    path,
+    class: Object.hasOwn(registry, path)
+      ? registry[path]!.class
+      : 'unclassified',
+  }));
   let decision: LinkSetDecision = 'emit';
   for (const reference of references)
     if (RANK[reference.class] > RANK[decision]) decision = reference.class;

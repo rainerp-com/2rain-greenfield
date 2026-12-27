@@ -28,6 +28,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
@@ -42,6 +43,7 @@ import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.j
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
+import { catalogDefinition } from './catalog-definition.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
 import { bookedTimeOffers, type BookedTimeOffer } from './booked-time-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
@@ -518,6 +520,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
@@ -2592,6 +2595,10 @@ function formOffers(definition: unknown): {
       return fallback;
     }
   };
+  /** A design that is still being drafted lacks what the compiler adds, such as
+   * the stage field of a list that got its stages in the same set. */
+  let whole: ReturnType<typeof catalogDefinition> | undefined;
+  const asCompiled = () => (whole ??= catalogDefinition(definition));
   const linkedSteps = safe(
     'linked step',
     () => linkedStepTargets(definition),
@@ -2604,7 +2611,7 @@ function formOffers(definition: unknown): {
   );
   const openedRecords = safe(
     'opened record',
-    () => openedRecordTargets(definition),
+    () => openedRecordTargets(asCompiled()),
     [],
   );
   const openedRemovals = safe(
@@ -2678,7 +2685,7 @@ function formOffers(definition: unknown): {
   );
   const madeTotals = safe(
     'totals of what a button made',
-    () => madeTotalOffers(definition),
+    () => madeTotalOffers(asCompiled()),
     [],
   );
   const timeBilling = safe(

@@ -9,6 +9,10 @@ import {
   MONTHLY_BOOKS_OPERATION_READER,
 } from './monthly-books.js';
 import {
+  declaresOwnCompanyBills,
+  OWN_COMPANY_BILLS_OPERATION_READER,
+} from './own-company-bills.js';
+import {
   declaresMarkedUpValues,
   declaresPricedStarts,
   declaresStartingValues,
@@ -349,12 +353,16 @@ import {
   declaresSharedNames,
 } from './shared-names.js';
 import {
+  PRESS_TICKS_OPERATION_READER,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
+  declaresPressTicks,
+  ROLE_SENDS_OPERATION_READER,
   declaresRoleChoices,
   declaresRolePapers,
+  declaresRoleSends,
 } from './role-choices.js';
-import { papersBesideRoleReads } from './role-reads.js';
+import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -561,7 +569,7 @@ export function postingOperationReaderFloors(
   if (hasClockStages(revision)) declared.push(CLOCK_STAGE_OPERATION_READER);
   if (hasClockOpenWork(revision))
     declared.push(CLOCK_OPEN_WORK_OPERATION_READER);
-  // CLOCKS-1: a runtime below rung 256 would start the job's clock alone.
+  // CLOCKS-1: a runtime below rung 265 would start the job's clock alone.
   if (hasClockStarts(revision)) declared.push(CLOCK_START_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
@@ -594,7 +602,7 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
   if (declaresPressStep(design))
     declared.push(LINKED_STEP_PRESS_OPERATION_READER);
-  // STAGE-BILLS-1: a runtime below rung 256 would bill taken parts or time
+  // STAGE-BILLS-1: a runtime below rung 267 would bill taken parts or time
   // without their keys.
   if (declaresBillStep(design))
     declared.push(LINKED_STEP_BILL_OPERATION_READER);
@@ -733,6 +741,11 @@ export function postingOperationReaderFloors(
   // nor that a paper asks what a role does not see.
   if (declaresRolePapers(revision) || papersBesideRoleReads(revision))
     declared.push(ROLE_PAPERS_OPERATION_READER);
+  // ROLE-SHARED-1: nor the ticks that open a press of its own.
+  if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
+  // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
+  if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
+    declared.push(ROLE_SENDS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
@@ -778,6 +791,9 @@ export function postingOperationReaderFloors(
   // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
+  // INTERCO-BILL-1: nor the bills between our own companies.
+  if (declaresOwnCompanyBills(revision))
+    declared.push(OWN_COMPANY_BILLS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   // SMALL-GAPS-275: a lower runtime would give the number at the create.
   if (declaresMoveNumbering(revision))

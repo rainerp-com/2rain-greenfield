@@ -48,6 +48,7 @@ export {
   ownFieldsNotShown,
   roleChoiceOpens,
   roleChoicesOpen,
+  IDLE_RIGHTS_SENTENCE,
   offeredRoleChoices,
 } from './role-choice-words.js';
 export {

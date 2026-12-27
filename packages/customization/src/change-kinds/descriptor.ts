@@ -55,6 +55,16 @@ export interface ChangeKindApplyContext {
   readonly correctedTimeCredit?: typeof declareCorrectedTimeCredit;
 }
 
+/** BUTTON-ACTS-1: acts whose buttons a change brings to a record type. */
+export interface BroughtActs {
+  readonly entityId: string;
+  readonly acts: readonly {
+    readonly action: StepEngineKind;
+    /** Else the act's own name. */
+    readonly label?: string;
+  }[];
+}
+
 /** What the drafter hands a kind when it converts a drafted member. */
 export interface ChangeKindDraftConversion {
   readonly input: unknown;
@@ -124,20 +134,13 @@ export interface ChangeKindDescriptor<
   readonly replayEntity?: (patch: PatchOf<K>) => string;
   /**
    * BUTTON-ACTS-1: the acts of an engine it turns on, and the record type they
-   * stand on, in the design it leads to. Their buttons are written into the
+   * stand on, in the design it leads to; several where they stand on several. Their buttons are written into the
    * change while it is drafted (`buttons`), and only copied ever after.
    */
   readonly brings?: (
     patch: PatchOf<K>,
     design: Json,
-  ) => {
-    readonly entityId: string;
-    readonly acts: readonly {
-      readonly action: StepEngineKind;
-      /** Else the act's own name. */
-      readonly label?: string;
-    }[];
-  } | null;
+  ) => BroughtActs | readonly BroughtActs[] | null;
   readonly refusal: {
     readonly code: C;
     /** May the AI drafter repair a draft refused under this code? */

@@ -4,8 +4,8 @@
  * stage of these records always holds: “Open” holds, and the record's own hold
  * says so. A held line of 6 goes to another record with its hold. The record it
  * left goes on holding, so a line of 2 added there later is held; what held
- * nothing before the line came does not begin to. A role held to the lines it
- * made moves none of a colleague's.
+ * nothing before the line came does not begin to. (A role held to the
+ * lines it made moves none of a colleague's: `lines-follow-own`.)
  *
  * Trades are a test case only (rule 17).
  */

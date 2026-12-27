@@ -23,6 +23,7 @@
  */
 import { changeableLinks } from './link-set.js';
 import type { LinkedStepRefusal } from './linked-step.js';
+import { stockDocumentOf } from './stock-document.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -34,7 +35,15 @@ export type StepKind =
   'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
-  'moveLine' | 'correctTime' | 'removeTime' | 'giveNumbers' | 'changeLink';
+  | 'moveLine'
+  | 'correctTime'
+  | 'removeTime'
+  | 'giveNumbers'
+  | 'changeLink'
+  | 'moveToCompany'
+  | 'takeMoveBack'
+  | 'makeBillThere'
+  | 'nameOwnCompany';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -209,6 +218,8 @@ export interface DesignIndex {
   readonly fieldsOf: (entityId: string) => readonly Row[];
   /** Live operations of one effect, whatever type they act on. */
   readonly operationsWith: (effect: string) => readonly Row[];
+  /** A live operation by its ID. */
+  readonly operation: (operationId: string) => Row | undefined;
   /** Another part of the design by its name (`ownCompanyBills`); empty where
    * there is none. */
   readonly part: (name: string) => readonly Row[];
@@ -260,6 +271,9 @@ export interface StepButton {
   readonly compared: 'underLocks' | { readonly before: string };
   /** One yes may go on in several parts, each in a transaction of its own. */
   readonly inParts?: true;
+  /** It can stand on the page of any record type. A company puts it where it
+   * wants it; no page is short of it, so Customize does not propose it. */
+  readonly anywhere?: true;
 }
 
 const CHANGED = [
@@ -339,6 +353,81 @@ const linksThatChange = ({
         ],
       }));
 };
+/** INTERCO-STOCK-1: a move between own companies is made and posted as two
+ * ordinary stock documents, so it rests on the actions of one. */
+const makesMoves = ({ part, operation }: DesignIndex) => {
+  const found = stockDocumentOf(
+    part('entities').map(({ entityId }) => String(entityId).split(':')[0]!),
+    operation,
+  );
+  return (
+    found && {
+      documentType: found.entityId,
+      operationIds: [
+        found.create,
+        found.createLine,
+        String(found.post.operationId),
+      ],
+    }
+  );
+};
+const MOVE_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.',
+  notFound: 'This move does not exist, or you cannot open it.',
+  changed:
+    'Something changed since you read this. Read it again before you say yes. This press moved nothing in either company.',
+  refused:
+    'These goods cannot be moved like this. This press moved nothing in either company.',
+} as const;
+/** INTERCO-BILL-1: each pair of the part `ownCompanyBills`, with the actions
+ * that make such a bill and the record types both papers are with. */
+const billsThere = ({ part, operationsOf }: DesignIndex) => {
+  const relations = new Map(
+    part('relations').map((one) => [String(one.relationId), one]),
+  );
+  const items = new Map(
+    part('openItems').map((one) => [String(one.entityId), one]),
+  );
+  const end = (relationId: unknown, side: 'sourceEntity' | 'targetEntity') =>
+    (relations.get(String(relationId))?.[side] as Row | undefined)?.targetId;
+  const idOf = (entityId: unknown, effect: string) =>
+    operationsOf(String(entityId), effect).map(({ operationId }) =>
+      String(operationId),
+    )[0];
+  return part('ownCompanyBills').flatMap((one) => {
+    const [invoice, bill] = [
+      items.get(String(one.invoiceEntityId)),
+      items.get(String(one.billEntityId)),
+    ];
+    const line = end(
+      (bill?.lines as Row | undefined)?.relationId,
+      'sourceEntity',
+    );
+    const made = [bill?.entityId, line].map((of) =>
+      idOf(of, 'createRecordEffect'),
+    );
+    return invoice && made.every((id) => id !== undefined)
+      ? [
+          {
+            invoice: String(one.invoiceEntityId),
+            operationIds: made as string[],
+            parties: [invoice, bill!].map((item) => {
+              const party = String(
+                end(item.counterpartyRelationId, 'targetEntity'),
+              );
+              return { party, edit: idOf(party, 'updateRecordEffect') };
+            }),
+          },
+        ]
+      : [];
+  });
+};
+const NO_BILL_THERE =
+  'This cannot become a bill in another company here, or you may not open it or make bills there. Nothing was made.';
+const NOT_NAMED_HERE =
+  'You cannot say here which record is which company. You need the right to set up the books of that company, and to read the books of the other one. Nothing was changed.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
 
@@ -675,12 +764,258 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  moveToCompany: engine('moveToCompany', ['record', 'figures'], {
+    notAStep:
+      'a person chooses what goes where, and says yes to what is booked in both companies',
+    onlyByYes: 'posts',
+    also: ['movesStock'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Move to another company',
+      does: 'It takes goods out of one of your own companies and puts them into another at what they cost, with one stock document and one journal entry in each: both or neither. It is no sale.',
+      asks: [
+        {
+          id: 'from',
+          label: 'From company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'fromPlace',
+          label: 'From place',
+          type: 'record',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'to',
+          label: 'To company',
+          type: 'company',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'toPlace',
+          label: 'To place',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'goods',
+          label: 'Goods',
+          type: 'lines',
+          most: 100,
+          asks: [
+            {
+              id: 'item',
+              label: 'Product',
+              type: 'record',
+              required: true,
+              starts: 'now',
+            },
+            {
+              id: 'quantity',
+              label: 'Quantity',
+              type: 'quantity',
+              required: true,
+              starts: 'empty',
+            },
+            {
+              id: 'number',
+              label: 'Lot or serial number',
+              type: 'text',
+              required: false,
+              starts: 'empty',
+              maximumLength: 80,
+            },
+          ],
+        },
+      ],
+      // From any record a company puts it on: the goods are always chosen.
+      anywhere: true,
+      offered: {
+        byDesign: (index) => {
+          const { operationIds } = makesMoves(index) ?? {};
+          return operationIds
+            ? index
+                .part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds,
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'from' },
+      reads: [
+        'which goods leave one company and come to the other',
+        'what they cost and the journal entry in each company, where the person may see costs in both',
+        'that a cost that comes later stays with the company the goods left',
+      ],
+      refusals: MOVE_REFUSALS,
+      again: 'A second press says what the first one moved and moves nothing.',
+      undo: { entry: 'takeMoveBack' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  takeMoveBack: engine('takeMoveBack', ['record', 'figures'], {
+    notAStep: 'a person says yes to what goes back in both companies',
+    onlyByYes: 'posts',
+    also: ['movesStock'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Take this move back',
+      does: 'It takes a whole move between two of your own companies back, from either of its stock documents, at exactly what it was booked at: in both companies or in neither.',
+      asks: [],
+      offered: {
+        byDesign: (index) => {
+          const found = makesMoves(index);
+          return found
+            ? [
+                {
+                  entityId: found.documentType,
+                  operationIds: found.operationIds,
+                },
+              ]
+            : [];
+        },
+      },
+      reads: [
+        'which goods go back',
+        'the journal entry in each company, where the person may see costs in both',
+      ],
+      refusals: MOVE_REFUSALS,
+      again: 'A second press says what the first one did and does nothing.',
+      undo: 'Move the goods again. A move that took another one back is not taken back itself.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  makeBillThere: engine('makeBillThere', ['record', 'draft', 'figures'], {
+    notAStep: 'a person reads the bill that is made in the other company',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Make the bill at the other company',
+      does: 'It makes the bill for an issued invoice to one of your own companies, as a draft in that company, with the same lines, amounts and dates. It is made once. Nothing is posted or paid, and no stock moves.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company that gets the bill',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: {
+        byDesign: (index) =>
+          billsThere(index).map(({ invoice, operationIds }) => ({
+            entityId: invoice,
+            operationIds,
+          })),
+      },
+      company: { ask: 'company' },
+      reads: [
+        'the bill as it will stand in the other company, with what its own design fills in',
+        'what was credited of the invoice already',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_BILL_THERE,
+        notFound: NO_BILL_THERE,
+        changed:
+          'Something changed since you read this. Read it again before you say yes. Nothing was made.',
+        billStands:
+          'This invoice has its bill in the other company already. It is made once.',
+        notIssued:
+          'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+        taxed:
+          'This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made.',
+        otherCurrency:
+          'This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made.',
+        noLines: 'This invoice has no lines to copy.',
+        tooManyLines: 'This invoice has more lines than one press copies.',
+        supplierMissing:
+          'Nobody has said yet which supplier in the other company stands for this company, so no bill is made.',
+      },
+      again: 'A second press finds the bill there already and makes none.',
+      undo: 'Remove the draft in the other company. Once it is issued, void it there.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  nameOwnCompany: engine('nameOwnCompany', ['record', 'value'], {
+    notAStep: 'a person says which record is which company; nothing guesses it',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'This is our own company',
+      does: 'It says that this customer or supplier is one of your own companies, in the books of the company you choose. An invoice to it can then become a bill there. Nothing else changes.',
+      asks: [
+        {
+          id: 'books',
+          label: 'In the books of',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'is',
+          label: 'This record is',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+          after: 'books',
+        },
+        {
+          id: 'as',
+          label: 'As',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: {
+        byDesign: (index) =>
+          billsThere(index)
+            .flatMap(({ parties }) => parties)
+            .flatMap(({ party, edit }) =>
+              edit ? [{ entityId: party, operationIds: [edit] }] : [],
+            ),
+      },
+      company: { ask: 'books' },
+      reads: ['which record stood for that company, and which one will'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NOT_NAMED_HERE,
+        notFound: NOT_NAMED_HERE,
+        changed:
+          'Somebody named another record since you read this. Read it again. Nothing was changed.',
+        taken:
+          'This record stands for another company in these books already, or it was removed. Nothing was changed.',
+        same: 'That is how it stands already. Nothing was changed.',
+      },
+      again: 'A second press finds it named already and changes nothing.',
+      undo: { entry: 'nameOwnCompany' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
 };
 
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: { readonly notAStep: string; readonly button: StepButton },
+  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
+    readonly notAStep: string;
+    readonly button: StepButton;
+  },
 ): StepCatalogEntry {
   return {
     kind,
@@ -785,6 +1120,7 @@ export function buttonOffers(
     (kind) => buttonEntry(kind) ?? [],
   );
   const operations = new Map<string, Row[]>();
+  const byId = new Map<string, Row>();
   const found = new Map<StepKind, Map<string, StepOffer>>(
     entries.map(({ kind }) => [kind, new Map()]),
   );
@@ -800,6 +1136,7 @@ export function buttonOffers(
   };
   for (const operation of rows('operations')) {
     if (operation.lifecycle === 'retired') continue;
+    byId.set(String(operation.operationId), operation);
     const effect = operation.effect as Row | undefined;
     const of = (effect?.entity as Row | undefined)?.targetId;
     if (of) add(operations, `${String(effect!.kind)} ${String(of)}`, operation);
@@ -828,6 +1165,7 @@ export function buttonOffers(
     operationsOf,
     fieldsOf: (entityId) => fields.get(entityId) ?? [],
     operationsWith: (effect) => operations.get(effect) ?? [],
+    operation: (operationId) => byId.get(operationId),
     part: rows,
   };
   for (const { kind, button } of byDesign)

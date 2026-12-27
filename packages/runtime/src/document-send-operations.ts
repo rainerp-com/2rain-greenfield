@@ -20,6 +20,7 @@ import {
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import { sharedNameFieldIds } from '../../canonical-model/src/shared-names.js';
+import type { DocumentEmailBinding } from '../../canonical-model/src/document-email.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import type {
   RegisteredCapabilityOperationDefinition,
@@ -101,6 +102,33 @@ export async function mayReadAddressee(
     )
       return false;
   return true;
+}
+
+/**
+ * ROLE-SEND-1: whether this person may see the address an email of a document
+ * goes to. Who sees a customer's name does not always see that: the company
+ * may have hidden it, or added the field to a list its roles see in part.
+ */
+export async function mayReadAddress(
+  view: RequestRuntimeView,
+  queries: Pick<
+    SemanticQueryGateway,
+    'previewEligibility' | 'previewNamesOnly' | 'previewWithheldFields'
+  >,
+  email: Pick<DocumentEmailBinding, 'counterpartyEntityId' | 'addressFieldId'>,
+  companies: readonly string[],
+): Promise<boolean> {
+  if (!(await mayReadAddressee(view, queries, email, companies))) return false;
+  const { addressFieldId, counterpartyEntityId } = email;
+  if (!addressFieldId) return true;
+  const queryId = `${counterpartyEntityId.replace(':entity.', ':query.')}_get`;
+  const names = await queries.previewNamesOnly(view, queryId);
+  return (
+    (names === null || names.has(addressFieldId)) &&
+    !(await queries.previewWithheldFields(view, queryId, companies)).has(
+      addressFieldId,
+    )
+  );
 }
 
 export function documentSendOperations(

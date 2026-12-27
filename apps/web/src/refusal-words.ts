@@ -18,6 +18,10 @@ import {
   stockCostSentence,
 } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
+import {
+  companyMoveSentence,
+  NO_NAMES,
+} from '../../../packages/postgres-provider/src/company-move-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
@@ -32,7 +36,8 @@ const LOOK_AGAIN = 'Open it again to see how it stands, then try once more.';
 const BANK_AGAIN = 'Open the bank account again to see how it stands.';
 const CREDIT = 'Correct the credit note, then issue it again.';
 
-type Kind = 'changed' | 'right' | 'busy' | 'input' | 'design' | 'check';
+type Kind =
+  'changed' | 'right' | 'busy' | 'unknown' | 'input' | 'design' | 'check';
 
 /** What each kind says. `certain`: the refusal alone proves that this step
  * wrote nothing; the others may also come from the read after it. */
@@ -53,6 +58,12 @@ const KIND_WORDS: Readonly<
     certain: true,
     say: () =>
       'Somebody else is working on the same records right now. Try it again in a moment.',
+  },
+  // Never `certain`: the step may have been done.
+  unknown: {
+    certain: false,
+    say: () =>
+      'It is not known yet whether this was done. Open the page again and look before you press once more.',
   },
   input: {
     certain: true,
@@ -80,6 +91,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    companyMove: 'changed',
+    intercompany: 'billDiffers changed',
     booking:
       'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
     communication: 'recordChanged staleRelease',
@@ -131,6 +144,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem: 'recordMissing unavailable',
     openItemPost: 'sourceUnavailable',
     recordHold: 'unavailable',
+    rolePress: 'denied',
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
@@ -142,7 +156,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     timeClock: 'endpointUnavailable readRefused',
     workLog: 'channelRefused endpointUnavailable readRefused',
     codes:
-      'CHARGE_SOURCE_UNAVAILABLE DOCUMENT_TOLERANCE_DENIED ENTITLEMENT_UNAVAILABLE FULFILLMENT_SHIPMENT_INVALID INVENTORY_DOCUMENT_UNAVAILABLE LINE_STOCK_FIGURES_UNAVAILABLE LINKED_FIGURES_UNAVAILABLE MATCH_DELIVERY_UNAVAILABLE MATCH_RECORD_UNAVAILABLE MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED MODULE_RECORD_NOT_FOUND MODULE_RELATION_TARGET_NOT_FOUND PROGRESS_ENDPOINT_UNAVAILABLE PROGRESS_ORIGINAL_UNAVAILABLE RECEIPT_ISSUE_UNAVAILABLE RECORD_INVOICED_UNAVAILABLE RECORD_ORDERED_UNAVAILABLE RESERVATIONS_UNAVAILABLE STAFF_REVIEW_UNAVAILABLE STAFF_UPGRADE_UNAVAILABLE STOCK_TRACKING_COMPANY_UNKNOWN STOCK_TRACKING_DENIED STRUCTURE_UNAVAILABLE',
+      'CHARGE_SOURCE_UNAVAILABLE DOCUMENT_TOLERANCE_DENIED ENTITLEMENT_UNAVAILABLE FULFILLMENT_SHIPMENT_INVALID INVENTORY_DOCUMENT_UNAVAILABLE LINE_STOCK_FIGURES_UNAVAILABLE LINKED_FIGURES_UNAVAILABLE MATCH_DELIVERY_UNAVAILABLE MATCH_RECORD_UNAVAILABLE MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED MODULE_RECORD_NOT_FOUND MODULE_RELATION_TARGET_NOT_FOUND MODULE_ROLE_PRESS_REFUSED PROGRESS_ENDPOINT_UNAVAILABLE PROGRESS_ORIGINAL_UNAVAILABLE RECEIPT_ISSUE_UNAVAILABLE RECORD_INVOICED_UNAVAILABLE RECORD_ORDERED_UNAVAILABLE RESERVATIONS_UNAVAILABLE STAFF_REVIEW_UNAVAILABLE STAFF_UPGRADE_UNAVAILABLE STOCK_TRACKING_COMPANY_UNKNOWN STOCK_TRACKING_DENIED STRUCTURE_UNAVAILABLE',
   },
   busy: {
     booking: 'lockSetLimit',
@@ -154,6 +168,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     codes:
       'INVENTORY_POSTING_LOCK_TIMEOUT LOGIC_BLOCK_BUSY MODULE_WRITE_RETRYABLE',
   },
+  unknown: { step: 'notKnown' },
   input: {
     booking:
       'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
@@ -197,6 +212,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   check: {
     ai_employee: 'historyImmutable',
+    companyMove: 'half tried',
+    intercompany: 'immutable unbound',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
     analysis:
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
@@ -718,6 +735,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'That line is not matched, so there is nothing to take off.',
   'bank.notUndepositedReceipt':
     'Some of this money does not wait for the bank any more. Read the list again and choose what is still there.',
+  'bank.notYourMatch':
+    'That line was matched by somebody else, or its fee or interest is in the books. Your role takes back only its own matches.',
   'bank.onePostedLinePerStep': 'Take back one booked line at a time.',
   'bank.openingMismatch':
     'The statement does not begin with the balance the last one ended with. Check its first balance, or enter the statement between them first.',
@@ -1410,6 +1429,15 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'inbox.recipientLimit': 'Name at most ten people in one message.',
   'daily.notOpen':
     'This daily work is not running any more: it was stopped, or whoever signed for it may no longer do it.',
+  // What a role's tick does not cover (ROLE-SHARED-1).
+  'rolePress.email':
+    'Papers are emailed to that address, so your role does not change it. Ask the owner to do that.',
+  'rolePress.field':
+    'Your role does not fill in one of these fields. Leave it empty, or ask the owner.',
+  'rolePress.kind':
+    'Your role adds customers and suppliers only. Choose one of the two.',
+  'rolePress.usedElsewhere':
+    'Your role does not change this contact, because another company uses it or nobody uses it yet. Ask the owner.',
   'schedule.backlogTooLong':
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
@@ -1579,6 +1607,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'booking.ownerStateNotAllowed':
     'Nothing can be booked while the record is at the stage it is in now.',
 
+  // ---- INTERCO-BILL-1: a bill in another of your own companies ---------------
+  'intercompany.billStands':
+    'This invoice has its bill in the other company already. It is made once.',
+  'intercompany.noLines': 'This invoice has no lines to copy.',
+  'intercompany.notIssued':
+    'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+  'intercompany.otherCurrency':
+    'This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made.',
+  'intercompany.partyTaken':
+    'This record stands for another company in these books already. Choose another record, or take that away first.',
+  'intercompany.partyUnavailable':
+    'This customer or supplier was removed, or you may not open it. Choose another one.',
+  'intercompany.supplierMissing':
+    'Nobody has said yet which supplier in the other company stands for this company, so no bill is made.',
+  'intercompany.taxed':
+    'This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made.',
+  'intercompany.unavailable':
+    'This cannot be done between these two companies here, or you may not do it in both of them. Nothing was changed.',
   'stockCost.beforeCost':
     'A cost was added to these goods on a later day. Date this that day or later, or undo that cost first.',
   'stockCost.closed':
@@ -1661,6 +1707,13 @@ function elsewhere(error: Error): string | null {
         timeClockSentence(message, { name: null }),
         timeClockSentence('timeClock.', { name: null }),
       );
+    case 'companyMove': {
+      const said = known(
+        companyMoveSentence(message, NO_NAMES) ?? '',
+        companyMoveSentence('companyMove.unlisted', NO_NAMES)!,
+      );
+      return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+    }
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

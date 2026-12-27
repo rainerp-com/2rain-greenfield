@@ -238,11 +238,22 @@ for (const [name, { base, changes, authored }, kinds] of CASES) {
         .sort(),
       [...kinds].sort(),
     );
-    const press = parsed(addPlainButtons(missing));
-    const added = apply(base, [...before, press]);
-    assert.equal(engineButtonsProblem(press, added), null);
+    // One press adds as many as fit in one change; the rest is offered again.
+    const presses: CustomizationPatch[] = [];
+    let added = there;
+    for (
+      let rest = missing;
+      rest.length;
+      rest = actsWithoutButton(optionsOf(added))
+    ) {
+      const press = parsed(addPlainButtons(rest));
+      const had = buttonsOf(added).length;
+      presses.push(press);
+      added = apply(base, [...before, ...presses]);
+      assert.equal(engineButtonsProblem(press, added), null);
+      assert.ok(buttonsOf(added).length > had, 'a press added nothing');
+    }
     assert.equal(buttonsOf(added).length, missing.length);
-    assert.deepEqual(actsWithoutButton(optionsOf(added)), []);
   });
 
   test(`${name}: turned on, renamed and taken off, then a later catalogue: the same bytes, and an upgrade goes on`, () => {
@@ -411,7 +422,13 @@ test('looked at again with another button beside the same rows, the same buttons
 });
 
 test('one press adds what fits in one change, and the rest is offered again', () => {
-  const [option] = optionsOf(kilns.authored).filter(({ engine }) => engine);
+  const offered = optionsOf(kilns.authored).filter(({ engine }) => engine);
+  const option = offered.find(({ engine }) => !engine!.button.anywhere);
+  // INTERCO-STOCK-1: an act that can stand on any page is there to choose, and
+  // no page is said to be short of it.
+  const anywhere = offered.filter(({ engine }) => engine!.button.anywhere);
+  assert.ok(anywhere.length > 1);
+  assert.deepEqual(actsWithoutButton(anywhere), []);
   const many = Array.from({ length: 300 }, (_, at) => ({
     ...option!,
     surface: `${N}surface.custom_type_${String(at)}_list`,

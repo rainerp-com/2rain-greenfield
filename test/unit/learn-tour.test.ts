@@ -252,6 +252,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/step-button.ts': {
     anchored: 1,
     '<button class="primary-action" name="stepStage" value="review">': 1,
+    // Review, yes, and to go on with an act done in parts.
     '<button class="primary-action">': 3,
     '<button class="secondary-action">': 3,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
@@ -374,6 +375,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
+    // NUMBERS-MANY-1 and LINES-FOLLOW-1 have one each: list the numbers, the rest of an order.
     // PART-FOR-JOB-1: and the second way to save an order.
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,

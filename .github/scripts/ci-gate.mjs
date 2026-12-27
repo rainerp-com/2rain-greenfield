@@ -5,6 +5,8 @@ import { isQueueRun } from './ci-selection.mjs';
 export function passesGate(eventName, ref, { select, promote, reachability }) {
   const { tier, promote: selectedPromotion } = select?.outputs ?? {};
   const queue = isQueueRun(eventName, ref);
+  // CI-SMALL-CHANGES-1: a draft that needs full has not run it.
+  if (select?.outputs?.withheld === 'true') return false;
   if (
     select?.result !== 'success' ||
     !['quick', 'full'].includes(tier) ||

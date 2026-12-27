@@ -37,7 +37,7 @@ import {
   LINK_SET_REFUSALS,
   ModuleRuntimeInterpreterError,
 } from './module-runtime-interpreter.js';
-import { MORE_CHOICES, recordChoices } from './record-choices.js';
+import { recordChoices } from './record-choices.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type {
@@ -68,6 +68,8 @@ interface Place {
   readonly readBackQueryId: string;
 }
 const EMPTY = 'empty';
+/** More are found by typing more of the name. */
+const MOST_CHOICES = 20;
 
 const lower = (label: string) =>
   /^[A-Z][a-z]/u.test(label)
@@ -695,19 +697,20 @@ export function changeLinkEngine(options: {
               thing.company,
             )
           : EMPTY;
-      const offered = relation
-        ? await recordChoices(queryGateway, view, {
-            entityId: relation.targetEntityId,
-            company: thing.company,
-            search: given.search.to ?? '',
-            without: [chosen!.now, thing.recordId],
-          })
-        : { choices: [], more: false };
       // The one that was chosen stays offered when something else is searched.
-      const kept =
-        to && relation && !offered.choices.some(({ id }) => id === to)
-          ? [await named(view, relation.targetEntityId, to, thing.company)]
-          : [];
+      const offered = relation
+        ? (
+            await recordChoices(
+              queryGateway,
+              view,
+              relation.targetEntityId,
+              [given.search.to ?? ''],
+              to ? [to] : [],
+              thing.company,
+              MOST_CHOICES,
+            )
+          ).filter(({ id }) => id !== chosen!.now && id !== thing.recordId)
+        : [];
       return {
         kind: 'ask',
         parts: [
@@ -743,14 +746,13 @@ export function changeLinkEngine(options: {
             id: relationId,
             label: words.link(relationId),
           })),
-          to: [
-            ...kept.map(({ recordId, label }) => ({ id: recordId, label })),
-            ...offered.choices,
-          ],
+          to: offered,
         },
         hints: [
-          ...(offered.more ? [MORE_CHOICES] : []),
-          ...(relation && !offered.choices.length && !kept.length
+          ...(offered.length >= MOST_CHOICES - 1
+            ? ['There are more. Search to find another one.']
+            : []),
+          ...(relation && !offered.length
             ? ['No other one that you may choose matches.']
             : []),
         ],

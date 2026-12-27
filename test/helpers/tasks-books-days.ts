@@ -9,7 +9,10 @@ import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
 import { issueAccountGuidance } from '../../apps/web/src/ledger-refusals.js';
-import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import {
+  plainRefusalSentence,
+  refusalSentence,
+} from '../../apps/web/src/plain-refusals.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openStockDifferences } from './count-books-world.js';
@@ -731,9 +734,6 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
       'accumulated_depreciation',
       'Accumulated depreciation',
     );
-    // Of the kind for other costs: with a second account of the first kind no
-    // bill could be issued (task 8).
-    await o.account('6200', 'other_expense', 'Depreciation');
     // The chart of today brings 1200 Inventory with it.
     assert.match(await w.account('1200'), /"name":"Inventory"/u);
     const opened = () =>
@@ -821,7 +821,7 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
     /** The live customers by their names. */
     const customers = async () =>
       Object.fromEntries(
-        (await w.world.list(`${N}query.party_list`)).flatMap((one) => {
+        (await w.shared('party')).flatMap((one) => {
           const name = String(one.values[`${N}field.party_name`]);
           return (CUSTOMERS as readonly string[]).includes(name)
             ? [[name, one.recordId]]
@@ -835,12 +835,13 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
         assert.equal(list.status, 200);
         assert.match(list.text, /Import from a file/u);
         assert.equal(await w.takesFiles(), true);
-        // Row 7 has no name; row 11 has the number of row 3.
+        // Row 7 has no name; row 11 has the number of row 3 and another name (two
+        // rows that are the same in every cell are asked about, file-import.test).
         const rows = [
           ...CUSTOMERS.slice(0, 6).map((name, at) => [at + 1, name]),
           [12, ''],
           ...CUSTOMERS.slice(6, 9).map((name, at) => [at + 7, name]),
-          [3, 'Casey Lund'],
+          [3, 'Casey Lund Rentals'],
           [10, CUSTOMERS[9]],
         ];
         const file = {
@@ -1128,7 +1129,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     const share = { '1400': '-120.00', '6000': '120.00' };
     await w.grant(STAFF, PRIYA);
     await s.test(
-      'TODAY MISSING: the right to book the month is on the office role, and the company page stays closed to it',
+      'the right to book the month opens no company page; the box “May book the month’s due costs” does, and the office books 120.00',
       async () => {
         assert.match(
           await said(w.post('bookkeeping_recognition_run', COMPANY, STAFF)),
@@ -1139,6 +1140,39 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
           /Access denied/u,
         );
         assert.deepEqual(await w.books(), before);
+        // ROLE-SHARED-1.
+        await w.grant(STAFF, {
+          ...PRIYA,
+          ticks: [...PRIYA.ticks, 'prepareMonth'],
+        });
+        const own = await w.visit(w.urlOf('legal_entity', COMPANY), STAFF);
+        assert.match(own.text, /Book the months that are due/u);
+        assert.doesNotMatch(own.text, /Close books through|Reopen books/u);
+        const { summary } = await w.post(
+          'bookkeeping_recognition_run',
+          COMPANY,
+          STAFF,
+          undefined,
+          'tick',
+        );
+        assert.match(summary, /2026-01 \(1 of 12\): 120\.00\./u);
+        assert.deepEqual(changes(before, await w.books()), share);
+        // Taking a run back is not hers.
+        assert.match(
+          await said(
+            w.post(
+              'bookkeeping_recognition_reverse',
+              COMPANY,
+              STAFF,
+              undefined,
+              'tick',
+            ),
+          ),
+          DENIED,
+        );
+        await w.post('bookkeeping_recognition_reverse', COMPANY);
+        assert.deepEqual(await w.books(), before);
+        await w.grant(STAFF, PRIYA);
       },
     );
     const { summary } = await w.post('bookkeeping_recognition_run', COMPANY);
@@ -1256,6 +1290,8 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
   const run = { fixed_asset_run_month: day(1).slice(0, 7) };
   await t.test('task 40: a month of the two loaders', async (s) => {
     const before = await w.books();
+    // A second account for costs stops no bill any more (BILL-ACCOUNT-1).
+    await o.account('6200', 'expense', 'Depreciation');
     await w.did('fixed_asset_accounts', {
       fixed_asset_accounts_accumulated_account_code: '1590',
       fixed_asset_accounts_expense_account_code: '6200',
@@ -1408,7 +1444,11 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     assert.deepEqual(
       both!.rows.map(({ cells }) => [cells[1], cells[2], cells[4]]),
       [
+        ['Current assets', '35001.90', ''],
+        ['Fixed assets', '28296.90', ''],
         ['Assets', '63298.80', ''],
+        ['Current liabilities', '158.00', ''],
+        ['Equity', '63140.80', ''],
         ['Liabilities and equity', '63298.80', ''],
         ['Difference', '0.00', 'Balanced'],
       ],
@@ -1518,15 +1558,31 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     assert.deepEqual(await w.books(), end);
     await w.did('books_close', close('2025-12-31'));
     assert.match(
-      await said(w.post(`${BILL}_action_issue`, late)),
+      await w.post(`${BILL}_action_issue`, late).then(
+        () => 'done',
+        (error: unknown) => refusalSentence(error) ?? String(error),
+      ),
       /The books are closed through 31 January 2026\./u,
     );
     assert.deepEqual(await w.books(), end);
   });
 
   await t.test('task 4, at the end: a customer nobody used goes', async () => {
-    const gone = async (name: string) =>
-      w.tried('party_archive', await w.onRecord('party', shop.parties[name]!));
+    const gone = async (name: string) => {
+      // The file said that each is a customer: that stands beside the name.
+      for (const { recordId } of await w.shared('party_role', {
+        recordId: shop.parties[name]!,
+        relationId: `${N}relation.party_role_party`,
+      }))
+        await w.tried(
+          'party_role_archive',
+          await w.onRecord('party_role', recordId),
+        );
+      return w.tried(
+        'party_archive',
+        await w.onRecord('party', shop.parties[name]!),
+      );
+    };
     assert.equal(await gone('North Marina'), 'succeeded');
     // One that was used stays.
     assert.match(await gone('Aldo Reyes'), /MODULE_ARCHIVE_RESTRICTED/u);

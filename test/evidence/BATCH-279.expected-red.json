@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/batch-279-collected-by-mistake.test.ts",
           "name": "the undo of the driver’s press is refused in words while the collection stands: 420.00, not 270.00",
-          "expected": "strictly equal"
+          "expected": "the undo leaves the collection behind"
         }
       ]
     },
@@ -121,6 +121,40 @@
           "file": "test/postgres/batch-279-lines-move-follow.test.ts",
           "name": "custom_counter_sales: the line of 6 goes with its hold; 2 more on the old record are held",
           "expected": "the record that was left forgot that it holds"
+        }
+      ]
+    },
+    {
+      "name": "b279-covered-line-is-lowered",
+      "claim": "Money: a line that an agreed total stands for is lowered, put back or given another item, though it is billed with that total.",
+      "file": "packages/postgres-provider/src/line-put-back.ts",
+      "original": "  if (standing.lines.get(write.recordId)?.covered)\n",
+      "replacement": "  if (standing.lines.get('')?.covered)\n",
+      "test": {
+        "files": ["test/postgres/batch-279-total-holds-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-total-holds-lines.test.ts",
+          "name": "BATCH-279: a line an agreed total stands for is held as billed work is",
+          "expected": "the agreed total of its record stands for it"
+        }
+      ]
+    },
+    {
+      "name": "b279-total-in-words-is-never-billed",
+      "claim": "Money: an agreed total written in words alone waits for an item it never gets: it covers the work and is billed nowhere.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "  (line.mark === 'agreed' || line.mark === 'never' || line.covered);\n",
+      "replacement": "  (line.mark === 'never' || line.covered);\n",
+      "test": {
+        "files": ["test/postgres/batch-279-total-holds-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-total-holds-lines.test.ts",
+          "name": "BATCH-279: a line an agreed total stands for is held as billed work is",
+          "expected": "the total and the extra"
         }
       ]
     }

@@ -1113,6 +1113,16 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.schedule_member($1)',
         [w.west],
       ],
+      // ROLE-SHARED-1: whether a tick opens an owner's press to the caller.
+      'north_star_internal.role_press_held': [
+        "north_star_internal.role_press_held('prepareMonth',$1)",
+        [w.west],
+      ],
+      // FACTS-OF-DATES-1: when a booked thing went out and came back.
+      'platform.booking_moments_for_records': [
+        'nullif(EXISTS (SELECT FROM platform.booking_moments_for_records($1,$2,$2,ARRAY[$3::uuid],ARRAY[$4::uuid])),false)',
+        [CREATE.permission, CREATE.resource, some, w.west],
+      ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>
@@ -1145,7 +1155,6 @@ test('every place that asks whether somebody is a person answers no for a robot'
       // Rights reads: they need the caller's own role, which no robot has.
       'platform.ledger_stock_setup_read',
       'platform.open_item_receipt_cost',
-      'platform.booking_moments_for_records',
       'platform.time_seconds_for_records',
       // They read the definition of a workflow, not who is calling.
       'north_star_internal.workflow_condition_source',
@@ -1196,6 +1205,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'document_match_evaluations.principal_id',
   'document_tolerances.principal_id',
   'document_upload_staging.principal_id',
+  // IMPORT-FILE-1: who brought a file in, as for the jobs of an import; the
+  // yes stands in the confirmation of the press.
+  'file_imports.principal_id',
   'fixed_asset_runs.principal_id',
   'ledger_intercompany_reversals.principal_id',
   'ledger_intercompany_transactions.principal_id',

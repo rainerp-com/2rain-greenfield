@@ -1,4 +1,4 @@
-// postgres-suite: postgres-828 (estimate 510 s)
+// postgres-suite: postgres-829 (estimate 700 s)
 /**
  * TASKS-MAKING: ten of the forty everyday tasks (11, 12, 13, 16, 22, 25, 32 to
  * 35), one after the other in one fabrication shop that starts blank. Each is
@@ -29,9 +29,10 @@ const gained = (from: Books, to: Books) =>
       )
       .filter(([, net]) => Number(net) !== 0),
   );
-/** What a received line in another unit than the item's is told. */
+/** What a received line in another unit than the item's is told: the rule is
+ * read for them, and it does not hold (ROLE-LINE-1). */
 const OTHER_UNIT =
-  "MODULE_VALIDATION_OPERAND_UNREADABLE Enter a positive quantity in the selected item's base unit.";
+  "MODULE_VALIDATION_REFUSED Enter a positive quantity in the selected item's base unit.";
 
 test(
   'a fabrication shop, from a quote to its own frame',

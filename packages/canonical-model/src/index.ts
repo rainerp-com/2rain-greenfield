@@ -329,6 +329,7 @@ export * from './structure.js';
 export * from './item-flow.js';
 export * from './buying-orders.js';
 export * from './monthly-books.js';
+export * from './own-company-bills.js';
 export * from './catalog-pricing.js';
 export * from './linked-view-filter.js';
 export * from './ordered-cost.js';

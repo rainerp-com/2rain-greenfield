@@ -1,4 +1,4 @@
-// postgres-suite: postgres-791 (estimate 300 s)
+// postgres-suite: postgres-792 (estimate 300 s)
 /**
  * REPORT-OPENS-1 on PostgreSQL, from Customize to the page: what an invoice
  * was raised from groups it and its lines, a figure opens the records it adds

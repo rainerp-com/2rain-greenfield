@@ -55,6 +55,10 @@ import {
   type StepThing,
 } from '../../packages/postgres-provider/src/step-engines.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  BEFORE_OWN_BILLS,
+  becomesBill,
+} from '../helpers/own-company-bills-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
@@ -117,6 +121,10 @@ const DESIGNS = [
   moulds,
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
+  composeSteps([
+    ...BEFORE_OWN_BILLS,
+    { name: 'Bills between own companies', draft: () => becomesBill() },
+  ]).authored as Row,
 ];
 const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
 const surfaceOf = (authored: Row, surfaceId: string) =>
@@ -364,7 +372,14 @@ for (const entry of entries)
     const press = pressOf(option, revision);
     const view = viewOf(after);
     const did: string[] = [];
-    const engine = engineOf(entry, did);
+    const engine = engineOf(entry, did, {
+      ...(entry.button.keys === 'derived' && {
+        did: () => Promise.resolve(null),
+      }),
+      ...(entry.button.company && {
+        companies: () => Promise.resolve([COMPANY]),
+      }),
+    });
 
     const denied = gatewayOf(engine, { eligible: () => false });
     const elsewhere = gatewayOf({

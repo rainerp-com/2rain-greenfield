@@ -71,6 +71,10 @@ import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
+import { companyMoveEngines } from './company-move-step.js';
+import { createCompanyMoveGateway } from './company-moves.js';
+import { ownCompanyBillEngines } from './own-company-bill-step.js';
+import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import {
   createStepButtonGateway,
@@ -97,6 +101,7 @@ import {
   PostgresDocumentGateway,
   documentPaperBindings,
   documentPermissionBindings,
+  documentSendBindings,
 } from './document-attachments.js';
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
@@ -374,16 +379,17 @@ export function composeServingGateways(
       release.normalizedDefinitionBytes,
       documentOptions !== undefined,
     );
+    const recordTypes = bindings.flatMap(({ action, resourceId }) =>
+      action === 'attach' ? [{ entityId: resourceId }] : [],
+    );
     return new PostgresCurrentPolicyGateway(
       runtimePool,
       [
         ...bindings,
         // ROLE-PDF-1: bound here alone, so that nothing gives it but the tick.
-        ...documentPaperBindings(
-          bindings.flatMap(({ action, resourceId }) =>
-            action === 'attach' ? [{ entityId: resourceId }] : [],
-          ),
-        ),
+        ...documentPaperBindings(recordTypes),
+        // ROLE-SEND-1: the same.
+        ...documentSendBindings(recordTypes),
         ADDRESS_CONNECTOR_CONFIGURE_BINDING,
         // TAX-2: the tax catalog's fixed platform permissions (0072).
         ...TAX_CATALOG_BINDINGS,
@@ -906,6 +912,22 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
+  // INTERCO-STOCK-1: goods go from one of your own companies to another.
+  const companyMoves = createCompanyMoveGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    storage: async (releaseId) => {
+      const serving = await servingFor(releaseId);
+      return {
+        target: serving.storageTarget,
+        contentHash: serving.storageTargetHash,
+      };
+    },
+    actorIssuer,
+    approvalPool: options.approvalPool,
+  });
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
     pool: runtimePool,
@@ -916,6 +938,14 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
+  // INTERCO-BILL-1: an invoice to one of your own companies becomes its bill.
+  const ownCompanyBills = createOwnCompanyBills(
+    runtimePool,
+    policy,
+    queryGateway,
+    operationGateway,
+    operationMediation,
+  );
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
@@ -937,6 +967,8 @@ export function composeServingGateways(
       policy,
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
+    ...companyMoveEngines({ moves: companyMoves, queryGateway }),
+    ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,
@@ -958,7 +990,9 @@ export function composeServingGateways(
     fileImports,
     pressTold,
     recordMerges,
+    companyMoves,
     linkChanges,
+    ownCompanyBills,
     engines,
     stepButtons,
     operationGateway,
@@ -1461,6 +1495,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewTaskEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTaskEligibility']> {
     return (await this.#gateway(args[0])).previewTaskEligibility(...args);
+  }
+
+  override async previewTickEligibility(
+    ...args: Parameters<SemanticOperationGateway['previewTickEligibility']>
+  ): ReturnType<SemanticOperationGateway['previewTickEligibility']> {
+    return (await this.#gateway(args[0])).previewTickEligibility(...args);
   }
 
   /**

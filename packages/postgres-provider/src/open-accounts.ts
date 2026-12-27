@@ -3,6 +3,7 @@ import {
   ageingBands,
   ageOpenItems,
   bindOpenItemLedger,
+  openOf,
   compareWithLedger,
   DEFAULT_AGEING_DAYS,
   stateOpenItems,
@@ -55,6 +56,8 @@ export interface OpenAccountsRequest {
   /** Where each band ends, in days late. */
   readonly ends?: readonly number[] | undefined;
   readonly partyId?: string | undefined;
+  /** INTERCO-BILL-1: also what these papers alone still had open that day. */
+  readonly itemsOf?: readonly string[] | undefined;
   /** The statement's first day; the first of `day`'s month when absent. */
   readonly since?: string | undefined;
 }
@@ -607,6 +610,9 @@ export function createOpenAccountsGateway(options: {
           })),
           ledger,
           unposted: binding.unposted,
+          ...(request.itemsOf && {
+            open: openOf(history, day, new Set(request.itemsOf)),
+          }),
           statement:
             request.partyId === undefined || !party
               ? null

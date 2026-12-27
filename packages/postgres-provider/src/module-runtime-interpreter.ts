@@ -4476,6 +4476,7 @@ export class PostgresModuleRuntimeInterpreter
               request,
               this.#workflowRunId,
             );
+          await askRolePress(client, request, parsedInput);
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -14136,6 +14137,17 @@ async function prepareMutationBody(
         'This record was raised again from the same source line; archive the one raised since before restoring it.',
         input.recordId,
       );
+    // INTERCO-BILL-1: nor beside the bill that replaced it.
+    const back = await client.query<{ back: boolean }>(
+      'SELECT north_star_internal.intercompany_bill_back($1,$2) AS back',
+      [entity.entityId, input.recordId],
+    );
+    if (back.rows[0]?.back !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'Another bill was made in its place since, so it cannot come back.',
+        input.recordId,
+      );
   }
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
@@ -15508,11 +15520,14 @@ function acceptedCommand(
   // the record's: stored and locked, or the one a create is bound to.
   const owner =
     preparation.input.editCompany ?? preparation.input.systemInput?.value;
+  // ROLE-SHARED-1: a tick's press on a record no company owns keeps the company
+  // it was made for; another company's role leaves such a contact alone.
+  const pressedFor = request.rolePress?.()?.companyId;
   const decidedOn: EvidenceMetadataInput =
-    owner && standingAuthorityOf(request.context)
+    pressedFor || (owner && standingAuthorityOf(request.context))
       ? Object.freeze({
           ...metadata,
-          legalEntityId: classified('INTERNAL', owner),
+          legalEntityId: classified('INTERNAL', pressedFor ?? owner!),
         })
       : metadata;
   return Object.freeze({
@@ -19180,6 +19195,47 @@ async function assertWorkflowWriteFence(
       'Workflow run changed before commit',
       request.definition.operationId,
     );
+}
+
+/**
+ * ROLE-SHARED-1: a press only a tick allows. The database asks the tick again
+ * for the company the press names, which fields it touches, and that no other
+ * company uses the contact it changes; all before anything is written.
+ */
+async function askRolePress(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  input: ReturnType<typeof parseMutationInput>,
+): Promise<void> {
+  const press = request.rolePress?.();
+  if (!press) return;
+  const value = (local: string) =>
+    Object.entries(input.patch).find(([id]) =>
+      id.endsWith(`:field.${local}`),
+    )?.[1];
+  const parents = Object.values(input.relations);
+  const kind = value('party_role_kind');
+  await client
+    .query('SELECT platform.role_party_press($1,$2,$3,$4,$5,$6)', [
+      press.companyId,
+      request.definition.operationId,
+      input.recordId,
+      parents.length === 1 ? parents[0] : null,
+      Object.keys(input.patch),
+      typeof kind === 'string' ? kind : null,
+    ])
+    .catch((error: unknown) => {
+      const code = /^rolePress\.\w+$/u.exec(
+        error instanceof Error ? error.message : '',
+      )?.[0];
+      throw code
+        ? failure(
+            'MODULE_ROLE_PRESS_REFUSED',
+            code,
+            request.definition.operationId,
+          )
+        : error;
+    });
 }
 
 async function lockedPolicyVersion(

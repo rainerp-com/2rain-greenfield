@@ -1,7 +1,7 @@
 # FEE-AT-28-1 — a fee charged once, billed with the first bill of the time it belongs to
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/FEE-AT-28-1` from `packet/BATCH-277` 13bc904ac. Critical: money. Finding F3 of TASKS-RENTAL. **Joined in BATCH-281: 0353 is `0372_fee_with_time`, surface reader 262.**
 Trades: equipment hire (delivery), storage and leasing (a set-up fee with the first month), lending out tools. No trade word is in the code.
 
