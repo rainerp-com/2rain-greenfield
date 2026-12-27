@@ -23,6 +23,7 @@ import { historyRelease, NS } from '../helpers/change-history-fixture.js';
 import { withHistoryWorld } from '../helpers/change-history-world.js';
 import { COMPILE_WAIT } from '../helpers/owner-clicks.js';
 
+const ROLE = 'mechanic-driver';
 const DESIGN = [
   {
     kind: 'addRecordType',
@@ -58,6 +59,13 @@ const DESIGN = [
     target: `${NS}:entity.custom_truck`,
     label: 'Truck',
     required: false,
+  },
+  // The cost is hidden from one role; the reports below are made beside that.
+  {
+    kind: 'declareRoleReads',
+    roleKey: ROLE,
+    entity: `${NS}:entity.custom_fuel_fill`,
+    hiddenFields: [`${NS}:field.custom_fuel_fill_cost`],
   },
 ];
 const LIST = `${NS}:surface.custom_fuel_fill_list`;
@@ -229,6 +237,30 @@ test(
         // The list names no truck, so it stands.
         await other.goto(counted);
         assert.equal((await cells(other)).length, 3);
+
+        // The same person in the role that may not see the cost.
+        await give({ company: w.f.scope });
+        const { rows: held } = await w.f.pool.query<{ key: string }>(
+          `UPDATE platform.current_policy_roles r SET role_key=CASE WHEN r.role_key=$2 THEN 'former-'||$2 ELSE $2 END
+             WHERE r.tenant_id=$1 AND (r.role_key=$2 OR r.role_id IN (
+               SELECT m.role_id FROM platform.current_policy_memberships m
+                WHERE (m.tenant_id,m.principal_id)=($1,$3) AND m.revoked_at IS NULL)) RETURNING r.role_key AS key`,
+          [w.f.app.runtime.identity.tenantId, ROLE, w.principals.buyer],
+        );
+        assert.ok(held.some(({ key }) => key === ROLE));
+        await w.f.pool.query(
+          'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE tenant_id=$1',
+          [w.f.app.runtime.identity.tenantId],
+        );
+        await other.goto(counted);
+        assert.deepEqual(await cells(other), [
+          ['North', '5', 'Not shown to you'],
+          ['South', '2', 'Not shown to you'],
+          ['Total', '7', 'Not shown to you'],
+        ]);
+        await other.goto(statement);
+        await expect(other.locator('main')).not.toContainText('75.50');
+        assert.equal((await cells(other))[0]?.[1], 'Not shown to you');
       } finally {
         await browser.close();
       }
