@@ -6,10 +6,14 @@ THE OWNER'S WORDS: "its ok to have pre made pages, but still it must be from gen
 2. A BLOCK IS MISSING? STOP THE FEATURE. Build or widen the general block FIRST, then make the page from it. A missing block is never a reason to write the page by hand.
 3. A READY-MADE PAGE IS FINE, but only as a design made of blocks: saved data that Customize can open, change, copy and take off, with its own names, columns and order.
 4. ENGINES STAY CODE (money, stock, tax, bookings, rights, checks). An engine offers its figures and its actions TO THE BLOCKS. An engine never brings a page of its own.
+   AND: "the engine, the screen, everything must be general, including communicating between engines and blocks" (owner, same day). So:
+   a. ENGINES ARE GENERAL. An engine knows no page, no block, no trade and no other engine by name.
+   b. SCREENS ARE GENERAL. A page is drawn from its design by the general components, keyed by the kind of part, never by a record type, a feature or a page.
+   c. THE TALK BETWEEN THEM IS GENERAL. An engine and a block meet only in a shared catalogue: what is KNOWN (`record-fact.ts`, `record-facts.ts`), what can be DONE (`step-catalog.ts`), what HAPPENED (`engine-facts.ts`), and what can be LISTED (`engine-sources.ts`, built by SMART-LIST-1). An engine adds an entry; every block can use it at once; every block reads the catalogue, never the engine. NO PRIVATE WIRE between one engine and one block, one page or another engine. Something does not fit a catalogue: widen the catalogue for all.
 5. THESE ARE NOT EXCEPTIONS: "a company chooses to add it"; "it is small"; "the smallest version"; "only for now"; "only a page"; "it is generic in the code"; "the brief asks for a page"; "there is no block for it"; "another page does it the same way".
 6. THE TEST, answered in every record in one line before the first code: "Which blocks make this, and can a company build the same thing in Customize without us?" If the answer is no, do not build it.
 7. A BRIEF THAT ASKS FOR A HAND-MADE PAGE IS WRONG. This rule wins. Say so at the top of the record and build the block.
-8. REVIEWERS: a new hand-made page is a BLOCKING point, always REVISE, however right its figures are.
+8. REVIEWERS: a new hand-made page, an engine that knows a page or a block, or a private wire is a BLOCKING point, always REVISE, however right its figures are.
 9. ONLY THE OWNER can allow an exception, in their own words, with the date in the record. Nobody else: no orchestrator, no reviewer, no lane.
 
 What is not meant: signing in, Customize itself, the general "read it and say yes" step, refusals and error messages. They are the platform the blocks run on.
