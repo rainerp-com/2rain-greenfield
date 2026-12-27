@@ -61,5 +61,5 @@ Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Pro
 ## Not verified, and open
 - **The one list of open work, by clicking.** Its rows are there for any list ("Proposed by a workflow"); making a list over a source comes with SMART-LIST-1, whose last commits and those of RECORD-PARTS-1 conflict. After that join: the same clicks on a list.
 - A company's own query in a workflow: question (a). Workflow 2 of the table was not tried live.
-- Filed by the read, not built: the change a yes makes does not name the run as its cause; the assistant writes a workflow but does not take one off or place its part.
+- Filed by the read, not built: the change a yes makes does not name the run as its cause; the assistant writes a workflow and takes one off, but does not place its part.
 - Customers' programs still wait for the separate process without logins (ADR-0073, "Pure compute while a person waits"). Closed in the real sign-in: `saveWorkflow`, every answer, stop and go on.

@@ -2905,6 +2905,10 @@ export class PostgresCustomizationService {
                 undefined,
                 engineReads,
               ).declarations,
+              workflowIds: (
+                (definition as { readonly workflows?: WorkflowDefinition[] })
+                  .workflows ?? []
+              ).map(({ workflowId }) => workflowId),
               // The same create-operation rule the compiler admits by.
               workflowRecordTypeIds: parsePinnedOperationCatalog(
                 view.projections.operation.payload,

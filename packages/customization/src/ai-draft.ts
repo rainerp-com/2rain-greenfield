@@ -157,7 +157,11 @@ import {
   whenThenValidationDraft,
 } from './validation-draft.js';
 import { offeredFacts, WhenThen } from './when-then.js';
-import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
+import {
+  WorkflowDraftSchema,
+  workflowOffInput,
+  type WorkflowDraft,
+} from './workflow-draft.js';
 
 /**
  * AI drafting (CUSTOMIZE slice 4, plan §5.6's conversational channel): a
@@ -1498,6 +1502,12 @@ export function boundedDiagnostics(issues: readonly string[]): string[] {
   return shown;
 }
 
+/** CODE-FLOW-1: only where the company has one. */
+const workflowOffLine = (workflowIds: readonly string[] = []): string =>
+  workflowIds.length
+    ? `\nWorkflows there are today: ${workflowIds.join(', ')}. To take one off, send saveWorkflow with workflow {workflowId, takenOff:true} and neither body nor fixtures. To change one, save it again with its workflowId.`
+    : '';
+
 export function workflowPromptSection(
   sdk: string,
   rules: readonly string[] = [],
@@ -2136,7 +2146,7 @@ async function draftWithKinds<T>(
                   (targets.workflowRecordTypeIds ?? []).includes(entityId),
               ),
           ),
-        )}`
+        )}${workflowOffLine(targets.workflowIds)}`
       : '');
   const context: DraftContext = {
     targetsAfter: options.definition
@@ -3550,6 +3560,18 @@ function readToolInput(
         'workflow',
         'No callable workflow targets are available.',
       );
+    const off = workflowOffInput(input);
+    if (off) {
+      const { workflowId } = off.workflow;
+      return targets.workflowIds?.includes(workflowId)
+        ? { status: 'parsed', patch: off }
+        : {
+            status: 'invalid',
+            issues: [
+              `workflow.workflowId: there is no workflow ${workflowId}; use a listed one.`,
+            ],
+          };
+    }
     const parsed = WorkflowDraftSchema.safeParse(input);
     return parsed.success
       ? { status: 'workflowDraft', draft: parsed.data }

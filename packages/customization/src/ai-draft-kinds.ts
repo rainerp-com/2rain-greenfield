@@ -77,7 +77,7 @@ import { ReportDraftSchema } from './report-revision.js';
 import { MeasureDraftSchema } from './measure-revision.js';
 import { VALIDATION_COMPARISONS } from './validation-draft.js';
 import { RecordFact } from './when-then.js';
-import { WorkflowDraftSchema } from './workflow-draft.js';
+import { WorkflowDrafterInputSchema } from './workflow-draft.js';
 import {
   DocumentTemplateDraftSchema,
   DocumentTemplateRetireDraftSchema,
@@ -686,7 +686,7 @@ export const DRAFTER_KINDS = {
       'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Set role.sharedNames to true only when the person asks that the role sees the names of items, contacts, locations, tax codes or price lists, which every company shares: it shows the name, code or number and unit of the shared types whose read permission the role also lists (contacts then include the customers of every company), and never credit limits, costs, prices, addresses, phone numbers or notes; record types the owner built, and their line tables, stay hidden, so never set it for those; leave it out otherwise, and keep it when changing a role that has it. Set role.choices, sorted, only to what the person asks for in so many words, and keep the ones a role has: customers (customers and suppliers, credit limit and hold included), items, locations (the whole shared record, without costs and without fields the company added), takeStock (takes and puts back stock without being shown its cost), openFiles, addFiles (needs openFiles), makePapers (makes and opens the PDF of records of which the role may read everything on the paper), ownResult (the result of the one shop, department or place that names the person; it needs person in declareResultMark), reportFigures (figures in reports over records the role may read). Leave role.choices out otherwise; when one could be meant, name it in your answer instead of setting it. Nobody holds the role until an owner assigns it. Needs its own draft.',
   },
   saveWorkflow: {
-    input: WorkflowDraftSchema,
+    input: WorkflowDrafterInputSchema,
     guidance:
       'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
   },
