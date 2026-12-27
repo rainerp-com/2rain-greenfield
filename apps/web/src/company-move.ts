@@ -334,15 +334,19 @@ export function companyMoveReviewBody(
   back: string,
 ): string {
   const books = !shown.books
-    ? `<p>Neither company keeps its stock in the books, so only the pieces move and nothing is booked.</p>`
+    ? `<p>Neither company keeps its stock in the books, so only the pieces move and nothing is booked. The goods come to ${escapeHtml(shown.to.name)} without a known cost.</p>`
     : shown.withheld
-      ? `<p>It is booked in both companies at what the goods cost ${escapeHtml(shown.undo ? shown.to.name : shown.from.name)}. The amounts are not shown to you.</p>`
+      ? `<p>It is booked in both companies at what the goods cost. The amounts are not shown to you.</p>`
       : `<p>Cost: <strong data-company-move-total>${escapeHtml(shown.total ?? '')}</strong>, the same in both companies.</p>`;
+  const later =
+    shown.books && !shown.undo
+      ? `<p data-company-move-later>If a supplier's bill or freight for these goods comes in later at another cost, the difference stays in ${escapeHtml(shown.from.name)} and is a cost there.</p>`
+      : '';
   const entries = shown.entries
     ? `<h2>What is booked today</h2>${entryTable(shown.from.name, shown.entries.from)}${entryTable(shown.to.name, shown.entries.to)}`
     : '';
   const title = shown.undo ? 'Take back a move' : COMPANY_MOVE_TITLE;
-  return `${heading(title)}<p data-company-move-review>${escapeHtml(what(shown))}</p>${linesTable(shown)}${books}${entries}<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="companyMoveToken" value="${escapeHtml(shown.token)}"><input type="hidden" name="companyMoveDigest" value="${escapeHtml(shown.digest)}"><input type="hidden" name="companyMoveKey" value="${escapeHtml(shown.requestKey)}"><button type="submit" class="primary-action">${shown.undo ? 'Take it back in both companies' : 'Move in both companies'}</button></form><p><a href="${escapeHtml(back)}">Change something</a></p>`;
+  return `${heading(title)}<p data-company-move-review>${escapeHtml(what(shown))}</p>${linesTable(shown)}${books}${later}${entries}<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="companyMoveToken" value="${escapeHtml(shown.token)}"><input type="hidden" name="companyMoveDigest" value="${escapeHtml(shown.digest)}"><input type="hidden" name="companyMoveKey" value="${escapeHtml(shown.requestKey)}"><button type="submit" class="primary-action">${shown.undo ? 'Take it back in both companies' : 'Move in both companies'}</button></form><p><a href="${escapeHtml(back)}">Change something</a></p>`;
 }
 
 /** A move that stands, with both documents, both entries and the way back. */

@@ -5,8 +5,12 @@
 -- receiving one takes exactly those: due-from / stock here, stock / due-to there, on the pair's own accounts
 -- (0185), which the combined report takes out again. Where neither keeps stock in its books only pieces move.
 -- An undo is a row of its own that names the one it takes back: two exact mirrors.
---   Locks: every stock key first (the caller, in the serializer's order), then release and policy, then both
---   companies, the lower ID first; then all of the lower company's document and entry before the other's.
+--   Locks, all of them before the first movement, which takes one key for the whole environment: every stock key of
+--   both companies (the caller, in the serializer's order); release and policy; the two companies' own records; both
+--   draft documents; the item rows by ID; both stock period rows; both books rows (platform.ledger_companies). Of
+--   two companies always the lower ID first. Only then half one and half two.
+--   One moment: both documents carry the instant of the yes, and it is one day in both companies or nothing moves.
+--   A cost that comes after the move (a bill's price, freight) stays with the company that sent the goods.
 -- No role, permission, ledger role, account or grant on a table.
 CREATE TABLE platform.stock_company_moves (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, move_id uuid NOT NULL,
@@ -18,7 +22,9 @@ CREATE TABLE platform.stock_company_moves (
   lines jsonb NOT NULL CHECK (jsonb_typeof(lines)='array' AND jsonb_array_length(lines) BETWEEN 1 AND 100),
   in_books boolean NOT NULL, currency_code text REFERENCES platform.ledger_currencies, amount_minor bigint,
   undoes uuid,
-  written_xact xid8 NOT NULL DEFAULT pg_current_xact_id(), moved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The moment of the yes: both documents, both entries.
+  effective_at timestamptz NOT NULL CHECK (isfinite(effective_at)),
+  written_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
   PRIMARY KEY (tenant_id,environment_id,move_id),
   -- A move is taken back once.
   UNIQUE (tenant_id,environment_id,undoes),
@@ -29,7 +35,7 @@ CREATE TABLE platform.stock_company_moves (
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id),
   FOREIGN KEY (tenant_id,environment_id,undoes) REFERENCES platform.stock_company_moves(tenant_id,environment_id,move_id)
 );
-CREATE INDEX stock_company_moves_newest ON platform.stock_company_moves(tenant_id,environment_id,moved_at DESC);
+CREATE INDEX stock_company_moves_newest ON platform.stock_company_moves(tenant_id,environment_id,effective_at DESC);
 ALTER TABLE platform.stock_company_moves ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.stock_company_moves FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.stock_company_moves FROM PUBLIC,north_star_runtime,north_star_module_runtime;
@@ -47,7 +53,8 @@ $$;
 
 -- THE one place that says who may do this in a company: exactly the rights there are, asked in each of the two.
 -- To post a stock document (which takes stock out and brings it in), to read it back, and intercompany_post; a live
--- company, the pinned release, today's policy, and a person. Whether a company may let a role of its own do
+-- company, the pinned release, today's policy, and a person: no assistant, robot or automation, whoever it works for.
+-- Every door of this file asks it. Whether a company may let a role of its own do
 -- this is a question for the owner (record, first lines): it would be asked here, and it is not.
 CREATE FUNCTION north_star_internal.stock_company_move_right(released uuid,fence bigint,epoch text,operation text,entity text,c uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -107,9 +114,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     THEN RAISE EXCEPTION 'companyMove.invalid'; END IF;
   -- Goods between two companies may carry sales tax; how is not decided. Going back changes nothing about that.
   IF was.move_id IS NULL THEN
-    SELECT string_agg(DISTINCT CASE WHEN g.company_id=a THEN 'from' ELSE 'to' END,' ') INTO found FROM platform.tax_registrations g
-      WHERE (g.tenant_id,g.environment_id)=(t,e) AND g.company_id IN (a,b) AND (g.effective_to IS NULL OR g.effective_to>instant::date-1);
-    IF found IS NOT NULL THEN RAISE EXCEPTION 'companyMove.tax: %',found; END IF; END IF;
+    found:=north_star_internal.companies_taxed(a,b,NULL,NULL);
+    IF found IS NOT NULL THEN RAISE EXCEPTION 'companyMove.tax: %',CASE found WHEN 'first' THEN 'from' WHEN 'second' THEN 'to' ELSE 'from to' END; END IF; END IF;
   books:=EXISTS (SELECT FROM platform.stock_accounting_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,a));
   other:=EXISTS (SELECT FROM platform.stock_accounting_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,b));
   IF books<>other THEN RAISE EXCEPTION 'companyMove.oneInBooks: %',CASE WHEN books THEN 'from' ELSE 'to' END; END IF;
@@ -130,6 +136,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     IF period.books_start IS NULL OR day<period.books_start THEN RAISE EXCEPTION 'companyMove.beforeBooks: %',side.name; END IF;
     IF day<=period.closed_through THEN RAISE EXCEPTION 'companyMove.closed: % % %',side.name,day,period.closed_through; END IF;
     days:=days||jsonb_build_object(side.name,day); END LOOP;
+  -- Owed here in one month and there in another, together they would not come to nothing.
+  IF days->>'from'<>days->>'to' THEN RAISE EXCEPTION 'companyMove.days: % %',days->>'from',days->>'to'; END IF;
   -- This pair's own accounts: what the receiver owes the sender, and what the receiver owes it. An undo writes
   -- on the accounts of the entries it takes back, which are the same: a designation is never changed.
   SELECT jsonb_build_object('from',jsonb_build_object('stock',s.account_id,'stockCode',s.account_code,'stockName',s.label,'pair',p.account_id,'pairCode',p.account_code,'pairName',p.label),
@@ -148,6 +156,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   shown:=north_star_internal.stock_difference_costs_read(a,released) AND north_star_internal.stock_difference_costs_read(b,released);
   IF was.move_id IS NOT NULL THEN
     cur:=was.currency_code;
+    -- A cost that was added later, or that a bill brought, took its share by what was here and what was gone: with
+    -- the goods back it would stand where it does not belong. Taken back first, by name.
+    SELECT CASE WHEN g.company_id=a THEN 'from' ELSE 'to' END||' '||(l->>'line') INTO bad FROM jsonb_array_elements(lines) l
+      JOIN platform.stock_cost_shares h ON (h.tenant_id,h.environment_id,h.item_id)=(t,e,(l->>'item')::uuid) AND h.company_id IN (a,b)
+      JOIN platform.stock_cost_additions g USING (tenant_id,environment_id,company_id,addition_id)
+      WHERE g.recorded_at>=was.effective_at AND north_star_internal.stock_cost_standing(g.company_id,g.addition_id) ORDER BY 1 LIMIT 1;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.costSince: %',bad; END IF;
     <<still_here>> BEGIN
       PERFORM north_star_internal.stock_require_receipt_returnable(t,e,a,was.to_transaction_id);
     EXCEPTION WHEN raise_exception THEN
@@ -177,7 +192,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     EXCEPTION WHEN SQLSTATE 'P8304' THEN GET STACKED DIAGNOSTICS found=PG_EXCEPTION_DETAIL; costs:=found::jsonb;
       WHEN raise_exception THEN
         IF SQLERRM NOT IN ('stockAccounting.costHoldRefused','stockAccounting.costOrder','stockAccounting.beforeFunding') THEN RAISE; END IF;
-        RAISE EXCEPTION 'companyMove.%',CASE SQLERRM WHEN 'stockAccounting.costHoldRefused' THEN 'costUnknown' ELSE 'later' END; END;
+        -- Somebody moved the same goods between the yes and now, or a movement is dated ahead.
+        RAISE EXCEPTION 'companyMove.%',CASE WHEN SQLERRM='stockAccounting.costHoldRefused' THEN 'costUnknown' WHEN EXISTS (SELECT FROM platform.inventory_movement_facts z
+            JOIN jsonb_array_elements(lines) l ON (l->>'item')::uuid=z.item_id WHERE (z.tenant_id,z.environment_id,z.company_id)=(t,e,a) AND z.effective_at>clock_timestamp())
+          THEN 'later' ELSE 'changed' END; END;
     cur:=costs->>'currency'; unseen:=costs->>'unseen';
     SELECT jsonb_agg(l||jsonb_build_object('minor',costs#>>ARRAY['minor',l->>'fromLine']) ORDER BY o) INTO lines FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o);
     IF EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'minor' IS NULL OR (l->>'minor')::numeric<0) THEN RAISE EXCEPTION 'companyMove.costUnknown'; END IF;
@@ -223,37 +241,60 @@ DECLARE plan jsonb; BEGIN
   RETURN CASE WHEN plan->'withheld'='true'::jsonb THEN jsonb_set(plan-'amount','{lines}',(SELECT jsonb_agg(l-'minor' ORDER BY o)
     FROM jsonb_array_elements(plan->'lines') WITH ORDINALITY x(l,o))) ELSE plan END; END $$;
 
--- The yes. The caller holds every stock key; here release, policy and both companies are held, the lower ID first,
--- the whole is worked out again, and what differs from what was read moves nothing. Writes the row, and the date of a
--- lot that the receiving company has none for. The same press again answers with the move it made.
-CREATE FUNCTION platform.stock_company_move_begin(released uuid,pinned_fence bigint,epoch text,operation text,entity text,m jsonb,
-  move uuid,from_tx uuid,to_tx uuid,seen text) RETURNS jsonb
+-- The yes, first part. The caller holds every stock key. Release, policy and the two companies' own records are held
+-- here, and the moment of the move is taken, after which both drafts are made. The same press again gets its answer.
+CREATE FUNCTION platform.stock_company_move_hold(released uuid,pinned_fence bigint,epoch text,operation text,entity text,m jsonb,move uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  who uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; a uuid; b uuid; plan jsonb; prior platform.stock_company_moves; asked text; BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); a uuid; b uuid; BEGIN
   PERFORM FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(t,e,released,pinned_fence) FOR SHARE;
   IF NOT FOUND OR epoch IS DISTINCT FROM 'northstar.current-policy/'||platform.lock_current_policy_epoch(t,e) THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
   SELECT x.a,x.b INTO a,b FROM north_star_internal.stock_company_move_admit(released,pinned_fence,epoch,operation,entity,m) x;
   IF north_star_internal.ledger_company_live(least(a,b),true) IS NULL OR north_star_internal.ledger_company_live(greatest(a,b),true) IS NULL
     THEN RAISE EXCEPTION 'companyMove.unavailable'; END IF;
-  PERFORM FROM platform.ledger_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,least(a,b)) FOR SHARE;
-  PERFORM FROM platform.ledger_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,greatest(a,b)) FOR SHARE;
-  asked:=encode(sha256(convert_to(jsonb_build_object('who',who,'asked',m,'from',from_tx,'to',to_tx)::text,'UTF8')),'hex');
-  SELECT * INTO prior FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id,x.move_id)=(t,e,move);
-  IF FOUND THEN
-    IF prior.request_digest<>asked THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
-    RETURN jsonb_build_object('move',move,'replayed',true); END IF;
-  plan:=north_star_internal.stock_company_move_plan(released,operation,entity,m,date_trunc('milliseconds',clock_timestamp()));
+  RETURN jsonb_build_object('from',a,'to',b,'at',to_char(date_trunc('milliseconds',clock_timestamp()) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+    'replayed',EXISTS (SELECT FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id,x.move_id)=(t,e,move)
+      AND x.request_digest=north_star_internal.stock_company_move_asked(m,x.from_transaction_id,x.to_transaction_id))); END $$;
+-- What one press asked for, by whom: a second press under its key has to be the same.
+CREATE FUNCTION north_star_internal.stock_company_move_asked(m jsonb,from_tx uuid,to_tx uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT encode(sha256(convert_to(jsonb_build_object('who',current_setting('north_star.principal_id',true),'asked',m,'from',from_tx,'to',to_tx)::text,'UTF8')),'hex')
+$$;
+
+-- The yes, second part, with both drafts made and before the first movement: everything the two postings and their
+-- entries wait for is taken now. Then the whole is worked out again, and what differs from what was read moves
+-- nothing. Writes the row, and the date of a lot that the receiving company has none for.
+CREATE FUNCTION platform.stock_company_move_begin(released uuid,pinned_fence bigint,epoch text,operation text,entity text,m jsonb,
+  move uuid,from_tx uuid,to_tx uuid,seen text,instant timestamptz) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  a uuid; b uuid; c uuid; plan jsonb; storage jsonb; item_table text; period_table text; items uuid[]; BEGIN
+  SELECT x.a,x.b INTO a,b FROM north_star_internal.stock_company_move_admit(released,pinned_fence,epoch,operation,entity,m) x;
+  IF instant IS NULL OR instant>clock_timestamp() OR instant<date_trunc('milliseconds',transaction_timestamp()) THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
+  storage:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
+  SELECT i->>'physicalTableName' INTO STRICT item_table FROM jsonb_array_elements(storage->'entities') f
+    JOIN jsonb_array_elements(storage->'entities') i ON i->>'entityId'=split_part(f->>'entityId',':',1)||':entity.item' WHERE f ? 'factStorage';
+  SELECT p->>'physicalTableName' INTO STRICT period_table FROM jsonb_array_elements(storage->'entities') p WHERE p ? 'periodLock';
+  SELECT array_agg(DISTINCT (l->>'item')::uuid) INTO items FROM jsonb_array_elements(CASE WHEN m->>'undoes' IS NULL THEN m->'lines' ELSE
+    (SELECT x.lines FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id,x.move_id)=(t,e,(m->>'undoes')::uuid)) END) l;
+  EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id)=($1,$2) AND record_id=ANY($3)
+    ORDER BY record_id FOR NO KEY UPDATE) held',item_table) USING t,e,items;
+  FOREACH c IN ARRAY ARRAY[least(a,b),greatest(a,b)] LOOP
+    EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+      AND archived_at IS NULL FOR NO KEY UPDATE) held',period_table) USING t,e,c; END LOOP;
+  FOREACH c IN ARRAY ARRAY[least(a,b),greatest(a,b)] LOOP
+    PERFORM FROM platform.ledger_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,c) FOR NO KEY UPDATE; END LOOP;
+  plan:=north_star_internal.stock_company_move_plan(released,operation,entity,m,instant);
   IF seen IS DISTINCT FROM plan->>'digest' THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
   INSERT INTO platform.stock_company_moves(tenant_id,environment_id,move_id,request_digest,principal_id,from_company_id,to_company_id,
-      from_transaction_id,to_transaction_id,lines,in_books,currency_code,amount_minor,undoes)
-    VALUES(t,e,move,asked,who,a,b,from_tx,to_tx,plan->'lines',(plan->>'books')::boolean,plan->>'currency',(plan->>'amount')::bigint,(plan->>'undoes')::uuid);
+      from_transaction_id,to_transaction_id,lines,in_books,currency_code,amount_minor,undoes,effective_at)
+    VALUES(t,e,move,north_star_internal.stock_company_move_asked(m,from_tx,to_tx),nullif(current_setting('north_star.principal_id',true),'')::uuid,a,b,from_tx,to_tx,
+      plan->'lines',(plan->>'books')::boolean,plan->>'currency',(plan->>'amount')::bigint,(plan->>'undoes')::uuid,instant);
   INSERT INTO platform.stock_lot_dates(tenant_id,environment_id,company_id,item_id,lot,expires_on,principal_id)
-    SELECT DISTINCT t,e,b,x.item_id,x.lot,x.expires_on,who FROM jsonb_array_elements(plan->'lines') l
+    SELECT DISTINCT t,e,b,x.item_id,x.lot,x.expires_on,nullif(current_setting('north_star.principal_id',true),'')::uuid FROM jsonb_array_elements(plan->'lines') l
       JOIN north_star_internal.stock_lot_dates_of(a,NULL,NULL) x ON (x.item_id,x.lot)=((l->>'item')::uuid,l->>'number')
       JOIN platform.stock_parts_on(b) p ON (p.part,p.item_id)=('lotExpiry',x.item_id)
       WHERE NOT EXISTS (SELECT FROM north_star_internal.stock_lot_dates_of(b,ARRAY[x.item_id],NULL) y WHERE y.lot=x.lot);
-  RETURN plan||jsonb_build_object('move',move,'replayed',false); END $$;
+  RETURN plan; END $$;
 
 -- Asked by the posting of a half before it writes: the row of this very transaction names this document and company.
 CREATE FUNCTION north_star_internal.stock_check_company_move(c uuid,move uuid,tx uuid,grant_key uuid) RETURNS void
@@ -262,6 +303,21 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),move)
       AND x.written_xact=pg_current_xact_id() AND (c,tx) IN ((x.from_company_id,x.from_transaction_id),(x.to_company_id,x.to_transaction_id))
       AND (NOT x.in_books OR grant_key IS NOT NULL)) THEN RAISE EXCEPTION 'companyMove.changed'; END IF; END $$;
+
+-- THE one place that lets a second entry into a transaction of a move (the writer refuses it otherwise): read from the
+-- stored row, the company is the second of its two, in order; the first one's half is booked; and this transaction
+-- holds both books rows, or the question does not wait but ends it.
+CREATE FUNCTION north_star_internal.stock_company_move_second(move uuid,c uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); x platform.stock_company_moves; held integer; BEGIN
+  SELECT * INTO x FROM platform.stock_company_moves v WHERE (v.tenant_id,v.environment_id,v.move_id)=(t,e,move) AND v.written_xact=pg_current_xact_id();
+  IF NOT FOUND OR c IS DISTINCT FROM greatest(x.from_company_id,x.to_company_id) OR NOT EXISTS (SELECT FROM platform.stock_accounting_outcomes o
+      WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(t,e,least(x.from_company_id,x.to_company_id),
+        CASE WHEN x.from_company_id<x.to_company_id THEN x.from_transaction_id ELSE x.to_transaction_id END)) THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
+  SELECT count(*) INTO held FROM (SELECT FROM platform.ledger_companies b WHERE (b.tenant_id,b.environment_id)=(t,e)
+    AND b.company_id IN (x.from_company_id,x.to_company_id) FOR NO KEY UPDATE NOWAIT) rows;
+  IF held<>2 THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
+  PERFORM set_config('north_star.ledger_entry_written','',true); END $$;
 
 -- Books one half: its facts, its cents and its entry, in the transaction that posts it. What leaves must be worth
 -- exactly the cents of the row; what comes takes them as its cost, whatever the company has of the item.
@@ -279,7 +335,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   image:=a.reviewed; c:=a.company_id; instant:=(image->>'effectiveAt')::timestamptz;
   IF image->>'policyVersion' IS DISTINCT FROM 'northstar.current-policy/'||platform.lock_current_policy_epoch(t,e) OR image->>'effect' IS DISTINCT FROM 'adjustment'
     OR (image->>'transaction')::uuid IS DISTINCT FROM tx OR image->>'companyMove' IS NULL
-    OR NOT north_star_internal.stock_difference_permitted(a.release_id,a.operation_id,image->>'entity',c) OR NOT north_star_internal.ledger_may_intercompany(c)
+    OR north_star_internal.stock_company_move_right(a.release_id,a.fence,image->>'policyVersion',a.operation_id,image->>'entity',c) IS NOT TRUE
     OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,
       'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId'=a.operation_id AND op#>>'{effect,capability,targetId}'=capability)
     THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;
@@ -287,12 +343,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT * INTO STRICT x FROM platform.stock_company_moves v WHERE (v.tenant_id,v.environment_id,v.move_id)=(t,e,(image->>'companyMove')::uuid);
   IF NOT x.in_books THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
   sign:=CASE WHEN c=x.from_company_id THEN -1 ELSE 1 END; cur:=x.currency_code;
-  -- The lower company's half is whole before the other's begins.
-  IF c=greatest(x.from_company_id,x.to_company_id) THEN
-    IF NOT EXISTS (SELECT FROM platform.stock_accounting_outcomes o WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=
-      (t,e,least(x.from_company_id,x.to_company_id),CASE WHEN sign<0 THEN x.to_transaction_id ELSE x.from_transaction_id END)) THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
-    -- 0185's one exception to one entry in a transaction: another company, in order.
-    PERFORM set_config('north_star.ledger_entry_written','',true); END IF;
+  IF instant IS DISTINCT FROM x.effective_at THEN RAISE EXCEPTION 'companyMove.changed'; END IF;
+  IF c=greatest(x.from_company_id,x.to_company_id) THEN PERFORM north_star_internal.stock_company_move_second(x.move_id,c); END IF;
   SELECT v INTO STRICT ent FROM jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,'northstar.compiler:projection-family.storage-target')->'entities') v
     WHERE v ? 'factStorage';
   SELECT v->>'physicalTableName' INTO STRICT header_table FROM jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,
@@ -425,11 +477,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF north_star_internal.stock_company_move_right(released,fence,epoch,operation,entity,x.from_company_id) IS NOT TRUE
     OR north_star_internal.stock_company_move_right(released,fence,epoch,operation,entity,x.to_company_id) IS NOT TRUE THEN
     own:=CASE document WHEN x.from_transaction_id THEN x.from_company_id WHEN x.to_transaction_id THEN x.to_company_id END;
-    RETURN CASE WHEN own IS NOT NULL AND north_star_internal.stock_difference_permitted(released,operation,entity,own) THEN
+    RETURN CASE WHEN own IS NOT NULL AND north_star_internal.stock_part_person(own) IS NOT NULL AND north_star_internal.stock_difference_permitted(released,operation,entity,own) THEN
       jsonb_build_object('own',CASE own WHEN x.from_company_id THEN 'from' ELSE 'to' END,'undo',x.undoes IS NOT NULL) END; END IF;
   shown:=NOT x.in_books OR (north_star_internal.stock_difference_costs_read(x.from_company_id,released) AND north_star_internal.stock_difference_costs_read(x.to_company_id,released));
   RETURN jsonb_build_object('move',x.move_id,'from',x.from_company_id,'to',x.to_company_id,'fromDocument',x.from_transaction_id,'toDocument',x.to_transaction_id,
-      'at',x.moved_at,'books',x.in_books,'undoes',x.undoes,'withheld',NOT shown,
+      'at',x.effective_at,'books',x.in_books,'undoes',x.undoes,'withheld',NOT shown,
       'undoneBy',(SELECT z.move_id FROM platform.stock_company_moves z WHERE (z.tenant_id,z.environment_id,z.undoes)=(t,e,x.move_id)),
       'lines',(SELECT jsonb_agg(CASE WHEN shown THEN l ELSE l-'minor' END ORDER BY o) FROM jsonb_array_elements(x.lines) WITH ORDINALITY y(l,o)))
     ||CASE WHEN shown AND x.in_books THEN jsonb_build_object('currency',x.currency_code,'amount',x.amount_minor::text,
@@ -442,9 +494,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 CREATE FUNCTION platform.stock_company_moves_recent(released uuid,fence bigint,epoch text,operation text,entity text) RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   WITH mine AS MATERIALIZED (SELECT platform.stock_company_move_companies(released,fence,epoch,operation,entity) AS held)
-  SELECT coalesce(array_agg(x.move_id ORDER BY x.moved_at DESC,x.move_id),'{}') FROM (SELECT v.move_id,v.moved_at FROM platform.stock_company_moves v,mine
+  SELECT coalesce(array_agg(x.move_id ORDER BY x.effective_at DESC,x.move_id),'{}') FROM (SELECT v.move_id,v.effective_at FROM platform.stock_company_moves v,mine
     WHERE (v.tenant_id,v.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-      AND v.from_company_id=ANY(mine.held) AND v.to_company_id=ANY(mine.held) ORDER BY v.moved_at DESC,v.move_id LIMIT 20) x
+      AND v.from_company_id=ANY(mine.held) AND v.to_company_id=ANY(mine.held) ORDER BY v.effective_at DESC,v.move_id LIMIT 20) x
 $$;
 
 -- The other account of a half and its kind, for the check of the stock books; no row for any other document.
@@ -650,14 +702,44 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       -coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code AND f.unbooked),0))::bigint
     FROM codes cur ORDER BY cur.code; END $function$;
 
+-- 0309 whole; of a move between two companies only who reads costs in both sees amounts.
+CREATE OR REPLACE FUNCTION platform.stock_difference_read(released uuid,expected_fence bigint,read_query text,c uuid,entity text,record uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); a platform.inventory_legacy_grants; tx uuid; answer jsonb; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(t,e,released,expected_fence))
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'queries') q
+      WHERE q->>'queryId'=read_query AND north_star_internal.stock_route_permitted(released,
+        jsonb_build_object('readBackQueryId',read_query,'permissionId',q->>'permissionId','stockBinding',jsonb_build_object('familyId',entity)),c)) THEN RETURN NULL; END IF;
+  SELECT g.* INTO a FROM platform.inventory_legacy_grants g JOIN platform.inventory_legacy_posts p USING (tenant_id,environment_id,company_id,grant_id)
+    WHERE (g.tenant_id,g.environment_id,g.company_id)=(t,e,c) AND (g.reviewed->>'entity',g.reviewed->>'record')=(entity,record::text)
+      AND g.reviewed->>'effect' IN ('count','correction','adjustment');
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  tx:=(a.reviewed->>'transaction')::uuid;
+  answer:=jsonb_build_object('bookedOn',north_star_internal.ledger_business_day(c,(a.reviewed->>'effectiveAt')::timestamptz),
+    'countedOn',north_star_internal.ledger_business_day(c,(a.reviewed->>'countedAt')::timestamptz),
+    'opening',coalesce(a.reviewed->'opening'='true'::jsonb,false));
+  IF NOT north_star_internal.stock_difference_costs_read(c,released)
+    -- The cents of a move between two companies are the cost of both.
+    OR EXISTS (SELECT FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id)=(t,e) AND (c,tx) IN ((x.from_company_id,x.from_transaction_id),(x.to_company_id,x.to_transaction_id))
+      AND NOT north_star_internal.stock_difference_costs_read(CASE c WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END,released))
+    THEN RETURN answer||'{"withheld":true}'; END IF;
+  RETURN answer||jsonb_build_object(
+    'entry',(SELECT x.entry_number FROM platform.stock_accounting_outcomes o JOIN platform.ledger_entries x USING (tenant_id,environment_id,company_id,entry_id)
+      WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(t,e,c,tx)),
+    'by',(SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id,s.principal_id)=(t,a.human_id) LIMIT 1),
+    'lines',coalesce((SELECT jsonb_agg(jsonb_build_object('line',l.key,'item',l.value->>'item','quantity',trim_scale(m.quantity_delta)::text,'currency',k.currency,
+        'scale',k.minor_scale,'minor',k.minor_delta::text,'stated',a.reviewed#>ARRAY['foundCosts',l.value->>'record']) ORDER BY m.source_line_id)
+      FROM jsonb_each(a.reviewed->'lines') l JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.source_line_id::text)=
+          (t,e,c,tx,l.value->>'record') JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)),'[]')); END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_company_moves_open(),north_star_internal.stock_company_move_right(uuid,bigint,text,text,text,uuid),
   north_star_internal.stock_company_move_rows(uuid,uuid,uuid),north_star_internal.stock_company_move_plan(uuid,text,text,jsonb,timestamptz),
   north_star_internal.stock_company_move_admit(uuid,bigint,text,text,text,jsonb),north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid),
-  north_star_internal.stock_company_move_whole(),north_star_internal.stock_company_move_counter(uuid,uuid),
+  north_star_internal.stock_company_move_whole(),north_star_internal.stock_company_move_asked(jsonb,uuid,uuid),north_star_internal.stock_company_move_second(uuid,uuid),north_star_internal.stock_company_move_counter(uuid,uuid),
   platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
-  platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text),platform.stock_finish_company_move(uuid,uuid,uuid),
+  platform.stock_company_move_hold(uuid,bigint,text,text,text,jsonb,uuid),platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text,timestamptz),platform.stock_finish_company_move(uuid,uuid,uuid),
   platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
-  platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text),platform.stock_finish_company_move(uuid,uuid,uuid),
+  platform.stock_company_move_hold(uuid,bigint,text,text,text,jsonb,uuid),platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text,timestamptz),platform.stock_finish_company_move(uuid,uuid,uuid),
   platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid) TO north_star_module_runtime;

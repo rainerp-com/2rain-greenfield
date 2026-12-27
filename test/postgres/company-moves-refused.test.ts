@@ -196,9 +196,9 @@ test(
             p.scoped((db) =>
               db.query(
                 `INSERT INTO platform.stock_company_moves(tenant_id,environment_id,move_id,request_digest,principal_id,from_company_id,to_company_id,
-                   from_transaction_id,to_transaction_id,lines,in_books,currency_code,amount_minor)
+                   from_transaction_id,to_transaction_id,lines,in_books,currency_code,amount_minor,effective_at)
                  SELECT tenant_id,environment_id,gen_random_uuid(),request_digest,principal_id,from_company_id,to_company_id,gen_random_uuid(),gen_random_uuid(),
-                   lines,in_books,currency_code,amount_minor FROM platform.stock_company_moves LIMIT 1`,
+                   lines,in_books,currency_code,amount_minor,effective_at FROM platform.stock_company_moves LIMIT 1`,
               ),
             ),
             /companyMove\.half/u,

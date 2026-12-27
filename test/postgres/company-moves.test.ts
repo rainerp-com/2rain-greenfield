@@ -241,7 +241,7 @@ test(
             );
             await m.refused(
               { undoes: moved.moveId },
-              /came to RENTAL with this move, and some of it has left since/u,
+              /has left RENTAL since these goods came/u,
             );
           },
         );

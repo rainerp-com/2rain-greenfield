@@ -414,7 +414,12 @@ export function createCompanyMoveGateway(options: {
         keys,
         from: stored.to,
         to: stored.from,
-        moves: stored.lines.map((l) => ({ ...l, from: l.to, to: l.from })),
+        lines: stored.lines.map((l) => ({
+          ...l,
+          from: l.to,
+          to: l.from,
+          ...lineIds(l.line),
+        })),
         asked: {
           undoes: stored.move,
           lines: stored.lines.map(({ line }) => ({ line, ...lineIds(line) })),
@@ -468,7 +473,7 @@ export function createCompanyMoveGateway(options: {
       keys,
       from: a.from,
       to: a.to,
-      moves: lines,
+      lines,
       asked: { from: a.from, to: a.to, lines },
     };
   };
@@ -502,7 +507,7 @@ export function createCompanyMoveGateway(options: {
       { currentInstant: () => new Date().toISOString() },
     );
     const { keys } = prepared;
-    const identities: ScopedStockIdentityV1[] = prepared.moves.flatMap((l) =>
+    const identities: ScopedStockIdentityV1[] = prepared.lines.flatMap((l) =>
       [[prepared.from, l.from] as const, [prepared.to, l.to] as const].map(
         ([legalEntityId, locationId]) => ({
           tenantId: context.tenantId,
@@ -536,17 +541,22 @@ export function createCompanyMoveGateway(options: {
         if (made.outcome !== 'succeeded')
           throw new Refused('companyMove.unavailable');
       });
-    const half = async (client: PoolClient, plan: Plan, out: boolean) => {
-      const company = out ? plan.from : plan.to;
+    const reason = {
+      code: 'RELOCATION',
+      narrative:
+        'undoes' in prepared.asked
+          ? 'Move between companies taken back'
+          : 'Moved between companies',
+    };
+    /** What one company's document says of a line. */
+    const lineOf = (l: (typeof prepared.lines)[number], out: boolean) => ({
+      recordId: out ? l.fromLine : l.toLine,
+      locationId: out ? l.from : l.to,
+      quantity: `${out ? '-' : ''}${l.quantity}`,
+    });
+    const draft = async (at: string, out: boolean) => {
+      const company = out ? prepared.from : prepared.to;
       const document = out ? keys.from : keys.to;
-      const at = new Date().toISOString();
-      const reason = {
-        code: 'RELOCATION',
-        narrative:
-          'undoes' in prepared.asked
-            ? 'Move between companies taken back'
-            : 'Moved between companies',
-      };
       await create(docs.create, company, document, {
         recordId: document,
         legalEntityId: company,
@@ -567,11 +577,8 @@ export function createCompanyMoveGateway(options: {
           [field('inventory_transaction_source_id')]: document,
         },
       });
-      const lines: InventoryAdjustmentPostingCommandV1['lines'][number][] = [];
-      for (const l of plan.lines) {
-        const recordId = out ? l.fromLine : l.toLine;
-        const locationId = out ? l.from : l.to;
-        const quantity = `${out ? '-' : ''}${l.quantity}`;
+      for (const l of prepared.lines) {
+        const { recordId, locationId, quantity } = lineOf(l, out);
         await create(docs.createLine, company, recordId, {
           recordId,
           legalEntityId: company,
@@ -592,7 +599,19 @@ export function createCompanyMoveGateway(options: {
             }),
           },
         });
-        lines.push({
+      }
+    };
+    const half = async (
+      client: PoolClient,
+      plan: Plan,
+      at: string,
+      out: boolean,
+    ) => {
+      const company = out ? plan.from : plan.to;
+      const document = out ? keys.from : keys.to;
+      const lines = plan.lines.map((l) => {
+        const { recordId, locationId, quantity } = lineOf(l, out);
+        return {
           itemId: l.item,
           locationId,
           quantityDelta: quantity,
@@ -600,8 +619,8 @@ export function createCompanyMoveGateway(options: {
           transactionLineId: recordId,
           unitId: l.unit,
           ...(l.number !== null && { trackingNumber: l.number }),
-        });
-      }
+        };
+      });
       const grantId = uuidV5(document, `company-move|${crypto.randomUUID()}`);
       await withRecordWriterChildRequest(view, async (child) => {
         const own = trustedContextForRequestRuntimeView(child);
@@ -676,24 +695,27 @@ export function createCompanyMoveGateway(options: {
         `${String(LOCK_WAIT_MILLISECONDS)}ms`,
       ]);
       await acquireStockIdentityLocks(client, identities);
-      const { rows } = await client.query<{
-        plan: Plan & { readonly replayed: boolean };
+      const asked = [...pinned(view, docs), JSON.stringify(prepared.asked)];
+      const { rows: held } = await client.query<{
+        held: { readonly at: string; readonly replayed: boolean };
       }>(
-        'SELECT platform.stock_company_move_begin($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) AS plan',
-        [
-          ...pinned(view, docs),
-          JSON.stringify(prepared.asked),
-          keys.move,
-          keys.from,
-          keys.to,
-          digest,
-        ],
+        'SELECT platform.stock_company_move_hold($1,$2,$3,$4,$5,$6::jsonb,$7) AS held',
+        [...asked, keys.move],
+      );
+      const { at, replayed } = held[0]!.held;
+      if (replayed) return;
+      const outFirst = prepared.from < prepared.to;
+      // Both drafts, then every lock the two postings wait for, then the
+      // postings: the first movement holds up the whole environment.
+      await draft(at, outFirst);
+      await draft(at, !outFirst);
+      const { rows } = await client.query<{ plan: Plan }>(
+        'SELECT platform.stock_company_move_begin($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11) AS plan',
+        [...asked, keys.move, keys.from, keys.to, digest, at],
       );
       const { plan } = rows[0]!;
-      if (plan.replayed) return;
-      const outFirst = plan.from < plan.to;
-      await half(client, plan, outFirst);
-      await half(client, plan, !outFirst);
+      await half(client, plan, at, outFirst);
+      await half(client, plan, at, !outFirst);
       if (confirmation === null) throw new Rehearsed();
     });
   };
@@ -759,13 +781,13 @@ export function createCompanyMoveGateway(options: {
       ? await companyNames(view, docs.ns, [prepared.from, prepared.to])
       : (id: string) => ({ id, name: 'one of the companies' });
     const name = known
-      ? await naming(view, docs.ns, prepared.moves)
+      ? await naming(view, docs.ns, prepared.lines)
       : (id: string) => ({ id, name: 'a product' });
     const names: CompanyMoveNames = {
       from: company(prepared?.from ?? '').name,
       to: company(prepared?.to ?? '').name,
       line: (line) => {
-        const l = prepared?.moves.find((one) => one.line === line);
+        const l = prepared?.lines.find((one) => one.line === line);
         return l
           ? `${name(l.item).name}${l.number === null ? '' : ` ${l.number}`}`
           : 'A product';

@@ -56,6 +56,10 @@ export function companyMoveSentence(
         return `The books of ${at} have not started yet.`;
       case 'closed':
         return `The books of ${at} are closed through ${day(second)}, and this would be booked on ${day(first)}. Reopen the month there first.`;
+      case 'days':
+        return `At this moment it is ${day(side)} in ${names.from} and ${day(first)} in ${names.to}, and both have to book it on one day. Try again when it is the same day in both.`;
+      case 'costSince':
+        return `${names.line(first)} has had a cost added in ${at} since: freight, or a supplier's bill at another price. The move cannot be taken back while it stands. Take that cost back first, or move the goods back as a new move.`;
       case 'costUnknown':
         return `What these goods cost ${names.from} is not known: there are fewer of them than you want to move, an earlier movement still waits for the books, or they were bought in two currencies.`;
       case 'later':
@@ -67,7 +71,7 @@ export function companyMoveSentence(
       case 'undone':
         return 'This move was taken back already.';
       case 'leftSince':
-        return `${names.line(rest)} came to ${names.from} with this move, and some of it has left since: sold, used, moved on or counted out. The move can no longer be taken back. Move what is left as a new move.`;
+        return `Some of ${names.line(rest)} has left ${names.from} since these goods came, and took its share of what they cost with it. The move can no longer be taken back. Move what is left as a new move.`;
       default:
         return 'Something changed since you read this. Read it again before you say yes.';
     }
