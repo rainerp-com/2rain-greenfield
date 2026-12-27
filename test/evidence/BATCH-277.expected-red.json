@@ -15,12 +15,12 @@
         {
           "file": "test/postgres/batch-277-kind-company.test.ts",
           "name": "North asks: South reads nothing, and its goods go",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/batch-277-kind-company.test.ts",
           "name": "South asks itself: it is said, and the goods stay",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -37,7 +37,7 @@
         {
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "lost: two are free, a good one is given",
-          "expected": "ERR_ASSERTION"
+          "expected": "the lost one is never given"
         }
       ]
     },
@@ -54,12 +54,12 @@
         {
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "lost: two are free, a good one is given",
-          "expected": "ERR_ASSERTION"
+          "expected": "3 !== 2"
         },
         {
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "taken back: one more is free",
-          "expected": "ERR_ASSERTION"
+          "expected": "3 !== 1"
         }
       ]
     },
@@ -76,7 +76,7 @@
         {
           "file": "test/postgres/batch-277-kind-races.test.ts",
           "name": "the loss taken back, the other brought back",
-          "expected": "ERR_ASSERTION"
+          "expected": "1 !== 0"
         }
       ]
     },
@@ -125,7 +125,7 @@
         {
           "file": "test/postgres/batch-277-supplier-price.test.ts",
           "name": "BATCH-277: ordered at the supplier’s own price, billed dearer",
-          "expected": "ERR_ASSERTION"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the quantity starts from the place, before the price is asked: 12 at 9.00",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }
