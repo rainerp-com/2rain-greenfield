@@ -14,6 +14,7 @@ import {
   type Picture,
   type SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import type { ProvidedSource } from '../../../packages/canonical-model/src/engine-sources.js';
 import { NOT_VISIBLE_TO_YOU } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   DRAWING_WORDS,
@@ -224,6 +225,28 @@ export function drawnRows(input: {
     });
   }
   return rows;
+}
+
+/**
+ * The record a row of an engine stands for, as the row says it. None where the
+ * column is kept from the person, where it is empty, or where the record has a
+ * name and it is not told: an address would give away that it is there.
+ */
+export function recordOfSourceRow(
+  source: Pick<ProvidedSource, 'standsFor' | 'columns'>,
+  values: Readonly<Record<string, unknown>>,
+): { readonly typeId: string; readonly recordId: string } | null {
+  const column = source.columns.find(
+    ({ columnId }) => columnId === source.standsFor?.columnId,
+  );
+  if (column?.value.kind !== 'record') return null;
+  const { title } = column.value;
+  const [typeId, recordId] = String(values[column.columnId] ?? '').split(' ');
+  return typeId &&
+    recordId &&
+    (!title || typeof values[title.columnId] === 'string')
+    ? { typeId, recordId }
+    : null;
 }
 
 /** What the frame's address answers with, before the program has run. */

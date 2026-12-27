@@ -304,15 +304,49 @@ const slow = (property: string, value: string) =>
   [...value.matchAll(/([\d.]+)(m?s)\b/gu)].some(
     ([, count, unit]) => Number(count) * (unit === 's' ? 1_000 : 1) > 2_000,
   );
+/** How many rows or columns a template makes; a count that is worked out is
+ * none that could be read here. */
+function tracks(template: string): number {
+  const parts: string[] = [''];
+  let open = 0;
+  for (const letter of template) {
+    if (letter === '(') open += 1;
+    if (letter === ')') open -= 1;
+    if (letter === ' ' && open === 0) parts.push('');
+    else parts[parts.length - 1] += letter;
+  }
+  return parts.reduce((all, part) => {
+    if (!part.startsWith('repeat(')) return all + 1;
+    const at = part.indexOf(',');
+    const count = part.slice('repeat('.length, at).trim();
+    const each = tracks(part.slice(at + 1, -1).trim());
+    return (
+      all +
+      (/^auto-(?:fill|fit)$/u.test(count)
+        ? each
+        : /^\d+$/u.test(count)
+          ? Number(count) * each
+          : Infinity)
+    );
+  }, 0);
+}
+const COUNTED =
+  /^(?:grid-(?:row|column)(?:-start|-end)?|columns|column-count)$/u;
 /** Rows, columns and shadows so many or so large that a browser would stand
- * still over them. Colours and numbers with a unit are no count. */
+ * still over them: 1,000 rows by 100 columns are the most of one grid, whichever
+ * rules make it. No count is worked out by the browser. */
 const heavy = (property: string, value: string) => {
   const above = (pattern: RegExp, most: number) =>
     [...value.matchAll(pattern)].some(([, count]) => Number(count) > most);
-  return property.endsWith('-shadow')
-    ? above(/(?<![\w.#])(\d+(?:\.\d+)?)/gu, 200)
-    : /^(?:grid|column)/u.test(property) &&
-        above(/(?<![\w.#])(\d+(?:\.\d+)?)(?![\w.%])/gu, 1_000);
+  if (property.endsWith('-shadow'))
+    return above(/(?<![\w.#])(\d+(?:\.\d+)?)/gu, 200);
+  const most = property.includes('column') ? 100 : 1_000;
+  if (property.startsWith('grid-template-')) return tracks(value) > most;
+  return (
+    COUNTED.test(property) &&
+    (value.includes('(') ||
+      above(/(?<![\w.])(\d+(?:\.\d+)?)(?![\w.%])/gu, most))
+  );
 };
 
 const CLASS = /^[a-z][a-z0-9-]{0,39}$/u;

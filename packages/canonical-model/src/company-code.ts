@@ -110,15 +110,21 @@ export const COMPANY_CODE_PLACES = Object.freeze({
  * Promise 8, in ONE place for queries, drawings and workflows: the parts of a
  * saved program that say what it reads and where it is shown. An upgrade counts
  * no ID under them as a conflict (`upgrade-replay.ts`), and a program that has
- * one is left out when a release is admitted (`releaseLogicBlockIssues`). A lane
- * that adds such a part names it here and nowhere else.
+ * one is left out when a release is admitted (`releaseLogicBlockIssues`). This
+ * holds for saved logic blocks: a lane that adds a part to them names it here and
+ * nowhere else. A workflow is saved elsewhere and rests by a rule of its own,
+ * which belongs in this place too.
+ *
+ * A program that DECIDES never gives way, whatever else it has: a price, a check
+ * or a step hangs on it.
  */
-export const GIVES_WAY_PARTS: readonly string[] = ['looksUp', 'draws'];
-export const givesWay = (program: object): boolean =>
-  GIVES_WAY_PARTS.some(
-    (part) =>
-      (program as Readonly<Record<string, unknown>>)[part] !== undefined,
-  );
+export const GIVES_WAY_PARTS = ['looksUp', 'draws'] as const;
+export const givesWay = (
+  program: Readonly<{ uses?: readonly unknown[] | undefined }> &
+    Partial<Readonly<Record<(typeof GIVES_WAY_PARTS)[number], unknown>>>,
+): boolean =>
+  !program.uses?.length &&
+  GIVES_WAY_PARTS.some((part) => program[part] !== undefined);
 
 /** What a program may answer. Each kind has a check and limits of its own;
  * only `rows` is built, and the others are refused until their lane opens
@@ -290,6 +296,8 @@ export type LooksUp = z.infer<typeof LooksUpSchema>;
 
 /** The parts of a block this contract speaks of, without a cycle through
  * `logic-block.ts`. */
+/** What a name in a sentence of the platform may not hold. */
+export const CLOSES_A_QUOTATION = /["“”„‟«»\p{Cc}\u2028\u2029]/u;
 interface Port {
   readonly key: string;
   readonly type: string;
@@ -297,6 +305,7 @@ interface Port {
   readonly columns?: readonly Port[];
 }
 export interface LooksUpBlock {
+  readonly label: string;
   readonly logicBlockId: string;
   readonly inputs: readonly Port[];
   readonly outputs: readonly Port[];
@@ -350,6 +359,10 @@ export function looksUpProblem(block: LooksUpBlock): string | null {
   // never rests on it.
   if (block.uses?.length)
     return 'a program that looks up sets no field, checks no save and proposes no step';
+  // The platform names it between quotation marks: it can never close them and
+  // go on as if the platform spoke.
+  if (CLOSES_A_QUOTATION.test(block.label))
+    return 'the name of a query has no quotation mark and no line break';
   if (/-(?:-|$)/u.test(block.logicBlockId))
     return 'the ID has single hyphens between its words';
   if (RECORD_ID.test(JSON.stringify(block)))

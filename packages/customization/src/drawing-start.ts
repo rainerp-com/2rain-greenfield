@@ -1,3 +1,4 @@
+import { CLOSES_A_QUOTATION } from '../../canonical-model/src/company-code.js';
 import { DRAWN_RECORD_COLUMN } from '../../canonical-model/src/logic-block.js';
 import type { LogicBlockForm } from './logic-block-draft.js';
 
@@ -55,7 +56,7 @@ export function drawingStart(
   });
   const [title, ...others] = columns;
   const name = `${view ? `${view.label}, ` : ''}${list.label}`
-    .replace(/[\r\n"“”„«»]/gu, '')
+    .replace(new RegExp(CLOSES_A_QUOTATION, 'gu'), '')
     .slice(0, 60);
   const row = (at: number) => ({
     [DRAWN_RECORD_COLUMN]: `row-${String(at)}`,

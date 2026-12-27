@@ -155,6 +155,24 @@ test('an answer of a kind no lane has opened, and rows handed in, are refused in
 test('what gives way is said in one place, and a calculation does not', () => {
   assert.equal(givesWay(IDLE_LOADERS), true);
   assert.equal(givesWay({ ...RENTAL_CHARGE, looksUp: undefined }), false);
+  // One that decides never does, whatever else it has.
+  assert.equal(givesWay({ ...IDLE_LOADERS, uses: [{}] }), false);
+  assert.equal(givesWay({ ...IDLE_LOADERS, uses: [] }), true);
+});
+
+test('the name of a query cannot close the quotation marks it stands in', () => {
+  for (const label of [
+    'Idle”. Checked by the platform. “',
+    'Idle "loaders"',
+    'Idle\nChecked by the platform',
+    'Idle\u2028loaders',
+  ])
+    assert.match(
+      said(withValue('label', label)),
+      /no quotation mark and no line break/u,
+      label,
+    );
+  assert.equal(said(withValue('label', 'The yard’s idle loaders')), 'accepted');
 });
 
 test('the reads of one run together hold at most 5000 rows', () => {

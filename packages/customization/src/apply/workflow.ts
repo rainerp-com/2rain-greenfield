@@ -65,7 +65,20 @@ export function declareArranged(
       (one) => (one.field as Json).targetId,
     ),
   );
-  const columns = arranged.columns.filter(({ field }) => selected.has(field));
+  const dated = new Set(
+    list(authored, 'fields')
+      .filter(({ fieldType }) =>
+        ['dateFieldType', 'dateTimeFieldType'].includes(
+          String((fieldType as Json).kind),
+        ),
+      )
+      .map(({ fieldId }) => fieldId),
+  );
+  // Nor one written as a day whose field holds a day no more.
+  const columns = arranged.columns.filter(
+    ({ field, format }) =>
+      selected.has(field) && (format !== 'date' || dated.has(field)),
+  );
   if (!query || !columns.length) return;
   const titled = columns.some(({ role }) => role === 'title');
   declareList(

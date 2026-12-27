@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { COMPANY_QUERY_SLOTS } from '../../packages/postgres-provider/src/company-query-run.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { option, REQUEST } from '../helpers/company-query-fixture.js';
 import {
@@ -17,7 +18,7 @@ import {
 } from '../helpers/drawing-rights-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
-test('rows of a company’s own query are drawn with its mark, and each opens the record it stands for', async () => {
+test('rows of a company’s own query are drawn with its mark, and each opens the record it stands for', async (t) => {
   const release = await releaseWithDrawnQuery();
   const w = await roleReadsWorldOf('drawing-over-query', release);
   const tall = await w.made(KILN, {
@@ -75,6 +76,25 @@ test('rows of a company’s own query are drawn with its mark, and each opens th
       ?.replaceAll('&amp;', '&');
     assert.ok(href?.includes(tall) === true, href ?? 'no link');
     assert.match(await read(href), /Tall kiln/u);
+    // More rows than one page of the list holds: the frame reads them all, and
+    // the query runs once for it, not once a page.
+    for (let at = 0; at < 120; at += 24)
+      await Promise.all(
+        Array.from({ length: 24 }, (_, one) =>
+          w.made(KILN, {
+            name: `Kiln ${String(at + one)}`,
+            kind: option(`${KILN}_kind_gas`),
+            last_fired: '2020-01-10',
+          }),
+        ),
+      );
+    const places = t.mock.method(COMPANY_QUERY_SLOTS, 'acquire');
+    const many = await read(src.replaceAll('&amp;', '&'), {
+      'sec-fetch-dest': 'iframe',
+      'sec-fetch-site': 'same-origin',
+    });
+    assert.equal(many.split('<a ').length - 1, 121, many.slice(0, 2_000));
+    assert.equal(places.mock.callCount(), 1);
   } finally {
     await app.close();
     await w.close();

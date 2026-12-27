@@ -36,6 +36,9 @@ calls; plan 10.4 keeps queries declarative.
 10. **Condition.** ADR-0073 says: "Before anyone outside the platform team can write guest code, it runs in a process that holds no
     login and cannot read another process's logins." Until that process exists, a program written by a customer, or by the assistant
     for one, does not RUN on the signed-in server. Closing it for writing is only half.
+11. A program that only shows something gives way: it stops no upgrade, no release and no page. Whether it fits is asked when it is
+    drafted and approved; later it goes idle, and Customize says so.
+12. Company code runs only where the composition says that it may. The local demo says yes; silence is no.
 
 ## Alternatives
 

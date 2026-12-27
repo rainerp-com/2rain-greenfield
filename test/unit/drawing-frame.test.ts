@@ -10,7 +10,9 @@ import {
   answerFrame,
   asksFromOurFrame,
   drawingAddresses,
+  drawnFrame,
   drawnRows,
+  recordOfSourceRow,
   type FrameRequest,
 } from '../../apps/web/src/drawings.js';
 import { NOT_VISIBLE_TO_YOU } from '../../packages/canonical-model/src/role-reads.js';
@@ -156,6 +158,46 @@ test('a link to a record that is not the person’s own is told as not shown, ne
   );
   assert.notDeepEqual(cellsOf(null, true), { hidden: true });
   assert.notEqual(cellsOf(null, false), 'notShown');
+});
+
+test('a row of an engine opens the record it stands for, and none that is kept from the person', () => {
+  const source = {
+    standsFor: { columnId: 'c:kiln' },
+    columns: [
+      {
+        columnId: 'c:kiln',
+        label: 'Kiln',
+        value: {
+          kind: 'record',
+          typeIds: ['t:kiln'],
+          title: { columnId: 'c:name' },
+        },
+      },
+      { columnId: 'c:name', label: 'Name', value: { kind: 'text' } },
+    ],
+  } as unknown as Parameters<typeof recordOfSourceRow>[0];
+  const row = { 'c:kiln': 't:kiln k-7', 'c:name': 'Tall kiln' };
+  assert.deepEqual(recordOfSourceRow(source, row), {
+    typeId: 't:kiln',
+    recordId: 'k-7',
+  });
+  for (const kept of [
+    { ...row, 'c:name': null },
+    { ...row, 'c:kiln': null },
+    { 'c:kiln': 't:kiln k-7' },
+    {},
+  ])
+    assert.equal(recordOfSourceRow(source, kept), null);
+  assert.equal(recordOfSourceRow({ columns: source.columns }, row), null);
+  // The shape stays, and nothing says which record it was.
+  const { html } = drawnFrame(
+    { ...request(null), handed: handed([record('m-1', {})]), href: () => null },
+    {
+      children: [{ tag: 'div', record: 'm-1', children: ['A kiln'] }],
+    },
+  );
+  assert.match(html, /A kiln/u);
+  assert.doesNotMatch(html, /<a [^>]*>|m-1/u);
 });
 
 test('a drawing of a column the list has no more is told as one that does not fit', () => {

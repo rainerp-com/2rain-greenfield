@@ -231,6 +231,11 @@ export interface LauncherDigestRow {
 export interface LauncherDigest {
   readonly recent: readonly LauncherDigestRow[] | null | undefined;
   readonly due: readonly LauncherDigestRow[] | null | undefined;
+  /** What a panel's rows, or its being empty, do not say by themselves. */
+  readonly notes?: {
+    readonly recent: readonly string[];
+    readonly due: readonly string[];
+  };
 }
 
 const DIGEST_ROWS = 6;
@@ -258,6 +263,7 @@ export async function launcherDigest(
 ): Promise<LauncherDigest> {
   const recent: LauncherDigestRow[] = [];
   const due: LauncherDigestRow[] = [];
+  const notes = { recent: new Set<string>(), due: new Set<string>() };
   let failed = false;
   let recentRan = false;
   let dueRan = false;
@@ -302,6 +308,7 @@ export async function launcherDigest(
         !!tile.view &&
         list.views.some((entry) => entry.viewId === tile.view && entry.open);
       const read = async (
+        panel: keyof typeof notes,
         parameters: URLSearchParams,
         size: number,
         pageOffset = 0,
@@ -330,13 +337,18 @@ export async function launcherDigest(
           ))
         )
           return null;
-        return requireSharedListResult(
+        const { listCoverage, records } = requireSharedListResult(
           await queryGateway.invoke(view, {
             arguments: args,
             queryId: binding.query.queryId,
             schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
           }),
-        ).records;
+        );
+        if (listCoverage?.workedOut)
+          notes[panel].add(
+            `${surface.label}: ${workedOutWords(listCoverage.workedOut)}`,
+          );
+        return records;
       };
       const row = (
         record: SemanticRecordDto,
@@ -372,6 +384,7 @@ export async function launcherDigest(
         seen.add(surface.surfaceId);
         // Newest first, whatever the List's own default direction is.
         const records = await read(
+          'recent',
           new URLSearchParams({
             surface: surface.surfaceId,
             view: 'all',
@@ -392,6 +405,7 @@ export async function launcherDigest(
         // overdue documents still shows what is due this week.
         for (let pageIndex = 0; pageIndex < DIGEST_DUE_PAGES; pageIndex += 1) {
           const records = await read(
+            'due',
             new URLSearchParams({
               surface: surface.surfaceId,
               view: tile.view!,
@@ -444,6 +458,9 @@ export async function launcherDigest(
               0,
               DIGEST_ROWS,
             ),
+    ...(notes.recent.size + notes.due.size > 0 && {
+      notes: { recent: [...notes.recent], due: [...notes.due] },
+    }),
   };
 }
 
@@ -525,6 +542,7 @@ export function renderLauncherDigest(digest: LauncherDigest): string {
     rows: readonly LauncherDigestRow[] | null | undefined,
     dateLabel: string,
     empty: string,
+    notes: readonly string[] = [],
   ) => {
     if (rows === undefined) return '';
     const body =
@@ -538,10 +556,10 @@ export function renderLauncherDigest(digest: LauncherDigest): string {
                   `<tr data-compact-card="true"><td data-column-label="Record" data-cell-role="title">${row.href ? `<a class="record-link" href="${h(row.href)}">${h(row.title)}</a>` : h(row.title)}</td><td data-column-label="Type" data-card-slot="fact-1">${h(row.kind)}</td><td data-column-label="${h(dateLabel)}" data-cell-kind="date" data-card-slot="fact-2">${h(row.date)}</td><td data-column-label="Status" data-cell-role="status">${row.status ? `<span class="status-pill"${row.statusRole ? ` data-status-role="${h(row.statusRole)}"` : ''}>${h(row.status)}</span>` : '<span class="muted">—</span>'}</td></tr>`,
               )
               .join('')}</tbody></table></div>`;
-    return `<section class="panel launcher-digest" aria-label="${h(label)}"><header class="panel__heading"><h2>${h(label)}</h2></header>${body}</section>`;
+    return `<section class="panel launcher-digest" aria-label="${h(label)}"><header class="panel__heading"><h2>${h(label)}</h2></header>${notes.map((note) => `<p class="muted" role="status">${h(note)}</p>`).join('')}${body}</section>`;
   };
   if (digest.recent === undefined && digest.due === undefined) return '';
-  return `<div class="launcher-digests" data-launcher-digest>${panel('Recent documents', digest.recent, 'Date', 'Nothing has been entered yet.')}${panel('Due this week', digest.due, 'Due', 'Nothing is due in the next seven days.')}</div>`;
+  return `<div class="launcher-digests" data-launcher-digest>${panel('Recent documents', digest.recent, 'Date', 'Nothing has been entered yet.', digest.notes?.recent)}${panel('Due this week', digest.due, 'Due', 'Nothing is due in the next seven days.', digest.notes?.due)}</div>`;
 }
 
 /** Read queue or tab counts through the request's pinned query and read snapshot. */

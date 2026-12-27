@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
-import { LooksUpSchema, looksUpProblem, RECORD_ID } from './company-code.js';
+import {
+  CLOSES_A_QUOTATION,
+  LooksUpSchema,
+  looksUpProblem,
+  RECORD_ID,
+} from './company-code.js';
 import { LinkedStepDefinition } from './linked-step.js';
 import {
   pictureExpectationProblem,
@@ -425,7 +430,7 @@ function drawingShapeProblem(block: {
   if (block.looksUp)
     return 'a drawing is handed the rows of its view; it looks nothing up';
   // Its name stands between words of ours, and may not end them.
-  if (/[\r\n"“”„«»]/u.test(block.label))
+  if (CLOSES_A_QUOTATION.test(block.label))
     return 'the name of a drawing has no quotation mark and one line';
   if (RECORD_ID.test(JSON.stringify(block)))
     return 'the ID of a record stands in it; the examples are invented, and a record comes with its row';

@@ -153,6 +153,25 @@ test('an upgrade that adds a first view, or takes a drawn column off, goes throu
   }
 });
 
+test('a column written as a day whose field holds none any more is left out, and the upgrade goes on', () => {
+  const dated: Drawn = {
+    ...drawn,
+    arranged: {
+      ...drawn.arranged!,
+      columns: drawn.arranged!.columns.map((column) =>
+        column.field === PLACE ? { ...column, format: 'date' } : column,
+      ),
+    },
+  };
+  const result = applyCustomizationPatches(ours, [dated]);
+  assert.ok(result.status === 'applied');
+  assert.deepEqual(
+    listOf(result.authored)!.columns.map(({ label }) => label),
+    ['Name'],
+  );
+  assert.match(idleOf(result.authored)[0]!, /has no column/u);
+});
+
 test('a drawing that does not go with its list, or a second one of a view, is refused while it is drafted', () => {
   const said = (design: Row, change: CustomizationPatch) => {
     const result = draftedDrawing(design, change);

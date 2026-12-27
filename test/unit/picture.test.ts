@@ -249,10 +249,16 @@ test('a style is written anew from numbers, colours and known words; nothing els
   // Nor so many rows, columns or so wide a shadow that a browser stands still.
   for (const [style, some] of [
     [{ 'grid-template-rows': 'repeat(9999999, 1px)' }, 1],
-    [{ 'column-count': '5000' }, 1],
+    [{ 'grid-template-rows': 'repeat(calc(900 * 900), 1px)' }, 1],
+    [{ 'grid-template-rows': 'repeat(500, 1px 1px 1px)' }, 1],
+    [{ 'grid-template-columns': 'repeat(101, 1px)' }, 1],
+    [{ 'grid-row': 'calc(900 * 900)' }, 1],
+    [{ 'column-count': '101' }, 1],
     [{ 'grid-row': '1 / span 9999' }, 1],
     [{ 'box-shadow': '0 0 9000px red' }, 1],
     [{ 'grid-template-columns': 'repeat(12, minmax(2000px, 1fr))' }, 0],
+    [{ 'grid-template-columns': 'calc(100% / 3) repeat(3, 1fr 2rem)' }, 0],
+    [{ 'column-gap': 'calc(1rem + 2px)' }, 0],
     [{ 'grid-row': '900', 'box-shadow': '0 2px 8px #998877' }, 0],
   ] as const)
     assert.equal(

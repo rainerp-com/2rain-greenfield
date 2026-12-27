@@ -870,6 +870,7 @@ import {
   drawingStand,
   drawingTableNote,
   drawingWall,
+  recordOfSourceRow,
   drawnRows,
   type FrameRequest,
 } from './drawings.js';
@@ -12252,24 +12253,6 @@ const drawnFromOwnAlone = async (
   !hasSource(list) &&
   (await queryGateway.previewOwnRecordsOnly(view, queryId, companies));
 
-/** CODE-SCREEN-1: the record a row of an engine stands for, as it is written in
- * the row; null where the row says none. */
-function recordOfSourceRow(
-  view: RuntimeViewContract.RequestRuntimeView,
-  sourceId: string,
-): (row: SemanticRecordDto) => { typeId: string; recordId: string } | null {
-  const columnId = pinnedEngineEntries<ProvidedSource>(
-    view,
-    'engineSources',
-  ).find((one) => one.sourceId === sourceId)?.standsFor?.columnId;
-  return ({ values }) => {
-    const [typeId, recordId] = String(
-      (columnId && values[columnId]) ?? '',
-    ).split(' ');
-    return typeId && recordId ? { typeId, recordId } : null;
-  };
-}
-
 /** CODE-SCREEN-1: the list a draft draws, in the company this person was in
  * last, or their first; the page lets them choose another. */
 export async function drawingDraftAddress(
@@ -12427,10 +12410,14 @@ async function drawingRows(
   if (!hasSource(list)) return answer({ handed });
   // Rows an engine gives: each opens the record it stands for, and says no
   // link where that is not among its columns.
-  const standsFor = recordOfSourceRow(view, list.source.sourceId);
+  const { sourceId } = list.source;
+  const source = pinnedEngineEntries<ProvidedSource>(
+    view,
+    'engineSources',
+  ).find((one) => one.sourceId === sourceId);
   const opens = new Map(
     whole.records.map((row) => {
-      const record = standsFor(row);
+      const record = source ? recordOfSourceRow(source, row.values) : null;
       const page = record && detailOf(record.typeId);
       return [
         row.recordId,
