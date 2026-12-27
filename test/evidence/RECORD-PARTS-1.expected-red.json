@@ -32,7 +32,7 @@
         {
           "file": "test/unit/record-parts.test.ts",
           "name": "a part shows by the one language of conditions: a stage, an amount in its currency, the company’s day",
-          "expected": "strictly equal"
+          "expected": "field.currency"
         }
       ]
     },
