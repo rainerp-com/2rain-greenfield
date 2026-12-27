@@ -45,6 +45,12 @@ const line =
 // marker: the integrator train (candidate/*, main, a detached merge) still
 // requires the real run URL.
 const pendingLine = /^CI tier: pending (?:quick|full)$/gmu;
+// CI-SMALL-CHANGES-1: `CI tier: pull request` is final from the first commit.
+// main takes a pull request only through the merge queue, and the queue only
+// with a green `CI gate`, so GitHub holds the proof and shows the run. No
+// commit is needed afterwards to paste its URL. The fallback train
+// (candidate/*) has no pull request and still names its run.
+const pullRequestLine = /^CI tier: pull request$/gmu;
 const branch = (
   process.env.GITHUB_HEAD_REF ||
   process.env.GITHUB_REF_NAME ||
@@ -78,11 +84,20 @@ for (const path of readdirSync(directory, { recursive: true }).map((path) =>
   )
     continue;
   const pending = [...body.matchAll(pendingLine)].length;
+  const byPullRequest = [...body.matchAll(pullRequestLine)].length;
   if (queueBranch && pending > 0) {
     console.error(
       `${path}: "CI tier: pending" is forbidden on queue branch "${branch}". Replace it with the real run URL.`,
     );
     process.exitCode = 1;
+    continue;
+  }
+  const named = [...body.matchAll(line)].length;
+  if (byPullRequest === 1 && pending === 0 && named === 0) {
+    if (branch.startsWith('candidate/'))
+      report(
+        `${path}: "CI tier: pull request" does not cover the train "${branch}", which has none; name the run URL`,
+      );
     continue;
   }
   if (legacy.has(path)) {
@@ -91,7 +106,7 @@ for (const path of readdirSync(directory, { recursive: true }).map((path) =>
   }
   if ([...body.matchAll(line)].length + pending !== 1) {
     report(
-      `${path}: expected one "CI tier: quick|full https://github.com/rainerp-com/2rain-greenfield/actions/runs/<id>" line (or "CI tier: pending quick|full" on a packet/* branch)`,
+      `${path}: expected one "CI tier: quick|full https://github.com/rainerp-com/2rain-greenfield/actions/runs/<id>" line, or "CI tier: pull request" (or "CI tier: pending quick|full" on a packet/* branch)`,
     );
   } else if (pending === 1 && !pendingAllowed) {
     report(
