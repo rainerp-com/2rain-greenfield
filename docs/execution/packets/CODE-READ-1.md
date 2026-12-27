@@ -1,6 +1,6 @@
 # CODE-READ-1 — a company's own query: code that looks up data and gives rows to every block
 
-Status: CODE FINAL, waiting for its review
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/CODE-READ-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-0096. No new role, permission, grant or migration.
 **RULE ZERO, the test.** Which blocks make this? The logic block (`saveLogicBlock`), widened to say what it reads; its rows are one more entry of `engine-sources.ts`. Can a company build the same in Customize without us? Yes: in the calculation form or with the assistant. No page is made here.
@@ -35,6 +35,8 @@ Nine points and 9a to 9g, every cure taken as written: own records only, all tha
 | Filed 1, 3, 6; half of 5 | the list's 5 s begin after the query's answer; the composition says yes; the comment; a link that only narrows is looked at per record | an engine of 5.2 s (red without it); `-who` |
 | 9a, 9b | their own tests | `company-code.test.ts` |
 
+Round 2: ACCEPT at 6bf116ab4 (`claude/review-CODE-READ-1-delta` 4a9c716c6). Its small points are done: a program with `uses` never gives way; a query's name has no quotation mark or line break; "Recent documents" and "Due this week" keep the mark, also when they are empty.
+
 ## Doors that changed
 `logic-block.ts` (`looksUp`), `company-code.ts` (contract), `company-query.ts` (a query against a design; its source), `company-query-run.ts` (place, read, run, check), `company-query-read.ts` and `company-query-engines.ts` (the reads), `company-query-source.ts` (`prepare`), `logic-block-runtime.ts` (`runCompanyCode`, limits by kind, one ceiling), `role-reads.ts`, `saveLogicBlock` and `removeCompanyRule`, approver's words, form, assistant. A design without `looksUp` keeps its bytes. `saveLogicBlock` stays in `STAFF_KINDS_NEVER_OPENED`.
 
@@ -45,10 +47,10 @@ Nine points and 9a to 9g, every cure taken as written: own records only, all tha
 Three loaders, idle 25, 12 and 40 days; two refused requests: 2 rows (40 and 25). A person who may not see one shop: 1 row, and nothing says there was another. Rows over the limit: refused in words.
 
 ## Controls (`test/evidence/CODE-READ-1.expected-red.json`)
-`company-query-hidden-field`, `-own-records` (PostgreSQL); `-handed-on`, `-robot-answered`, `-beside-logins`, `-forged-record`, `-record-id-travels`, `-sets-a-price` (unit). All eight run red for the reason they name and restored, on 4822df9848.
+`company-query-hidden-field`, `-own-records` (PostgreSQL); `-handed-on`, `-robot-answered`, `-beside-logins`, `-forged-record`, `-record-id-travels`, `-sets-a-price` (unit). All eight run red for the reason they name and restored, on 3823d77c25.
 
 ## Gates (lane)
-On 4822df9848: full typecheck clean; eslint and prettier clean on what I touched; `regen-shared --check` current. PostgreSQL 4 files, 12 of 12 (`company-query`, `-own`, `-clicks`, `logic-block-customize`). Unit, 55 files near what I changed: 1,038 of 1,040. Architecture, all 49 files: 448 of 453.
+On 3823d77c25, and the typecheck and all that touches the two lines changed after it on 8b9395f56a: full typecheck clean; eslint and prettier clean on what I touched; `regen-shared --check` current. PostgreSQL 4 files, 12 of 12 (`company-query`, `-own`, `-clicks`, `logic-block-customize`). Unit, 55 files near what I changed: 1,039 of 1,041. `surface-data-binding` (integration) 174 of 174. Architecture, all 49 files: 448 of 453.
 Red, none of them from this packet:
 - On SMART-LIST-1's 2ddd588d78 as well: the assistant's first step is 16,518 B, limit 16,384 (16,596 there; my line became shorter); `staff-review-kinds` for `saveListView` (their adda9f3c04 cures it); `test:unit:core:N` starts PostgreSQL through `role-papers.test.ts` and takes a shared lock; the lease test cannot fail as root.
 - From their contract, seen here: two refusal codes without a sentence; five language kinds without a decision; 19 older controls that name migration 0372 where 0378 now stands.
