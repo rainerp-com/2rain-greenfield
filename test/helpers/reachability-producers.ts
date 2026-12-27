@@ -50,7 +50,6 @@ export const reachabilityProducers = [
     'test/unit/booking-edges-order.test.ts',
     'test/unit/document-match-customize.test.ts',
     'test/unit/part-pairs.test.ts',
-    'test/unit/date-time-field.test.ts',
     'test/unit/parts-by-section.test.ts',
     'test/unit/posting-rule.test.ts',
     'test/unit/rate-start-search.test.ts',
@@ -442,6 +441,7 @@ export const reachabilityProducers = [
     'test/unit/passing-cause.test.ts',
     'test/unit/declare-clock-start-customize.test.ts',
     'test/unit/lines-follow.test.ts',
+    'test/unit/date-time-field.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

@@ -302,6 +302,7 @@
     "test/unit/opened-stages.test.ts": 17,
     "test/unit/opening-bills-customize.test.ts": 5,
     "test/unit/own-credit-read.test.ts": 2,
+    "test/unit/own-result-customize.test.ts": 12,
     "test/unit/pack-postgres-shards.test.ts": 1,
     "test/unit/pairs-fix.test.ts": 35,
     "test/unit/part-for-record.test.ts": 13,
