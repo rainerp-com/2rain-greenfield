@@ -42,6 +42,7 @@ const value = (valueId: string) =>
   ({ kind: 'engine', schemaVersion: 'v6', valueId }) as never;
 const left = (more = '0', currency = 'CAD') =>
   compare(value(OUT.left), 'greaterThan', number(more, currency));
+const DEAR = `${NS}:surface.custom_dear_money_list`;
 const late = all(compare(value(OUT.due), 'lessThan', today()), left());
 const COLUMNS = [
   OUT.name,
@@ -72,6 +73,12 @@ const changes = [
   }),
   // It goes by no amount, but a condition of it may not be told either.
   saved(LIST, 'Dear', {
+    columns: [OUT.name, OUT.due],
+    conditions: left('100'),
+  }),
+  // A list with this one view, and none beside it.
+  saved(MONEY_OUT, 'Very dear', {
+    listLabel: 'Dear money',
     columns: [OUT.name, OUT.due],
     conditions: left('100'),
   }),
@@ -407,6 +414,31 @@ test('a list over an engine only this test knows', async (t) => {
     );
 
     await t.test(
+      'a list whose only view goes by a hidden amount opens without it',
+      async () => {
+        const open = (actor: DemoActor) =>
+          get(
+            {
+              surface: DEAR,
+              [`${NS}:parameter.${BILL}_list_legal_entity_scope`]: COMPANY,
+            },
+            actor,
+          );
+        const whole = await open(w.ana.actor);
+        assert.match(whole.body, />Very dear</u);
+        assert.ok(named(whole.body).includes('Mower'));
+        const { status, body } = await open(w.ben.actor);
+        assert.equal(status, 200, words(body).slice(0, 300));
+        assert.deepEqual(
+          named(body),
+          ['Mower', 'Lamp', 'Roller', 'Pump', 'Saw'],
+          words(body).slice(0, 600),
+        );
+        assert.doesNotMatch(body, /Very dear|120\.00|data-view-count/u);
+      },
+    );
+
+    await t.test(
       'who may open one of its lists alone reads those rows, and that something is left out',
       async () => {
         await w.holdsOnly(w.ben, {
@@ -474,6 +506,58 @@ test('a list over an engine only this test knows', async (t) => {
           w.ben.actor,
         );
         assert.ok(!menu.body.includes(LIST), 'it is in the menu');
+      },
+    );
+
+    await t.test(
+      'page 2: the rows that page 1 left, the same tabs and the same sum',
+      async () => {
+        // 60 more bills of 1.00, late since a day of June: many share a day.
+        const parts = Array.from(
+          { length: 60 },
+          (_, at) => `Part ${String(at + 1).padStart(2, '0')}`,
+        );
+        for (let at = 0; at < parts.length; at += 4)
+          await Promise.all(
+            parts
+              .slice(at, at + 4)
+              .map((name, n) =>
+                bill(
+                  name,
+                  `2026-06-${String(((at + n) % 7) + 1).padStart(2, '0')}`,
+                  '1',
+                ),
+              ),
+          );
+        const first = await page('Late');
+        const second = await page('Late', { page: '2' });
+        for (const [at, { status, body }] of [first, second].entries()) {
+          assert.equal(status, 200, words(body).slice(0, 400));
+          assert.match(
+            words(body),
+            new RegExp(`Page ${String(at + 1)} of 2\\b`, 'u'),
+          );
+          // By hand: Mower, Pump and 60; all of 65 but Lamp, Saw and Roller.
+          assert.deepEqual(
+            ['Late', 'Everything', 'Dear'].map((label) => tab(body, label)),
+            ['62', '65', '1'],
+          );
+          assert.match(words(body), /Left in all 260\.00 CAD/u);
+        }
+        assert.equal(named(first.body).length, 50);
+        assert.equal(named(second.body).length, 12);
+        assert.equal(named(first.body)[0], 'Mower');
+        assert.equal(named(second.body).at(-1), 'Pump');
+        const onFirst = new Set(named(first.body));
+        assert.deepEqual(
+          named(second.body).filter((name) => onFirst.has(name)),
+          [],
+          'a row of page 1 stands on page 2',
+        );
+        assert.deepEqual(
+          [...named(first.body), ...named(second.body)].sort(),
+          ['Mower', 'Pump', ...parts].sort(),
+        );
       },
     );
 
