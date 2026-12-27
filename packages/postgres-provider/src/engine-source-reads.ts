@@ -3,9 +3,11 @@
  * `packages/canonical-model/src/engine-sources.ts` come out of the database.
  *
  * An engine registers one reader under its declaration's `provider`. The block
- * that asks has already checked, for this person and this company, everything
+ * that asks has already checked, for this person and in each company, everything
  * the declaration rests on, and holds the one read-only snapshot that is passed
  * in. So a reader asks for no right, opens no transaction and writes nothing.
+ * Only a source that says `judged` leaves out rows itself, and one that says
+ * `rows: 'mine'` keeps to `person`.
  *
  * It answers with a RELATION: a statement with its values, or rows it worked
  * out itself. Either way the block puts it into its own statement, so that
@@ -14,44 +16,62 @@
  */
 import type { PoolClient } from 'pg';
 
+import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { CompanyDay } from './condition-sql.js';
 
 export interface EngineReadAt {
   readonly client: PoolClient;
   readonly view: RequestRuntimeView;
   readonly storage: StorageTargetPayloadV1;
-  readonly company: string;
-  /** The company's own day, read once for the whole page; `YYYY-MM-DD`. */
-  readonly today: string;
+  /** One, or several where the source takes several, each with its own day; all
+   * the days are of one instant. */
+  readonly companies: readonly CompanyDay[];
   /** What `speaksOf` asks for: the day, or the first and last day. */
   readonly day?: string;
   readonly period?: { readonly from: string; readonly to: string };
+  /** Who asks, from the signed-in session: the sign-in, and the record it is
+   * linked to, if any. */
+  readonly person: {
+    readonly principalId: string;
+    readonly recordId: string | null;
+  };
   /** The conditions that keep the person to their own records, by the query of
    * `rests` they come from; an empty list is every record. */
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+  /** The name fields of `rests` that are kept from the person. */
+  readonly hidden: ReadonlySet<string>;
   /** Milliseconds this read may still take. */
   readonly remaining: () => number;
 }
 
-/** Values by column ID, as the declared kind writes them; null is empty. */
+/** Values by column ID, as the declared kind writes them; null is empty. A
+ * record is its type's ID, a space and its own ID: a source may stand for
+ * records of several types. */
 export type EngineRow = Readonly<Record<string, string | null>>;
 
 export type EngineRelation =
-  /** `$1` and on are `values`. It yields `row_id` and one column a name of
-   * `columns`, which says which declared column that is. */
+  /** `$1` and on are `values`. It yields `row_id` as text, `company` as text
+   * where several were asked for, `version` as text where rows have one, and one
+   * column for each name of `columns`, which says which declared column it is. */
   | {
       readonly kind: 'statement';
       readonly text: string;
       readonly values: readonly unknown[];
       readonly columns: Readonly<Record<string, string>>;
+      readonly versioned?: true;
+      /** It has the column `company`: always, where several were asked for. */
+      readonly byCompany?: true;
     }
   | {
       readonly kind: 'rows';
       readonly rows: readonly {
         /** The same for the same row in every read. */
         readonly rowId: string;
+        readonly company?: string;
+        readonly version?: string;
         readonly values: EngineRow;
       }[];
     }
@@ -60,20 +80,29 @@ export type EngineRelation =
 
 export interface EngineSourceReader {
   readonly provider: string;
-  /** Each `rowId` is a record of the type. `recordIds` is given for a figure
-   * that is known for shown records only; without it every record is meant. A
-   * record without a row has no value. */
+  /** Each `rowId` is a record of the type; one without a row has no value.
+   * `recordIds`: these alone, the same answer the whole read gives for them. A
+   * figure that is known for shown records only is never asked without. */
   figure?(
     at: EngineReadAt,
     figureId: string,
     recordIds?: readonly string[],
   ): Promise<EngineRelation>;
-  /** `partIds`: the parts this person may read; the others are left out. */
+  /** `partIds`: the parts this person may read; the others are left out.
+   * `only`: these rows, or the rows with these values of a column the source
+   * can be narrowed by. */
   source?(
     at: EngineReadAt,
     sourceId: string,
     partIds: readonly string[],
+    only?: EngineOnly,
   ): Promise<EngineRelation>;
+  /** The columns that are known for one page only, for the rows of a page. */
+  shown?(
+    at: EngineReadAt,
+    sourceId: string,
+    rows: readonly { readonly rowId: string; readonly values: EngineRow }[],
+  ): Promise<ReadonlyMap<string, EngineRow>>;
 }
 
 const readers = new Map<string, EngineSourceReader>();

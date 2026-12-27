@@ -372,6 +372,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  hasCondition,
   linkedFilterWords,
   isViewerOperand,
   SavedDateTimeSchema,
@@ -490,6 +491,7 @@ import {
   type DeclaredListRowAction,
   type DeclaredListState,
   type FieldPresenter,
+  viewLinks,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
@@ -1595,7 +1597,9 @@ function collectionSwitcher(context: SurfaceComponentContext) {
           !view.supply &&
           !view.band &&
           // SMALL-GAPS-271: these pages do not read linked records.
-          (s === list || !view.linked?.length);
+          (s === list || !view.linked?.length) &&
+          // SMART-LIST-1: nor do they compare values.
+          (s === list || !hasCondition(view));
         if (compatible) params.set('view', view.viewId);
         if (
           s.board &&
@@ -1778,6 +1782,7 @@ function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
     !view.linked?.length &&
+    !hasCondition(view) &&
     !view.open &&
     !view.before &&
     !view.band &&
@@ -1947,6 +1952,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ),
               except === true,
             ),
+          ...(context.surface.conditionWords && {
+            conditionWords: context.surface.conditionWords,
+          }),
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -10230,6 +10238,8 @@ export interface DeclaredListRenderInput {
     link: string,
     linked: NonNullable<SurfaceList['views'][number]['linked']>[number],
   ) => string;
+  /** SMART-LIST-1: the condition of each view that has one, in words. */
+  readonly conditionWords?: Readonly<Record<string, string>>;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
@@ -10329,17 +10339,19 @@ function withheldNamesNote(
   },
 ): string {
   const cut = refused
-    ? (list.views.find((saved) => saved.viewId === refused.state.viewId)
-        ?.linked ?? [])
+    ? viewLinks(
+        list,
+        list.views.find((saved) => saved.viewId === refused.state.viewId),
+      )
     : [];
   if (cut.length)
     return `<p class="muted" data-view-linked-withheld>${escapeHtml(
       `This view chooses its rows by ${[
         ...new Set(
           cut.map(
-            ({ relation }) =>
-              list.columns.find((column) => column.field === relation)?.label ??
-              'a linked record',
+            ({ relationId }) =>
+              list.columns.find((column) => column.field === relationId)
+                ?.label ?? 'a linked record',
           ),
         ),
       ].join(
@@ -10503,6 +10515,18 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : '';
     })
     .join(' ');
+  // SMART-LIST-1: and one that goes by a condition.
+  const conditionWords =
+    activeView && input.conditionWords?.[activeView.viewId];
+  const comparedPins = conditionWords
+    ? `<span class="muted" data-view-conditions>${escapeHtml(
+        `This view keeps only records where ${conditionWords}.`,
+      )}</span>${
+        coverage.notCompared
+          ? ` <span class="muted" role="status" data-not-compared>${coverage.notCompared === 1 ? '1 is' : `${String(coverage.notCompared)} are`} in another currency and not compared.</span>`
+          : ''
+      }`
+    : '';
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -10596,10 +10620,11 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const notes =
     viewerNotice ||
     linkedPins ||
+    comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
