@@ -7,10 +7,9 @@ Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by conten
 
 ## Where this stands
 - **Done:** the block, its runner and its pages; made again from it, with the hand-made page deleted and its tests moved: Pay several bills, Ready to check, Reminders to send, Order from this list, Plan for made parts.
-- **Not done:** merge of SMART-LIST-1 after a5ba11441 and BUTTON-ACTS-1 after 9b66081c6 (built at 106e1f7c9); `test/evidence/TICK-ACT-1.expected-red.json`; the re-pointed controls of BUY-FROM-LIST-1, PRICE-LIST-ANY-1, MADE-PLAN-1, BOOKS-MONTH-1, REPEAT-BILL-1 are not run yet; the gates of FIX-252.
-- **Exact next step:** those two merges, then the controls.
-- **Red or not known:** `batch-270-joined` 4 of 6 ("who sees only their own jobs gives no numbers", "a number hidden from the role"): not known whether it is ours; compare at 9b66081c6. `step-buttons-clicks` 6 of 8 and `owner-clicks-ready-to-check` had a 20 s click time out beside other runs: run each alone.
-- **Tests that ran** are under "Gates".
+- **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 5e866e3a1 (code final).
+- **Not done:** the full unit run and the controls are still going (see "Gates" and "Controls"); then `CODE FINAL`.
+- **Red, not ours:** `customization-two-stage-draft` "size", red on the base already.
 
 ## The contract
 1. **Design:** one member, `addPopupActionRevision`, place `tickedRows`: the act, `all` or `each`, what is asked once and what in each row, the figure that is added up. A release without one keeps every byte. No list of acts stands in a design or a release: the server works out at load what a design uses (`view.engines`).
@@ -35,16 +34,30 @@ Keys of series and items first, then records by ID, the plan of entries last (AD
 
 ## Limits, in words on the page
 50 rows of one press, 10 results of a group, 8 questions. A list of what must be ordered reads 2,000 items or says there are too many.
+A press of rows each by itself begins no new row after 20 seconds: what is done is said, and "Go on with … rows" does the rest under the same yes.
+Measured with 50 rows on this busy container: the review of each by itself 12 s, others wait 0.2 s at most; the review of all together 2.7 s, others wait 1.4 s at most.
 
 ## Known and left
 - One place and one day for all orders of a press; an order's own name, place and day are changed on its draft. An item nobody wants is not ticked, instead of a quantity 0.
 - In the real sign-in a ticked button and a ready list come only with the installed design; Customize there does not add them, and paying is closed. The page Reminders is gone there; "Send by email" of one record stays.
 - "Prepare what is due" asks the right to every kind it may make.
 - Not made again yet, each a later slice: Ready to bill, Journals that repeat, both approvals pages, "Use these dates".
-- Still owed: how long a review of 50 rows holds its locks; an own made-up type with an engine's act by clicking; a list whose type all companies share.
+- Not tested: a list whose type all companies share. An engine's act by clicking is shown on types only the tests know (invoices of hires, parts, orders); a move and a field change on a type no code names.
+- The reminder engine names the sender that sends nothing, as both hosts do; a real mail service has to be named there too.
+
+## What the general test over every source found here (point 54)
+Without the right to invoice lines "Ready to check" showed no rows, as if nothing waited; now it is said to be kept back. A customer who may not be named was "a record you cannot open" in a column that did not say so. The two buying calculations named only the orders; they now name every list they add up.
+
+## Controls
+`test/evidence/TICK-ACT-1.expected-red.json`: once for one form, a box only with the right of that row, the prepared drafts and the plan never from a part, closed where people sign in. Moved to the new code, none dropped: 8 of BUY-FROM-LIST-1 and PRICE-LIST-ANY-1, 1 of MADE-PLAN-1, 2 of BOOKS-MONTH-1, 3 of REPEAT-BILL-1. CONTROLS_RUN
 
 ## Gates
-On PostgreSQL, in this container, before the merges named above: buying-orders 7, -safety 10, -counting 12, -clicks 1, made-plan 6, made-plan-yard 5, made-plan-edges 9, line-prices-buying 6, ticked-rows 5, ticked-rows-clicks 3, open-documents 4, payment-run 13, ready-to-check 13, document-emails 13, document-email-kinds 8, document-email-reminders 11, prepared-bills 5, source-lists 9, all green. Typecheck and eslint clean; changed unit files green. A full run was not made.
+On PostgreSQL, in this container: buying-orders 7, -safety 11, -counting 12, -clicks 1, made-plan 6, -yard 5, -edges 10, -clicks 1, line-prices-buying 6, ticked-rows 6, open-documents 5, ready-to-check 14, document-email-reminders 12, source-lists 9, starter-complete-trades 10, batch-270-joined 6, all green on the merged code or the commit before it. Before the merges: ticked-rows-clicks 3, payment-run 13, document-emails 13, document-email-kinds 8, prepared-bills 5. Typecheck, eslint, prettier, `regen-shared --check` clean. UNIT_RUN No full CI run was made.
+
+## Test it yourself
+1. Local demo, Customize: "Save a list view", "New list: What must be ordered", press "Draft “What to order”", Approve, Activate now.
+2. Open "What to order", tick two items, press "Order". Change a quantity, press "Read what will happen": one draft for each supplier, with the total. "Change the answers" goes back. Confirm: both drafts are made; send the same form again: nothing is made.
+3. On any list of your own: "Add a button", "one action (over the ticked rows)", choose a move, "The others are done". Tick three rows, one of which cannot go: two are done, one is named.
 
 ## Where it meets others
 BUTTON-ACTS-1 (catalogue, engines, `staff_member_closed_part`), SMART-LIST-1 (sources, ready lists), IMPORT-BOOKS-1 (uses this runner for many rows). The join writes one last text of `staff_member_closed_part` with every lane's rows (ruling 44).
