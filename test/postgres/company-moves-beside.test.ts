@@ -339,6 +339,8 @@ test(
             await account('company-move-half-rental', [RENTAL], half, [
               `${w.ns}permission.goods_receipt_line_read`,
             ]);
+            // An automation's own principal: the ledger alone would let it.
+            const automation = await account('company-move-automation', []);
             const pin = await w.runtime.entry.run(w.manager, async (view) => [
               view.release.releaseId,
               view.pointer.fence,
@@ -462,8 +464,6 @@ test(
             assert.match(seen.booked!, /"withheld": ?true/u);
             assert.doesNotMatch(seen.booked!, /minor/u);
             assert.match(human.booked!, /"minor": ?"-2450"/u);
-            // An automation's own principal: the ledger alone would let it.
-            const automation = await account('company-move-automation', []);
             const db = await pool.connect();
             try {
               await db.query('BEGIN');
