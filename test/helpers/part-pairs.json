@@ -487,7 +487,22 @@
     ["raise.once","stage.plain","step.follows","paper.template","paper.readDays","step.makes"],
     ["time.task","time.taskNamed","record.links","link.changes"],
     ["link.changes","time.job","time.day","time.dayStart","record.links"],
-    ["time.job","time.day","time.dayStart","record.links","link.changes"]
+    ["time.job","time.day","time.dayStart","record.links","link.changes"],
+    ["record.codes","time.job","stage.plain","time.jobStages","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes","rule.clocksStopped","rule.linkedHere"],
+    ["record.codes","stock.costPlan","stage.locked","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.madePlan","count.delivered","rule.counted","time.order","time.task","time.taskNamed","time.log","raise.once","books.bill","raise.bill"],
+    ["books.bill","books.tax","record.codes","booking.scheduled","booking.set","stock.lines","raise.lines","raise.billTaken","raise.collect","price.day","price.once","price.prepared","books.handTax","books.resultMark","owed.carryIn","owed.days","owed.payment","owed.credit","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","paper.readDays","auto.created","calc.totalPlain"],
+    ["calc.amount","record.codes","stock.partBack","raise.perLine","books.lineAccount","calc.total","calc.jobCount","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","view.fileImport","view.budget","view.books","view.arrange","step.unit","step.field"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","record.codes","rule.partsTaken","approval.edits","stock.plannedLeft","books.order","books.orderEnds","auto.moved","stage.late","view.board","step.unitIfItCan","step.ownField","step.bills","step.takes","record.starts","record.links"],
+    ["books.overTime","record.codes","role.own"],
+    ["record.codes","stage.plain","approval.order","role.new","approval.role","step.order","step.agree"],
+    ["record.codes","booking.tracked","view.rows","booking.stock","step.handOver","step.return"],
+    ["record.codes","stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","step.opens"],
+    ["time.job","cost.job","cost.labour","record.codes","time.jobCorrect","time.day","time.dayStart","books.lineJob","raise.billTime","calc.totalTime","step.clock"],
+    ["record.codes","stage.plain","paper.template","paper.decide","paper.email","paper.decideDays"],
+    ["record.codes","books.bill","booking.tracked","price.booked","view.charge"],
+    ["paper.template","paper.signature","paper.sign","record.codes","paper.consent"],
+    ["raise.once","stage.plain","step.follows","record.codes","approval.values"],
+    ["stage.plain","paper.template","paper.signature","rule.signed","record.codes","stock.hold"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1594,7 +1609,15 @@
     ["paper.readDays","link.changes"],
     ["time.taskNamed","paper.readDays"],
     ["time.dayStart","paper.readDays"],
-    ["view.fileImport","paper.readDays"]
+    ["view.fileImport","paper.readDays"],
+    ["approval.lines","record.codes"],
+    ["record.codes","due.use"],
+    ["view.map","record.codes"],
+    ["record.codes","view.plan"],
+    ["record.codes","paper.retired"],
+    ["record.codes","step.makes"],
+    ["calc.totalLinked","record.codes"],
+    ["stock.cost","record.codes"]
   ],
   "differs": [
     ["stage.plain","record.field"],

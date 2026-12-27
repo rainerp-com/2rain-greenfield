@@ -48,7 +48,8 @@ function release() {
 
 test('a code names one record, for whoever may open it', async (t) => {
   await withHistoryWorld(async (w) => {
-    const { app, pool, scope, invoke } = w.f;
+    const { app, pool, invoke } = w.f;
+    const scope: string = w.f.scope;
     const codes = app.runtime.recordCodes;
     const refused = (reason: string) => (error: unknown) =>
       (error as { reason?: string }).reason === reason;
@@ -124,9 +125,10 @@ test('a code names one record, for whoever may open it', async (t) => {
           [`${NS}:parameter.custom_broom_list_legal_entity_scope`]: scope,
         }).toString()}`,
       );
-      assert.equal(page.status, 200);
+      const start = await page.text();
+      assert.equal(page.status, 200, said(start).slice(0, 2_000));
       const form = /<form class="shell-search"[\s\S]*?<\/form>/u.exec(
-        await page.text(),
+        start,
       )?.[0];
       assert.ok(form, 'the page has no search');
       const inputs = [
@@ -143,7 +145,7 @@ test('a code names one record, for whoever may open it', async (t) => {
       );
       assert.match(said(await (await get(at)).text()), /Red kettle/u);
       const unknown = await scan('NOBODY-HAS-THIS');
-      assert.equal(unknown.status, 200);
+      assert.equal(unknown.status, 422);
       assert.match(await unknown.text(), /data-message="SCAN_NO_MATCH"/u);
     });
 
