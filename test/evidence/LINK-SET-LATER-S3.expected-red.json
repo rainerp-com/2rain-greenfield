@@ -241,7 +241,7 @@
     {
       "name": "old-paper-opened",
       "claim": "Signing and money: nor does a link that is open go on showing it.",
-      "file": "db/migrations/0353_link_rests.sql",
+      "file": "db/migrations/0365_read_links.sql",
       "original": "    AND NOT platform.contact_paper_ended(v)\n    AND link #>",
       "replacement": "    AND link #>",
       "test": {

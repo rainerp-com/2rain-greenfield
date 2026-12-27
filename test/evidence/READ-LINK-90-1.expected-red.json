@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "packet": "READ-LINK-90-1",
+  "entries": [
+    {
+      "name": "read-link-answer-after-its-time",
+      "claim": "After the time to answer nothing can be accepted, also not when the page was opened before.",
+      "file": "db/migrations/0365_read_links.sql",
+      "original": "coalesce(at<g.answers_until,false)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "answered until 15 June, readable on 20 June without an answer, like an address that never existed on 30 August",
+          "expected": "an answer was taken after its time"
+        },
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "eight hours to answer and 90 days to read is a link of days",
+          "expected": "the eight hours did not end"
+        }
+      ]
+    },
+    {
+      "name": "read-link-overtaken-answer",
+      "claim": "A paper that was overtaken by a newer one is still read, and never answered.",
+      "file": "db/migrations/0365_read_links.sql",
+      "original": "  SELECT g.overtaken_at IS NULL AND (",
+      "replacement": "  SELECT (",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "a newer paper ends the answer of the earlier link, which stays readable and says so; the same paper sent again ends the earlier link",
+          "expected": "the overtaken paper was answered"
+        },
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "the sender reads how long it can be read and answered, and the database writes both by itself",
+          "expected": "the overtaken one stands as open to an answer"
+        }
+      ]
+    },
+    {
+      "name": "read-link-closed-in-sql",
+      "claim": "The real sign-in keeps the days to read closed in the database.",
+      "file": "db/migrations/0365_read_links.sql",
+      "original": " || exists(@.readableDays)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "the real sign-in keeps the days closed",
+          "expected": "in SQL"
+        }
+      ]
+    },
+    {
+      "name": "read-link-closed-in-worker",
+      "claim": "The real sign-in keeps the days to read closed in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'readableDays')",
+      "replacement": "carries(one, 'never')",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"],
+        "namePattern": "^days to read wait in the real sign-in$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "days to read wait in the real sign-in",
+          "expected": "days to read are taken from a signed-in owner"
+        }
+      ]
+    },
+    {
+      "name": "read-link-not-for-signing",
+      "claim": "A link that takes a signature or files gets no longer life.",
+      "file": "packages/canonical-model/src/documents.ts",
+      "original": "if (kind !== 'view' && kind !== 'decide') return READ_DAYS_REFUSAL;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"],
+        "namePattern": "^a link that takes a signature or files gets no days to read$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "a link that takes a signature or files gets no days to read",
+          "expected": "it got days to read"
+        }
+      ]
+    },
+    {
+      "name": "read-link-line-gone-not-sent-anew",
+      "claim": "Only a link that is already sent may show a paper whose line is gone: it cannot be sent anew.",
+      "file": "db/migrations/0365_read_links.sql",
+      "original": "CASE WHEN g.grant_id IS NULL OR g.readable_days IS NULL THEN source",
+      "replacement": "CASE WHEN false THEN source",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "a paper with a line that is gone is still read, and never sent anew; a field that may no longer be shown closes it",
+          "expected": "it was sent anew"
+        }
+      ]
+    },
+    {
+      "name": "read-link-field-still-asks-its-right",
+      "claim": "A readable paper asks, at every opening, for the right to show each of its fields to customers.",
+      "file": "db/migrations/0365_read_links.sql",
+      "original": "      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))",
+      "replacement": "      WHERE false)",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "a paper with a line that is gone is still read, and never sent anew; a field that may no longer be shown closes it",
+          "expected": "an amount that may not be shown is read"
+        }
+      ]
+    },
+    {
+      "name": "read-link-count-asks-the-right",
+      "claim": "How many links have to be sent again is told only to who may send them.",
+      "file": "db/migrations/0365_read_links.sql",
+      "original": "\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n$$;",
+      "replacement": "\n$$;",
+      "test": {
+        "files": ["test/postgres/read-link-clicks.test.ts"],
+        "namePattern": "^READ-LINK-90-1 by clicking$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link-clicks.test.ts",
+          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
+          "expected": "a person who may not send these links read how many there are"
+        }
+      ]
+    }
+  ]
+}
