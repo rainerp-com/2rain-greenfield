@@ -1,0 +1,681 @@
+/**
+ * TICK-ACT-1: one action on several ticked rows of a list, read once and
+ * confirmed once. What a person reads is a rehearsal of the very press, undone
+ * at its end (`rehearseConfirmedSteps`); the press works everything out again
+ * and commits only what was read.
+ *
+ * `all` is one transaction: every row or none. `each` is one transaction for a
+ * row: a refused one is named and the others stand.
+ *
+ * Rows go through the ordinary doors, with the person's own rights: this file
+ * gives none, and it knows no engine by name. One that puts rows together
+ * brings its own `TickEngine`; every other entry of the catalogue is done row
+ * by row here (`rowEngine`).
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+
+import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
+import {
+  MOST_TICKED,
+  type CompiledTickAction,
+} from '../../canonical-model/src/tick-actions.js';
+import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  requiresIssueReview,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationPolicyDeniedError,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { figuresDigest } from '../../runtime/src/step-actions.js';
+import {
+  TickRowsLeft,
+  TickStopped,
+  type TickAnswers,
+  type TickedRow,
+  type TickEngine,
+  type TickQuestion,
+  type TickResult,
+  type TickRun,
+} from '../../runtime/src/tick-engine.js';
+import { storageOf } from './charge-so-far.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  commitConfirmedSteps,
+  rehearseConfirmedSteps,
+  withConfirmedStepRequest,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { lockStepRecords } from './step-locks.js';
+
+type Operations = Pick<
+  SemanticOperationGateway,
+  | 'invoke'
+  | 'prepareIssueConfirmation'
+  | 'previewFollows'
+  | 'previewTaskEligibility'
+  | 'mayTouchRecord'
+>;
+type Mediation = Pick<
+  SemanticOperationMediationAuthority,
+  'issueInvocation' | 'issueConfirmationGrant'
+>;
+type OperationView = Parameters<Operations['invoke']>[0];
+
+export interface TickPressed {
+  readonly recordId: string;
+  readonly revision: number;
+  readonly answers: Readonly<Record<string, ImmutableJsonValue>>;
+  /** Of the review of this row alone (`each`). */
+  readonly digest?: string;
+}
+export interface TickRequest {
+  readonly view: RequestRuntimeView;
+  readonly company: string | null;
+  readonly action: CompiledTickAction;
+  readonly rows: readonly TickPressed[];
+  readonly answers: TickAnswers;
+}
+
+/** What stands in the way of a row, and which one it is. */
+export type TickRefused = {
+  readonly at:
+    | { readonly recordId: string }
+    | { readonly of: NonNullable<TickResult['of']> }
+    | null;
+  readonly error: unknown;
+};
+export type TickReview =
+  | {
+      readonly status: 'ready';
+      readonly results: readonly (TickResult & { readonly digest: string })[];
+      /** `each`: rows that would be refused now. They are not in the yes. */
+      readonly refused: readonly TickRefused[];
+      /** Rows that are not as they were read. */
+      readonly left: readonly string[];
+      /** Of everything read: the press of `all` compares it. */
+      readonly digest: string;
+    }
+  | { readonly status: 'question'; readonly question: TickQuestion }
+  /** `all`: rows changed meanwhile; the others wait for a new yes. */
+  | { readonly status: 'left'; readonly left: readonly string[] }
+  | ({ readonly status: 'refused' } & TickRefused)
+  | { readonly status: 'withheld' };
+export type TickOutcome =
+  | {
+      readonly status: 'done';
+      readonly results: readonly TickResult[];
+      readonly refused: readonly TickRefused[];
+      readonly left: readonly string[];
+      /** `each`: what would happen is no longer what was read. Not done. */
+      readonly changed: readonly string[];
+      /** `each`: done by an earlier press of this very form. */
+      readonly before: readonly string[];
+    }
+  /** This very form was sent before: nothing was done again. */
+  | {
+      readonly status: 'before';
+      readonly made: readonly NonNullable<TickResult['made']>[];
+    }
+  | { readonly status: 'changed' }
+  | Exclude<TickReview, { readonly status: 'ready' }>;
+
+class FiguresChanged extends Error {}
+
+/** Everything a person read of one result, but not what no one can know
+ * before: the moment, and the numbers the press gives. */
+const digestOf = (
+  request: Pick<TickRequest, 'company' | 'action' | 'answers'>,
+  results: readonly TickResult[],
+  rows: readonly TickedRow[],
+  follows: ReadonlyMap<string, string>,
+): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        request.company,
+        // The button as it was agreed to: another version of it asks again.
+        request.action.surfaceId,
+        request.action.actionId,
+        request.action.revisionId,
+        request.action.operationId,
+        request.action.contractVersion,
+        request.action.together,
+        sorted(request.answers.once),
+        results.map((result) => [
+          result.of ?? null,
+          result.money ?? null,
+          sorted(result.parts ?? {}),
+          figuresDigest(result, null, ''),
+          result.recordIds.map((id) => {
+            const row = rows.find((one) => one.recordId === id);
+            return [
+              id,
+              row?.revision ?? null,
+              sorted(row?.answers ?? {}),
+              follows.get(id) ?? null,
+            ];
+          }),
+        ]),
+      ]),
+    )
+    .digest('hex');
+const sorted = (values: Readonly<Record<string, unknown>>) =>
+  Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+const refusedAt = (error: unknown): TickRefused => {
+  return error instanceof TickStopped
+    ? { at: error.at, error: error.cause }
+    : { at: null, error };
+};
+
+export function tickRun(
+  pool: Pool,
+  operations: Operations,
+  mediation: Mediation,
+  engines: readonly TickEngine[],
+) {
+  const rowKey = (key: string, recordId: string) =>
+    openedRecordKey(key, `row ${recordId}`);
+  const definitionOf = (view: RequestRuntimeView, operationId: string) =>
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+
+  /** The input the row's own button sends; an issue sends its review's. */
+  const inputOf = (
+    action: CompiledTickAction,
+    row: TickedRow,
+    answers: TickAnswers,
+  ): Record<string, ImmutableJsonValue> => {
+    const asked = Object.fromEntries(
+      action.asks.flatMap(({ fieldId, per }) => {
+        const from = per === 'row' ? row.answers : answers.once;
+        return Object.hasOwn(from, fieldId) ? [[fieldId, from[fieldId]!]] : [];
+      }),
+    );
+    const entry = STEP_CATALOG[action.kind];
+    return {
+      recordId: row.recordId,
+      ...(entry.family === 'move' || entry.takesRevision
+        ? { expectedRevision: row.revision }
+        : {}),
+      ...(action.kind === 'setField'
+        ? { patch: asked }
+        : Object.keys(asked).length
+          ? { arguments: asked }
+          : {}),
+    };
+  };
+  const requestOf = (
+    view: OperationView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    idempotencyKey: string,
+    grant: boolean,
+  ) => ({
+    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+    operationId,
+    input,
+    idempotencyKey,
+    confirmationGrant: grant
+      ? mediation.issueConfirmationGrant(view, operationId, input)
+      : null,
+  });
+
+  /** What follows a row once it is done, read apart from the press. */
+  const followsOf = async ({
+    view,
+    company,
+    action,
+    rows,
+    answers,
+  }: TickRequest) => {
+    const found = new Map<
+      string,
+      { readonly digest: string; readonly sentences: readonly string[] }
+    >();
+    const definition = definitionOf(view, action.operationId);
+    if (!definition || STEP_CATALOG[action.kind].posts) return found;
+    const own = view as OperationView;
+    for (const row of rows) {
+      const told = await operations
+        .previewFollows(
+          own,
+          requestOf(
+            own,
+            action.operationId,
+            inputOf(action, row, answers),
+            randomUUID(),
+            definition.confirmation === 'humanRequired',
+          ),
+          mediation.issueInvocation(own, 'UI', company),
+        )
+        // It cannot be done: the row itself then says why.
+        .catch(() => null);
+      if (told) found.set(row.recordId, told);
+    }
+    return found;
+  };
+  type Follows = Awaited<ReturnType<typeof followsOf>>;
+  const followDigests = (follows: Follows) =>
+    new Map([...follows].map(([id, { digest }]) => [id, digest] as const));
+
+  /** Every entry whose rows are not put together: each through its own door. */
+  const rowEngine = (follows: Follows) => ({
+    async run(run: TickRun): Promise<readonly TickResult[]> {
+      const { view, company, action, key, rows, answers } = run;
+      await holdRows(view, company, action.entityId, rows);
+      const definition = definitionOf(view, action.operationId);
+      if (!definition)
+        throw new SemanticOperationPolicyDeniedError(
+          action.operationId,
+          view as OperationView,
+        );
+      const results: TickResult[] = [];
+      for (const row of rows)
+        try {
+          results.push(
+            await withConfirmedStepRequest(
+              view,
+              openedRecordKey(key, `row ${row.recordId} request`),
+              async (step) => {
+                const own = step as OperationView;
+                const review = requiresIssueReview(own, action.operationId)
+                  ? (
+                      await operations.prepareIssueConfirmation(
+                        own,
+                        action.operationId,
+                        row.recordId,
+                        company ?? '',
+                        undefined,
+                        undefined,
+                        // The one yes of this press covers it.
+                        false,
+                      )
+                    ).review
+                  : null;
+                const input = review?.input ?? inputOf(action, row, answers);
+                // The engine works on the record as it stands now, under its
+                // lock; `holdRows` compared that with what the person read.
+                const done = await operations.invoke(
+                  own,
+                  requestOf(
+                    own,
+                    action.operationId,
+                    input,
+                    rowKey(key, row.recordId),
+                    definition.confirmation === 'humanRequired',
+                  ),
+                  mediation.issueInvocation(
+                    own,
+                    'UI',
+                    company,
+                    undefined,
+                    follows.get(row.recordId)?.digest,
+                  ),
+                );
+                if (done.outcome !== 'succeeded')
+                  throw new SemanticOperationPolicyDeniedError(
+                    action.operationId,
+                    own,
+                  );
+                return {
+                  recordIds: [row.recordId],
+                  summary: review?.summary ?? '',
+                  columns: review?.columns ?? [],
+                  rows: review?.rows ?? [],
+                  said: [
+                    ...notesOf(done.capabilityResult),
+                    ...(follows.get(row.recordId)?.sentences ?? []),
+                  ],
+                  ...(done.opened && { made: done.opened }),
+                  ...(review?.money && {
+                    money: {
+                      currency: review.money.currency,
+                      amount: review.money.total,
+                    },
+                  }),
+                };
+              },
+            ),
+          );
+        } catch (error) {
+          throw new TickStopped({ recordId: row.recordId }, error);
+        }
+      return results;
+    },
+  });
+
+  /** Locks the rows in the one order of a list, and compares each with what the
+   * person read: its revision, its company, and that it still stands. */
+  const holdRows = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    entityId: string,
+    rows: readonly TickedRow[],
+  ) => {
+    const target = await storageOf(pool, view);
+    const scope = {
+      tenantId: view.tenantId,
+      environmentId: view.environmentId,
+    };
+    const storage = new LineStockStorage(target);
+    const entity = target.entities.find((one) => one.entityId === entityId);
+    if (!entity) throw new TickRowsLeft(rows.map((row) => row.recordId));
+    const ids = rows.map((row) => row.recordId);
+    const now = await withRecordWrite(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, async () => {
+          await lockStepRecords(
+            client,
+            target,
+            scope,
+            ids.map((recordId) => ({ entityId, recordId })),
+          );
+          return (
+            await client.query<{ id: string; revision: number }>(
+              `SELECT x.${storage.id(entity)}::text AS id, x.${storage.revision(entity)}::int AS revision
+                 FROM ${storage.table(entity)} x
+                WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
+                  AND x.environment_id = north_star_internal.trusted_environment_id()
+                  AND ${entity.legalEntity ? `x.${storage.company(entity)} = $1::uuid` : '$1::uuid IS NOT DISTINCT FROM $1::uuid'}
+                  AND x.${storage.archived(entity)} IS NULL
+                  AND x.${storage.id(entity)} = ANY($2::uuid[])`,
+              [company, ids],
+            )
+          ).rows;
+        }),
+    );
+    const left = rows.filter(
+      (row) =>
+        !now.some(
+          (one) => one.id === row.recordId && one.revision === row.revision,
+        ),
+    );
+    if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
+  };
+
+  const engineOf = (action: CompiledTickAction): TickEngine | undefined =>
+    engines.find((one) => one.kind === action.kind);
+  const operationIds = async (
+    view: RequestRuntimeView,
+    action: CompiledTickAction,
+  ): Promise<readonly string[] | null> => {
+    const engine = engineOf(action);
+    if (engine) return engine.operationIds(view, action);
+    // An entry that puts rows together does nothing without its engine.
+    return STEP_CATALOG[action.kind].ticked?.by === 'row' &&
+      definitionOf(view, action.operationId)
+      ? [action.operationId]
+      : null;
+  };
+  /** Exactly the action's own right, in the company of the rows. */
+  const may = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    action: CompiledTickAction,
+  ): Promise<boolean> => {
+    const ids = await operationIds(view, action);
+    return (
+      ids !== null &&
+      (await operations.previewTaskEligibility(
+        view as OperationView,
+        ids,
+        company,
+      )) === 'eligible'
+    );
+  };
+  /** Rows this person may do something about. The others are not told of. */
+  const own = async (
+    { view, action }: Pick<TickRequest, 'view' | 'action'>,
+    recordIds: readonly string[],
+  ): Promise<ReadonlySet<string>> => {
+    const found = new Set<string>();
+    for (const recordId of recordIds)
+      if (
+        await operations.mayTouchRecord(
+          view as OperationView,
+          action.entityId,
+          recordId,
+        )
+      )
+        found.add(recordId);
+    return found;
+  };
+  const admitted = async (request: TickRequest) => {
+    if (
+      !request.rows.length ||
+      request.rows.length > MOST_TICKED ||
+      new Set(request.rows.map((row) => row.recordId)).size !==
+        request.rows.length ||
+      !(await may(request.view, request.company, request.action))
+    )
+      return false;
+    const touched = await own(
+      request,
+      request.rows.map((row) => row.recordId),
+    );
+    return request.rows.every((row) => touched.has(row.recordId));
+  };
+
+  /** One press of these rows, inside the transaction of its caller. */
+  const pressed = async (
+    request: TickRequest,
+    key: string,
+    rows: readonly TickPressed[],
+    follows: Follows,
+  ) => {
+    const engine = engineOf(request.action) ?? rowEngine(follows);
+    const results = await engine.run({ ...request, key, rows });
+    const digests = followDigests(follows);
+    return {
+      results: results.map((result) => ({
+        ...result,
+        digest: digestOf(request, [result], rows, digests),
+      })),
+      digest: digestOf(request, results, rows, digests),
+    };
+  };
+  const rehearsed = (
+    request: TickRequest,
+    rows: readonly TickPressed[],
+    follows: Follows,
+  ) =>
+    rehearseConfirmedSteps(
+      pool,
+      trustedContextForRequestRuntimeView(request.view),
+      randomUUID(),
+      () => pressed(request, randomUUID(), rows, follows),
+    );
+
+  const review = async (request: TickRequest): Promise<TickReview> => {
+    if (!(await admitted(request))) return { status: 'withheld' };
+    const { action, rows } = request;
+    const follows = await followsOf(request);
+    if (action.together === 'all')
+      try {
+        const { results, digest } = await rehearsed(request, rows, follows);
+        return { status: 'ready', results, refused: [], left: [], digest };
+      } catch (error) {
+        if (error instanceof TickRowsLeft)
+          return { status: 'left', left: error.recordIds };
+        const refused = refusedAt(error);
+        const question = await engineOf(action)?.questionOf?.(
+          { ...request, key: randomUUID() },
+          refused.error,
+        );
+        return question
+          ? { status: 'question', question }
+          : { status: 'refused', ...refused };
+      }
+    const results: (TickResult & { digest: string })[] = [];
+    const refused: TickRefused[] = [];
+    const left: string[] = [];
+    for (const row of rows)
+      try {
+        results.push(...(await rehearsed(request, [row], follows)).results);
+      } catch (error) {
+        if (error instanceof TickRowsLeft) left.push(row.recordId);
+        else
+          refused.push({
+            at: { recordId: row.recordId },
+            error: refusedAt(error).error,
+          });
+      }
+    return {
+      status: 'ready',
+      results,
+      refused,
+      left,
+      digest: digestOf(request, results, rows, followDigests(follows)),
+    };
+  };
+
+  /** Which of these keys an accepted press wrote under, for this person. */
+  const standing = async (
+    view: RequestRuntimeView,
+    keys: readonly string[],
+  ): Promise<ReadonlySet<string>> =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        new Set(
+          (
+            await client.query<{ key: string }>(
+              `SELECT idempotency_key::text AS key
+                 FROM platform.semantic_operation_receipts
+                WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
+                  AND idempotency_key = ANY($4::uuid[])`,
+              [
+                view.tenantId,
+                view.environmentId,
+                view.principalId,
+                keys as string[],
+              ],
+            )
+          ).rows.map((row) => row.key),
+        ),
+    );
+
+  const press = async (
+    request: TickRequest,
+    key: string,
+    digest: string,
+  ): Promise<TickOutcome> => {
+    if (!(await admitted(request))) return { status: 'withheld' };
+    const { action, rows, view } = request;
+    const context = trustedContextForRequestRuntimeView(view);
+    const engine = engineOf(action);
+    const commit = (
+      attempt: string,
+      own: readonly TickPressed[],
+      follows: Follows,
+      read: string | undefined,
+    ) =>
+      commitConfirmedSteps(pool, context, attempt, async () => {
+        const done = await pressed(request, key, own, follows);
+        // `each` has one result for its one row.
+        const now =
+          action.together === 'all' ? done.digest : done.results[0]?.digest;
+        if (now !== read) throw new FiguresChanged();
+        return done.results;
+      });
+    if (action.together === 'all') {
+      const before = async (): Promise<TickOutcome | null> => {
+        const made = engine
+          ? await engine.before({ ...request, key }, (keys) =>
+              standing(view, keys),
+            )
+          : (
+                await standing(
+                  view,
+                  rows.map(({ recordId }) => rowKey(key, recordId)),
+                )
+              ).size
+            ? []
+            : null;
+        return made && { status: 'before', made };
+      };
+      const earlier = await before();
+      if (earlier) return earlier;
+      try {
+        return {
+          status: 'done',
+          results: await commit(key, rows, await followsOf(request), digest),
+          refused: [],
+          left: [],
+          changed: [],
+          before: [],
+        };
+      } catch (error) {
+        // The same form sent twice at one moment: the first one stands.
+        const first = await before();
+        if (first) return first;
+        if (error instanceof TickRowsLeft)
+          return { status: 'left', left: error.recordIds };
+        if (error instanceof FiguresChanged) return { status: 'changed' };
+        return { status: 'refused', ...refusedAt(error) };
+      }
+    }
+    const done: TickResult[] = [];
+    const refused: TickRefused[] = [];
+    const left: string[] = [];
+    const changed: string[] = [];
+    const before: string[] = [];
+    const stands = async (recordId: string) =>
+      (await standing(view, [rowKey(key, recordId)])).size > 0;
+    for (const row of rows) {
+      const { recordId } = row;
+      if (await stands(recordId)) {
+        before.push(recordId);
+        continue;
+      }
+      try {
+        const follows = await followsOf({ ...request, rows: [row] });
+        done.push(
+          ...(await commit(rowKey(key, recordId), [row], follows, row.digest)),
+        );
+      } catch (error) {
+        if (await stands(recordId)) before.push(recordId);
+        else if (error instanceof TickRowsLeft) left.push(recordId);
+        else if (error instanceof FiguresChanged) changed.push(recordId);
+        else refused.push({ at: { recordId }, error: refusedAt(error).error });
+      }
+    }
+    return { status: 'done', results: done, refused, left, changed, before };
+  };
+
+  return {
+    may,
+    own,
+    questions: (action: CompiledTickAction): readonly TickQuestion[] =>
+      engineOf(action)?.questions?.(action) ?? [],
+    review,
+    press,
+  };
+}
+export type TickRunGateway = ReturnType<typeof tickRun>;
+
+/** The sentences of an engine about what it did, as anybody may read them. */
+function notesOf(result: unknown): readonly string[] {
+  const { notes, noteReads } = (result ?? {}) as {
+    readonly notes?: unknown;
+    readonly noteReads?: readonly { readonly plain?: unknown }[];
+  };
+  return Array.isArray(notes)
+    ? notes.map((note, at) => String(noteReads?.[at]?.plain ?? note))
+    : [];
+}

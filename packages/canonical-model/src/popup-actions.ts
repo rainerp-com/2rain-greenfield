@@ -5,6 +5,7 @@ import {
   LayoutTextSchema,
   type LayoutDefinition,
 } from './layout.js';
+import { TickedRowsTarget, tickButtonsProblem } from './tick-actions.js';
 import type {
   CanonicalId,
   CompiledPopupSchema,
@@ -68,6 +69,8 @@ export const PopupRevisionSchema = z.strictObject({
       workflowId: id,
       contractVersion: digest,
     }),
+    // TICK-ACT-1: the button stands over the ticked rows of a list.
+    TickedRowsTarget,
   ]),
   inputs: z
     .array(
@@ -97,7 +100,10 @@ export interface PopupOption {
   page: string;
   slot: string;
   label: string;
-  target: Exclude<PopupRevision['target'], { kind: 'workflowStart' }>;
+  target: Exclude<
+    PopupRevision['target'],
+    { kind: 'workflowStart' | 'tickedRows' }
+  >;
   fields: Field[];
   sources: Field[];
   existing: PopupRevision[];
@@ -454,6 +460,21 @@ export function resolvePopup(
   };
 }
 export function compiledPopups(def: LayoutDefinition, surface: Row) {
+  const list = surface.archetype === 'list';
+  const own = surface.popupActions as PopupRevision[];
+  // TICK-ACT-1: a button stands where its place is, and nowhere else.
+  if (own.some((r) => (r.target.kind === 'tickedRows') !== list))
+    throw new Error('A button stands on a page that has no such place.');
+  if (list) {
+    const problem =
+      new Set(own.map((r) => r.actionId)).size !== own.length ||
+      own.some((r) => r.surface !== surface.surfaceId || r.inputs.length)
+        ? 'The list has conflicting buttons.'
+        : tickButtonsProblem(surface);
+    if (problem) throw new Error(problem);
+    // Its action rides the manifest beside the lists (`bindTickActions`).
+    return own.map((revision) => ({ revision }));
+  }
   const options = popupOptions(def, surface);
   const all = surface.popupActions as PopupRevision[];
   const ids = all.map((r) => r.actionId);

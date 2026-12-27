@@ -169,6 +169,7 @@ import {
 } from '@north-star/compiler';
 import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
+import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
@@ -3318,15 +3319,31 @@ export class PostgresCustomizationService {
     );
     const roles = await this.#permissionRoles(context);
     const options = targets.popupActions ?? [];
+    const lists = targets.tickedButtons ?? [];
     const permitted =
-      options.length && roles.length
+      (options.length || lists.length) && roles.length
         ? await this.#popupGrants(context, active.releaseId, [
-            ...new Set(options.map((o) => o.target.operationId)),
+            ...new Set([
+              ...options.map((o) => o.target.operationId),
+              ...lists.flatMap((o) =>
+                o.type.entries.map((entry) => entry.operationId),
+              ),
+            ]),
           ])
         : new Set();
     const available = {
       ...targets,
       popupActions: options.filter((o) => permitted.has(o.target.operationId)),
+      // TICK-ACT-1: a button there now can be changed or taken off by anybody
+      // who may change the application.
+      tickedButtons: lists.flatMap((o) => {
+        const entries = o.type.entries.filter((entry) =>
+          permitted.has(entry.operationId),
+        );
+        return entries.length || o.existing.length
+          ? [{ ...o, type: { ...o.type, entries } }]
+          : [];
+      }),
     };
     const base = definition as unknown as Record<string, unknown>;
     if (!roles.length)
@@ -3881,6 +3898,22 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: share,
       };
+    // TICK-ACT-1: whether rows can be ticked for the action of a new button;
+    // one recorded earlier compiles, and is idle when its action went.
+    const members =
+      provisional.kind === 'changeSet' ? provisional.patches : [provisional];
+    const ticked = newTickedButtonProblem(
+      normalized,
+      members.flatMap((one) =>
+        one.kind === 'addPopupActionRevision' ? [one] : [],
+      ),
+    );
+    if (ticked !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_POPUP_CONFLICT',
+        message: ticked,
+      };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
@@ -4289,6 +4322,7 @@ export class PostgresCustomizationService {
     if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
+      !(change.target.kind === 'tickedRows' && change.status === 'retired') &&
       !(
         await this.#popupGrants(context, active.releaseId, [
           change.target.operationId,

@@ -1,3 +1,9 @@
+import {
+  compiledTickActions,
+  type CompiledTickAction,
+} from '../../../packages/canonical-model/src/tick-actions.js';
+import type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
+import { TICK_BUTTON, tickPages } from './tick-actions.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -63,8 +69,6 @@ import {
 import {
   declaresMonthlyBooks,
   hasMonthlyBook,
-  MOST_BILLS,
-  MOST_PAYMENTS,
   monthOf,
   monthsOn,
   type MonthlyBookPart,
@@ -74,8 +78,6 @@ import {
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import {
   byRunWords,
-  BILL,
-  billName,
   BOOKS,
   BOOKS_STEP,
   cannotRepeat,
@@ -84,7 +86,6 @@ import {
   cashFlowTables,
   closedWords,
   dayOfMonth,
-  dueBy,
   dueMonths,
   firstOpenMonth,
   isDay,
@@ -93,29 +94,21 @@ import {
   lineWords,
   madeWords,
   mixedWords,
-  money,
   monthWords,
   MOST_MONTHS,
   movedBy,
-  PAY,
-  payDateProblem,
   REPEAT,
   repeatPreparedWords,
   repeatRunWords,
   repeatName,
   repeatRefusal,
   repeatsAlready,
-  runRefusal,
   setUpWords,
-  sumWords,
-  tickedBills,
   typedRepeat,
   undoneWords,
   waitingWords,
   type BooksLink,
   type CashFlowGateway,
-  type OpenBill,
-  type PaymentRunGateway,
   type RepeatingJournalsGateway,
 } from './monthly-books.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
@@ -793,6 +786,7 @@ import {
   recordWorkspaceOwners,
   fieldLabel,
   findRelatedSurface,
+  listRecordTitle,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   reportRecordsHtml,
@@ -1444,8 +1438,8 @@ export interface SurfaceRuntimeGateways {
   readonly openingBills?: OpeningBillsGateway;
   /** BOOKS-MONTH-1: journals that stand ready again each month. */
   readonly repeatingJournals?: RepeatingJournalsGateway;
-  /** BOOKS-MONTH-1: several supplier bills paid with one yes. */
-  readonly paymentRun?: PaymentRunGateway;
+  /** TICK-ACT-1: one action on several ticked rows, with one yes. */
+  readonly tickRun?: TickRunGateway;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
   readonly cashFlow?: CashFlowGateway;
   /** HAS-NOW-1: who has a record now, and what it still has. */
@@ -3446,6 +3440,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             1,
           ),
         };
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const ticks = await ticksFor(
+          view,
+          gateways,
+          selection.selected,
+          binding,
+          url,
+          data.records,
+        );
+        if (ticks) data = { ...data, ticks };
+      }
       if (
         data.status === 'READY' &&
         gateways.kindShort &&
@@ -10260,6 +10268,7 @@ async function repeatingJournalsPage(
   const after = await gateway.read(view, company);
   return page(said, refused, after === 'withheld' ? all : after);
 }
+
 type Submitted = Readonly<Record<string, string | undefined>>;
 /** What a change form sends on to its second yes. */
 const REPEAT_FIELD =
@@ -10273,291 +10282,6 @@ const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
     amount: typed[`repeatAmount_${String(at)}`] ?? line.amount,
   })),
 });
-/**
- * "Pay several bills", beside the list of supplier payments: tick open bills,
- * read one payment for each supplier, confirm once. The review is the press
- * itself, undone (payment-run.ts); a bill that was paid or changed meanwhile is
- * left out in words, and the new totals need a new yes.
- */
-async function paymentRunPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission | null,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.paymentRun;
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const entityId = surfaceSourceEntityId(view, selected);
-  const beside =
-    gateway &&
-    entityId !== null &&
-    selected.surfaceRole === 'list' &&
-    booksPart(view, 'paymentRun', selected) &&
-    companies.length === 1
-      ? await gateway.beside(view, entityId)
-      : null;
-  if (!gateway || !beside || entityId === null)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const company = companies[0]!;
-  const context = { view, legalEntitySelection: [company] };
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  const here = booksPath(view, selected, company, { [BOOKS]: PAY });
-  const list = `<p><a href="${escapeHtml(surfaceHref(selected, undefined, false, context))}">Back to ${escapeHtml(selected.label)}</a></p>`;
-  const recordLink = (type: string, recordId: string, label: string) => {
-    const page = surfaces.find(
-      (s) =>
-        s.surfaceRole === 'record' &&
-        s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === type,
-    );
-    return page
-      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, context))}">${escapeHtml(label)}</a>`
-      : escapeHtml(label);
-  };
-  const open = await gateway.bills(view, company, entityId);
-  if (open === 'withheld')
-    return shell(
-      `<section class="panel" role="alert"><h1>Pay several bills</h1><p>You may not see every open bill of this company, so this page is not shown to you. Ask an owner of the business.</p></section>${list}`,
-      403,
-    );
-  const mayPay =
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      beside.operationIds,
-      company,
-    )) === 'eligible';
-  const names = new Map<string, string>();
-  const nameSuppliers = async (ids: readonly string[]) => {
-    for (const recordId of ids)
-      if (!names.has(recordId))
-        names.set(
-          recordId,
-          (await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            beside.supplierEntityId,
-            recordId,
-            company,
-          )) ?? 'Supplier: name not shown',
-        );
-  };
-  const supplier = (id: string) => names.get(id) ?? 'A supplier';
-
-  const pick = async (
-    problems: readonly string[] = [],
-    ticked: ReadonlySet<string> = new Set(),
-    date = open.today,
-  ) => {
-    await nameSuppliers(open.bills.map((b) => b.supplierId));
-    const due = open.bills.filter((b) => (dueBy(b) ?? '') <= open.today);
-    const later = open.bills.filter((b) => (dueBy(b) ?? '') > open.today);
-    const table = (bills: readonly OpenBill[]) =>
-      readyTable(
-        [
-          ...(mayPay ? ['Pay'] : []),
-          'Supplier',
-          'Bill',
-          'Due',
-          'Billed',
-          'Still to pay',
-        ],
-        bills.map(
-          (bill) =>
-            `<tr>${mayPay ? readyCell('Pay', `<input type="checkbox" name="${BILL}${bill.billId}" value="${String(bill.revision)}" aria-label="${escapeHtml(`Pay ${billName(bill)} of ${supplier(bill.supplierId)}, ${money(bill.currency, bill.balance)}`)}"${ticked.has(bill.billId) ? ' checked' : ''}>`) : ''}${readyCell('Supplier', escapeHtml(supplier(bill.supplierId)))}${readyCell('Bill', recordLink(bill.entityId, bill.billId, billName(bill)))}${readyCell('Due', escapeHtml(bill.due ?? (bill.date ? `${bill.date} (its own date; it names no due date)` : 'No date')))}${readyCell('Billed', escapeHtml(money(bill.currency, bill.total)))}${readyCell('Still to pay', `<strong>${escapeHtml(money(bill.currency, bill.balance))}</strong>`)}</tr>`,
-        ),
-      );
-    const sum = (bills: readonly OpenBill[]) =>
-      escapeHtml(
-        sumWords(
-          bills.map((b) => ({ currency: b.currency, amount: b.balance })),
-        ),
-      );
-    return shell(
-      `${buyingHeading('Pay several bills')}${buyingNotes(problems, 'Nothing was paid')}${
-        open.bills.length
-          ? `${mayPay ? '<form method="post">' : ''}${booksPanel(
-              'Due now',
-              due.length
-                ? `${table(due)}<p>In all: ${sum(due)}.</p>`
-                : '<p>No open bill is due today.</p>',
-            )}${later.length ? booksPanel('Due later', `${table(later)}<p>In all: ${sum(later)}.</p>`) : ''}${open.total > open.bills.length ? `<p>Only the ${String(open.bills.length)} due first of ${String(open.total)} open bills are shown.</p>` : ''}${
-              mayPay
-                ? `<p><label>Payment date <input type="date" name="payDate" value="${escapeHtml(date)}" max="${escapeHtml(open.today)}" required></label></p><p>Tick what to pay. Each bill is paid whole. All payments of one press leave the same account: tick bills that are paid from another account in the next press. Next you read one payment for each supplier. Nothing is paid yet.</p><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form>`
-                : '<p>You may read this page but not make, issue and use a payment.</p>'
-            }`
-          : booksPanel('Due now', '<p>No supplier bill is open.</p>')
-      }${list}`,
-      problems.length ? 422 : 200,
-    );
-  };
-  if (!submission) return pick();
-  if (!mayPay) return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-
-  const step = submission[BOOKS_STEP];
-  const { payDate, payKey, payDigest, payAccount } = submission;
-  const ticked = tickedBills(submission);
-  const cashAccount =
-    payAccount !== undefined && UUID_PATTERN.test(payAccount)
-      ? payAccount
-      : null;
-  if (
-    (step !== 'review' && step !== 'pay') ||
-    (step === 'pay' &&
-      (!payKey ||
-        !UUID_PATTERN.test(payKey) ||
-        !/^[0-9a-f]{64}$/u.test(payDigest ?? '')))
-  )
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const again = (problems: readonly string[]) =>
-    pick(
-      problems,
-      new Set(ticked.map((t) => t.billId)),
-      isDay(payDate) ? payDate : open.today,
-    );
-  if (!ticked.length) return again(['Tick the bills to pay first.']);
-  if (ticked.length > MOST_BILLS)
-    return again([`Tick at most ${String(MOST_BILLS)} bills at a time.`]);
-  const wrongDay = payDateProblem(payDate, open.today);
-  if (wrongDay !== null || payDate === undefined)
-    return again([wrongDay ?? '']);
-
-  /** The rehearsed review of these bills, or why there is none. */
-  const review = async (
-    bills: readonly { readonly billId: string; readonly revision: number }[],
-    left: readonly string[],
-    title: string,
-  ): Promise<SurfaceRuntimeResponse> => {
-    const read = await gateway.review(view, company, entityId, {
-      bills,
-      date: payDate,
-      cashAccount,
-    });
-    const hidden = (
-      kept: readonly { readonly billId: string; readonly revision: number }[],
-    ) =>
-      `${buyingHidden('payDate', payDate)}${kept.map((b) => buyingHidden(`${BILL}${b.billId}`, String(b.revision))).join('')}`;
-    if (read.status === 'account')
-      return shell(
-        `${buyingHeading('Choose the account')}${buyingNotes(left, title)}<form method="post">${hidden(bills)}<fieldset class="choice-list"><legend>This company has more than one cash account. Which one do these payments leave?</legend>${read.choices.map((c) => `<label><input type="radio" name="payAccount" value="${escapeHtml(c.accountId)}" required> ${escapeHtml(`${c.code} ${c.label}`)}</label>`).join('')}</fieldset><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form><p><a href="${escapeHtml(here)}">Choose other bills</a></p>`,
-      );
-    if (read.status === 'left') {
-      const gone = leftWords(read.billIds);
-      const kept = bills.filter((b) => !read.billIds.includes(b.billId));
-      return kept.length && !left.length
-        ? review(kept, gone, 'Left out')
-        : again([...left, ...gone]);
-    }
-    if (read.status === 'tooMany')
-      return again([
-        `These bills are of ${String(read.payments)} suppliers and currencies. One press pays at most ${String(MOST_PAYMENTS)}: tick fewer.`,
-      ]);
-    if (read.status === 'withheld')
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    if (read.status === 'refused') return again([await refusedWords(read)]);
-    if (read.status !== 'ready')
-      return again(['The bills changed while they were read. Try again.']);
-    await nameSuppliers(read.payments.map((p) => p.supplierId));
-    return shell(
-      `${buyingHeading('Read the payments')}${left.length ? `<section class="panel" role="alert" aria-label="${escapeHtml(title)}"><h2>${escapeHtml(title)}</h2>${booksList(left)}</section>` : ''}<section class="panel" data-confirmation-step="preview" aria-label="Totals"><h2>${escapeHtml(`${String(read.payments.length)} ${read.payments.length === 1 ? 'payment' : 'payments'}, ${sumWords(read.payments)}`)}</h2>${readyTable(
-        ['Supplier', 'Bills', 'Payment'],
-        read.payments.map(
-          (p) =>
-            `<tr>${readyCell('Supplier', escapeHtml(supplier(p.supplierId)))}${readyCell('Bills', p.bills.map((b) => escapeHtml(`${billName(b)}: ${money(b.currency, b.balance)}`)).join('<br>'))}${readyCell('Payment', `<strong>${escapeHtml(money(p.currency, p.amount))}</strong>`)}</tr>`,
-        ),
-      )}</section>${read.payments
-        .map((p) =>
-          booksPanel(
-            `In the books: ${supplier(p.supplierId)}`,
-            `<p>${escapeHtml(p.summary)}</p>${p.rows.length ? reviewPairs(p.columns, p.rows) : ''}`,
-          ),
-        )
-        .join(
-          '',
-        )}<form method="post">${hidden(bills)}${cashAccount ? buyingHidden('payAccount', cashAccount) : ''}${buyingHidden('payKey', randomUUID())}${buyingHidden('payDigest', read.digest)}<p>${escapeHtml(`One payment for each supplier, dated ${payDate}, issued into the books and used on its bills. All of them are made, or none. No bank file is made and nothing is sent: move the money at your bank.`)}</p><p><button class="primary-action" type="submit" name="${BOOKS_STEP}" value="pay">${escapeHtml(`Confirm: pay ${sumWords(read.payments)}`)}</button></p></form><p><a href="${escapeHtml(here)}">Choose other bills</a></p>`,
-      left.length ? 422 : 200,
-    );
-  };
-  /** Bills that are not as they were read, by what stands there now. */
-  const leftWords = (billIds: readonly string[]) =>
-    billIds.map((id) => {
-      const now = open.bills.find((b) => b.billId === id);
-      return now
-        ? `${billName(now)} changed since you read it: ${money(now.currency, now.balance)} is still to pay. It is left out; tick it again to pay it.`
-        : 'A bill you ticked is not open any more: it was paid or voided meanwhile. It is left out.';
-    });
-  const refusedWords = async (read: {
-    readonly supplierId: string | null;
-    readonly error: unknown;
-  }) => {
-    if (uncertainFailure(read.error)) throw read.error;
-    if (!read.supplierId)
-      return `No payment was made: ${runRefusal(read.error)}`;
-    await nameSuppliers([read.supplierId]);
-    return `No payment was made. The one to ${supplier(read.supplierId)} was stopped: ${runRefusal(read.error)}`;
-  };
-  if (step === 'review') return review(ticked, [], 'Left out');
-
-  const paid = await gateway.pay(
-    view,
-    company,
-    entityId,
-    payKey!,
-    { bills: ticked, date: payDate, cashAccount },
-    payDigest!,
-  );
-  switch (paid.status) {
-    case 'paid':
-      await nameSuppliers(paid.payments.map((p) => p.supplierId));
-      return shell(
-        `${buyingHeading('Paid')}<section class="panel" role="status" aria-label="Paid"><h2>${escapeHtml(`${String(paid.payments.length)} ${paid.payments.length === 1 ? 'payment' : 'payments'}, ${sumWords(paid.payments)}`)}</h2><ul>${paid.payments.map((p) => `<li>${recordLink(entityId, p.paymentId, `${supplier(p.supplierId)}: ${money(p.currency, p.amount)}`)} for ${escapeHtml(p.bills.map(billName).join('; '))}</li>`).join('')}</ul><p>They are in the books and used on their bills. Nothing was sent to a bank.</p></section><p><a href="${escapeHtml(here)}">Pay more bills</a></p>${list}`,
-      );
-    case 'before':
-      return shell(
-        `${buyingHeading('Paid before')}<section class="panel" role="status" aria-label="Paid before"><p>This form was sent before and made these payments then. Nothing was paid again.</p><ul>${paid.paymentIds.map((id, at) => `<li>${recordLink(entityId, id, `Payment ${String(at + 1)}`)}</li>`).join('')}</ul></section><p><a href="${escapeHtml(here)}">Pay more bills</a></p>${list}`,
-      );
-    case 'left': {
-      const kept = ticked.filter((b) => !paid.billIds.includes(b.billId));
-      const gone = leftWords(paid.billIds);
-      return kept.length
-        ? review(
-            kept,
-            [...gone, 'Read the new totals below, then confirm again.'],
-            'Nothing was paid yet',
-          )
-        : again(gone);
-    }
-    case 'changed':
-      return review(
-        ticked,
-        [
-          'What the books would take changed since you read it. Read it again below, then confirm.',
-        ],
-        'Nothing was paid yet',
-      );
-    case 'refused':
-      return again([await refusedWords(paid)]);
-    case 'withheld':
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    default:
-      return again(['Choose the account and read the payments again.']);
-  }
-}
-
 /** "Cash flow statement" of one company, beside its record page. */
 async function cashFlowPage(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -10956,11 +10680,9 @@ const booksPage: typeof repeatingJournalsPage = async (...at) => {
   const part = at[4].searchParams.get(BOOKS);
   return part === REPEAT
     ? repeatingJournalsPage(...at)
-    : part === PAY
-      ? paymentRunPage(...at)
-      : part === CASH && at[6] === null
-        ? cashFlowPage(at[0], at[1], at[2], at[4], at[5])
-        : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    : part === CASH && at[6] === null
+      ? cashFlowPage(at[0], at[1], at[2], at[4], at[5])
+      : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
 };
 
 /** The links a List or a record page gets for the parts beside it. */
@@ -11023,18 +10745,130 @@ async function booksLinks(
       }
     }
   }
-  if (
-    gateways.paymentRun &&
-    entityId !== null &&
-    selected.surfaceRole === 'list' &&
-    booksPart(view, 'paymentRun', selected) &&
-    (await gateways.paymentRun.beside(view, entityId))
-  )
-    links.push({
-      href: booksPath(view, selected, company, { [BOOKS]: PAY }),
-      label: 'Pay several bills',
-    });
   return links;
+}
+
+/** TICK-ACT-1: the company of a list whose rows can be ticked: one, or none
+ * where every company shares the records; undefined while several are shown. */
+function tickCompany(
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): string | null | undefined {
+  if (!binding.query.legalEntityScope) return null;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  return companies.length === 1 ? companies[0]! : undefined;
+}
+async function tickActionsHere(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surface: CompiledSurfaceDefinition,
+  company: string | null,
+): Promise<readonly CompiledTickAction[]> {
+  const may: CompiledTickAction[] = [];
+  for (const action of compiledTickActions(
+    view.projections.surface.payload,
+    surface.surfaceId,
+  ))
+    if (await gateways.tickRun?.may(view, company, action)) may.push(action);
+  return may;
+}
+/** What the bar and the boxes of a list need; undefined when the company put
+ * no button under it, or while no one company is chosen. */
+async function ticksFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surface: CompiledSurfaceDefinition,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  records: readonly SemanticRecordDto[],
+) {
+  const company = tickCompany(binding, url);
+  if (
+    company === undefined ||
+    !gateways.tickRun ||
+    !compiledTickActions(view.projections.surface.payload, surface.surfaceId)
+      .length
+  )
+    return undefined;
+  const actions = await tickActionsHere(view, gateways, surface, company);
+  return {
+    actions,
+    rows: actions[0]
+      ? await gateways.tickRun.own(
+          { view, action: actions[0] },
+          records.map(({ recordId }) => recordId),
+        )
+      : new Set<string>(),
+  };
+}
+/** Every step of an action on ticked rows, at the list's own address. */
+async function submitTicked(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const company = tickCompany(binding, url);
+  if (
+    !gateways.tickRun ||
+    company === undefined ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = {
+    view,
+    legalEntitySelection: company === null ? [] : [company],
+  };
+  const scope = company ?? '';
+  return tickPages(
+    {
+      view,
+      gateway: gateways.tickRun,
+      actions: await tickActionsHere(view, gateways, selected, company),
+      company,
+      today: async () => (await sendingToday(view, gateways, scope)).day,
+      read: (recordId) =>
+        readShownRecord(
+          view,
+          surfaces,
+          gateways,
+          binding.query.sourceEntityId,
+          recordId,
+          scope,
+        ),
+      titleOf: (record) => listRecordTitle(selected, record, { view }),
+      nameOf: (entityId, recordId) =>
+        recordDisplayName(view, surfaces, gateways, entityId, recordId, scope),
+      hrefOf: (entityId, recordId) => {
+        const page = surfaces.find(
+          (surface) =>
+            surface.surfaceRole === 'record' &&
+            surface.lifecycle === 'active' &&
+            surfaceSourceEntityId(view, surface) === entityId,
+        );
+        return page ? surfaceHref(page, recordId, false, context) : null;
+      },
+      here: `${url.pathname}${url.search}`,
+      listLabel: selected.label,
+      shell: (body, statusCode = 200) => ({
+        statusCode,
+        html: shellDocument(
+          view,
+          surfaces,
+          navigation,
+          selected,
+          body,
+          workspaceContext,
+        ),
+      }),
+      refuse: (code, status) => operationDiagnostic(code, status),
+    },
+    submission,
+  );
 }
 
 const checkPath = (
@@ -12263,6 +12097,28 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, TICK_BUTTON)) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return submitTicked(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
       submission,
     );
   }

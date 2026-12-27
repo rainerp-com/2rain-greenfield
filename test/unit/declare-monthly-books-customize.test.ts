@@ -12,6 +12,7 @@ import {
   MONTHLY_BOOKS_OPERATION_READER,
   monthlyBooksProblem,
 } from '../../packages/canonical-model/src/monthly-books.js';
+import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
   monthlyBooksKind,
@@ -25,7 +26,6 @@ import {
   booksChain,
   DRAFT,
   PAYMENT_TYPE,
-  paysBills,
   repeats,
   showsCashFlow,
   supplierTypes,
@@ -89,40 +89,54 @@ test('the approver reads what comes, that nothing posts by itself, and what stay
   assert.deepEqual(monthlyBooksSentences(to, to), []);
 });
 
-test('a payment run stands only beside a payment type it can fill in whole', () => {
-  const parts = (authored: Json) =>
-    customization
-      .changeKindOffers(
-        monthlyBooksKind,
-        customization.customizationTargets(normal(authored)),
-      )
-      .map((o) => {
-        const { part, entityId } = o as MonthlyBooksOffer;
-        return `${part} ${entityId}`;
-      })
-      .sort();
-  const always = [
+test('the parts that are offered, and what the approver reads of a cash flow statement', () => {
+  const parts = customization
+    .changeKindOffers(
+      monthlyBooksKind,
+      customization.customizationTargets(
+        normal(booksAuthored([supplierTypes()])),
+      ),
+    )
+    .map((o) => {
+      const { part, entityId } = o as MonthlyBooksOffer;
+      return `${part} ${entityId}`;
+    })
+    .sort();
+  assert.deepEqual(parts, [
     'cashFlow northstar.app:entity.legal_entity',
     `repeatingJournal ${DRAFT}`,
-  ];
-  assert.deepEqual(parts(baseAuthored()), always);
-  assert.deepEqual(parts(booksAuthored([supplierTypes()])), [
-    always[0],
-    `paymentRun ${PAYMENT_TYPE}`,
-    always[1],
   ]);
-  const asks = {
-    kind: 'addField',
+  const words = monthlyBooksSentences(
+    booksAuthored([supplierTypes()]),
+    booksAuthored([supplierTypes(), showsCashFlow()]),
+  );
+  assert.equal(words.length, 1);
+  assert.match(words[0]!, /A move between own accounts counts nowhere/u);
+});
+
+test('TICK-ACT-1: a payment run published before is applied again as the button under the list of its bills', () => {
+  const run = (show: boolean): Json => ({
+    kind: 'declareMonthlyBooks',
+    part: 'paymentRun',
     entity: PAYMENT_TYPE,
-    field: { label: 'Reason', type: 'text', required: true },
-  };
-  assert.deepEqual(parts(booksAuthored([supplierTypes(), asks])), always);
-  const on = booksAuthored([supplierTypes(), paysBills(), showsCashFlow()]);
-  const words = monthlyBooksSentences(booksAuthored([supplierTypes()]), on);
-  assert.equal(words.length, 2);
-  assert.match(words.join(' '), /all of them, or none/u);
-  assert.match(words.join(' '), /No bank file is made and nothing is sent/u);
-  assert.match(words.join(' '), /A move between own accounts counts nowhere/u);
+    show,
+  });
+  const on = booksAuthored([supplierTypes(), run(true)]);
+  assert.equal(on.monthlyBooks, undefined);
+  assert.deepEqual(
+    bindTickActions(on).map((one) => [
+      one.surfaceId,
+      one.button,
+      one.kind,
+      one.together,
+    ]),
+    [['northstar.app:surface.custom_office_bill_list', 'Pay', 'settle', 'all']],
+  );
+  assert.deepEqual(booksAuthored([supplierTypes(), run(true)]), on);
+  assert.deepEqual(
+    booksAuthored([supplierTypes(), run(true), run(false)]),
+    booksAuthored([supplierTypes()]),
+  );
 });
 
 test('it is closed where people sign in, by its kind and by its pages', () => {
@@ -131,7 +145,7 @@ test('it is closed where people sign in, by its kind and by its pages', () => {
     'the kind is open in the real sign-in',
   );
   const pilot = readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8');
-  for (const page of ['repeatingJournals', 'paymentRun', 'cashFlow'])
+  for (const page of ['repeatingJournals', 'tickRun', 'cashFlow'])
     assert.ok(!pilot.includes(page), `${page} is composed for the sign-in`);
 });
 

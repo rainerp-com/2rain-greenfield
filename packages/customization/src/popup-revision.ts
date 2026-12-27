@@ -6,6 +6,12 @@ import {
 } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from './patch.js';
 import {
+  tickedButtonMember,
+  tickedOptionId,
+  TickedRowsCommand,
+  type TickedButtonOffer,
+} from './ticked-button.js';
+import {
   boundPopupOption,
   popupOptions,
   PopupRevisionSchema,
@@ -35,9 +41,17 @@ export const PopupCommandSchema = z.strictObject({
   predecessor: z.string().optional(),
   retire: z.boolean().optional(),
   contract: z.string().optional(),
+  /** TICK-ACT-1: of a button over the ticked rows of a list. */
+  ticked: TickedRowsCommand.optional(),
 });
-export function popupCommand(options: readonly PopupOption[], input: unknown) {
+export function popupCommand(
+  options: readonly PopupOption[],
+  input: unknown,
+  lists: readonly TickedButtonOffer[] = [],
+) {
   const c = PopupCommandSchema.parse(input);
+  const list = lists.find((offer) => tickedOptionId(offer) === c.option);
+  if (list) return tickedButtonMember(list, c);
   const o = options.find((o) => popupOptionId(o) === c.option);
   if (!o || (c.contract && c.contract !== o.target.contractVersion))
     throw new Error('The action contract changed. Reopen the button editor.');

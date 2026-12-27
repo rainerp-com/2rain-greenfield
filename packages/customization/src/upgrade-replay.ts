@@ -350,6 +350,15 @@ function applyRefusal(
       target,
     ) as unknown as LayoutDefinition;
     const surface = model.surfaces.find((s) => s.surfaceId === patch.surface);
+    // TICK-ACT-1: such a button whose action went is idle, and stops nothing;
+    // refused is only one that has no list to stand under.
+    if (patch.target.kind === 'tickedRows')
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.surface,
+        expected: patch.surface,
+        observed: outcome.message,
+      };
     const option =
       surface && boundPopupOption(popupOptions(model, surface), patch);
     if (

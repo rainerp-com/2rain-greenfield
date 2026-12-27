@@ -971,10 +971,18 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
 }
 
 /** The fields of a record type a step may set, from the authored design. */
-export function settableFields(
+export const settableFields = (
   revision: unknown,
   entityId: string,
-): readonly SettableField[] {
+): readonly SettableField[] =>
+  allSettableFields(revision).flatMap(({ entityId: own, field }) =>
+    own === entityId ? [field] : [],
+  );
+/** TICK-ACT-1: of every record type, in one walk of the design. */
+export function allSettableFields(revision: unknown): readonly {
+  readonly entityId: string;
+  readonly field: SettableField;
+}[] {
   const source = revision as {
     readonly fields?: readonly {
       readonly fieldId: string;
@@ -995,20 +1003,21 @@ export function settableFields(
       field.numbering !== undefined || meaning.has(field.fieldId)
         ? undefined
         : SETTABLE[field.fieldType?.kind ?? ''];
-    return kind &&
-      field.lifecycle !== 'retired' &&
-      field.entity?.targetId === entityId
+    return kind && field.lifecycle !== 'retired' && field.entity
       ? [
           {
-            fieldId: field.fieldId,
-            label: field.label ?? field.fieldId,
-            kind,
-            ...(field.fieldType!.options
-              ? { options: field.fieldType!.options }
-              : {}),
-            ...(field.fieldType!.maximumLength
-              ? { maximumLength: field.fieldType!.maximumLength }
-              : {}),
+            entityId: field.entity.targetId,
+            field: {
+              fieldId: field.fieldId,
+              label: field.label ?? field.fieldId,
+              kind,
+              ...(field.fieldType!.options
+                ? { options: field.fieldType!.options }
+                : {}),
+              ...(field.fieldType!.maximumLength
+                ? { maximumLength: field.fieldType!.maximumLength }
+                : {}),
+            },
           },
         ]
       : [];

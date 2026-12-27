@@ -584,7 +584,7 @@ export const DRAFTER_KINDS = {
       button: PopupCommandSchema,
     }),
     guidance:
-      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
+      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task. A listed list takes a button over its ticked rows: one action on several rows with one yes. Give option, label, inputs [] and ticked: action is one of its listed actions; together all does every row or none, together each does each row by itself and names a refused one; askOnce lists fields typed once for all rows, askInRow fields typed in each row; addUp is a listed number that the page adds up. To change or retire a button there, repeat its actionId and predecessor.',
   },
   // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
   ...drafterKindEntries(

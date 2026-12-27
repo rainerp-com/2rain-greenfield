@@ -1,3 +1,7 @@
+import {
+  bindTickActions,
+  declaresTickActions,
+} from '../../canonical-model/src/tick-actions.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -1408,6 +1412,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       ...bindMonthlyBooks(verificationPackageRevision),
+    };
+  }
+  // TICK-ACT-1: the buttons over ticked rows, each with its catalogue entry.
+  if (declaresTickActions(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      tickActions: bindTickActions(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

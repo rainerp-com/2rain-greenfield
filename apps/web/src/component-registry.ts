@@ -20,6 +20,8 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import { TICK_ROW, tickButtons } from './tick-actions.js';
+import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -1020,6 +1022,12 @@ export type SurfaceDataRenderState =
       readonly readyToBill?: string;
       /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
       readonly readyToCheck?: string;
+      /** TICK-ACT-1: the buttons for ticked rows this person may press here,
+       * and the rows of this page they may press them on. */
+      readonly ticks?: {
+        readonly actions: readonly CompiledTickAction[];
+        readonly rows: ReadonlySet<string>;
+      };
       /** LINK-DAYS-1: customer links a published change ended. */
       readonly linksToSend?: { readonly count: number; readonly href: string };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
@@ -1966,10 +1974,19 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ? `${href}#${action.section}`
               : null;
           },
-          selectionCell: hasNamedSlot(context.surface, 'bulkActions')
-            ? (record, title) =>
-                selectionCell(formId, record, recordLabel, title)
-            : null,
+          selectionCell:
+            hasNamedSlot(context.surface, 'bulkActions') &&
+            // TICK-ACT-1: no button for this person, so no box either.
+            (!data.ticks || data.ticks.actions.length > 0)
+              ? (record, title) =>
+                  selectionCell(
+                    formId,
+                    record,
+                    recordLabel,
+                    title,
+                    data.ticks?.rows,
+                  )
+              : null,
           ...(data.declaredList.sending
             ? { sending: data.declaredList.sending }
             : {}),
@@ -2031,6 +2048,16 @@ function renderBulkActions(context: SurfaceComponentContext): string {
     return slotPanel(context, '', 'bulk-actions-slot');
   }
   const formId = bulkSelectionFormId(context.surface);
+  // TICK-ACT-1: the buttons a company put under this list, for this person.
+  const ticks = data.status === 'READY' ? data.ticks : undefined;
+  if (ticks && !ticks.actions.length)
+    return slotPanel(context, '', 'bulk-actions-slot');
+  if (ticks)
+    return slotPanel(
+      context,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      'bulk-actions-slot',
+    );
   return slotPanel(
     context,
     `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong></div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
@@ -2725,7 +2752,7 @@ function recordTitle(
   return listRecordTitle(context.surface, record, context);
 }
 
-function listRecordTitle(
+export function listRecordTitle(
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   linkContext?: Pick<SurfaceComponentContext, 'view'>,
@@ -9097,9 +9124,13 @@ function selectionCell(
   record: SemanticRecordDto,
   recordLabel: string,
   title: string,
+  /** TICK-ACT-1: the rows this person may act on; the others have no box. */
+  ticked?: ReadonlySet<string>,
 ): string {
+  if (ticked && (record.archived || !ticked.has(record.recordId)))
+    return '<td class="selection-cell" data-column-label="Select"></td>';
   const label = `Select ${recordLabel} ${title}`;
-  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"></label></td>`;
+  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" ${ticked ? `name="${TICK_ROW}${escapeHtml(record.recordId)}" type="checkbox" value="${String(record.revision)}"` : `name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"`}></label></td>`;
 }
 
 function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {

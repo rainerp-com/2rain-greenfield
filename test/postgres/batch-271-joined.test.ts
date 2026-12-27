@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { compiledTickActions } from '../../packages/canonical-model/src/tick-actions.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { countsForJobs } from '../helpers/ordered-cost-designs.js';
 import { withDirect } from '../helpers/direct-delivery-designs.js';
@@ -36,8 +37,7 @@ import { day, workshop } from '../helpers/proof2-make-world.js';
 import { entity, field, N, relation } from '../helpers/proof-names.js';
 import {
   BILL_TYPE,
-  PAYMENT_TYPE,
-  paysBills,
+  ticksToPay,
   supplierTypes,
 } from '../helpers/monthly-books-designs.js';
 import { withBills } from '../helpers/part-for-record-books.js';
@@ -60,7 +60,7 @@ test(
   async () => {
     const authored = changed(
       changed(withBills(withDirect()), supplierTypes('RB')),
-      paysBills(),
+      ticksToPay(),
     );
     await withEphemeralPostgres(
       'batch-271-joined',
@@ -163,35 +163,33 @@ test(
             '-125.00',
           );
 
-          const run = w.runtime.paymentRun;
+          const run = w.runtime.tickRun;
           const paid = await w.runtime.entry.run(w.manager, async (view) => {
-            const open = await run.bills(view, COMPANY, PAYMENT_TYPE);
-            assert.ok(open !== 'withheld');
-            const ticked = open.bills.filter(({ billId }) =>
-              bills.includes(billId),
+            const [action] = compiledTickActions(
+              view.projections.surface.payload,
             );
-            assert.equal(ticked.length, 2, JSON.stringify(open));
+            assert.ok(action && action.entityId === BILL_TYPE);
             const wanted = {
-              bills: ticked,
-              date: companyDay(),
-              cashAccount: null,
+              view,
+              company: COMPANY,
+              action,
+              rows: bills.map((recordId) => ({
+                recordId,
+                // Drafted and issued.
+                revision: 2,
+                answers: {},
+              })),
+              answers: { once: { date: companyDay() } },
             };
-            const read = await run.review(view, COMPANY, PAYMENT_TYPE, wanted);
+            const read = await run.review(wanted);
             assert.ok(
               read.status === 'ready',
               `the books refused two payments with one yes: ${read.status === 'refused' ? String(read.error) : read.status}`,
             );
-            assert.equal(read.payments.length, 2);
-            return run.pay(
-              view,
-              COMPANY,
-              PAYMENT_TYPE,
-              randomUUID(),
-              wanted,
-              read.digest,
-            );
+            assert.equal(read.results.length, 2);
+            return run.press(wanted, randomUUID(), read.digest);
           });
-          assert.equal(paid.status, 'paid', 'the books refused the payment');
+          assert.equal(paid.status, 'done', 'the books refused the payment');
           const after = await ledger();
           assert.equal(after['1010'], '-125.00');
           assert.equal(after['2000'] ?? '0.00', delivered['2000'] ?? '0.00');

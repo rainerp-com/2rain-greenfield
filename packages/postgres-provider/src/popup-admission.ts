@@ -60,11 +60,16 @@ export function popupBindingsProblem(
         !query ||
         r.surface !== s.surfaceId ||
         !rows(s.slots).some(
-          (slot) => slot.slot === 'commandBar' && slot.slotId === r.slot,
+          (slot) =>
+            slot.slot ===
+              (r.target.kind === 'tickedRows' ? 'bulkActions' : 'commandBar') &&
+            slot.slotId === r.slot,
         )
       )
         return 'The record action has no bound page or slot.';
       if (r.status === 'retired' && !task) continue;
+      // TICK-ACT-1: no Task of a record page; one whose action went is idle.
+      if (r.target.kind === 'tickedRows' && !task) continue;
       const op = rows(object(operations).operations).find(
         (o) => o.operationId === r.target.operationId,
       );

@@ -8,7 +8,8 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
-import { paymentRun } from './payment-run.js';
+import { settleRows } from './settle-rows.js';
+import { tickRun, type TickRunGateway } from './tick-run.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -403,7 +404,7 @@ export interface ComposedApplicationRuntime {
   readonly openingBills: ReturnType<typeof openingBills>;
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
-  readonly paymentRun: ReturnType<typeof paymentRun>;
+  readonly tickRun: TickRunGateway;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
   readonly cashFlow: ReturnType<typeof cashFlowRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
@@ -832,13 +833,17 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      paymentRun: paymentRun(
-        runtimePool,
-        policy,
-        queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
+      // TICK-ACT-1: the runner knows no engine; one that puts rows together
+      // is handed to it here.
+      tickRun: tickRun(runtimePool, operationGateway, operationMediation, [
+        settleRows(
+          runtimePool,
+          policy,
+          queryGateway,
+          operationGateway,
+          operationMediation,
+        ),
+      ]),
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
       bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),

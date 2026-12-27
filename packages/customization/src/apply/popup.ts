@@ -54,10 +54,13 @@ export function addPopupActionRevision(
     }) !== canonicalize(revision)
   )
     return fail('Retire the current version of the button.');
-  surface.popupActions = [
-    ...revisions.filter((r) => r.actionId !== patch.actionId),
-    revision,
-  ];
+  // TICK-ACT-1: whether its action can be done there is asked when it is saved
+  // (`newTickedButtonProblem`), never here: a recorded change always applies
+  // again, and a button whose action went is idle. It keeps its place in the bar.
+  surface.popupActions =
+    prior && revision.target.kind === 'tickedRows'
+      ? revisions.map((r) => (r.actionId === patch.actionId ? revision : r))
+      : [...revisions.filter((r) => r.actionId !== patch.actionId), revision];
   try {
     normalizeApplicationPackage(authored);
   } catch (error) {

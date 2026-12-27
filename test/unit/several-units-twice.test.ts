@@ -401,6 +401,7 @@ test('no step of another press agrees a price; the one that generates charges ta
     'moveBooked',
     'return',
     'setField',
+    'settle',
     'takeBack',
     'takeStock',
   ]);

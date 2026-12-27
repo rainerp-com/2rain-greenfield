@@ -1667,7 +1667,8 @@ function parseSurface(
       : {
           presentation: CompiledPresentationSchema.parse(value.presentation),
         }),
-    ...(value.popupActions === undefined
+    // TICK-ACT-1: the buttons of a list are read from `tickActions`.
+    ...(value.popupActions === undefined || value.archetype === 'list'
       ? {}
       : {
           popupActions: CompiledPopupSchema.array()

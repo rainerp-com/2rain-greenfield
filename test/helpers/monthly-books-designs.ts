@@ -12,6 +12,7 @@ import {
   draftSupplierSettlement,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { tickedButton } from './ticked-buttons.js';
 
 export type Json = Record<string, unknown>;
 export const NS = 'northstar.app';
@@ -24,12 +25,14 @@ export const repeats = (show = true): Json => ({
 });
 export const BILL_TYPE = `${NS}:entity.custom_office_bill`;
 export const PAYMENT_TYPE = `${NS}:entity.custom_office_payment`;
-export const paysBills = (show = true): Json => ({
-  kind: 'declareMonthlyBooks',
-  part: 'paymentRun',
-  entity: PAYMENT_TYPE,
-  show,
-});
+/** TICK-ACT-1: a button over the ticked bills, as Customize saves it. */
+export const ticksToPay = (): Json =>
+  tickedButton(booksAuthored([supplierTypes()]), {
+    list: `${NS}:surface.custom_office_bill_list`,
+    label: 'Pay the ticked bills',
+    action: `${NS}:operation.custom_office_allocation_create`,
+    together: 'all',
+  });
 export const showsCashFlow = (show = true): Json => ({
   kind: 'declareMonthlyBooks',
   part: 'cashFlow',

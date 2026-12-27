@@ -11,8 +11,13 @@
  * (STEPS-2) posts through the call of its own button what an earlier step of
  * the same list made: the slip is taken, the invoice issued. LOST-UNIT-1B: or
  * it takes back whole what an earlier press of this record posted and did, by
- * the buttons that undo each. Nothing here pays, refunds, banks or sends
- * anything to a customer.
+ * the buttons that undo each. As a step of another action nothing here pays,
+ * refunds, banks or sends anything to a customer.
+ *
+ * TICK-ACT-1: an entry `on: 'rows'` may pay. It is started by a person's own yes
+ * to ticked rows and by nothing else: no step of an action, no company rule, no
+ * automation and no import can name it (`linkableAction` never answers it, and it
+ * is never `proposable`; `step-catalog.test.ts`).
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 
@@ -22,7 +27,8 @@ import type { LinkedStepRefusal } from './linked-step.js';
  * action's own door.
  */
 export type StepFamily = 'booking' | 'move' | 'action';
-export type StepKind = 'handOver' | 'return' | 'move' | StepActionKind;
+export type StepKind =
+  'handOver' | 'return' | 'move' | StepActionKind | 'settle';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -41,6 +47,16 @@ export type StepActionKind =
 /** STEPS-2: the entries that post, each on what an earlier step made. */
 export type StepPostingKind = 'takeStock' | 'issueBill';
 
+/** TICK-ACT-1: whether ticked rows are all done or none, or each by itself. */
+export type TickTogether = 'all' | 'each';
+/** TICK-ACT-1: an entry that can be done on ticked rows of a list. */
+export interface TickedRows {
+  /** Each row by itself, or one result for each value of a link and currency. */
+  readonly by: 'row' | 'link';
+  /** What the books allow; the owner of the design chooses among these. */
+  readonly together: readonly TickTogether[];
+}
+
 export interface StepCatalogEntry {
   readonly kind: StepKind;
   readonly family: StepFamily;
@@ -48,7 +64,8 @@ export interface StepCatalogEntry {
    * The record it acts on: the one a stored link of the record names, or
    * also the record itself.
    */
-  readonly on: 'linked' | 'own' | 'booked' | 'ownOrLinked' | 'madeByStep';
+  readonly on:
+    'linked' | 'own' | 'booked' | 'ownOrLinked' | 'madeByStep' | 'rows';
   /** What is on the page before the yes; without it there is no yes. */
   readonly shows: readonly (
     | 'record'
@@ -92,6 +109,8 @@ export interface StepCatalogEntry {
    * an approval, never has it.
    */
   readonly proposable?: true;
+  /** TICK-ACT-1: absent, no list offers it on ticked rows. */
+  readonly ticked?: TickedRows;
   /** Which refusals the acted record's OWN rules make: only those are passed. */
   readonly mayPass?: readonly LinkedStepRefusal[];
   readonly refusals: readonly LinkedStepRefusal[];
@@ -146,6 +165,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     already: 'alreadyMoved',
     undone: 'notMoved',
     proposable: true,
+    ticked: { by: 'row', together: ['all', 'each'] },
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [
       ...CHANGED,
@@ -161,6 +181,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ...action('setField', ['record', 'value']),
     takesRevision: true,
     first: true,
+    ticked: { by: 'row', together: ['all', 'each'] },
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
   makeSlip: action('makeSlip', ['record', 'draft']),
@@ -210,10 +231,27 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // Its button: Confirm on the slip.
   takeStock: posting('takeStock'),
   // Its button: Issue on the invoice, with its own separate right.
-  issueBill: posting('issueBill'),
+  issueBill: {
+    ...posting('issueBill'),
+    // Each is an entry in the books of its own, with a number of its own.
+    ticked: { by: 'row', together: ['each'] },
+  },
   // The pressing person's own clock, never another person's.
   clockIn: action('clockIn', ['record', 'person']),
   clockOut: action('clockOut', ['record', 'person', 'hours']),
+  // TICK-ACT-1. Of ticked rows only, never a step of an action: one document
+  // for each party and currency, issued and used on the ticked ones.
+  settle: {
+    kind: 'settle',
+    family: 'action',
+    on: 'rows',
+    shows: ['record', 'figures'],
+    right: 'operationInRecordCompany',
+    does: 'run',
+    posts: true,
+    ticked: { by: 'link', together: ['all'] },
+    refusals: [...CHANGED, 'rule'],
+  },
 };
 
 function action(

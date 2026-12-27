@@ -562,6 +562,7 @@ const suiteDefinitions = [
       'test/unit/tax-report-page.test.ts',
       'test/unit/tax-rules-form.test.ts',
       'test/unit/three-in-one-setup.test.ts',
+      'test/unit/ticked-button-customize.test.ts',
       'test/unit/time-billing.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',

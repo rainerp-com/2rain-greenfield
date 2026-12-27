@@ -1,0 +1,806 @@
+/**
+ * TICK-ACT-1: the pages of an action on ticked rows. A button of the design
+ * under a list opens them: first what is asked, if anything; then one page with
+ * everything that will happen; then what happened. They are the same for every
+ * button: words, fields and figures come from the design, the rows and the
+ * engine, and nothing here knows a record type, an engine or a trade.
+ */
+import { randomUUID } from 'node:crypto';
+
+import {
+  MOST_TICKED,
+  tickButtonKey,
+  type CompiledTickAction,
+  type CompiledTickAsk,
+} from '../../../packages/canonical-model/src/tick-actions.js';
+import type {
+  TickOutcome,
+  TickPressed,
+  TickRefused,
+  TickReview,
+  TickRunGateway,
+} from '../../../packages/postgres-provider/src/tick-run.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../../packages/runtime/src/request-runtime-view.js';
+import type {
+  TickAnswers,
+  TickQuestion,
+  TickResult,
+} from '../../../packages/runtime/src/tick-engine.js';
+import { TickRefusal } from '../../../packages/runtime/src/tick-engine.js';
+import {
+  parsePinnedOperationCatalog,
+  SemanticOperationPolicyDeniedError,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { canonicalDecimal } from './control-semantics.js';
+import {
+  displayFieldValue,
+  logicalSuffix,
+  presentedField,
+} from './field-value-format.js';
+import { escapeHtml as h } from './html.js';
+import { issueAccountGuidance } from './ledger-refusals.js';
+import { moneyText } from './list-declaration.js';
+import { refusalSentence } from './plain-refusals.js';
+import { reviewPairs } from './surface-composition.js';
+import { uncertainFailure } from './task-refusal-certainty.js';
+import { moveRefusalOf } from './validation-refusal.js';
+
+export const TICK_BUTTON = 'tickButton';
+export const TICK_ROW = 'tick_';
+const STEP = 'tickStep';
+const KEY = 'tickKey';
+const DIGEST = 'tickDigest';
+const SEEN = 'seen_';
+const ONCE = 'once_';
+const IN_ROW = 'row_';
+const QUESTION = 'ask_';
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const NUMBER_KINDS = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
+
+type Submission = Readonly<Record<string, string>>;
+export interface TickPageHost {
+  readonly view: RequestRuntimeView;
+  readonly gateway: TickRunGateway;
+  /** The buttons of this list that this person may press here. */
+  readonly actions: readonly CompiledTickAction[];
+  readonly company: string | null;
+  /** The day in the company, for a date that starts as today. */
+  readonly today: () => Promise<string>;
+  /** The record as this person may read it, or null. */
+  readonly read: (recordId: string) => Promise<SemanticRecordDto | null>;
+  readonly titleOf: (record: SemanticRecordDto) => string;
+  readonly nameOf: (
+    entityId: string,
+    recordId: string,
+  ) => Promise<string | null>;
+  /** The page of a record, or null when there is none. */
+  readonly hrefOf: (entityId: string, recordId: string) => string | null;
+  /** Its own address, where every step is sent. */
+  readonly here: string;
+  readonly listLabel: string;
+  readonly shell: (body: string, status?: number) => TickPage;
+  readonly refuse: (
+    code: 'OPERATION_INPUT_INVALID' | 'OPERATION_PERMISSION_DENIED',
+    status: number,
+  ) => TickPage;
+}
+export interface TickPage {
+  readonly statusCode: number;
+  readonly html: string;
+}
+
+interface ShownRow {
+  readonly recordId: string;
+  readonly revision: number;
+  readonly title: string;
+  readonly record: SemanticRecordDto;
+}
+
+const hidden = (name: string, value: string) =>
+  `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
+const heading = (title: string) =>
+  `<header class="surface-heading"><div><h1>${h(title)}</h1></div></header>`;
+const panel = (title: string, body: string, role?: 'alert' | 'status') =>
+  `<section class="panel" aria-label="${h(title)}"${role ? ` role="${role}"` : ''}><h2>${h(title)}</h2>${body}</section>`;
+const listed = (lines: readonly string[]) =>
+  `<ul>${lines.map((line) => `<li>${line}</li>`).join('')}</ul>`;
+const rowsWord = (n: number) => `${String(n)} ${n === 1 ? 'row' : 'rows'}`;
+
+// ---- Sums --------------------------------------------------------------------
+
+interface Amount {
+  readonly unit: string | null;
+  readonly value: string;
+  readonly money: boolean;
+}
+const SCALE = 12;
+const scaled = (value: string): bigint | null => {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
+  if (!match || (match[3] ?? '').length > SCALE) return null;
+  const digits = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
+  return match[1] ? -digits : digits;
+};
+const plain = (sum: bigint): string => {
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(SCALE + 1, '0');
+  const part = digits.slice(-SCALE).replace(/0+$/u, '');
+  return `${sum < 0n ? '-' : ''}${digits.slice(0, -SCALE)}${part && `.${part}`}`;
+};
+const amountWords = ({ unit, value, money }: Amount): string => {
+  const shown = money ? moneyText(value) : value;
+  return unit === null
+    ? shown
+    : money
+      ? `${unit} ${shown}`
+      : `${shown} ${unit}`;
+};
+/** One sum for each currency or unit; never one over two of them. */
+export function tickTotals(amounts: readonly Amount[]): readonly Amount[] {
+  const sums = new Map<string, { sum: bigint; of: Amount }>();
+  for (const amount of amounts) {
+    const value = scaled(amount.value);
+    if (value === null) continue;
+    const key = JSON.stringify([amount.unit, amount.money]);
+    const before = sums.get(key);
+    sums.set(key, { sum: (before?.sum ?? 0n) + value, of: amount });
+  }
+  return [...sums]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, { sum, of }]) => ({ ...of, value: plain(sum) }));
+}
+const totalWords = (amounts: readonly Amount[]) =>
+  tickTotals(amounts).map(amountWords).join(' and ');
+
+/** The figure of a row that the design adds up, or null where this person does
+ * not see it or it has none. */
+function figureOf(
+  view: RequestRuntimeView,
+  fieldId: string,
+  record: SemanticRecordDto,
+): Amount | null {
+  const value = record.values[fieldId];
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const logical = presentedField(view, fieldId)?.logical;
+  return {
+    unit: logical ? logicalSuffix(logical, record) : null,
+    value: String(value),
+    money: logical?.logicalType === 'money',
+  };
+}
+
+// ---- What is typed -----------------------------------------------------------
+
+function control(
+  name: string,
+  label: string,
+  kind: string,
+  options: readonly { readonly id: string; readonly label: string }[],
+  value: string,
+): string {
+  const own = ` name="${h(name)}" aria-label="${h(label)}" required`;
+  const choices =
+    kind === 'booleanFieldType'
+      ? [
+          { id: 'true', label: 'Yes' },
+          { id: 'false', label: 'No' },
+        ]
+      : options;
+  return kind === 'booleanFieldType' || kind === 'enumFieldType'
+    ? `<select${own}><option value=""></option>${choices.map((one) => `<option value="${h(one.id)}"${one.id === value ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select>`
+    : `<input${own} type="${kind === 'dateFieldType' ? 'date' : 'text'}"${NUMBER_KINDS.has(kind) ? ' inputmode="decimal"' : ''} value="${h(value)}" autocomplete="off">`;
+}
+/** What was typed, as the action takes it, or null when it is no such value. */
+function typed(
+  { fieldKind, options }: CompiledTickAsk,
+  raw: string | undefined,
+): ImmutableJsonValue | null {
+  const value = (raw ?? '').trim();
+  if (value === '') return null;
+  if (NUMBER_KINDS.has(fieldKind)) return canonicalDecimal(value);
+  if (fieldKind === 'booleanFieldType')
+    return value === 'true' ? true : value === 'false' ? false : null;
+  if (fieldKind === 'enumFieldType')
+    return options.some((one) => one.id === value) ? value : null;
+  if (fieldKind === 'dateFieldType')
+    return /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : null;
+  return value.replace(/\r\n?/gu, '\n');
+}
+const startOf = (ask: CompiledTickAsk, row: ShownRow): string => {
+  const value = row.record.values[ask.fieldId];
+  return typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+    ? String(value)
+    : '';
+};
+
+const askedIn = (action: CompiledTickAction, per: 'press' | 'row') =>
+  action.asks.flatMap((ask, at) => (ask.per === per ? [{ ask, at }] : []));
+
+// ---- Refusals ----------------------------------------------------------------
+
+/** Why a row is refused, in words. It never leaves the page without one. */
+function refusedWords(error: unknown): string {
+  if (error instanceof TickRefusal) return error.sentence;
+  if (error instanceof SemanticOperationPolicyDeniedError)
+    return 'You may not do this here.';
+  return (
+    moveRefusalOf(error)?.message ??
+    issueAccountGuidance(error) ??
+    refusalSentence(error) ??
+    'It cannot be done now. Open it and do it there to see why.'
+  );
+}
+/** The stage the action starts from, where the row stands in another. */
+function wrongStage(
+  view: RequestRuntimeView,
+  action: CompiledTickAction,
+  record: SemanticRecordDto | undefined,
+): string | null {
+  const move = moveOf(view, action);
+  const now = move && record?.values[move.stateFieldId];
+  return move && record && typeof now === 'string' && now !== move.fromStateId
+    ? `It is “${displayFieldValue(view, record, move.stateFieldId, now)}”, and this starts from “${displayFieldValue(view, record, move.stateFieldId, move.fromStateId)}”.`
+    : null;
+}
+const moveOf = (view: RequestRuntimeView, action: CompiledTickAction) => {
+  const effect = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === action.operationId)?.effect;
+  return effect?.kind === 'transitionStateEffect' ? effect : null;
+};
+
+// ---- The pages ---------------------------------------------------------------
+
+/** The bar under a list: its buttons, beside "Clear selection". */
+export const tickButtons = (actions: readonly CompiledTickAction[]): string =>
+  actions
+    .map(
+      ({ button }) =>
+        `<button class="primary-action bulk-ready" type="submit" name="${TICK_BUTTON}" value="${h(button)}">${h(button)}</button>`,
+    )
+    .join('');
+
+const idsOf = (submission: Submission): readonly string[] =>
+  Object.keys(submission).flatMap((name) => {
+    const match = new RegExp(`^${TICK_ROW}(${UUID})$`, 'u').exec(name);
+    return match ? [match[1]!] : [];
+  });
+
+export async function tickPages(
+  host: TickPageHost,
+  submission: Submission,
+): Promise<TickPage> {
+  const { view, gateway, company } = host;
+  const action = host.actions.find(
+    (one) =>
+      tickButtonKey(one.button) ===
+      tickButtonKey(submission[TICK_BUTTON] ?? ''),
+  );
+  if (!action) return host.refuse('OPERATION_PERMISSION_DENIED', 403);
+  const step = submission[STEP] ?? 'open';
+  if (!['open', 'review', 'press'].includes(step))
+    return host.refuse('OPERATION_INPUT_INVALID', 422);
+  const back = `<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`;
+  const say = (lines: readonly string[], title: string, status = 422) =>
+    host.shell(
+      `${heading(action.button)}${panel(title, listed(lines.map(h)), 'alert')}${back}`,
+      status,
+    );
+  const ids = idsOf(submission);
+  if (!ids.length) return say(['Tick the rows first.'], 'Nothing was done');
+  if (ids.length > MOST_TICKED)
+    return say(
+      [
+        `You ticked ${rowsWord(ids.length)}. Tick at most ${String(MOST_TICKED)} at a time.`,
+      ],
+      'Nothing was done',
+    );
+  const questions = gateway.questions(action);
+  const own = await gateway.own({ view, action }, ids);
+  const rows: ShownRow[] = [];
+  let unread = 0;
+  for (const recordId of ids) {
+    const record = own.has(recordId) ? await host.read(recordId) : null;
+    if (record && !record.archived)
+      rows.push({
+        recordId,
+        revision: record.revision,
+        title: host.titleOf(record),
+        record,
+      });
+    else unread += 1;
+  }
+  const gone = unread
+    ? [
+        'Not every row you ticked can be opened now. Those are left out of everything below.',
+      ]
+    : [];
+  if (!rows.length)
+    return say(
+      ['None of the rows you ticked can be opened now.'],
+      'Nothing was done',
+    );
+  const rowOf = (recordId: string) =>
+    rows.find((one) => one.recordId === recordId);
+  const linked = (entityId: string, recordId: string, words: string) => {
+    const href = host.hrefOf(entityId, recordId);
+    return href ? `<a href="${h(href)}">${h(words)}</a>` : h(words);
+  };
+  const rowLink = (recordId: string) =>
+    linked(
+      action.entityId,
+      recordId,
+      rowOf(recordId)?.title ?? 'A row you ticked',
+    );
+
+  // ---- What is asked
+  const once = askedIn(action, 'press');
+  const inRow = askedIn(action, 'row');
+  const ask = async (
+    problems: readonly string[],
+    extra: readonly TickQuestion[] = [],
+  ): Promise<TickPage> => {
+    const today = [...questions, ...extra].some((one) => one.start === 'today')
+      ? await host.today()
+      : '';
+    const all = [
+      ...questions,
+      ...extra.filter((one) => !questions.some((q) => q.name === one.name)),
+    ];
+    return host.shell(
+      `${heading(action.button)}${problems.length || gone.length ? panel('Read this first', listed([...gone, ...problems].map(h)), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map((row) => hidden(`${TICK_ROW}${row.recordId}`, String(row.revision))).join('')}${
+        once.length || all.length
+          ? panel(
+              'For all ticked rows',
+              `<div class="form-fields">${once
+                .map(({ ask: one, at }) => {
+                  const name = `${ONCE}${String(at)}`;
+                  return `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, one.fieldKind, one.options, submission[name] ?? '')}</label></div>`;
+                })
+                .join('')}${all
+                .map((one) => {
+                  const name = `${QUESTION}${one.name}`;
+                  const value =
+                    submission[name] ?? (one.start === 'today' ? today : '');
+                  return one.kind === 'date'
+                    ? `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, 'dateFieldType', [], value)}</label></div>`
+                    : `<fieldset class="choice-list"><legend>${h(one.label)}</legend>${(one.choices ?? []).map((c) => `<label><input type="radio" name="${h(name)}" value="${h(c.value)}"${c.value === value ? ' checked' : ''} required> ${h(c.label)}</label>`).join('')}</fieldset>`;
+                })
+                .join('')}</div>`,
+            )
+          : ''
+      }${
+        inRow.length
+          ? panel(
+              'In each row',
+              `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${['Row', ...inRow.map((one) => one.ask.label)].map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+                .map(
+                  (row) =>
+                    `<tr role="row"><td role="cell" data-column-label="Row">${rowLink(row.recordId)}</td>${inRow
+                      .map(({ ask: one, at }) => {
+                        const name = `${IN_ROW}${String(at)}_${row.recordId}`;
+                        return `<td role="cell" data-column-label="${h(one.label)}">${control(name, `${one.label}, ${row.title}`, one.fieldKind, one.options, submission[name] ?? startOf(one, row))}</td>`;
+                      })
+                      .join('')}</tr>`,
+                )
+                .join('')}</tbody></table>`,
+            )
+          : panel(
+              rowsWord(rows.length),
+              listed(rows.map((row) => rowLink(row.recordId))),
+            )
+      }<p>Next you read everything that will happen. Nothing is done yet.</p><p><button class="primary-action" type="submit" name="${STEP}" value="review">Read what will happen</button></p></form>${back}`,
+      problems.length ? 422 : 200,
+    );
+  };
+  if (step === 'open' && (action.asks.length || questions.length))
+    return ask([]);
+
+  // ---- The answers, as typed
+  const problems: string[] = [];
+  const answersOnce: Record<string, ImmutableJsonValue> = {};
+  const echoed: string[] = [];
+  for (const { ask: one, at } of once) {
+    const name = `${ONCE}${String(at)}`;
+    const value = typed(one, submission[name]);
+    if (value === null) problems.push(`Fill in “${one.label}”.`);
+    else answersOnce[one.fieldId] = value;
+    echoed.push(hidden(name, submission[name] ?? ''));
+  }
+  for (const [name, value] of Object.entries(submission))
+    if (
+      name.startsWith(QUESTION) &&
+      /^[a-z]{1,40}$/u.test(name.slice(QUESTION.length))
+    ) {
+      answersOnce[name.slice(QUESTION.length)] = value;
+      echoed.push(hidden(name, value));
+    }
+  for (const one of questions)
+    if (!String(answersOnce[one.name] ?? '').trim())
+      problems.push(`Fill in “${one.label}”.`);
+  const pressed: TickPressed[] = [];
+  for (const row of rows) {
+    const answers: Record<string, ImmutableJsonValue> = {};
+    for (const { ask: one, at } of inRow) {
+      const name = `${IN_ROW}${String(at)}_${row.recordId}`;
+      const value = typed(one, submission[name]);
+      if (value === null)
+        problems.push(`Fill in “${one.label}” for ${row.title}.`);
+      else answers[one.fieldId] = value;
+      echoed.push(hidden(name, submission[name] ?? ''));
+    }
+    const revision = Number(submission[`${TICK_ROW}${row.recordId}`]);
+    const digest = submission[`${SEEN}${row.recordId}`];
+    pressed.push({
+      recordId: row.recordId,
+      // What the person read, not what stands there now.
+      revision:
+        step === 'open' || !Number.isSafeInteger(revision) || revision < 1
+          ? row.revision
+          : revision,
+      answers,
+      ...(digest !== undefined && /^[0-9a-f]{64}$/u.test(digest) && { digest }),
+    });
+  }
+  if (problems.length) return ask(problems);
+  const answers: TickAnswers = { once: answersOnce };
+
+  const refusedLine = async (
+    refused: TickRefused | { readonly error: unknown; readonly at: null },
+  ): Promise<string> => {
+    // A fault of the moment is no answer about the row: say so, and why.
+    const why = uncertainFailure(refused.error)
+      ? 'This could not be finished just now. Try again.'
+      : undefined;
+    const { at } = refused;
+    if (at && 'recordId' in at)
+      return `<strong>${rowLink(at.recordId)}:</strong> ${h(why ?? wrongStage(view, action, rowOf(at.recordId)?.record) ?? refusedWords(refused.error))}`;
+    const words = h(why ?? refusedWords(refused.error));
+    if (!at) return words;
+    const { entityId, recordId } = at.of;
+    return `<strong>${linked(entityId, recordId, (await host.nameOf(entityId, recordId)) ?? 'A record whose name is not shown to you')}:</strong> ${words}`;
+  };
+  const leftLine = (recordId: string) =>
+    `<strong>${rowLink(recordId)}:</strong> it changed, was done or was taken off since you read it.`;
+
+  // ---- Everything that will happen, and one yes
+  const review = async (
+    wanted: readonly TickPressed[],
+    notes: readonly string[],
+    title: string,
+    extra: readonly TickRefused[] = [],
+  ): Promise<TickPage> => {
+    const read: TickReview = await gateway.review({
+      view,
+      company,
+      action,
+      rows: wanted,
+      answers,
+    });
+    if (read.status === 'withheld')
+      return host.refuse('OPERATION_PERMISSION_DENIED', 403);
+    if (read.status === 'question')
+      return ask(
+        String(answersOnce[read.question.name] ?? '')
+          ? ['Choose another one.']
+          : [],
+        [read.question],
+      );
+    if (read.status === 'refused')
+      return host.shell(
+        `${heading(action.button)}${panel('Nothing was done', `${listed([...notes, await refusedLine(read)])}<p>All ticked rows are done, or none. Go back and tick without it, or put it right first.</p>`, 'alert')}${back}`,
+        422,
+      );
+    if (read.status === 'left') {
+      const kept = wanted.filter((row) => !read.left.includes(row.recordId));
+      const lines = [...notes, ...read.left.map(leftLine)];
+      return kept.length && kept.length < wanted.length
+        ? review(kept, lines, title)
+        : host.shell(
+            `${heading(action.button)}${panel('Nothing was done', listed(lines), 'alert')}${back}`,
+            422,
+          );
+    }
+    const { results } = read;
+    const out = [
+      ...notes,
+      ...gone.map(h),
+      ...read.left.map(leftLine),
+      ...(await Promise.all([...extra, ...read.refused].map(refusedLine))),
+    ];
+    const outPanel = out.length ? panel(title, listed(out), 'alert') : '';
+    if (!results.length)
+      return host.shell(
+        `${heading(action.button)}${outPanel}<p>No row is left that can be done now.</p>${back}`,
+        422,
+      );
+    const counted = results.flatMap(({ recordIds }) => recordIds);
+    const amounts = results.flatMap(moneyOf);
+    const figures = figureTotals(host, action, rows, counted);
+    const total = totalWords(amounts.length ? amounts : figures.amounts);
+    return host.shell(
+      `${heading(action.button)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+        amounts.length
+          ? totalsTable(amounts)
+          : totalsTable(figures.amounts) +
+            (figures.hidden ? `<p>${h(figures.hidden)}</p>` : '')
+      }${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
+        .filter((row) => counted.includes(row.recordId))
+        .map((row) => {
+          const seen = results.find((one) =>
+            one.recordIds.includes(row.recordId),
+          )!.digest;
+          return `${hidden(`${TICK_ROW}${row.recordId}`, String(row.revision))}${action.together === 'each' ? hidden(`${SEEN}${row.recordId}`, seen) : ''}`;
+        })
+        .join('')}${echoed.join('')}<p>${
+        action.together === 'all'
+          ? 'All of it is done, or none.'
+          : 'Each row is worked out and done by itself: what one uses up, the next no longer has. If one is refused, the others are done and it is named.'
+      }</p><p><button class="primary-action" type="submit" name="${STEP}" value="press">${h(`Confirm: ${action.button}, ${total || rowsWord(counted.length)}`)}</button></p></form>${back}`,
+      notes.length ? 422 : 200,
+    );
+  };
+  const nameOfResult = async (result: TickResult) =>
+    result.of
+      ? ((await host.nameOf(result.of.entityId, result.of.recordId)) ??
+        'A record whose name is not shown to you')
+      : (rowOf(result.recordIds[0]!)?.title ?? 'A row you ticked');
+  const rowTable = async (results: readonly TickResult[]) => {
+    const grouped = results.some((one) => one.of);
+    const move = moveOf(view, action);
+    const figure = action.figureFieldId;
+    // Where it changes nothing of the row itself, the heading said it all.
+    const tells = move !== null || action.asks.length > 0;
+    const columns = [
+      ...(grouped ? ['For'] : []),
+      'Row',
+      ...(tells ? ['What happens'] : []),
+      ...(figure ? [action.figureLabel ?? action.does] : []),
+      ...(results.some((one) => one.money) ? ['Amount'] : []),
+    ];
+    const lines: string[][] = [];
+    for (const result of results)
+      for (const recordId of result.recordIds) {
+        const row = rowOf(recordId);
+        const part = result.parts?.[recordId] ?? result.money?.amount;
+        lines.push([
+          ...(grouped ? [await nameOfResult(result)] : []),
+          row?.title ?? 'A row you ticked',
+          ...(tells
+            ? [
+                row
+                  ? whatHappens(view, action, move, row, answers, pressed)
+                  : action.does,
+              ]
+            : []),
+          ...(figure
+            ? [
+                (() => {
+                  const found = row && figureOf(view, figure, row.record);
+                  return found ? amountWords(found) : 'Not shown';
+                })(),
+              ]
+            : []),
+          ...(results.some((one) => one.money)
+            ? [
+                result.money && part !== undefined
+                  ? amountWords({
+                      unit: result.money.currency,
+                      value: part,
+                      money: true,
+                    })
+                  : '',
+              ]
+            : []),
+        ]);
+      }
+    return reviewPairs(columns, lines);
+  };
+  const detail = async (result: TickResult) =>
+    result.summary || result.rows.length || result.said.length
+      ? panel(
+          `${await nameOfResult(result)}${result.money ? `: ${totalWords(moneyOf(result))}` : ''}`,
+          `${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? reviewPairs(result.columns, result.rows) : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
+        )
+      : '';
+  if (step !== 'press') return review(pressed, [], 'Left out');
+
+  // ---- The yes
+  const key = submission[KEY];
+  const digest = submission[DIGEST];
+  if (
+    !key ||
+    !new RegExp(`^${UUID}$`, 'u').test(key) ||
+    !digest ||
+    !/^[0-9a-f]{64}$/u.test(digest) ||
+    (action.together === 'each' && pressed.some((row) => !row.digest))
+  )
+    return host.refuse('OPERATION_INPUT_INVALID', 422);
+  // All or none: a row that is gone is one that cannot be done.
+  if (action.together === 'all' && unread)
+    return review(
+      pressed,
+      ['Read it again below, then confirm again.'],
+      'Nothing was done yet',
+    );
+  const outcome: TickOutcome = await gateway.press(
+    { view, company, action, rows: pressed, answers },
+    key,
+    digest,
+  );
+  const madeLinks = async (made: readonly NonNullable<TickResult['made']>[]) =>
+    Promise.all(
+      made.map(async ({ entityId, recordId }) =>
+        linked(
+          entityId,
+          recordId,
+          (await host.nameOf(entityId, recordId)) ?? 'What was made',
+        ),
+      ),
+    );
+  switch (outcome.status) {
+    case 'withheld':
+      return host.refuse('OPERATION_PERMISSION_DENIED', 403);
+    case 'before':
+      return host.shell(
+        `${heading(action.button)}${panel('Done before', `<p>This form was sent before, and it was done then. Nothing was done again.</p>${outcome.made.length ? listed(await madeLinks(outcome.made)) : ''}`, 'status')}${back}`,
+      );
+    case 'question':
+      return ask([], [outcome.question]);
+    case 'refused':
+      if (uncertainFailure(outcome.error)) throw outcome.error;
+      return host.shell(
+        `${heading(action.button)}${panel('Nothing was done', `${listed([await refusedLine(outcome)])}<p>All ticked rows are done, or none.</p>`, 'alert')}${back}`,
+        422,
+      );
+    case 'left': {
+      const kept = pressed.filter(
+        (row) => !outcome.left.includes(row.recordId),
+      );
+      const lines = outcome.left.map(leftLine);
+      return kept.length
+        ? review(
+            kept,
+            [...lines, 'Read it again below, then confirm again.'],
+            'Nothing was done yet',
+          )
+        : host.shell(
+            `${heading(action.button)}${panel('Nothing was done', listed(lines), 'alert')}${back}`,
+            422,
+          );
+    }
+    case 'changed':
+      return review(
+        pressed,
+        [
+          'What would happen changed since you read it. Read it again below, then confirm.',
+        ],
+        'Nothing was done yet',
+      );
+    case 'done': {
+      const { results } = outcome;
+      const total = totalWords(results.flatMap(moneyOf));
+      const lines: string[] = [];
+      for (const result of results) {
+        const made = result.made ? await madeLinks([result.made]) : [];
+        lines.push(
+          `<strong>${result.of ? h(await nameOfResult(result)) : rowLink(result.recordIds[0]!)}</strong>${result.money ? ` ${h(totalWords(moneyOf(result)))}` : ''}${made.length ? ` ${made.join(' ')}` : ''}${result.of ? ` for ${result.recordIds.map(rowLink).join(', ')}` : ''}${result.said.length ? ` ${h(result.said.join(' '))}` : ''}`,
+        );
+      }
+      const not = [
+        ...gone.map(h),
+        ...outcome.before.map(
+          (id) =>
+            `<strong>${rowLink(id)}:</strong> this form did it before. It was not done again.`,
+        ),
+        ...outcome.left.map(leftLine),
+        ...(await Promise.all(outcome.refused.map(refusedLine))),
+      ];
+      const count = results.flatMap(({ recordIds }) => recordIds).length;
+      const done = panel(
+        `Done: ${count ? rowsWord(count) : 'none'}${total ? `, ${total}` : ''}`,
+        lines.length ? listed(lines) : '<p>No row was done.</p>',
+        'status',
+      );
+      const notDone = not.length ? panel('Not done', listed(not), 'alert') : '';
+      const again = pressed.filter((row) =>
+        outcome.changed.includes(row.recordId),
+      );
+      if (!again.length)
+        return host.shell(`${heading(action.button)}${done}${notDone}${back}`);
+      // What stands on the page of the rows that are read again.
+      return review(
+        again,
+        [
+          `Done: ${count ? rowsWord(count) : 'none'}${total ? `, ${total}` : ''}.`,
+          ...lines,
+          ...not,
+          'What would happen to the rows below changed since you read it. Read it again, then confirm.',
+        ],
+        'What was done, and what waits',
+      );
+    }
+  }
+}
+
+const moneyOf = (result: TickResult): readonly Amount[] =>
+  result.money
+    ? [
+        {
+          unit: result.money.currency,
+          value: result.money.amount,
+          money: true,
+        },
+      ]
+    : [];
+const totalsTable = (amounts: readonly Amount[]): string => {
+  const totals = tickTotals(amounts);
+  return totals.length > 1
+    ? reviewPairs(
+        ['Total', 'Rows added up'],
+        totals.map((one) => [
+          amountWords(one),
+          String(
+            amounts.filter(
+              ({ unit, money }) => unit === one.unit && money === one.money,
+            ).length,
+          ),
+        ]),
+      )
+    : '';
+};
+function figureTotals(
+  { view }: Pick<TickPageHost, 'view'>,
+  { figureFieldId }: CompiledTickAction,
+  rows: readonly ShownRow[],
+  counted: readonly string[],
+): { readonly amounts: readonly Amount[]; readonly hidden: string | null } {
+  if (!figureFieldId) return { amounts: [], hidden: null };
+  const own = rows.filter((row) => counted.includes(row.recordId));
+  const amounts = own.flatMap(
+    (row) => figureOf(view, figureFieldId, row.record) ?? [],
+  );
+  // Never a part of a sum as if it were all of it.
+  return amounts.length === own.length
+    ? { amounts, hidden: null }
+    : {
+        amounts: [],
+        hidden:
+          'Not every row has this figure, or you may not see it, so nothing is added up.',
+      };
+}
+/** One row, before and after, in the words of its own fields. */
+function whatHappens(
+  view: RequestRuntimeView,
+  action: CompiledTickAction,
+  move: ReturnType<typeof moveOf>,
+  row: ShownRow,
+  answers: TickAnswers,
+  pressed: readonly TickPressed[],
+): string {
+  const { record } = row;
+  const own = pressed.find((one) => one.recordId === row.recordId)?.answers;
+  const show = (fieldId: string, value: ImmutableJsonValue | undefined) =>
+    value === undefined || value === null || value === ''
+      ? 'nothing'
+      : displayFieldValue(view, record, fieldId, value);
+  const set = action.asks.map((ask) => {
+    const value = (ask.per === 'row' ? own : answers.once)?.[ask.fieldId];
+    return `${ask.label}: ${show(ask.fieldId, record.values[ask.fieldId])} becomes ${show(ask.fieldId, value)}`;
+  });
+  const stage = move
+    ? [
+        `${show(move.stateFieldId, record.values[move.stateFieldId])} becomes ${show(move.stateFieldId, move.toStateId)}`,
+      ]
+    : [];
+  return [...stage, ...set].join('; ') || action.does;
+}

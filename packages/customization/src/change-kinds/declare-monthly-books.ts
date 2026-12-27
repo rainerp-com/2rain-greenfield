@@ -18,12 +18,18 @@ export interface MonthlyBooksOffer {
   readonly shown: boolean;
 }
 
-/** The persisted member (and the drafter input: the model emits it as is). */
-export const MonthlyBooksPatch = z.strictObject({
+/** The drafter input: the model emits it as is. */
+const MonthlyBooksInput = z.strictObject({
   kind: z.literal('declareMonthlyBooks'),
   part: z.enum(MONTHLY_BOOK_PARTS),
   entity: draftId,
   show: z.boolean(),
+});
+/** The persisted member. A change published before TICK-ACT-1 may name
+ * `paymentRun`: it is applied again as the button under the list of the bills
+ * that took its place, and nobody can choose it any more. */
+export const MonthlyBooksPatch = MonthlyBooksInput.extend({
+  part: z.enum([...MONTHLY_BOOK_PARTS, 'paymentRun']),
 });
 
 const PARTS: Readonly<
@@ -42,13 +48,6 @@ const PARTS: Readonly<
       `“${label}” gets “Repeat this journal” and the page “Journals that repeat”. A person says from which month to which month a journal is written again. On its day it stands ready with every line; a person makes the draft and posts it like any other. Each month is made once. A month that is closed is named and not made. A change or a stop counts from a month on; what was made stays. Nothing is posted by itself. Whoever may make a “${label}” may do this; no permission is added.`,
     off: (label) =>
       `“${label}” no longer repeats. Drafts that were made stay, and so does what was set up: it stands again when the part is added again.`,
-  },
-  paymentRun: {
-    name: 'Pay several bills',
-    on: (label) =>
-      `“${label}” gets “Pay several bills”: a person ticks open supplier bills, reads one payment for each supplier with its total and what the books take, and confirms once. Each payment is made, issued into the books and used on its bills; all of them, or none. A bill somebody paid meanwhile is left out and named, and the person reads the new totals before a new yes. No bank file is made and nothing is sent: the money itself is moved at the bank. It needs the rights to make, issue and apply a “${label}”, which some roles have already. No permission is added.`,
-    off: (label) =>
-      `“${label}” no longer pays several bills at once. Payments that were made stay.`,
   },
   cashFlow: {
     name: 'Cash flow statement',
@@ -107,9 +106,9 @@ export const monthlyBooksKind = defineChangeKind({
   targets: { key: 'monthlyBooksOffers', offers: monthlyBooksOffers },
   apply: applyMonthlyBooks,
   drafter: {
-    input: MonthlyBooksPatch,
+    input: MonthlyBooksInput,
     guidance:
-      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. part paymentRun: open supplier bills are ticked and paid with one review, one payment for each supplier; it makes no bank file. part cashFlow: a cash flow statement by kind of money in and out. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
+      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. To pay several supplier bills at once, use a button over the ticked rows of the list of the bills (addPopupActionRevision). part cashFlow: a cash flow statement by kind of money in and out. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
     examples: [
       {
         kind: 'declareMonthlyBooks',
