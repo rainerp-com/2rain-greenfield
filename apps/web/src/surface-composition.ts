@@ -396,6 +396,7 @@ import {
 import {
   messageAttributes,
   messageBody,
+  saidForGeneral,
   surfaceMessage,
 } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
@@ -8933,7 +8934,7 @@ async function submitTaskStage(
           'The operation could not be verified. Earlier steps may have committed. Retry uses the same inputs and request keys; inspect the order if needed.';
         return taskDocument(
           () =>
-            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2', false, listed?.sentence)}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
+            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2', false, saidForGeneral(ref, listed?.sentence))}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
         );
       }
     } finally {

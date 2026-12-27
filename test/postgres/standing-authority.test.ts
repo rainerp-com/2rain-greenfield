@@ -1113,6 +1113,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.schedule_member($1)',
         [w.west],
       ],
+      // ROLE-SHARED-1: whether a tick opens an owner's press to the caller.
+      'north_star_internal.role_press_held': [
+        "north_star_internal.role_press_held('prepareMonth',$1)",
+        [w.west],
+      ],
       // FACTS-OF-DATES-1: when a booked thing went out and came back.
       'platform.booking_moments_for_records': [
         'nullif(EXISTS (SELECT FROM platform.booking_moments_for_records($1,$2,$2,ARRAY[$3::uuid],ARRAY[$4::uuid])),false)',

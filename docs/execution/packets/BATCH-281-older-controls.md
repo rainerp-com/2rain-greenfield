@@ -1,4 +1,4 @@
-# BATCH-281 — the controls to run on GitHub, 303
+# BATCH-281 — the controls to run on GitHub, 303, and 10 changed since
 
 Compared with `packet/BATCH-280` `3f547d4bc`. One line each, ready for a dispatch.
 
@@ -16,3 +16,6 @@ Compared with `packet/BATCH-280` `3f547d4bc`. One line each, ready for a dispatc
 
 ## Older, another text or another declared test, 46
 `bank-match-review-read-check bank-completed-locked batch-257-addressee-told-without-the-name bill-price-counted-once bom1-all-or-nothing budget-unknown-code-not-counted budget-sum-says-what-has-none budget-none-is-not-zero chart-closed-in-the-worker reserve-read-state builder-guarded-bill-review revrec-permission revrec-permission-review revrec-company-credit du-due-keys-in-step-order documents-rejected-scan-cannot-publish generated-pdf-file-category-list generated-pdf-file-category-count generated-pdf-file-category-retention header-write-whole-or-nothing old-paper-offered link-start-address-of-before mu-kind-gone-unsaid finish-undo-whole papers-linked-figure-undisclosed papers-linked-part-offered freeze-refusal-reaches-page prepaid-account-at-issue publish-speed-archive-restrict-one-statement reports-s2-link-grant reports-s2-minor-unit-average role-papers-wait-in-the-worker logic-block-site-rederive email-old-amount-approved email-old-amount-sent sign-slot-invitation-ended stock-count-post-grant-ignored one-linked-snapshot-per-save workflow-revoked-automation-grant x14-activity-authority x14-s2-clean-verdict x14-sign-source-current x30-adr-replay-arguments docgen1-line-cap-cut revoked-grant-treated-as-current registered-operation-permission-refusal-removed`
+
+## Changed after the list, 10
+`b281-lines-read-again documents-publication-audit documents-stored-quota bill-price-before-void late-cost-before-its-day late-cost-arrival-kept late-cost-goods-go-back import-return-hold revrec-company-boundary read-link-count-asks-the-right`

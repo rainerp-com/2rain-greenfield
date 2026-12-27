@@ -14,7 +14,6 @@ import {
 } from '@north-star/canonical-model';
 import {
   ROLE_CHOICE_LABELS,
-  ROLE_CHOICE_ORDER,
   composeStaffRole,
   offeredRoleChoices,
   ownFieldsNotShown,
