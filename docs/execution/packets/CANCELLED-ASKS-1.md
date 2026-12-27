@@ -18,7 +18,7 @@ A cancelled work order said "Steel bar: 16 EA still to order." Now nothing; take
 | Still owed | `line-stock-position-read.ts` | asked; "0 (3 to put back)" | asks | asks |
 | Left to take, and the Take press | `take-quantities.ts`, `line-stock-draft.ts` | took it where no stages are named; refused in words | as named | as named |
 | Still to bill by button | `line-stock-position-read.ts` | shown though no button bills it; left out, "billed by hand" | as the button | right |
-| Billed so far, "is still to bill" | `unbilled-lines-read.ts` | asked; "is not to be billed" | asks | right |
+| Billed so far, "is still to bill" | `unbilled-lines-read.ts` | asked; "no button bills the other 10,000.00. Bill by hand what is still owed." | asks | right |
 | Committed, On order, To buy | list figures, `buying-orders.ts` | 0 at an end, counted with a way back; 0 | 0 at an end | 0 |
 | Plan for made parts, reserve for an order | `made-plan-read.ts`, `reservation-line-read.ts` | the same; 0, refused | the same | as draft |
 | Open to ship, Open (to arrive), built-in orders | `fulfillment-`, `commercial-read-model.ts` | whole; 0 | 0 | whole |
@@ -33,6 +33,9 @@ A cancelled work order said "Steel bar: 16 EA still to order." Now nothing; take
 
 **Stays visible:** taken, put back, ordered, received, billed, credited, clocked, money held, a signature given.
 
+## Review: ACCEPT at `73291ac91` (reviews/CANCELLED-ASKS-1.md, branch claude/review-CANCELLED-ASKS-1), no new round
+Done after it: the sentence above, and its two tests: cancelled with 7 of 10 out and nobody billed them (`taken-stages`), and Take refused in a cancelled stage the owner named for it (`cancelled-asks`; the control `-take` turns both red).
+
 ## Decisions, and what the owner may change
 - Finished ("Closed") records are left alone: no mark says that a finished record needs nothing (rule J).
 - Take is refused on a cancelled record: else the page says "nothing more" beside a button that takes 16.
@@ -44,7 +47,7 @@ A cancelled work order said "Steel bar: 16 EA still to order." Now nothing; take
 All run red and restored here: `-to-order`, `-still-owed`, `-take`, `-planned`, `-order-brings-nothing`, `-to-bill`, `-to-arrive`, `-to-ship`, `-an-answer`, `-a-signature`. Re-pointed, same meaning: `sign-slot-invitation-ended`, `reserve-read-state`, `x14-task-address` (its function is restated in 0353), all three red again. `customer-link-days`: a quote answered by telephone now reads 'over', not nothing; its control keeps its text.
 
 ## Gates (PostgreSQL 16 en_US.UTF-8, Node 22.24.0)
-- New: `cancelled-asks` 6 (a repair, a hire, a frame to be made, a purchase; the second company unchanged), `-unmarked` 1, `-due` 1, `-billed` 1, `-link` 1, unit `cancelled-asks` 2; run again on the last code.
+- New: `cancelled-asks` 7 (a repair, a hire, a frame to be made, a purchase; the second company unchanged), `-unmarked` 1, `-due` 1, `-billed` 1, `-link` 1, unit `cancelled-asks` 2; run again on the last code.
 - 63 other PostgreSQL files, 419 tests, all green: orders for a record, waiting stock, Take, item flow, made plan, buying, direct delivery, shares, due again, returns, customer links, signatures, payables. The one that failed on the way (the plan asked for stages before rights) is cured and run again.
 - Unit: all files; red only 3 tests of `zone-data-guard` and `zone-data-entries`, which need the pinned Node 22.22.2 and are as red on the base. Integration 483, 2 skipped. Compiler 248; `fresh pinned-Node processes ...` needs that Node too.
 - Architecture 451; 6 need a real Docker or a user who is not root, for the orchestrator: the three `matrix pre-lock guard ...` / `matrix refuses to start ...`, `matrix lock and legacy-process waits ...`, `the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`.
@@ -54,6 +57,7 @@ All run red and restored here: `-to-order`, `-still-owed`, `-take`, `-planned`, 
 Hosted CI; clicking in a browser; the other PostgreSQL files that list or bill; a made product's own On order line dropped (the same figure as a purchase, tested there).
 
 ## Where it meets the neighbours
+- READ-LINK-90-1 (batch 280) states `platform.contact_task` whole too: make ONE text of it and 0353, or the later one silently removes the other; the review says how.
 - SHOP-PLAN-2: `made-plan-read.ts`, two lines (`open`, `states`). Its own readers should ask `askingStagesIn`.
 - LINES-MOVE-1: none; a moved line follows the record it lies on.
 
