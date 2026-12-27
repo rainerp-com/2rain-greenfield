@@ -3,7 +3,9 @@ import {
   CONTEXT_OPERAND_IDS,
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
+  parseViewConditions,
   VIEWER_OPERAND_IDS,
+  type ViewConditions,
   type ViewerOperandId,
 } from '@north-star/canonical-model';
 
@@ -206,6 +208,7 @@ export type SharedListLinkedFilter = {
 
 export type SharedListViewCount = {
   readonly viewId: string;
+  readonly conditions?: ViewConditions;
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
   readonly filters: readonly {
     readonly fieldId: string;
@@ -236,6 +239,9 @@ export interface SharedListQueryRequest {
   /** Fields the server narrows to the viewer; resolved in the read. */
   readonly viewerFilters?: readonly SharedListViewerFilter[];
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
+  /** SMART-LIST-1: days, numbers and amounts a view compares. The company's
+   * day is read by the server; the request only says "before today". */
+  readonly conditions?: ViewConditions;
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
@@ -345,6 +351,7 @@ export interface SharedListCoverage {
   readonly viewerFilters?: readonly SharedListViewerFilter[];
   /** Echoed and REQUIRED to match: ignored, it lists what the view leaves out. */
   readonly linkedFilters?: readonly SharedListLinkedFilter[];
+  readonly conditions?: ViewConditions;
   /**
    * Present with viewer filters: whether the viewer resolved. False states
    * "not linked" and lists no rows. It never carries an identifier.
@@ -421,6 +428,7 @@ export function parseSharedListArguments(
     beforeFilters: beforeFiltersValue,
     viewerFilters: viewerFiltersValue,
     linkedFilters: linkedFiltersValue,
+    conditions: conditionsValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
@@ -496,6 +504,10 @@ export function parseSharedListArguments(
     linkedFiltersValue === undefined
       ? undefined
       : parseLinkedFilters(linkedFiltersValue);
+  const conditions =
+    conditionsValue === undefined
+      ? undefined
+      : parseConditions(conditionsValue);
   const searchChildren =
     searchChildrenValue === undefined
       ? undefined
@@ -597,6 +609,7 @@ export function parseSharedListArguments(
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
+    ...(conditions ? { conditions } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
     search: list.search,
@@ -621,6 +634,7 @@ export function parseSharedListArguments(
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
+    ...(conditions ? { conditions } : {}),
     ...(viewCounts ? { viewCounts } : {}),
     ...(typeof sumField === 'string' ? { sumField } : {}),
     relationLabels,
@@ -688,6 +702,17 @@ export function authorizeSharedListFields(
       ...view.filters.map((filter) => filter.fieldId),
       ...(view.viewerFilters ?? []).filter(readsSelectedField).map(fieldOf),
     ]),
+    // SMART-LIST-1: a field kept from the person is not selected, so nothing
+    // is told by it. Whether something is filled in may be asked of a link,
+    // which the executor alone knows.
+    ...[query, ...(query.viewCounts ?? [])].flatMap(({ conditions }) =>
+      (conditions?.tests ?? []).flatMap((test) => [
+        ...(test.is === 'empty' || test.is === 'filled' ? [] : [test.of]),
+        ...('currencyField' in test && test.currencyField !== undefined
+          ? [test.currencyField]
+          : []),
+      ]),
+    ),
   ];
   for (const fieldId of compared) {
     if (!input.selectedFieldIds.has(fieldId)) {
@@ -760,11 +785,13 @@ export function requireSharedListEcho(
     !same(
       query.viewCounts as ImmutableJsonValue | undefined,
       listCoverage.viewCounts?.map(
-        ({ viewId, filters, viewerFilters, linkedFilters }) => ({
+        ({ viewId, filters, viewerFilters, linkedFilters, conditions }) => ({
           viewId,
           filters,
           ...(viewerFilters ? { viewerFilters } : {}),
           ...(linkedFilters ? { linkedFilters } : {}),
+          ...(conditions ? { conditions } : {}),
+          ...(conditions ? { conditions } : {}),
         }),
       ) as ImmutableJsonValue | undefined,
     )
@@ -795,6 +822,10 @@ export function requireSharedListEcho(
     !same(
       query.linkedFilters as ImmutableJsonValue | undefined,
       listCoverage.linkedFilters as ImmutableJsonValue | undefined,
+    ) ||
+    !same(
+      query.conditions as ImmutableJsonValue | undefined,
+      listCoverage.conditions as ImmutableJsonValue | undefined,
     ) ||
     !same(
       query.figures as ImmutableJsonValue | undefined,
@@ -923,6 +954,7 @@ function parseViewCounts(
       const {
         viewerFilters: viewerValue,
         linkedFilters: linkedValue,
+        conditions: comparedValue,
         ...closed
       } = entry;
       assertExactKeys(closed, ['viewId', 'filters']);
@@ -943,9 +975,19 @@ function parseViewCounts(
         ...(linkedValue === undefined
           ? {}
           : { linkedFilters: parseLinkedFilters(linkedValue) }),
+        ...(comparedValue === undefined
+          ? {}
+          : { conditions: parseConditions(comparedValue) }),
       });
     }),
   );
+}
+
+function parseConditions(value: ImmutableJsonValue): ViewConditions {
+  const parsed = parseViewConditions(value);
+  if (parsed === null)
+    throw malformed('one to eight comparisons, all of them or any, required');
+  return Object.freeze(parsed);
 }
 
 function parseLinkedFilters(

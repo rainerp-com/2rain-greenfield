@@ -503,6 +503,8 @@ const ADMITTED = new Set([
   'surfaces.composition.children.columns.field',
   'surfaces.composition.children.sort.fieldId',
   'surfaces.list.columns.field',
+  // SMART-LIST-1: the day it falls on for the company, against a day.
+  'surfaces.list.views.conditions.tests.of',
   'surfaces.calendar.body.facts.fieldId',
   'surfaces.calendar.body.title.fieldId',
   'formulaRules.fieldAnchors',

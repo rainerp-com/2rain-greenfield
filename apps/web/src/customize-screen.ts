@@ -346,6 +346,12 @@ import {
   signedMovePreview,
 } from '../../../packages/customization/src/guard-move.js';
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
+import {
+  MAXIMUM_VIEW_TESTS,
+  type ComparableValue,
+  type ViewTestKind,
+} from '../../../packages/canonical-model/src/view-conditions.js';
+import { plainDecimal } from '../../../packages/canonical-model/src/taken-billing-words.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -574,6 +580,7 @@ interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      readonly compared?: readonly ComparableValue[];
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
@@ -4631,12 +4638,124 @@ async function savedViewForm(
       return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
     })
     .join('');
+  const compared = comparedRows(view.compared ?? []);
   // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
   // charge so far.
   const charge = view.chargeSoFar
     ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
     : '';
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+}
+
+/** SMART-LIST-1: how each comparison is offered; `needs` says what it takes. */
+const VIEW_TESTS: readonly (readonly [ViewTestKind, string])[] = [
+  ['beforeToday', 'is before today'],
+  ['today', 'is today'],
+  ['afterToday', 'is after today'],
+  ['thisWeek', 'is this week'],
+  ['thisMonth', 'is this month'],
+  ['lastDays', 'is today or in the last … days'],
+  ['nextDays', 'is today or in the next … days'],
+  ['olderThanDays', 'is more than … days ago'],
+  ['betweenDays', 'is from … to … (days)'],
+  ['moreThan', 'is more than …'],
+  ['lessThan', 'is less than …'],
+  ['between', 'is from … to … (numbers)'],
+  ['empty', 'is empty'],
+  ['filled', 'is filled in'],
+];
+
+/** The rows in which a view's comparisons are chosen, eight at most. */
+function comparedRows(values: readonly ComparableValue[]): string {
+  if (!values.length) return '';
+  const offered = new Set(values.flatMap(({ tests }) => tests));
+  const what = values
+    .map(
+      ({ of, label }) =>
+        `<option value="${escapeHtml(of)}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const how = VIEW_TESTS.filter(([is]) => offered.has(is))
+    .map(([is, words]) => `<option value="${is}">${escapeHtml(words)}</option>`)
+    .join('');
+  const codes = [
+    ...new Set(
+      values.flatMap(({ currency }) =>
+        !currency
+          ? []
+          : currency.kind === 'fixed'
+            ? [currency.code]
+            : currency.codes,
+      ),
+    ),
+  ];
+  const row = (n: number) => ({
+    cells: [
+      `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what}</select>`,
+      `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how}</select>`,
+      `<input name="view_test_${n}_a" maxlength="40" aria-label="Condition ${n}: number or day">`,
+      `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to">`,
+      ...(codes.length
+        ? [
+            `<select name="view_test_${n}_currency" aria-label="Condition ${n}: currency"><option value="">None</option>${codes.map((code) => `<option value="${escapeHtml(code)}">${escapeHtml(code)}</option>`).join('')}</select>`,
+          ]
+        : []),
+    ],
+  });
+  const table = (from: number, to: number) =>
+    customizeTable(
+      [
+        'What',
+        'How',
+        'Number or day',
+        'Up to',
+        ...(codes.length ? ['Currency'] : []),
+      ],
+      Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
+    );
+  return `<fieldset class="panel"><legend>By a day, a number or an amount</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the company’s own day. An amount is compared in one currency.</p><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, MAXIMUM_VIEW_TESTS)}</details></fieldset>`;
+}
+
+/** A number as it is stored: "80.00" is 80, and "1,200" stays as typed, so
+ * that it is refused instead of guessed. */
+const plainNumber = (typed: string) =>
+  /^-?\d+(?:\.\d+)?$/u.test(typed) ? plainDecimal(typed) : typed;
+
+/** The comparisons a form describes; Customize judges them. */
+function conditionsFromForm(form: CustomizeScreenSubmission) {
+  const tests = Array.from({ length: MAXIMUM_VIEW_TESTS }, (_, at) => {
+    const said = (part: string) =>
+      String(form[`view_test_${at + 1}_${part}`] ?? '').trim();
+    const [of, is, a, b, currency] = ['of', 'is', 'a', 'b', 'currency'].map(
+      said,
+    ) as [string, string, string, string, string];
+    if (!of) return null;
+    const test = { of, is };
+    const money = currency ? { currency } : {};
+    switch (is) {
+      case 'lastDays':
+      case 'nextDays':
+      case 'olderThanDays':
+        return { ...test, days: /^\d{1,5}$/u.test(a) ? Number(a) : a };
+      case 'betweenDays':
+        return { ...test, from: a, to: b || a };
+      case 'moreThan':
+      case 'lessThan':
+        return { ...test, value: plainNumber(a), ...money };
+      case 'between':
+        return { ...test, low: plainNumber(a), high: plainNumber(b), ...money };
+      default:
+        return test;
+    }
+  }).filter((test) => test !== null);
+  return tests.length
+    ? {
+        conditions: {
+          match: form.view_match === 'any' ? 'any' : 'all',
+          tests,
+        },
+      }
+    : {};
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5104,6 +5223,7 @@ export function patchFromForm(
                 ? linkedFromForm(form, key.slice('view_linked:'.length), value)
                 : [],
         ),
+        ...conditionsFromForm(form),
         ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
     case 'arrangeLayout': {

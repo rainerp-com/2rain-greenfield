@@ -92,6 +92,7 @@ import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
+import { viewConditionsSchema } from './view-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -2334,6 +2335,8 @@ export const SurfaceListSchema = z.strictObject({
           .min(1)
           .max(MAXIMUM_LINKED_FILTERS)
           .optional(),
+        /** SMART-LIST-1: by days, numbers, amounts and what is filled in. */
+        conditions: viewConditionsSchema(CanonicalIdSchema).optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({

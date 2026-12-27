@@ -104,6 +104,7 @@ export function sharedListBindingDigest(
     | 'beforeFilters'
     | 'viewerFilters'
     | 'linkedFilters'
+    | 'conditions'
     | 'relationLabels'
     | 'referenceLabels'
     | 'search'
@@ -135,6 +136,8 @@ export function sharedListBindingDigest(
     ...(query.viewerFilters ? { viewerFilters: query.viewerFilters } : {}),
     // Nor is a window that leaves out the rows of some linked records.
     ...(query.linkedFilters ? { linkedFilters: query.linkedFilters } : {}),
+    // Nor one of the rows whose values a view compares.
+    ...(query.conditions ? { conditions: query.conditions } : {}),
     queryId,
     relationLabels: query.relationLabels,
     // A window sorted or searched by customer name is not a window over ids.

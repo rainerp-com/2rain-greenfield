@@ -60,6 +60,8 @@ const WITHHELD: readonly RegExp[] = [
   // A page, its columns, saved lists and forms.
   /^surfaces\[\]\.list\.columns\[\]\.field$/u,
   /^surfaces\[\]\.list\.views\[\]\.(?:filters|before|linked)\[\]\.field$/u,
+  // SMART-LIST-1: such a view goes whole, and the gateway refuses its tests.
+  /^surfaces\[\]\.list\.views\[\]\.conditions\.tests\[\]\.(?:of|currencyField)$/u,
   /^surfaces\[\]\.form\.fields\[\]\.fieldId$/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,

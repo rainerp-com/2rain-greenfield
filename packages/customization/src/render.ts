@@ -31,6 +31,12 @@ import {
   linkedFilterWords,
   type LinkedViewFilter,
 } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  comparableValues,
+  VIEW_CONDITION_MEANING,
+  viewConditionWords,
+  type ViewConditions,
+} from '../../canonical-model/src/view-conditions.js';
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -3055,6 +3061,28 @@ export function renderReleaseDiff(input: {
             viewerOperandLabel(value) !== undefined
               ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
               : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+          );
+        }
+        // SMART-LIST-1: by the values it compares.
+        if (view.conditions) {
+          const listed = String(
+            (
+              (to as unknown as { queries: Json[] }).queries.find(
+                (query) =>
+                  query.queryId === (after.dataSource as Json).targetId,
+              )?.sourceEntity as Json
+            ).targetId,
+          );
+          const values = comparableValues(
+            to as never,
+            listed,
+            list!.columns as never,
+          );
+          lines.push(
+            `  It ${viewConditionWords(
+              view.conditions as ViewConditions,
+              (of) => values.find((value) => value.of === of)!.label,
+            )}. ${VIEW_CONDITION_MEANING}`,
           );
         }
         // SMALL-GAPS-271: by the records its rows link to.

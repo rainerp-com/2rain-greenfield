@@ -237,6 +237,11 @@ import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  comparesValues,
+  type ViewConditions,
+} from '../../canonical-model/src/view-conditions.js';
+import { companyDayFor, viewConditionPredicate } from './view-condition-sql.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
 import {
@@ -21849,6 +21854,7 @@ async function readMapCandidates(
             viewId: string;
             filters?: readonly { field: string; value: string }[];
             linked?: readonly unknown[];
+            conditions?: unknown;
           }[];
         }
       | undefined;
@@ -21859,7 +21865,7 @@ async function readMapCandidates(
         'Saved Map filter is unavailable.',
       );
     // SMALL-GAPS-271: nor does it read the records its rows link to.
-    if (readsLinkedRecords(saved))
+    if (readsLinkedRecords(saved) || comparesValues(saved))
       throw failure(
         'MODULE_LIST_FIELD_INVALID',
         'Open this saved view on the List.',
@@ -24417,6 +24423,19 @@ async function listSharedRecords(
     );
   for (const filter of list.query.linkedFilters ?? [])
     predicates.push(linkedFilter(filter, values));
+  // SMART-LIST-1: the company's day is read once, for the page and its counts.
+  const today = await companyDayFor(client, list.query, readScope);
+  const compared = (conditions: ViewConditions, operands: unknown[]) =>
+    viewConditionPredicate(conditions, {
+      entity,
+      storage,
+      selected: selectedColumns,
+      column: (physicalName) => qualified(sourceAlias, physicalName),
+      bind: (value) => parameter(operands, value),
+      today,
+    });
+  if (list.query.conditions)
+    predicates.push(compared(list.query.conditions, values));
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -24501,7 +24520,7 @@ async function listSharedRecords(
     );
   const countValues = [...values];
   const countColumns = (viewCounts ?? []).map(
-    ({ filters, viewerFilters, linkedFilters }, index) => {
+    ({ filters, viewerFilters, linkedFilters, conditions }, index) => {
       const where = [
         ...filters.map((filter) => exactFilter(filter, countValues)),
         ...(viewerFilters ?? []).map((filter) =>
@@ -24510,6 +24529,7 @@ async function listSharedRecords(
         ...(linkedFilters ?? []).map((filter) =>
           linkedFilter(filter, countValues),
         ),
+        ...(conditions ? [compared(conditions, countValues)] : []),
       ].join(' AND ');
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
     },
@@ -24595,6 +24615,7 @@ async function listSharedRecords(
     ...(list.query.linkedFilters
       ? { linkedFilters: list.query.linkedFilters }
       : {}),
+    ...(list.query.conditions ? { conditions: list.query.conditions } : {}),
     ...(viewCounts
       ? {
           viewCounts: Object.freeze(

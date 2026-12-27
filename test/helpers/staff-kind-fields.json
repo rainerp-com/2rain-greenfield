@@ -84,6 +84,6 @@
   "limitBookingStates": "choices release revision slotId stateField states",
   "requireApproval": "above action amount approver currencyCode currencyCode=CAD currencyCode=USD entity fieldId kind=owner kind=role requesterMayDecide required roleKey steps",
   "retireDocumentTemplate": "previousRevisionId templateId",
-  "saveListView": "chargeSoFar column columns direction direction=ascending direction=descending field except filters label sort surface value values viewer viewer=linkedRecord",
+  "saveListView": "chargeSoFar column columns currency currencyField days direction direction=ascending direction=descending except field filters from high is is=afterToday is=beforeToday is=between is=betweenDays is=empty is=filled is=lastDays is=lessThan is=moreThan is=nextDays is=olderThanDays is=thisMonth is=thisWeek is=today label low match match=all match=any of sort surface tests to value values viewer viewer=linkedRecord",
   "setTimeClockRules": "choices flagOpenAfterHours overlap overlap=allow overlap=refuse overlap=switch revision selfCorrect selfCorrect=none selfCorrect=ownOpenEnd selfCorrect=ownUnapproved"
 }

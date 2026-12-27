@@ -23,6 +23,11 @@ import {
 } from './buying-orders.js';
 import { linkedViewProblem } from './linked-view-filter.js';
 import {
+  comparableValues,
+  comparedFieldIds,
+  viewConditionsProblem,
+} from './view-conditions.js';
+import {
   madePlanOf,
   makingLists,
   type MadePlanDeclaration,
@@ -776,6 +781,28 @@ export function validateSurfaceLists(
       );
       if (view.linked && !view.layout)
         fail(view.viewId, 'only a saved view reads a linked record');
+      if (view.conditions) {
+        if (!view.layout)
+          fail(view.viewId, 'only a saved view compares values');
+        const listed = String(query.sourceEntity.targetId);
+        const values = comparableValues(model, listed, list.columns);
+        const problem = viewConditionsProblem(values, view.conditions, {
+          recordLabel: String(
+            model.entities.find((entity) => entity.entityId === listed)
+              ?.label ?? listed,
+          ),
+          oneCompany:
+            'legalEntityScope' in query &&
+            query.legalEntityScope?.cardinality === 'exactlyOne',
+        });
+        if (problem) fail(view.viewId, problem);
+        if (
+          comparedFieldIds(values, view.conditions).some(
+            (field) => !selected.has(field),
+          )
+        )
+          fail(view.viewId, 'a view compares values its query selects');
+      }
       if (view.layout) {
         if (view.open || view.before || view.band || view.supply)
           fail(

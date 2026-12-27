@@ -313,7 +313,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     declareFollower: ['stopOf'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
-    saveListView: ['link'],
+    // SMART-LIST-1: or by the values it compares.
+    saveListView: ['link', 'conditions'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
     // FACTS-OF-DATES-1: and the months, weeks and days between two dates.

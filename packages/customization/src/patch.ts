@@ -35,6 +35,7 @@ import {
   StepLine,
 } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
+import { viewConditionsSchema } from '../../canonical-model/src/view-conditions.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -660,6 +661,9 @@ const saveListView = z.strictObject({
       ]),
     )
     .max(3),
+  // SMART-LIST-1: by days against the company's own day, numbers, amounts in
+  // one currency and what is filled in: all of the tests, or any of them.
+  conditions: viewConditionsSchema(canonicalId).optional(),
   // RUNNING-CHARGE-2: the view also shows "Charge so far (before tax)" per
   // row: what the record type's price rules have billed and would bill now.
   // The record type needs a price rule that drafts onto an invoice; apply

@@ -80,6 +80,11 @@ import {
   recordNumberFieldIds,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  asksToday,
+  comparableValues,
+  type ComparableValue,
+} from '../../canonical-model/src/view-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -772,6 +777,8 @@ export interface CustomizationTargets {
       }[];
       /** SMALL-GAPS-271: stages and choices of the records its links name. */
       readonly linked?: readonly LinkedViewChoice[];
+      /** SMART-LIST-1: dates, numbers, amounts and links it can compare. */
+      readonly compared?: readonly ComparableValue[];
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -2059,6 +2066,24 @@ export function customizationTargets(definition: {
         String(entity),
         (declaredColumns ?? []) as Json[],
       );
+      const oneCompany =
+        (
+          (definition.queries as Json[]).find(
+            (q) => q.queryId === (surface.dataSource as Json).targetId,
+          )?.legalEntityScope as Json | undefined
+        )?.cardinality === 'exactlyOne';
+      const compared = comparableValues(
+        definition as unknown as Parameters<typeof comparableValues>[0],
+        String(entity),
+        (declaredColumns ?? []) as Json[] as never,
+      ).map((value) =>
+        oneCompany
+          ? value
+          : {
+              ...value,
+              tests: value.tests.filter((is) => !asksToday({ is })),
+            },
+      );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
         0;
@@ -2076,6 +2101,7 @@ export function customizationTargets(definition: {
                 choices,
                 mine,
                 ...(linked.length && { linked }),
+                ...(compared.length && { compared }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }

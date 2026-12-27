@@ -132,6 +132,11 @@ import {
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
+  comparesValues,
+  surfacesCompareValues,
+  VIEW_CONDITION_SURFACE_READER,
+} from '../../canonical-model/src/view-conditions.js';
+import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
 } from '../../canonical-model/src/buying-orders.js';
@@ -2673,6 +2678,10 @@ function surfaceManifestPayload(
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,
+    // SMART-LIST-1: an older reader refuses the view's key.
+    surfacesCompareValues(original.surfaces)
+      ? VIEW_CONDITION_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -3650,6 +3659,8 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
           .filter((view) => !isViewerBoundView(view))
           // SMALL-GAPS-271: nor one that reads the records its rows link to.
           .filter((view) => !readsLinkedRecords(view))
+          // SMART-LIST-1: nor one that compares values.
+          .filter((view) => !comparesValues(view))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,
