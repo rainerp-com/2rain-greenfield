@@ -100,6 +100,35 @@ export interface FileImportGivenBack {
   readonly csv: string;
 }
 
+/** What the first page of an import asks beside the rows themselves. */
+export interface FileImportStart {
+  /** The company's own words; none: the page's. */
+  readonly title?: string;
+  readonly button?: string;
+  /** Its columns in their order, for rows that are typed or have no headings. */
+  readonly columns?: readonly string[];
+  /** Every column a heading may name. */
+  readonly known: readonly string[];
+  /** The columns of amounts whose currency the person says. */
+  readonly money: readonly {
+    readonly column: string;
+    readonly label: string;
+  }[];
+  readonly totals: readonly {
+    readonly column: string;
+    readonly label: string;
+    readonly must: boolean;
+  }[];
+  /** One column for each month or choice of this one. */
+  readonly across?: string;
+  /** What makes a row the same as a record that is there. */
+  readonly same?: {
+    readonly columns: readonly string[];
+    readonly then: 'refuse' | 'replace';
+  };
+  readonly most: number;
+}
+
 export type FileImportState = {
   /** The company the records go into, by its name. */
   readonly company?: string;
@@ -284,11 +313,14 @@ export interface RecordFileImportGateway {
     view: RequestRuntimeView,
     target: Omit<FileImportTarget, 'company'>,
   ): boolean;
+  /** Whether the List shows this page's link to this person. It asks the rights
+   * that New does not ask: the right of the step that follows. */
+  offers(view: RequestRuntimeView, target: FileImportTarget): Promise<boolean>;
   /** Refuses unless this person may create this record type here now. */
   open(
     view: RequestRuntimeView,
     target: FileImportTarget,
-  ): Promise<{ readonly company?: string }>;
+  ): Promise<{ readonly company?: string; readonly start: FileImportStart }>;
   match(
     view: RequestRuntimeView,
     target: FileImportTarget,

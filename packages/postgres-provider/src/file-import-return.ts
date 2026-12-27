@@ -73,6 +73,8 @@ interface Made {
   readonly entityId: string;
   readonly recordId: string;
   readonly row: number;
+  /** It was there, and the import changed it: what stood on it before. */
+  readonly before: string | null;
 }
 interface Use {
   readonly entityId: string;
@@ -236,8 +238,9 @@ export function fileImportReturns(options: {
           document_id: string;
           records: number;
           returned: number;
+          changed: number;
         }>(
-          'SELECT import_id::text, file_name, imported_at, document_id::text, records, returned FROM platform.file_import_list($1,$2,$3)',
+          'SELECT import_id::text, file_name, imported_at, document_id::text, records, returned, changed FROM platform.file_import_list($1,$2,$3)',
           [permissionId, input.entityId, company],
         );
         const names = await namesOf(
@@ -256,6 +259,7 @@ export function fileImportReturns(options: {
             by: names.get(row.document_id) ?? null,
             records: row.records,
             returned: row.returned,
+            changed: row.changed,
           })),
         };
       });
@@ -275,14 +279,20 @@ export function fileImportReturns(options: {
       const asked = [permissionId, input.entityId, company, importId];
       const { made, fileName } = await read(view, async (client) => ({
         made: (
-          await client.query<{ e: string; r: string; n: number }>(
-            'SELECT entity_id AS e, record_id::text AS r, file_row AS n FROM platform.file_import_rows($1,$2,$3,$4)',
+          await client.query<{
+            e: string;
+            r: string;
+            n: number;
+            w: string | null;
+          }>(
+            'SELECT entity_id AS e, record_id::text AS r, file_row AS n, before_words AS w FROM platform.file_import_rows($1,$2,$3,$4)',
             asked,
           )
-        ).rows.map(({ e, r, n }): Made => ({
+        ).rows.map(({ e, r, n, w }): Made => ({
           entityId: e,
           recordId: r,
           row: n,
+          before: w,
         })),
         fileName: (
           await client.query<{ name: string }>(
@@ -310,7 +320,16 @@ export function fileImportReturns(options: {
       let open: Made[] = [];
       for (const one of mains) {
         const { outcome, records } = await reader(one.recordId);
-        if (outcome !== 'exact') why.set(one.recordId, 'You may not open it.');
+        if (one.before !== null)
+          // It is not of this import: only one of its values was.
+          why.set(
+            one.recordId,
+            outcome === 'exact'
+              ? `It was there before this import, which changed it. Before that stood on it: ${one.before}. It is not put back; change it by hand if it was wrong.`
+              : 'You may not open it.',
+          );
+        else if (outcome !== 'exact')
+          why.set(one.recordId, 'You may not open it.');
         else if (records[0]!.archived) before++;
         else open.push(one);
       }
@@ -383,7 +402,9 @@ export function fileImportReturns(options: {
               const besideOf = (one: Made) =>
                 made.filter(
                   (other) =>
-                    other.row === one.row && other.entityId !== one.entityId,
+                    other.row === one.row &&
+                    other.before === null &&
+                    other.entityId !== one.entityId,
                 );
               // First as they stand, then whether anything happened: a change
               // that comes after the question meets another revision.

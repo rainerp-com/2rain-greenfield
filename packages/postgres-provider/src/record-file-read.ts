@@ -103,9 +103,7 @@ export async function readRecordFile({
   filled,
 }: FileReadRequest): Promise<Answer> {
   try {
-    const file = withoutReasons(
-      await readImportCsv([bytes], limits),
-    );
+    const file = withoutReasons(await readImportCsv([bytes], limits));
     const wide = across ? spread(file.headers, file.rows, across) : null;
     const { sha256 } = file;
     const { headers, rows } = wide ?? file;

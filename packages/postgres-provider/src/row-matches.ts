@@ -54,6 +54,10 @@ export function comparedAs(as: KeyColumn['as'], cell: string): string {
   return cell;
 }
 
+export interface KeyMatch {
+  readonly id: string;
+  readonly links: Readonly<Record<string, string | null>>;
+}
 /** The live records of each key; a key nobody has is not in the answer. */
 export async function recordsOfKeys(
   client: PoolClient,
@@ -69,7 +73,9 @@ export async function recordsOfKeys(
     };
   },
   wanted: ReadonlySet<string>,
-): Promise<ReadonlyMap<string, readonly string[]>> {
+  /** Links to read along: an ordinary read answers fields only. */
+  links: readonly string[] = [],
+): Promise<ReadonlyMap<string, readonly KeyMatch[]>> {
   const entity = storage.entities.find((e) => e.entityId === of.entityId)!;
   const id = 'r.' + quoted(entity.recordIdentity.column);
   const columns = of.columns.map(({ stored, as }) => {
@@ -93,8 +99,13 @@ export async function recordsOfKeys(
     return [`AND ${columns[at]!} = ANY ($${String(values.length)}::text[])`];
   });
   const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ id: string; key: (string | null)[] }>(
-      `SELECT ${id}::text AS id, ARRAY[${columns.join(',')}] AS key
+    client.query<{
+      id: string;
+      key: (string | null)[];
+      links: (string | null)[];
+    }>(
+      `SELECT ${id}::text AS id, ARRAY[${columns.join(',')}] AS key,
+              ARRAY[${links.map((link) => `${columnOf(storage, of.entityId, link)}::text`).join(',')}]::text[] AS links
          FROM north_star_module.${quoted(entity.physicalTableName)} r
         WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
           AND r.environment_id = north_star_internal.trusted_environment_id()
@@ -105,12 +116,21 @@ export async function recordsOfKeys(
       values,
     ),
   );
-  const found = new Map<string, string[]>();
+  const found = new Map<string, KeyMatch[]>();
   for (const row of rows) {
     const key = JSON.stringify(
       row.key.map((value, at) => comparedAs(of.columns[at]!.as, value ?? '')),
     );
-    if (wanted.has(key)) found.set(key, [...(found.get(key) ?? []), row.id]);
+    if (wanted.has(key))
+      found.set(key, [
+        ...(found.get(key) ?? []),
+        {
+          id: row.id,
+          links: Object.fromEntries(
+            links.map((link, at) => [link, row.links[at] ?? null]),
+          ),
+        },
+      ]);
   }
   return found;
 }

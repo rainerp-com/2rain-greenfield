@@ -877,7 +877,9 @@ export function composeServingGateways(
       {
         key,
         ...(field && { field }),
-        storage: async (releaseId) => (await servingFor(releaseId)).storage,
+        // Not `storage`: that is there only where files are set up.
+        storage: async (releaseId) =>
+          (await servingFor(releaseId)).storageTarget,
       },
     );
   // LOST-UNIT-2: who was faster, and which roles may.

@@ -626,6 +626,11 @@ export type SurfaceFormReferenceChoices =
     }
   | { readonly status: 'unavailable' };
 
+/** One page of rows for a list, by the name its company gave it. */
+export interface FileImportLink {
+  readonly href: string;
+  readonly label: string;
+}
 export interface SurfaceComponentContext {
   readonly data?: SurfaceDataRenderState;
   readonly feedback?: SurfaceOperationFeedback | null;
@@ -872,8 +877,9 @@ export type SurfaceDataRenderState =
       readonly recordNoteExpiry?: string;
       readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
-      /** IMPORT-FILE-1: this List's record type can be filled from a file. */
-      readonly fileImportHref?: string;
+      /** IMPORT-FILE-1: this List's record type can be filled from a file, by
+       * each of the pages its company made. */
+      readonly fileImports?: readonly FileImportLink[];
       /** IMPORT-FILE-1: the file this record came from. */
       readonly fileOrigin?: RecordFileOrigin;
       readonly fieldPreview?: {
@@ -1056,7 +1062,10 @@ export type SurfaceDataRenderState =
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
-  | { readonly status: 'EMPTY'; readonly fileImportHref?: string }
+  | {
+      readonly status: 'EMPTY';
+      readonly fileImports?: readonly FileImportLink[];
+    }
   | {
       /** A launcher Task's tiles and scan box (WAREHOUSE-MODE). */
       readonly launcher: LauncherRenderData;
@@ -1750,13 +1759,16 @@ function renderListTitle(context: SurfaceComponentContext): string {
       ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
       : '';
 
-  const fileHref =
-    create && context.data && 'fileImportHref' in context.data
-      ? context.data.fileImportHref
-      : undefined;
-  const fileLink = fileHref
-    ? `<a class="secondary-action" data-file-import-link href="${escapeHtml(fileHref)}">Import from a file</a>`
-    : '';
+  const fileLink = (
+    context.data && 'fileImports' in context.data
+      ? (context.data.fileImports ?? [])
+      : []
+  )
+    .map(
+      ({ href, label }) =>
+        `<a class="secondary-action" data-file-import-link href="${escapeHtml(href)}">${escapeHtml(label)}</a>`,
+    )
+    .join('');
 
   return slotPanel(
     context,

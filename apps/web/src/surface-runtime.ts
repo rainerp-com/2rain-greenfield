@@ -51,6 +51,14 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import {
+  fileImportOf,
+  fileImportsFor,
+} from '../../../packages/canonical-model/src/file-import.js';
+import {
+  pastedCsv,
+  typedCsv,
+} from '../../../packages/runtime/src/import-profile/pasted-table.js';
 import { boundCompanyBudget } from '../../../packages/canonical-model/src/company-budget.js';
 import { readBudgetRows } from '../../../packages/runtime/src/company-budget-rows.js';
 import {
@@ -359,11 +367,14 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportStart,
+  type FileImportState,
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import {
   renderFileImportPage,
+  TYPED_ROWS,
   type FileImportPage,
 } from './file-import-page.js';
 import { IMPORT_NEW_FIELD_TYPES } from '../../../packages/runtime/src/import-profile/plan.js';
@@ -804,6 +815,7 @@ import {
   firstPageBody,
   latePageBody,
   taxSettingsBody,
+  type FileImportLink,
   budgetPasteBody,
   type BudgetPasteState,
   giveNumbersBody,
@@ -5169,14 +5181,27 @@ async function renderSurfaceRuntimeWithDataInContext(
       legalEntitySelection.length === 1
         ? legalEntitySelection[0]
         : workspaceContext?.selectedRecordId;
-    const target =
-      company &&
-      fileImportTarget(view, selection, binding.query.queryId, company);
-    if (target && gateways.fileImport.supports(view, target))
-      data = {
-        ...data,
-        fileImportHref: fileImportHref(selection.selected, target.company),
-      };
+    const fileImports: FileImportLink[] = [];
+    for (const page of company
+      ? fileImportsFor(
+          view.projections.surface.payload,
+          binding.query.sourceEntityId,
+        )
+      : []) {
+      const target = fileImportTarget(
+        view,
+        selection,
+        binding.query.queryId,
+        company!,
+        page.id,
+      );
+      if (target && (await gateways.fileImport.offers(view, target)))
+        fileImports.push({
+          href: fileImportHref(selection.selected, target.company, page.id),
+          label: page.title ?? 'Import from a file',
+        });
+    }
+    if (fileImports.length) data = { ...data, fileImports };
   }
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
@@ -10655,11 +10680,16 @@ async function cashFlowPage(
   );
 }
 
-const fileImportHref = (surface: CompiledSurfaceDefinition, company: string) =>
+const fileImportHref = (
+  surface: CompiledSurfaceDefinition,
+  company: string,
+  page?: string,
+) =>
   '/?' +
   new URLSearchParams({
     importFile: surface.surfaceId,
     importCompany: company,
+    ...(page && { importPage: page }),
   }).toString();
 
 /** The record type of a list and the fields its ordinary form shows. */
@@ -10668,13 +10698,18 @@ function fileImportTarget(
   { selected, surfaces }: SelectedSurface,
   listQueryId: string,
   company: string,
+  page?: string,
 ): FileImportTarget | null {
   const entityId = surfaceSourceEntityId(view, selected);
   const form = findRelatedSurface(view, selected, surfaces, 'form');
   if (
     !entityId ||
     !form?.fields ||
-    form.documentEditor ||
+    // A document of lines is made by hand, except where the design says which
+    // of its columns a row has.
+    (form.documentEditor &&
+      !fileImportOf(view.projections.surface.payload, entityId, page)
+        ?.columns) ||
     selected.surfaceRole !== 'list' ||
     selected.report ||
     selected.openItemAccount
@@ -10701,6 +10736,7 @@ function fileImportTarget(
     entityId,
     entityLabel: entityLabel(selected),
     listQueryId,
+    ...(page !== undefined && { page }),
     fields: [
       ...form.fields
         .filter((field) => shown.has(field.fieldId))
@@ -10773,7 +10809,12 @@ export async function renderFileImport(
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const surfaceId = url.searchParams.get('importFile');
   const company = url.searchParams.get('importCompany');
-  if (!surfaceId || !company || [...url.searchParams.keys()].length !== 2)
+  const importPage = url.searchParams.get('importPage') ?? undefined;
+  if (
+    !surfaceId ||
+    !company ||
+    [...url.searchParams.keys()].length !== (importPage === undefined ? 2 : 3)
+  )
     return missing();
   const selection = selectSurface(
     view,
@@ -10787,12 +10828,13 @@ export async function renderFileImport(
     selection,
     binding.query.queryId,
     company,
+    importPage,
   );
   if (!target) return missing();
   const scope = binding.query.legalEntityScope;
   const base = {
     target,
-    startHref: fileImportHref(selected, company),
+    startHref: fileImportHref(selected, company, importPage),
     backHref: surfaceHref(selected, undefined, false, {
       view,
       legalEntitySelection: scope ? [company] : [],
@@ -10817,8 +10859,40 @@ export async function renderFileImport(
       ),
     ),
   });
-  const { artifact = '', importAction } = form ?? {};
+  const { importAction } = form ?? {};
+  let { artifact = '' } = form ?? {};
   try {
+    // Opening the page asks for the same live rights as reading a file.
+    const opened = await gateway.open(view, target);
+    const { start } = opened;
+    const said = (name: string) =>
+      Object.fromEntries(
+        Object.entries(form ?? {}).flatMap(([key, value]) =>
+          key.startsWith(name) && value.trim()
+            ? [[key.slice(name.length), value.trim()]]
+            : [],
+        ),
+      );
+    const typed = said('total:');
+    const saidCurrency = said('currency:');
+    const style = (['dot', 'comma'] as const).find(
+      (one) => one === form?.style,
+    );
+    if (importAction === 'paste') {
+      const rows = pastedRows(form!, start);
+      if ('problem' in rows)
+        return shown(
+          {
+            ...opened,
+            state: { stage: 'file', problem: rows.problem },
+            pasted: form!.pasted ?? '',
+            typed,
+            saidCurrency,
+          },
+          422,
+        );
+      artifact = Buffer.from(rows.csv).toString('base64');
+    }
     const bytes = Buffer.from(artifact, 'base64');
     const choices: (string | null)[] = [];
     for (let i = 1; form && form['column-' + String(i)] !== undefined; i++) {
@@ -10834,15 +10908,40 @@ export async function renderFileImport(
     const kinds = Object.keys(form ?? {})
       .filter((key) => key.startsWith('kind:') && form?.[key] === 'yes')
       .map((key) => key.slice('kind:'.length));
-    const name = (form?.fileName ?? '').trim().slice(0, 200) || 'file.csv';
+    const name =
+      (form?.fileName ?? '').trim().slice(0, 200) ||
+      (importAction === 'paste' ? 'Pasted rows' : 'file.csv');
     const file = {
       bytes,
       name,
       ...(choices.length ? { choices, currencies } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(style ? { style } : {}),
+      typed,
     };
-    const carried = { artifact, name, choices, currencies, kinds };
+    const carried = {
+      start,
+      artifact,
+      name,
+      choices,
+      currencies,
+      kinds,
+      typed,
+      saidCurrency,
+      ...(style ? { style } : {}),
+    };
+    const checked = (
+      state: FileImportState,
+      more: Partial<FileImportPage> = {},
+    ) =>
+      shown(
+        { state, ...carried, ...more },
+        (state.stage === 'check' && state.changed) ||
+          (state.stage === 'done' && state.before)
+          ? 409
+          : 200,
+      );
     const probe = { label: 'Example', type: 'text' as const };
     const matching = async () => ({
       state: await gateway.match(view, target, file),
@@ -10850,22 +10949,42 @@ export async function renderFileImport(
       // Shown only to who may propose changes; every step asks again.
       mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
     });
-    if (!form) {
-      // Opening the page asks for the same live rights as reading a file.
-      const opened = await gateway.open(view, target);
+    if (!form)
       return shown({ ...opened, earlier: await gateway.imports(view, target) });
-    }
     if (bytes.toString('base64') !== artifact) return missing();
     switch (importAction) {
       case 'takeBack': {
         const taken = await gateway.takeBack(view, target, form.importId ?? '');
         return shown({
-          ...(await gateway.open(view, target)),
+          ...opened,
           taken,
           earlier: await gateway.imports(view, target),
         });
       }
       case 'upload':
+      case 'paste': {
+        const page = await matching();
+        const { state } = page;
+        // The company named the columns, and every one was found under its
+        // name: there is nothing left to match, so the rows are checked.
+        if (state.stage === 'match' && start.columns && !state.missing.length) {
+          const own = state.columns.map(({ proposal }) =>
+            proposal.kind === 'field' && proposal.by !== 'place'
+              ? proposal.fieldId
+              : null,
+          );
+          if (own.every((id) => id !== null)) {
+            const more = {
+              choices: own,
+              currencies: own.map((id) => saidCurrency[id] ?? null),
+            };
+            const now = await gateway.check(view, target, { ...file, ...more });
+            if (now.stage !== 'match') return checked(now, more);
+            return shown({ ...page, state: now, ...more }, 422);
+          }
+        }
+        return shown(page);
+      }
       case 'match':
         return shown(await matching());
       case 'check':
@@ -10881,18 +11000,11 @@ export async function renderFileImport(
               );
         return state.stage === 'match'
           ? shown({ ...(await matching()), state }, 422)
-          : shown(
-              {
-                state,
-                ...carried,
-                ...(state.stage === 'done' && {
-                  earlier: await gateway.imports(view, target),
-                }),
-              },
-              (state.stage === 'check' && state.changed) ||
-                (state.stage === 'done' && state.before)
-                ? 409
-                : 200,
+          : checked(
+              state,
+              state.stage === 'done'
+                ? { earlier: await gateway.imports(view, target) }
+                : {},
             );
       }
       case 'fieldPreview':
@@ -10901,8 +11013,6 @@ export async function renderFileImport(
         const label = form.fieldLabel ?? '';
         const type = IMPORT_NEW_FIELD_TYPES.find((t) => t === form.fieldType);
         if (!type || !gateway.field || label.length > 80) return missing();
-        // The file must still be this person's to import here.
-        const opened = await gateway.open(view, target);
         const result = await gateway.field(view, target.entityId, {
           label,
           type,
@@ -10949,6 +11059,33 @@ export async function renderFileImport(
     if (error instanceof FileImportUnavailable) return missing();
     throw error;
   }
+}
+
+/** Rows that were pasted, or typed on the page, as the file they stand for. */
+function pastedRows(
+  form: Readonly<Record<string, string>>,
+  start: FileImportStart,
+): ReturnType<typeof pastedCsv> {
+  const { columns } = start;
+  const text = form.pasted ?? '';
+  const typed = columns
+    ? Array.from({ length: TYPED_ROWS }, (_, row) =>
+        columns.map((_label, at) =>
+          (form[`cell:${String(row)}:${String(at)}`] ?? '').trim(),
+        ),
+      ).filter((cells) => cells.some((cell) => cell !== ''))
+    : [];
+  if (typed.length && text.trim())
+    return {
+      problem:
+        'Rows were typed and pasted at once. Do one of the two, so that no row is left out unseen.',
+    };
+  return typed.length
+    ? { csv: typedCsv(columns!, typed) }
+    : pastedCsv(text, {
+        ...(columns && { labels: columns }),
+        known: [...start.known, ...(start.across ? [start.across] : [])],
+      });
 }
 
 /** One address for each part; another word is no page. */
