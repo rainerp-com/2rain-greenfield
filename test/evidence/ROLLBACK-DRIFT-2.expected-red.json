@@ -52,6 +52,40 @@
           "expected": "a choice kept as A- reads A\\+"
         }
       ]
+    },
+    {
+      "name": "returned-lines-of-another-name",
+      "claim": "New lines never take the table of lines that had another name here before. The mutant asks for the shape only: amounts typed as Parts stand under Labour.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "        anotherName(lines.earlier.get(usual), member.label) !== undefined;\n",
+      "replacement": "        anotherName(lines.earlier.get(usual), member.label) === null;\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "new lines get an ID of their own name when other lines had <type>_lines",
+          "expected": "lines typed as Parts come back as Labour"
+        }
+      ]
+    },
+    {
+      "name": "returned-lines-asked-at-approval",
+      "claim": "A change saved without a key, before other lines were live and taken away, is refused where it is approved. The mutant asks nothing about lines.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "    const was = anotherName(before.get(entity.entityId), entity.label);\n",
+      "replacement": "    const was = anotherName(undefined, entity.label);\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a record type or its lines never come back under another name",
+          "expected": "lines typed as Parts read Labour"
+        }
+      ]
     }
   ]
 }

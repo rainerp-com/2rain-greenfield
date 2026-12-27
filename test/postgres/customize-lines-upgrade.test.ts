@@ -1,4 +1,4 @@
-// postgres-suite: postgres-636 (estimate 300 s)
+// postgres-suite: postgres-634 (estimate 330 s)
 /**
  * ROLLBACK-DRIFT-2 on PostgreSQL: lines that got an ID of their own name keep
  * it, and what was typed, when a newer version of the product goes live in
@@ -78,6 +78,7 @@ test(
         "another company's lines and upgrade",
       );
       const theirs = await b.add({ name: 'Theirs' });
-      assert.deepEqual(await b.linesOf(theirs, 'parts', 'hours'), []);
+      // Both IDs hold lines counted in numbers in the first company.
+      assert.deepEqual(await b.linesOf(theirs, 'parts_2', 'hours'), []);
     }),
 );

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-635 (estimate 300 s)
+// postgres-suite: postgres-635 (estimate 330 s)
 /**
  * ROLLBACK-DRIFT-2 on PostgreSQL, through the Customize service, for two
  * companies: the first lines of a record type have the ID <type>_lines whatever
