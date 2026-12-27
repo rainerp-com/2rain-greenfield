@@ -7,8 +7,7 @@ import {
 } from '../../../canonical-model/src/own-company-bills.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
-import { buttonOffers } from '../../../canonical-model/src/step-catalog.js';
-import { placeEngineButtons } from './engine-buttons.js';
+import { placeStoredButtons } from '../own-company-bill-buttons.js';
 import { type Json, type Outcome, refusal } from './shared.js';
 
 type Patch = Extract<
@@ -23,7 +22,7 @@ export const ownBillHosts = (def: Readonly<Json>): OwnCompanyBillHost[] =>
   ownCompanyBillHosts(def, relationLabels(def));
 
 /** INTERCO-BILL-1: one entry in `ownCompanyBills`, added or taken off, and with
- * it the buttons of its two acts, as Customize writes a company's own. No
+ * it the buttons that were written into the change when it was drafted. No
  * permission, action, field or stored value is written. */
 export function applyOwnCompanyBills(
   authored: Json,
@@ -62,11 +61,6 @@ export function applyOwnCompanyBills(
     : all.filter((one) => one.invoiceEntityId !== patch.invoice);
   if (left.length) authored.ownCompanyBills = left;
   else delete authored.ownCompanyBills;
-  if (patch.show) {
-    placeEngineButtons(authored, patch.invoice, [{ action: 'makeBillThere' }]);
-    for (const [entityId, offers] of buttonOffers(authored))
-      if (offers.some(({ entry }) => entry.kind === 'nameOwnCompany'))
-        placeEngineButtons(authored, entityId, [{ action: 'nameOwnCompany' }]);
-  }
+  if (patch.show) placeStoredButtons(authored, patch.buttons);
   return null;
 }

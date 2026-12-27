@@ -22,7 +22,9 @@ import {
 } from '../../packages/customization/src/change-kinds/declare-own-company-bills.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
 import {
+  asDrafted,
   BEFORE_OWN_BILLS,
   becomesBill,
   BILL,
@@ -80,7 +82,8 @@ const buttonsOf = (source: Json) =>
 
 test('the part is added and taken off again; only its two buttons stay, idle', () => {
   const off = authored();
-  const on = authored(becomesBill());
+  const drafted = asDrafted(becomesBill())(off);
+  const on = authored(drafted);
   assert.deepEqual(on.ownCompanyBills, [
     {
       invoiceEntityId: entity(INVOICE),
@@ -93,7 +96,7 @@ test('the part is added and taken off again; only its two buttons stay, idle', (
       ],
     },
   ]);
-  const gone = authored(becomesBill(), becomesBill(false));
+  const gone = authored(drafted, becomesBill(false));
   assert.deepEqual(noButtons(gone), noButtons(off));
   assert.deepEqual(buttonsOf(off), []);
   const placed = [
@@ -112,7 +115,7 @@ test('the part is added and taken off again; only its two buttons stay, idle', (
   );
   // Added again it writes no second one.
   assert.deepEqual(
-    authored(becomesBill(), becomesBill(false), becomesBill()),
+    authored(drafted, becomesBill(false), asDrafted(becomesBill())(gone)),
     on,
   );
   const rest = noButtons(on);
@@ -135,6 +138,68 @@ test('the part is added and taken off again; only its two buttons stay, idle', (
   assert.equal(
     bound!.billDates.documentDateFieldId,
     field(`${BILL}_document_date`),
+  );
+});
+
+test('the buttons are stored when the change is drafted; applying it copies them', () => {
+  const off = authored();
+  const drafted = asDrafted(becomesBill())(off) as {
+    readonly buttons: readonly PopupRevision[];
+  };
+  assert.equal(drafted.buttons.length, 2);
+  // Prepared again at the publish it is the same.
+  assert.deepEqual(
+    customization.preparePatchForRecording(drafted as never, normal(off)),
+    drafted,
+  );
+  // A change that was stored without them writes none, whatever we offer now.
+  assert.deepEqual(buttonsOf(authored(becomesBill())), []);
+  // Stored by a version whose catalogue said something else: other words,
+  // another contract. The very same bytes stand in the design.
+  const older = drafted.buttons.map((button) => ({
+    ...button,
+    label: { ...button.label, text: 'As it was called then' },
+    target: { ...button.target, contractVersion: 'b'.repeat(64) },
+  }));
+  const then = authored({ ...drafted, buttons: older });
+  const byId = (all: readonly PopupRevision[]) =>
+    [...all].sort((a, b) => (a.actionId < b.actionId ? -1 : 1));
+  const stored = (source: Json) =>
+    byId(
+      (source.surfaces as Json[]).flatMap(
+        (surface) => (surface.popupActions ?? []) as PopupRevision[],
+      ),
+    );
+  assert.deepEqual(stored(then), byId(older));
+  // What the company did with such a button since is played again as well.
+  const [first] = byId(older);
+  const renamed = {
+    ...first!,
+    kind: 'addPopupActionRevision',
+    revisionId: '7f3f2c0e-6a55-4a63-8a55-0f0c5a1d2b3c',
+    predecessor: first!.revisionId,
+    label: { ...first!.label, text: 'Our own words' },
+  };
+  const off2 = {
+    ...renamed,
+    revisionId: '0a4de4a5-3b0f-4c25-9a4e-6a3f0a9a7a11',
+    predecessor: renamed.revisionId,
+    status: 'retired',
+  };
+  assert.deepEqual(
+    stored(authored({ ...drafted, buttons: older }, renamed, off2)).map(
+      ({ status, label }) => [status, label.text],
+    ),
+    [
+      ['retired', 'Our own words'],
+      ['active', 'As it was called then'],
+    ],
+  );
+  // The author of a change never writes them.
+  assert.ok(
+    !JSON.stringify(
+      customization.drafterToolSchema(['declareOwnCompanyBills']),
+    ).includes('buttons'),
   );
 });
 

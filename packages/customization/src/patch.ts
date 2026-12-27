@@ -47,6 +47,7 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
+import { recordOwnBillButtons } from './own-company-bill-buttons.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
@@ -1560,10 +1561,12 @@ export function preparePatchForRecording(
             ? (bindButton(member) as T)
             : member.kind === 'addField'
               ? { ...member, screens: 'record' as const }
-              : member.kind === 'addRecordType' &&
-                  member.companyOwnership === 'entityOwned'
-                ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-                : member;
+              : member.kind === 'declareOwnCompanyBills' && definition
+                ? (recordOwnBillButtons(member, definition) as T)
+                : member.kind === 'addRecordType' &&
+                    member.companyOwnership === 'entityOwned'
+                  ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+                  : member;
   };
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }

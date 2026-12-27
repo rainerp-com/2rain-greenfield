@@ -9,6 +9,8 @@ import {
   draftLinkedDocument,
   draftSettlement,
   draftSupplierSettlement,
+  parseCustomizationPatch,
+  preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { builderStarter } from '../../packages/customization/src/starter.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
@@ -16,6 +18,7 @@ import {
   composeSteps,
   entity,
   field,
+  normalized,
   set,
   STEPS,
   type Step,
@@ -40,6 +43,18 @@ export const becomesBill = (
   cells: show ? cells : [],
   show,
 });
+
+/** As Save stores it: with what is written into a change when it is drafted. */
+export const asDrafted =
+  (input: unknown): Step['draft'] =>
+  (authored) => {
+    const parsed = parseCustomizationPatch(input);
+    assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+    return preparePatchForRecording(
+      parsed.patch,
+      normalized(authored) as never,
+    );
+  };
 
 const starter = builderStarter(DISTRIBUTION_STARTER).steps.length;
 const named = (name: string): Step => {
@@ -150,10 +165,10 @@ export const OWN_BILL_STEPS: readonly Step[] = [
   ...BEFORE_OWN_BILLS,
   ...madeUp,
   worksOut,
-  { name: 'Bills between own companies', draft: () => becomesBill() },
+  { name: 'Bills between own companies', draft: asDrafted(becomesBill()) },
   {
     name: 'Berth charges become harbour costs',
-    draft: () => ({
+    draft: asDrafted({
       kind: 'declareOwnCompanyBills',
       invoice: entity(BERTH),
       bill: entity(HARBOUR_COST),

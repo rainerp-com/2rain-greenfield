@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PopupRevisionSchema } from '../../../canonical-model/src/popup-actions.js';
 import {
   ownCompanyBillsOf,
   type OwnCompanyBill,
@@ -16,7 +17,7 @@ export interface OwnCompanyBillsOffer extends OwnCompanyBillHost {
   readonly shown: boolean;
 }
 
-/** The persisted member, and the drafter input (the model emits it as is). */
+/** The persisted member. */
 export const OwnCompanyBillsPatch = z.strictObject({
   kind: z.literal('declareOwnCompanyBills'),
   invoice: draftId,
@@ -24,7 +25,12 @@ export const OwnCompanyBillsPatch = z.strictObject({
   /** Each a listed cell of an invoice line and the cell it goes into. */
   cells: z.array(z.string().min(3).max(420)).max(24),
   show: z.boolean(),
+  /** Written when the change is drafted, never by its author: the two buttons
+   * as they were then (`own-company-bill-buttons.ts`). */
+  buttons: z.array(PopupRevisionSchema).max(32).optional(),
 });
+/** What the form sends and the assistant drafts. */
+const OwnCompanyBillsDraft = OwnCompanyBillsPatch.omit({ buttons: true });
 
 type Row = Readonly<Record<string, unknown>>;
 export const ownCompanyBillsOffers = (
@@ -110,7 +116,7 @@ export const ownCompanyBillsKind = defineChangeKind({
   targets: { key: 'ownCompanyBillsOffers', offers: ownCompanyBillsOffers },
   apply: applyOwnCompanyBills,
   drafter: {
-    input: OwnCompanyBillsPatch,
+    input: OwnCompanyBillsDraft,
     guidance:
       'Use declareOwnCompanyBills when an owner has several companies that invoice each other and does not want to type the bill again. invoice and bill are a listed pair. cells holds, for each cell of a line to copy, the listed "from" and "to" with one space between them; leave out what the owner did not ask for, except what is required. show true adds it, show false takes it off (cells empty). It makes drafts only, after a person’s yes. It does not post, pay, move stock, work out tax or say which customer is which company: a person says that. It writes one button on the invoice and one on the customers and suppliers, which the owner can change like any other button. It adds no page or list. Publishing adds no permissions.',
     examples: [
