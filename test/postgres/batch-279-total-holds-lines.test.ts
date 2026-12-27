@@ -13,10 +13,12 @@ import {
   billRuleButtons,
   draftBillRules,
 } from '../../packages/customization/src/bill-rules-draft.js';
-import { withFollowing } from '../helpers/lines-follow-designs.js';
+import { REPAIR_BILL, withFollowing } from '../helpers/lines-follow-designs.js';
 import { linesFollowWorld, refusal } from '../helpers/lines-follow-world.js';
+import { partForRecordBooks } from '../helpers/part-for-record-books.js';
 import {
   changed,
+  companyDay,
   entity,
   field,
   JOB,
@@ -74,6 +76,7 @@ test(
           connection,
           pool,
         );
+        await partForRecordBooks(w, pool);
         const r = w.of(JOB);
         try {
           const [hose, ring] = [await w.item('HOSE'), await w.item('RING')];
@@ -127,6 +130,45 @@ test(
             free: 16,
           });
           assert.match(await refusal(r.choose(seal, ring)), /^saved/u);
+
+          // Agreed again, billed and issued: held as before, and nothing of the
+          // repair is billed beside that total afterwards.
+          w.succeeded(await r.save(total, { kind: kind('agreed_total') }));
+          const generate = async () =>
+            w.press(`${ns}operation.${JOB}_repair_bill_generate`, {
+              recordId: a.recordId,
+              expectedRevision: (await w.world.read(JOB, a.recordId)).revision,
+            });
+          w.succeeded(await generate());
+          const lines = async () =>
+            (
+              await pool.query(
+                `SELECT 1 FROM ${w.table(entity(`${REPAIR_BILL}_lines`)).name} WHERE archived_at IS NULL`,
+              )
+            ).rowCount;
+          assert.equal(await lines(), 2, 'the total and the extra');
+          const [bill] = (
+            await pool.query<{ id: string }>(
+              `SELECT record_id::text AS id FROM ${w.table(entity(REPAIR_BILL)).name} WHERE archived_at IS NULL`,
+            )
+          ).rows;
+          w.succeeded(
+            await w.world.invoke(`${REPAIR_BILL}_update`, {
+              recordId: bill!.id,
+              expectedRevision: (await w.world.read(REPAIR_BILL, bill!.id))
+                .revision,
+              patch: { [field(`${REPAIR_BILL}_document_date`)]: companyDay() },
+            }),
+          );
+          await w.posted(
+            `${ns}operation.${REPAIR_BILL}_action_issue`,
+            bill!.id,
+          );
+          assert.match(await refusal(r.save(line, { needed: '3' })), HELD);
+          assert.match(await refusal(r.ask(line, '2')), HELD);
+          assert.match(await refusal(r.choose(seal, hose)), HELD);
+          await refusal(generate());
+          assert.equal(await lines(), 2, 'nothing is billed beside the total');
         } finally {
           await w.runtime.close();
         }

@@ -17,6 +17,7 @@ import {
   type DocumentGenerationDeclaration,
   type DocumentGenerationTimeLines,
 } from '../../canonical-model/src/document-generation.js';
+import { COVERED_SENTENCE } from '../../canonical-model/src/bill-rules.js';
 import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { nothingToCredit } from '../../canonical-model/src/let-go.js';
@@ -789,12 +790,16 @@ export async function executeBillTime(
         (entry) => entry.seconds !== null && !covered.has(entry.entryId),
       );
       const running = entries.filter((entry) => entry.seconds === null).length;
+      const underTotal =
+        !!beside && COVERED_SENTENCE.test(sayFor([beside], readable)[0]!.text);
       if (running)
         notes.push(
           ofTime(
-            running === 1
-              ? 'One clock is still running; its time is not billed yet.'
-              : `${String(running)} clocks are still running; their time is not billed yet.`,
+            underTotal
+              ? `${running === 1 ? 'One clock is' : `${String(running)} clocks are`} still running; that total stands for its time as well.`
+              : running === 1
+                ? 'One clock is still running; its time is not billed yet.'
+                : `${String(running)} clocks are still running; their time is not billed yet.`,
             'Some time of this record is not billed yet.',
           ),
         );
@@ -1221,10 +1226,11 @@ export async function executeBillTime(
               : [`No new time to bill on ${recordName}.`]),
             ...sayFor(notes, readable).map(({ text }) => text),
           ]),
-          // STAGE-BILLS-1: an answer, whatever else there is to say.
-          !refusals.length
+          // STAGE-BILLS-1: an answer, whatever else there is to say. So is an
+          // agreed total, beside a clock that still runs (CLOCKS-1).
+          !refusals.length || (underTotal && refusals.length === 1)
             ? [
-                `No new time to bill on ${recordName}.`,
+                refusals[0]?.said ?? `No new time to bill on ${recordName}.`,
                 ...sayFor(notes, readable).map(({ text }) => text),
               ]
             : [],
