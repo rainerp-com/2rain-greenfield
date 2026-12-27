@@ -25,10 +25,7 @@ import {
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import {
-  functionTexts,
-  lastFunctionText,
-} from '../helpers/last-function-text.js';
+import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
 const RULING = "the owner's yes of 2026-12-23, Q1";

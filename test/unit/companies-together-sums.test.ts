@@ -205,7 +205,7 @@ test('what linked papers have open leaves receivable and payable, once and only 
         rows: more && [{ ...open, ...more }],
       },
     ]);
-    assert.ok(balance.balanced);
+    assert.ok(balance.balanced, 'an amount left one side only');
     const [one] = linked;
     return [
       balance.assets.together,
