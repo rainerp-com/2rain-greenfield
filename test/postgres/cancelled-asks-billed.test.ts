@@ -85,7 +85,7 @@ test(
           );
           assert.match(
             over,
-            /This record is cancelled: the other CAD 10,000\.00 is not to be billed\./u,
+            /This record is cancelled: no button bills the other CAD 10,000\.00\. Bill by hand what is still owed\./u,
           );
           await move('take_up_again');
           assert.match(await w.page(p.id), asks);

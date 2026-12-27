@@ -11,6 +11,7 @@ import type { Pool, PoolConfig } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   customPermissionBindings,
+  deriveLineStockIds,
   draftLinkedDocument,
 } from '../../packages/customization/src/index.js';
 import type { SemanticOperationResultEnvelope } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -82,6 +83,18 @@ export function cancelledAsksDesign(mark = true): Json {
           : []),
       ],
     });
+  // The owner names the stages in which a hire's goods are taken, and names
+  // the dropped one too: the mark on the action counts for more.
+  design = changed(design, {
+    kind: 'extendLifecycle',
+    entity: entity(HIRE),
+    states: [],
+    transitions: [],
+    stock: {
+      lines: relation(`${HIRE}_lines_parent`),
+      takeIn: ['Open', 'Dropped'],
+    },
+  });
   for (const type of ASKING)
     design = changed(design, orderingChange(design, type));
   return design;
@@ -236,6 +249,14 @@ export async function cancelledAsksWorld(
           );
           return recordId;
         },
+        /** Take, as its button prepares it: 'taken', or the refusal. */
+        taking: (type: string, recordId: string) =>
+          w
+            .press(
+              deriveLineStockIds(entity(`${type}_lines`)).takeOperationId,
+              { recordId },
+            )
+            .then(({ outcome }) => outcome, String),
         close: () => app.close(),
       };
     },

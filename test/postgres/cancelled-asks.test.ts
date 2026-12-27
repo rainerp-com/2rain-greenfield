@@ -170,6 +170,35 @@ test(
           );
 
           await t.test(
+            'a stage named for Take and dropped takes nothing',
+            async () => {
+              const lamp = await w.item('LAMP');
+              const order = await w.order('Lamps', [
+                { item: lamp, quantity: '5' },
+              ]);
+              await w.receive(
+                await w.arrival('Lamps', order.recordId, [
+                  {
+                    item: lamp,
+                    quantity: '5',
+                    origin: order.lines[0]!,
+                    cost: '2',
+                  },
+                ]),
+              );
+              const hire = await w.make(HIRE, 'Lamps out', [[lamp, '2']]);
+              await w.moved(HIRE, hire.recordId, 'drop');
+              assert.match(
+                await w.taking(HIRE, hire.recordId),
+                /Lamps out is cancelled, so nothing more is taken for it\. Nothing was taken\./u,
+                'goods were taken for a dropped record whose stage is named',
+              );
+              await w.moved(HIRE, hire.recordId, 'take_up_again');
+              assert.equal(await w.taking(HIRE, hire.recordId), 'succeeded');
+            },
+          );
+
+          await t.test(
             'a dropped purchase brings nothing to anybody',
             async () => {
               const nut = await w.item('NUT');

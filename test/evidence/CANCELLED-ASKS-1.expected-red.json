@@ -68,6 +68,11 @@
           "file": "test/postgres/cancelled-asks.test.ts",
           "name": "what was taken and ordered stays, and is to come back",
           "expected": "more was taken for a dropped record"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a stage named for Take and dropped takes nothing",
+          "expected": "goods were taken for a dropped record whose stage is named"
         }
       ]
     },
