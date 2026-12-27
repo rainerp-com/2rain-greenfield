@@ -10,9 +10,8 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import type { StaffContactChoice } from '../../apps/api/src/contact-identity.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
-import { digest, secret } from '../../apps/api/src/staff-protocol.js';
+import { digest } from '../../apps/api/src/staff-protocol.js';
 import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import {
@@ -22,7 +21,7 @@ import {
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { pdfLayout } from '../helpers/document-email-changes.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
-import { rolePapers } from '../helpers/role-papers.js';
+import { deskAndOwner } from '../helpers/role-sends-desk.js';
 
 const N = 'northstar.app:';
 const HIRE = `${N}entity.custom_hire`;
@@ -54,7 +53,7 @@ test(
   { timeout: 1_500_000 },
   async (t) =>
     withCustomerLink('role-sends-links', async (f) => {
-      const { pool, world, identity, identityPool, reader, staff } = f;
+      const { pool, world, identityPool, reader, staff } = f;
       const { tenantId, environmentId } = staff;
       await f.live({
         kind: 'changeSet',
@@ -153,101 +152,21 @@ test(
       assert.equal(signing.purpose.kind, 'sign');
       assert.equal(deciding.purpose.kind, 'decide');
 
-      const papers = await rolePapers({ pool, runtime: f.app.runtime, world });
-      const { as, hold, person } = papers;
-      // The fixture's person is Theo now; the manager stands in for the owner.
-      const theo = f.staffSession;
-      await pool.query(
-        "UPDATE platform.staff_accounts SET display_name='Theo Desk' WHERE principal_id=$1",
-        [person],
-      );
-      const owner = await as(
-        (view) => Promise.resolve(view.principalId),
-        'manager',
-      );
-      const ownerSession = secret();
-      await pool.query(
-        `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
-         VALUES($1,$2,$3,$4,'Nora Owner','attended','active')`,
-        [tenantId, environmentId, owner, randomBytes(32)],
-      );
-      await pool.query(
-        `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,handoff_deadline,browser_binding)
-         VALUES($1,$2,$3,$4,'passkey','verified',now(),now(),now()+interval '1 hour',$5,now()+interval '5 minutes',$6)`,
-        [
-          tenantId,
-          environmentId,
-          owner,
-          randomUUID(),
-          digest(ownerSession),
-          randomBytes(32),
-        ],
-      );
-      await pool.query(
-        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-         SELECT DISTINCT m.tenant_id,m.environment_id,m.role_id,pair->>0,pair->>1 FROM platform.current_policy_memberships m,
-           jsonb_array_elements(north_star_internal.staff_owner_document_grants(platform.document_app($1,$2))) pair
-          WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND m.revoked_at IS NULL ON CONFLICT DO NOTHING`,
-        [tenantId, environmentId, owner],
-      );
-      /** What Theo reads, and then his yes; refused without a word otherwise. */
-      const review = (choice: Partial<StaffContactChoice>, who = theo) =>
-        scoped(identityPool, staff, (c) =>
-          identity.review(c, who, {
-            company,
-            version: null,
-            predecessor: null,
-            ...choice,
-          } as StaffContactChoice),
-        );
-      const press = async (choice: Partial<StaffContactChoice>, who = theo) => {
-        const whole = {
-          company,
-          version: null,
-          predecessor: null,
-          ...choice,
-        } as StaffContactChoice;
-        const read = await review(whole, who);
-        const confirm = () =>
-          scoped(identityPool, staff, (c) =>
-            identity.confirm(
-              c,
-              who,
-              whole,
-              read.deadline,
-              read.reviewed,
-              read.requestId,
-            ),
-          );
-        return { terms: read.terms, confirm, done: await confirm() };
-      };
-      const refused = async (
-        choice: Partial<StaffContactChoice>,
-        what: string,
-      ) =>
-        assert.rejects(
-          review(choice),
-          (error: Error) => error.constructor.name === 'StaffAccessRefused',
-          what,
-        );
-      const claimsOf = (done: { contactInvitation?: string }) => {
-        assert.ok(done.contactInvitation, JSON.stringify(done));
-        const url = new URL(done.contactInvitation);
-        return {
-          url: done.contactInvitation,
-          claims: identity.invitations.read(
-            new URLSearchParams(url.hash.slice(1)).get('invite')!,
-            f.realm.origin,
-          ),
-        };
-      };
-      const grants = async (record: string) =>
-        (
-          await pool.query<{ id: string; revoked: boolean }>(
-            'SELECT grant_id AS id, revoked_at IS NOT NULL AS revoked FROM platform.contact_grants WHERE record_id=$1 ORDER BY issued_at',
-            [record],
-          )
-        ).rows;
+      const {
+        papers,
+        owner: ownerSession,
+        press,
+        refused,
+        claimsOf,
+        enroll,
+        access,
+        grants,
+      } = await deskAndOwner(f, {
+        [signing.definitionId]: 'hire',
+        [deciding.definitionId]: 'hire',
+        [f.link.definitionId]: 'bench_card',
+      });
+      const { as, hold } = papers;
       const hire = async (name: string, customer = f.morgan) =>
         (
           await world.create(
@@ -256,38 +175,10 @@ test(
             { customer },
           )
         ).recordId;
-      /** The owner registers the passkey of a record's customer. */
-      const enroll = async (record: string, definition: string) => {
-        const { done } = await press(
-          { action: 'enroll-start', record, definition },
-          ownerSession,
-        );
-        const token = new URLSearchParams(
-          new URL(done.contactEnrollment!).hash.slice(1),
-        ).get('enroll')!;
-        const { rows } = await scoped(identityPool, staff, (c) =>
-          c.query<{ ok: boolean }>(
-            'SELECT platform.contact_complete_enrollment($1,$2,$3,$4,$5,$6,0,false) AS ok',
-            [
-              tenantId,
-              environmentId,
-              digest(token),
-              f.realm.generation,
-              randomUUID(),
-              randomBytes(32),
-            ],
-          ),
-        );
-        assert.equal(rows[0]!.ok, true);
-      };
       const companyName = async () =>
         (await world.read('legal_entity', company)).values[
           `${N}field.legal_entity_name`
         ];
-      const access = (of: string, record: string) =>
-        as((view) =>
-          f.app.runtime.documents!.contactAccess!(view, papers.at(of, record)),
-        );
       const HIRES = ['custom_hire'];
       const BENCH = [f.local];
       const bench = { templateId: `${N}template.custom_bench_sheet` };

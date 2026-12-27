@@ -151,6 +151,14 @@ interface TickedPaper {
   readonly shown: readonly PaperShows[];
 }
 
+/** The state of everybody's rights before a question is asked under them. */
+const openingRights = async (client: PoolClient): Promise<string | null> =>
+  (
+    await client.query<{ rights: string | null }>(
+      'SELECT platform.paper_opening_rights()::text AS rights',
+    )
+  ).rows[0]!.rights;
+
 interface GoverningRecord {
   readonly entity: Entity;
   readonly record: SemanticRecordDto;
@@ -243,7 +251,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess> {
-    return this.withRecord(
+    const { rights, asked, ...access } = await this.withRecord(
       view,
       target,
       [],
@@ -275,7 +283,10 @@ export class PostgresDocumentGateway implements DocumentGateway {
           'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",recipient_label AS recipient,grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
           [record.scope, record.entity.entityId, record.recordId],
         );
-        const commands = [];
+        const commands: ContactRecordAccess['commands'][number][] = [];
+        // ROLE-SEND-1: the papers this person would send by the tick alone.
+        const asked = new Map<string, readonly PaperShows[] | null>();
+        const rights = await openingRights(c);
         const incomplete: string[] = [];
         const scope = [record.scope, record.entity.entityId, record.recordId];
         const authority = links.length
@@ -306,7 +317,22 @@ export class PostgresDocumentGateway implements DocumentGateway {
               link.definitionId,
             ],
           );
-          for (const { id, label } of choices.rows) papers.set(id, label);
+          for (const { id, label } of choices.rows) {
+            papers.set(id, label);
+            if (
+              !asked.has(id) &&
+              (
+                await c.query<{ asks: boolean }>(
+                  'SELECT platform.contact_paper_asks($1,$2,$3,$4) AS asks',
+                  [...scope, id],
+                )
+              ).rows[0]!.asks
+            )
+              asked.set(
+                id,
+                (await this.wholePaper(c, record, id))?.shown ?? null,
+              );
+          }
           const newest = await c.query<{ left_out: boolean }>(
             'SELECT platform.contact_left_out($1,$2,$3,$4) AS left_out',
             [...scope, link.definitionId],
@@ -370,6 +396,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
           : [];
         const notices = [...incomplete, ...held];
         return {
+          rights,
+          asked,
           commands,
           events: events.rows.map((e) => ({
             ...e,
@@ -380,6 +408,28 @@ export class PostgresDocumentGateway implements DocumentGateway {
         };
       },
     );
+    // What is offered by the tick is what opens by it, asked as it is opened.
+    const opens = new Map<string, boolean>();
+    for (const [id, shown] of asked) {
+      const seen =
+        shown !== null &&
+        (await this.maySee(view, target, shown, documentDeadline()));
+      opens.set(id, seen);
+      if (seen) await this.noteOpening(view, target, id, rights);
+    }
+    return {
+      ...access,
+      commands: access.commands.map((command) => ({
+        ...command,
+        versions: command.versions.filter(({ id }) => opens.get(id) !== false),
+      })),
+      events: access.events.map((event) =>
+        // A signed paper opens by the files alone; who sent it is still told.
+        event.version && asked.get(event.version) && !opens.get(event.version)
+          ? { ...event, paper: null }
+          : event,
+      ),
+    };
   }
 
   /**
@@ -820,16 +870,17 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
-    const { shown, whole, byTick } = await this.withRecord(
+    const { shown, whole, byTick, rights } = await this.withRecord(
       view,
       target,
       [],
       deadline,
       async (client, record) => {
         if (await this.holdsPapers(client, view, record)) {
+          const rights = await openingRights(client);
           const paper = await this.wholePaper(client, record, versionId);
           if (paper?.by_tick)
-            return { shown: paper.shown, whole: null, byTick: true };
+            return { shown: paper.shown, whole: null, byTick: true, rights };
         }
         await this.authorizeFor(client, view, record.scope, [
           DOCUMENT_PERMISSIONS.view,
@@ -837,10 +888,12 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return {
           ...(await this.paperAsked(client, view, record, versionId)),
           byTick: false,
+          rights: null,
         };
       },
     );
     await this.mayOpen(view, target, shown, deadline, byTick, whole);
+    if (byTick) await this.noteOpening(view, target, versionId, rights);
     await this.withRecord(
       view,
       target,
@@ -1581,6 +1634,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
         ? ((await this.wholePaper(client, record, versionId))?.shown ?? null)
         : null,
     };
+  }
+
+  /**
+   * ROLE-SEND-1: this person was just found to open this paper by the tick.
+   * The database sends nothing by the tick without this note, by email or by
+   * a link; it ends with any change of rights or of the design. It is written
+   * for who holds the tick for sending, and does nothing for anybody else.
+   */
+  private async noteOpening(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    versionId: string,
+    rights: string | null,
+  ): Promise<void> {
+    if (rights === null) return;
+    await this.withRecord(view, target, [], documentDeadline(), (c, record) =>
+      c.query('SELECT platform.paper_opening_note($1,$2,$3,$4,$5,$6,$7)', [
+        record.scope,
+        record.entity.entityId,
+        record.recordId,
+        versionId,
+        view.release.releaseId,
+        view.pointer.fence,
+        rights,
+      ]),
+    );
   }
 
   private async wholePaper(

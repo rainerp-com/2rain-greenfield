@@ -25,7 +25,7 @@ import {
   ISSUE_NOTE,
 } from '../helpers/open-item-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
-import { rolePapers } from '../helpers/role-papers.js';
+import { rolePapers, type PaperFile } from '../helpers/role-papers.js';
 import {
   ADDRESS,
   DUE,
@@ -66,7 +66,7 @@ test(
         await opened.service.activate(draft.patchId);
         const { runtime, world } = w;
         const papers = await rolePapers({ pool, runtime, world });
-        const { hold, party, person, tenantId, environmentId } = papers;
+        const { as, hold, party, person, tenantId, environmentId } = papers;
         const issues = (
           (
             await pool.query<{ app: { operations: Operation[] } }>(
@@ -158,13 +158,26 @@ test(
         const atTheDatabase = async (input: {
           readonly operation: string;
           readonly recordId: string;
-          readonly paper: { versionId: string };
+          readonly paper: PaperFile;
+          readonly at: Parameters<typeof papers.make>[0];
           readonly to: string | null;
           readonly fieldId?: string | null;
           readonly principal?: string;
           readonly human?: string;
           readonly channel?: string;
+          readonly unread?: true;
         }) => {
+          // The person came from the page, which asked what opens for them.
+          if (!input.unread)
+            await as((view) =>
+              runtime.documents!.read(
+                view,
+                input.at,
+                input.paper.linkId,
+                input.paper.versionId,
+                () => undefined,
+              ),
+            ).catch(() => undefined);
           const { rows } = await pool.query<{
             release: string;
             fence: string;
@@ -330,7 +343,22 @@ test(
               templateId: `${N}template.custom_fee_note_pdf`,
             });
             const operation = ISSUE_NOTE + PAPER_EMAIL_SUFFIX;
-            const told = { operation, recordId, paper };
+            const told = {
+              operation,
+              recordId,
+              paper,
+              at: papers.at('fee_note', recordId),
+            };
+            assert.equal(
+              await atTheDatabase({
+                ...told,
+                to: null,
+                fieldId: ADDRESS,
+                unread: true,
+              }),
+              'openItem.emailRightsChanged',
+              'a paper nobody found to open was sent',
+            );
             assert.equal(
               await atTheDatabase({ ...told, to: null, fieldId: ADDRESS }),
               'approved',
@@ -411,7 +439,7 @@ test(
           async () => {
             const recordId = await finished('Fence');
             const paper = await papers.make(workAt(recordId), sheet, 'manager');
-            const asked = { recordId, paper };
+            const asked = { recordId, paper, at: workAt(recordId) };
             const byTick = {
               ...asked,
               operation: FINISH + PAPER_EMAIL_SUFFIX,
@@ -480,6 +508,7 @@ test(
                   PAPER_EMAIL_SUFFIX,
                 recordId: theirs,
                 paper: other,
+                at: papers.at('visit', theirs),
                 to: null,
                 fieldId: ADDRESS,
               }),
@@ -535,6 +564,7 @@ test(
               operation: FINISH + PAPER_EMAIL_SUFFIX,
               recordId,
               paper,
+              at: workAt(recordId, otherId),
               to: null,
               fieldId: ADDRESS,
             };

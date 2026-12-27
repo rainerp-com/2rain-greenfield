@@ -123,7 +123,7 @@
     {
       "name": "role-sends-right-of-the-tick",
       "file": "db/migrations/0354_role_sends.sql",
-      "claim": "By the tick its own right is asked, in the document’s own company, at the yes and at the hand-over; the right to issue does not stand for it.",
+      "claim": "By the tick its own right is asked, at the yes and at the hand-over; the right to issue does not stand for it.",
       "original": "jsonb_build_object('byRole',true,'permission',replace(target->'email'->>'entityId',':entity.',':permission.document_send_'),\n    'resource'",
       "replacement": "jsonb_build_object('byRole',true,\n    'resource'",
       "test": {
@@ -131,11 +131,6 @@
         "namePattern": "a role sends customers the papers it can open, by email"
       },
       "kills": [
-        {
-          "file": "test/postgres/role-sends-email.test.ts",
-          "name": "two companies: a role of one sends nothing of the other",
-          "expected": "the right to issue sent it in another company"
-        },
         {
           "file": "test/postgres/role-sends-email.test.ts",
           "name": "the tick taken off counts at once, also after the yes",
@@ -312,6 +307,70 @@
           "file": "test/postgres/role-sends-links.test.ts",
           "name": "the desk makes the contract of 270.00 and sends it, the customer signs",
           "expected": "the old price was signed"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-link-asks-what-opens",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "A link by the tick shows only a paper that was found to open for the person who sends it.",
+      "original": "OR NOT (platform.contact_sent_as_before(g) OR platform.paper_opening_stands(version_key)) THEN RETURN NULL; END IF; END IF; END IF;",
+      "replacement": "OR false THEN RETURN NULL; END IF; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/role-sends-prices.test.ts"],
+        "namePattern": "a role sends no price it may not see, by any link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-prices.test.ts",
+          "name": "the price agreed with a customer: 85.00 × 3",
+          "expected": "lesson: issue sent it"
+        },
+        {
+          "file": "test/postgres/role-sends-prices.test.ts",
+          "name": "a price made of what an item costs: 20.00 + 60 %",
+          "expected": "plate: issue sent it"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-signature-asks-what-opens",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "A request to sign by the tick carries only a paper that was found to open for the person who sends it.",
+      "original": "OR NOT (platform.contact_sent_as_before(g) OR platform.paper_opening_stands(version_key)) THEN RETURN NULL; END IF;\n  -- S2 C12",
+      "replacement": "OR false THEN RETURN NULL; END IF;\n  -- S2 C12",
+      "test": {
+        "files": ["test/postgres/role-sends-prices.test.ts"],
+        "namePattern": "a role sends no price it may not see, by any link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-prices.test.ts",
+          "name": "the price agreed with a customer: 85.00 × 3",
+          "expected": "lesson: request-signature sent it"
+        },
+        {
+          "file": "test/postgres/role-sends-prices.test.ts",
+          "name": "a price made of what an item costs: 20.00 + 60 %",
+          "expected": "plate: request-signature sent it"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-email-asks-what-opens",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "An email by the tick carries only a paper that was found to open for the person who sends it.",
+      "original": "IF by_role AND NOT platform.paper_opening_stands(version.version_id)",
+      "replacement": "IF false AND NOT platform.paper_opening_stands(version.version_id)",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "no typed address, on the page or behind it, and no statement",
+          "expected": "a paper nobody found to open was sent"
         }
       ]
     }

@@ -17,6 +17,7 @@ import {
   documentDeadline,
   DocumentRequestError,
 } from '../../packages/runtime/src/document-gateway.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { documentPdfText } from './document-pdf-text.js';
 
@@ -158,7 +159,7 @@ export async function rolePapers({
   const { tenantId, environmentId } = runtime.identity;
   const documents = runtime.documents!;
   const as = <T>(
-    work: Parameters<typeof runtime.entry.run<T>>[1],
+    work: (view: RequestRuntimeView) => Promise<T>,
     actor = 'buyer',
   ) =>
     runtime.entry.run(

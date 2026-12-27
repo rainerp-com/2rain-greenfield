@@ -251,6 +251,55 @@ REVOKE ALL ON FUNCTION platform.live_role_reads(),platform.roles_that_read(jsonb
   platform.record_kept_from_roles(text,text,uuid),platform.paper_kept_from_roles(jsonb,text,text,uuid),platform.paper_sender(text,text,uuid),
   platform.contact_by_role(text,text,jsonb,uuid),platform.contact_name_shown(uuid,uuid,uuid,text,uuid,uuid) FROM PUBLIC;
 
+-- What only the application knows of a paper: an agreed price, or one that tells
+-- what an item costs, is kept back by a person's own reads and not by a role
+-- (`fieldsWithheldFrom`). So the document gateway asks all of it (`mayOpen`)
+-- before a paper opens by the tick, and notes here that it did open: for this
+-- person, under this release and these rights. Nothing is sent by the tick
+-- without a note that still stands. Any change of rights or design ends it.
+CREATE TABLE platform.paper_openings (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, principal_id uuid NOT NULL, version_id uuid NOT NULL,
+  release_id uuid NOT NULL, fence bigint NOT NULL, policy_version bigint NOT NULL,
+  noted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (tenant_id,environment_id,principal_id,version_id),
+  FOREIGN KEY (tenant_id,environment_id,version_id) REFERENCES platform.document_versions (tenant_id,environment_id,version_id)
+);
+ALTER TABLE platform.paper_openings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.paper_openings FORCE ROW LEVEL SECURITY;
+CREATE POLICY scoped_paper_openings ON platform.paper_openings USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+REVOKE ALL ON platform.paper_openings FROM PUBLIC;
+-- The rights a question is asked under, read before it is asked.
+CREATE FUNCTION platform.paper_opening_rights() RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT x.policy_version FROM platform.document_identity() i JOIN platform.current_policy_epochs x USING(tenant_id,environment_id)
+$$;
+-- Written by the document gateway alone, of its own person, once it was answered yes.
+CREATE FUNCTION platform.paper_opening_note(co uuid,entity text,record_key uuid,version uuid,released uuid,held bigint,rights bigint) RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  INSERT INTO platform.paper_openings AS x (tenant_id,environment_id,principal_id,version_id,release_id,fence,policy_version)
+    SELECT i.tenant_id,i.environment_id,i.principal_id,v.version_id,released,held,rights
+      FROM platform.document_identity() i JOIN platform.document_versions v USING(tenant_id,environment_id)
+      WHERE (v.owner_scope,v.entity_id,v.record_id,v.version_id)=(co::text,entity,record_key,version) AND platform.paper_sender(co::text,entity)
+    ON CONFLICT (tenant_id,environment_id,principal_id,version_id) DO UPDATE
+      SET release_id=excluded.release_id,fence=excluded.fence,policy_version=excluded.policy_version,noted_at=excluded.noted_at
+$$;
+CREATE FUNCTION platform.paper_opening_stands(version uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS(SELECT FROM platform.document_identity() i
+    JOIN platform.paper_openings x USING(tenant_id,environment_id,principal_id)
+    JOIN platform.active_release_pointers p USING(tenant_id,environment_id,release_id,fence)
+    JOIN platform.current_policy_epochs e USING(tenant_id,environment_id,policy_version)
+    JOIN platform.document_versions v USING(tenant_id,environment_id,version_id)
+    WHERE x.version_id=version AND x.noted_at>clock_timestamp()-interval '1 hour'
+      -- A paper signed since no longer opens by the tick alone.
+      AND EXISTS(SELECT FROM platform.document_paper_shown(v.owner_scope,v.entity_id,v.record_id,version)))
+$$;
+REVOKE ALL ON FUNCTION platform.paper_opening_rights(),platform.paper_opening_note(uuid,text,uuid,uuid,uuid,bigint,bigint),
+  platform.paper_opening_stands(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.paper_opening_rights(),platform.paper_opening_note(uuid,text,uuid,uuid,uuid,bigint,bigint) TO north_star_runtime;
+
 -- 0130's recipient, for who may issue links as before or sends by the tick.
 CREATE OR REPLACE FUNCTION platform.contact_recipient(t uuid,e uuid,co uuid,definition text,record_key uuid,actor uuid)
 RETURNS TABLE(entity text,contact_type text,contact_id uuid,link jsonb,release_id uuid,fence bigint)
@@ -289,6 +338,24 @@ DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
     CASE WHEN recipient ? 'legalEntity' THEN co::text ELSE 'shared' END,contact_id,NULL,NULL,true) IS NULL THEN RETURN; END IF;
   RETURN NEXT; END $$;
 
+-- The rights that sent a paper by a link before the tick, of 0349's check: files,
+-- the whole paper with its company, and each printed field for a customer.
+CREATE FUNCTION platform.contact_sent_as_before(g platform.contact_grants) RETURNS boolean
+LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS(SELECT FROM platform.document_versions v WHERE
+    (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
+    (g.tenant_id,g.environment_id,g.company_id::text,g.entity_id,g.record_id,g.version_id)
+    AND platform.document_granted(g.company_id::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
+    AND platform.document_fields(g.company_id::text,g.entity_id,'download',g.release_id) IS NOT NULL
+    AND platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false)
+    AND NOT EXISTS(SELECT FROM jsonb_array_elements((v.generated_source->'queries') ||
+      coalesce(v.generated_source->'linkedNames','[]') || jsonb_build_array(v.generated_source->'companyBrandSource')) q,jsonb_array_elements(q->'fields') f
+      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))
+    AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(v.generated_source #> '{queries,0,worked}','[]')) figure
+      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))
+$$;
+REVOKE ALL ON FUNCTION platform.contact_sent_as_before(platform.contact_grants) FROM PUBLIC;
+
 -- 0349's check of what a customer's link shows, of the person who sends it: at
 -- the press, and whenever the customer opens it.
 CREATE OR REPLACE FUNCTION platform.contact_version_allowed(g platform.contact_grants,link jsonb) RETURNS boolean
@@ -304,22 +371,26 @@ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
     AND v.generated_source->>'revisionId'=link #>> '{purpose,revisionId}'
     AND link #> '{purpose,includeCompanyName}'='true'::jsonb
     AND NOT platform.paper_kept_from_roles(v.generated_source,g.company_id::text,g.entity_id,g.record_id)
+    -- ROLE-SEND-1: by the tick, the paper is asked as it is opened by it.
+    AND (platform.contact_sent_as_before(g) OR (platform.contact_by_role(g.company_id::text,g.entity_id,link,g.release_id)
+      AND platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false)))
     AND NOT EXISTS(SELECT FROM jsonb_array_elements((v.generated_source->'queries') || coalesce(v.generated_source->'linkedNames','[]')) q,
       jsonb_array_elements(q->'fields') f WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? (f->>'fieldId')))
-    AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(v.generated_source #> '{queries,0,worked}','[]')) figure
-      WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? figure))
-    -- ROLE-SEND-1: by the tick, the paper is asked as it is opened by it.
-    AND ((platform.contact_by_role(g.company_id::text,g.entity_id,link,g.release_id)
-      AND platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false))
-    OR (platform.document_fields(g.company_id::text,g.entity_id,'download',g.release_id) IS NOT NULL
-    AND platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false)
-    AND NOT EXISTS(SELECT FROM jsonb_array_elements((v.generated_source->'queries') ||
-      coalesce(v.generated_source->'linkedNames','[]') || jsonb_build_array(v.generated_source->'companyBrandSource')) q,jsonb_array_elements(q->'fields') f
-      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))
     -- A figure the record works out is disclosed as a printed field is.
     AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(v.generated_source #> '{queries,0,worked}','[]')) figure
-      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))))
+      WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? figure)))
 $$;
+
+-- Whether this person sends this version by the tick alone, so that the document
+-- gateway has to ask whether it opens for them.
+CREATE FUNCTION platform.contact_paper_asks(co uuid,entity text,record_key uuid,version uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE g platform.contact_grants; BEGIN
+  SELECT i.tenant_id,i.environment_id INTO g.tenant_id,g.environment_id FROM platform.document_identity() i;
+  g.company_id:=co; g.entity_id:=entity; g.record_id:=record_key; g.version_id:=version;
+  RETURN platform.contact_sent_as_before(g) IS NOT TRUE; END $$;
+REVOKE ALL ON FUNCTION platform.contact_paper_asks(uuid,text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_paper_asks(uuid,text,uuid,uuid) TO north_star_runtime;
 
 -- 0130's terms of a link, its replacement and its withdrawal.
 CREATE OR REPLACE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff bytea,co uuid,definition text,
@@ -412,7 +483,9 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
         (t,e,co::text,binding.entity,record_key,version_key);
       IF NOT FOUND THEN RETURN NULL; END IF;
       g.version_id:=version_key; g.digest:=publication.digest;
-      IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF; END IF; END IF;
+      -- ROLE-SEND-1: by the tick, only what the gateway just found to open for this person.
+      IF NOT platform.contact_version_allowed(g,binding.link)
+        OR NOT (platform.contact_sent_as_before(g) OR platform.paper_opening_stands(version_key)) THEN RETURN NULL; END IF; END IF; END IF;
   shown_as:=platform.contact_name_shown(t,e,co,binding.contact_type,binding.contact_id,binding.release_id);
   -- ROLE-SEND-1: who sends by the tick reads to whom it goes, or does not send.
   IF shown_as IS NULL AND NOT platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links') THEN RETURN NULL; END IF;
@@ -500,7 +573,9 @@ DECLARE actor uuid; actor_name text; observed timestamptz; peek record; binding 
   PERFORM set_config('north_star.principal_id',actor::text,true);
   g.tenant_id:=t; g.environment_id:=e; g.company_id:=co; g.entity_id:=binding.entity; g.record_id:=record_key;
   g.version_id:=version_key; g.digest:=publication.digest; g.release_id:=binding.release_id;
-  IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF;
+  -- ROLE-SEND-1: by the tick, only what the gateway just found to open for this person.
+  IF NOT platform.contact_version_allowed(g,binding.link)
+    OR NOT (platform.contact_sent_as_before(g) OR platform.paper_opening_stands(version_key)) THEN RETURN NULL; END IF;
   -- S2 C12 [K6]: the slot's (consentId, revision) was stored earlier with other words.
   IF EXISTS(SELECT FROM platform.consent_text_revisions x WHERE (x.tenant_id,x.environment_id,x.consent_id,x.revision)=
     (t,e,slot #>> '{consent,consentId}',(slot #>> '{consent,revision}')::integer)
@@ -854,6 +929,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- made the paper and whatever address was typed.
   IF NOT statement AND platform.paper_kept_from_roles(version.generated_source,doc.company::text,entity,record) THEN
     RAISE EXCEPTION 'openItem.emailPaperNotShown'; END IF;
+  IF by_role AND NOT platform.paper_opening_stands(version.version_id) THEN RAISE EXCEPTION 'openItem.emailRightsChanged'; END IF;
   IF (CASE WHEN by_role THEN platform.document_paper_by_tick(version.generated_source,version.release_id,doc.company::text,entity,record,true)
       ELSE platform.document_generated_allowed(version.generated_source,version.release_id,doc.company::text,entity,record,NOT statement) END)
      IS DISTINCT FROM true THEN RAISE EXCEPTION 'openItem.emailFile'; END IF;

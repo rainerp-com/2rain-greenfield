@@ -575,6 +575,8 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'This paper shows something you may not see, so you cannot send it.',
     'openItem.emailCustomerChanged':
       'The customer’s record changed after you opened this page. Start again and read it once more.',
+    'openItem.emailRightsChanged':
+      'Rights or the app changed after you read this paper. Start again and read it once more.',
     'openItem.emailLimit':
       'You approved five emails in the last 15 minutes. Wait a few minutes, then send the next one.',
     'openItem.emailPerson':
