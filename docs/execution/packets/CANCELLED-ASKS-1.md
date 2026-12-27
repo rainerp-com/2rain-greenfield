@@ -1,6 +1,6 @@
 # CANCELLED-ASKS-1 — A cancelled record asks for nothing more
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/CANCELLED-ASKS-1` from `packet/BATCH-277` at `13bc904ac`. Critical: migration **0353** restates two readers of the customer's page; no permission, grant, role, account or tax rule.
 
@@ -41,10 +41,14 @@ A cancelled work order said "Steel bar: 16 EA still to order." Now nothing; take
 - The built-in orders carry no mark; their cancelled stage is named as `SALES_SHORTAGE_STATES` names stages.
 
 ## Controls (`test/evidence/CANCELLED-ASKS-1.expected-red.json`, 10)
-All run red and restored here: @@RED@@ Re-pointed, same meaning: `sign-slot-invitation-ended`, `reserve-read-state`, `x14-task-address` (its function is restated in 0353), all three red again. `customer-link-days`: a quote answered by telephone now reads 'over', not nothing; its control keeps its text.
+All run red and restored here: `-to-order`, `-still-owed`, `-take`, `-planned`, `-order-brings-nothing`, `-to-bill`, `-to-arrive`, `-to-ship`, `-an-answer`, `-a-signature`. Re-pointed, same meaning: `sign-slot-invitation-ended`, `reserve-read-state`, `x14-task-address` (its function is restated in 0353), all three red again. `customer-link-days`: a quote answered by telephone now reads 'over', not nothing; its control keeps its text.
 
 ## Gates (PostgreSQL 16 en_US.UTF-8, Node 22.24.0)
-@@GATES@@
+- New: `cancelled-asks` 6 (a repair, a hire, a frame to be made, a purchase; the second company unchanged), `-unmarked` 1, `-due` 1, `-billed` 1, `-link` 1, unit `cancelled-asks` 2; run again on the last code.
+- 63 other PostgreSQL files, 419 tests, all green: orders for a record, waiting stock, Take, item flow, made plan, buying, direct delivery, shares, due again, returns, customer links, signatures, payables. The one that failed on the way (the plan asked for stages before rights) is cured and run again.
+- Unit: all files; red only 3 tests of `zone-data-guard` and `zone-data-entries`, which need the pinned Node 22.22.2 and are as red on the base. Integration 483, 2 skipped. Compiler 248; `fresh pinned-Node processes ...` needs that Node too.
+- Architecture 451; 6 need a real Docker or a user who is not root, for the orchestrator: the three `matrix pre-lock guard ...` / `matrix refuses to start ...`, `matrix lock and legacy-process waits ...`, `the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`.
+- Types, eslint, prettier, `regen-shared --check`, `pack-postgres-shards --check` (shards 729 to 733, provisional), `expected-red validate`: green. `check:schema` is red here on the base as well: this machine sorts two functions of one name the other way. Apart from that order the snapshot is what 0353 gives.
 
 ## Not verified
 Hosted CI; clicking in a browser; the other PostgreSQL files that list or bill; a made product's own On order line dropped (the same figure as a purchase, tested there).
