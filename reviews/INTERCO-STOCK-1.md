@@ -1,71 +1,51 @@
-Verdict: ACCEPT
-d212284b49304f1953bbae44b4b2c8f4b29cff0c
-# INTERCO-STOCK-1
+Verdict: REVISE
+c7dfec21a1f86f3afcc5ececcf567f054db798b2
 
-The one full code review of the engine, read against packet/BATCH-279 at 84d8e8e21. Read only: no test was run here, so whether the suite is green is CI's to say. This replaces the design read of 14c630375 (REVISE, five points). `0364` = db/migrations/0364_company_moves.sql, `cm` = packages/postgres-provider/src/company-moves.ts.
+# INTERCO-STOCK-1, the entry and what the lane changed since d212284b4
+
+Last code read. Read from git only: no test, build or container was run, so "green" is the record's own word. The merges of BUTTON-ACTS-1 (6c459ef95) and BATCH-281 are not read here. The accepted engine still stands: both points below are about what the page SAYS, never about a wrong cent or half a move. `se` = packages/postgres-provider/src/step-engines.ts, `cm` = company-moves.ts beside it, `step` = company-move-step.ts beside it.
 
 ## Blocking
 
-None. No hand-made screen, route or private wire is left: nothing under apps/web changed, no route was added, and the only change under apps/ is the title of the word in apps/api/src/staff-open-kinds.ts. `runtime.companyMoves` is offered by the serving gateways and only the tests call it.
+**1. The same form pressed twice at once: the page can say "Nothing was moved in either company" although 8 pieces went (point 27).** `se:1057`, `se:1069`, `se:1077`.
+- Scene: the shop has 12 filters (58.80), 8 are to go (39.20), and the button is pressed twice. Press 2 asks `did` before press 1 has committed, so it hears nothing. Its reading then waits for press 1 and finds 4 filters. It answers "there are fewer of them than you want to move ... Nothing was moved in either company". The browser shows this last answer. For a move back it says "taken back already. Nothing was moved".
+- The page then offers "Look again", which ends in a new form with a new key. With enough stock the goods go twice.
+- With 5 of 12 it goes well only because the second reading comes out the same. The test of two yeses at once (`company-moves.test.ts`) calls the engine directly and never passes the button.
+- Cure: merge BUTTON-ACTS-1's 12f3c69445 (it asks `did` again after every such refusal), and add one test through the button: two posts of one form at once, 8 of 12. Both answers say that the goods went; 4 and 8 pieces, 19.60 and 39.20.
 
-## The five design points
+**2. A lock wait that ran out says "so nothing was done; try again" while the first press of the same form is still at work.** `cm:869-871` (every wait), and `INVENTORY_POSTING_LOCK_TIMEOUT` in company-move-words.ts. The cure of point 1 does not reach this one: `did` still finds nothing, because press 1 has not committed.
+- Scene: 5 filters are to go. Press 1 holds the stock keys and waits 12 s for the rental company's books, which a month close holds. Press 2 waits its 15 s for the stock keys and answers "Somebody else is working on the same records at this moment, so nothing was done; try again." One second later press 1 commits. The person looks again, gets a new key and says yes: 10 filters are gone instead of 5, and 49.00 is owed instead of 24.50.
+- It can happen in the reading before the yes (the rehearsal takes the same keys) and in the yes itself.
+- Cure: in the shared confirm, a wait that ran out is a reason of its own. It never says that nothing was done. It says that this is not known yet, and the page gives back THE SAME yes (same key, digest and proof) to press again, not "Look again". The same key moves goods once, whichever press ends first. The file is BUTTON-ACTS-1's, so agree there who writes it. Test: hold press 1 past the wait, as `between` does in `company-moves-beside.test.ts`, then press again: moved once.
 
-1. Locks: met. The stock keys of both companies come first (cm:700), then the pointer, the policy epoch and both company records, lower ID first (0364:246). Both drafts follow, then the item rows, both period rows and both ledger companies (0364:266-285). Only then does the first movement take the environment-wide key. ADR-0094 point 9 holds. The test beside a sale in the second company and the control `ics-lock-late` stand on it.
-2. One moment: met. Both documents and both entries carry the instant of `hold`. Two different business days are refused (0364:140).
-3. Later cost: met. It stays with the sender and is said before the yes. An undo is refused while such a cost stands in either company (0364:159-165). A bill's price difference is stored in the same table (0348), so it is covered too.
-4. Amounts: met. They are shown only to a person who may read costs in both companies: in the review, the stored move, the entry numbers and the reading of the document. The withheld digest covers IDs and no amounts.
-5. One right: met. `stock_company_move_right` (0364:59) is asked at companies, review, hold, begin, finish, read and recent. Inside are only today's rights, and robots and the assistant are excluded.
+## The seven questions
 
-Sales tax: asked for every new move in either company, a registration that starts later included (0364:118). It is not asked for an undo, which changes nothing about tax. That is as ruled.
-
-## What could go silently wrong, traced
-
-- Both or neither: one transaction. A deferred trigger refuses a half (0364:462-478), and the one-entry tripwire is opened only for the second half of a stored move (0364:322).
-- Cents: the receiver takes the sender's cents line by line, and each half compares its total with the stored amount (0364:427). Lines of 0.00 and a move of 0.00 in all are handled. Batches, lots and serial numbers go through the posting kernel's own checks.
-- Cost changed between review and yes: planned again under the locks, and another digest is refused (0364:287).
-- A cost added, or a price-difference bill issued, before the move and taken back after it: refused by 0261/0299 and 0348 ("stock left since"), so the sender's average cannot shift under a move.
-- Undo: an exact mirror, once only, and an undo cannot be undone. It is refused when goods of the item left the receiver since.
-- Held, booked, short, wrong number, stock period closed, approval limit: the kernel's checks run in the rehearsal and again at the yes. Damaged goods: no test, see below.
-- Two people, or one press sent twice: serialized on the stock keys. The second identical press gets the stored move (cm:710).
-- Rights in one company only, and company C: the same single refusal, and no company is named before both rights are proved. A person of one company reads on their own document only that it belongs to a move between companies.
-- The tests are real: preview and confirm through `runtime.companyMoves`, with the real kernel, ledger, combined trial balance and reconcile.
-
-## Must change when contract(ENGINE-ACTIONS) lands (not blocking today)
-
-1. One `STEP_CATALOG` entry with an engine half (may, read, run, where to go on). The record (lines 3, 5, 21) still names a separate `ENGINE_ACTIONS` table.
-2. The order of the yes: "did this press already do it?" must come directly after the right. Today `confirm` (cm:1039-1050) reads the lines and resolves the grant first. Scene: 4 units moved, the answer is lost, the same yes is sent again. If the grant has expired, a raw error is thrown. If the word was closed meanwhile, the person reads that nothing was moved although 4 units were. Nothing is posted twice by that press, but the person may start a second move. Cure: after the right, look up the stored move by the ID made from the request key, and answer with it.
-3. The entry must say what it locks. Today only SQL comments do.
-4. It must be marked as a person's own yes only: never a step, a rule or an import. It must not join a wider transaction through `writeTogether`.
-5. It stands on a record, line, list or source row by its source ID. The record should list the widenings asked of the contract: asking a quantity, choosing a record, several rows, the right in two companies, figures of two companies.
-6. `recent` and `read` become a source in `engine-sources.ts`, and `ofDocument` a known fact.
-7. RULE ZERO point 11: the test on a made-up record type is owed with the entry. Without it that piece is REVISE.
-
-## Tests owed (figures invented)
-
-1. The stock period closed in the receiver only, ledger month open: 4 units at 5.00 are refused at the review, and both companies stay at their quantities and 0.00 on the pair accounts. Today only `closed_through` of the ledger is tested.
-2. Undo against a price-difference bill: 12 units came in at 5.00, 4 were moved (20.00), and the bill says 5.90. The undo is refused while the bill stands and gives back 20.00 after its void.
-3. Lost answer: 4 units moved, and the same yes again after the grant expired answers with the stored move. Owed with item 2 of the list above.
-4. A movement of the same item in the receiver dated 18:00 while it is 10:00: said at the review in words. See Filed 1.
-5. Costs readable in the sender only, through the gateway: no amount, no total, no entry number, and `withheld` is true.
-6. Undo while the receiver holds or has booked the units: refused, nothing moved.
-7. A lot past its date and goods in a damaged place: the answer that is meant, written down as a test.
-
-## Join
-
-- Numbers 0363 and 0364 are taken: BATCH-280 has 0363 to 0367 and BATCH-281 goes to 0377. Renumber above 0377, and make the snapshot, table count, shards 787 to 792 and `CLASSIFIED` anew.
-- `stock_books_reconcile_movements` (last text 0348) and `platform.stock_difference_read` (0309) are restated whole here. BATCH-280 at 0d200c9aad and BATCH-281 at 78441c555b do not restate either, so this text is the last one. Look again if either batch moves.
-- The seventeen older controls that now point at 0364 must follow the new number.
-- INTERCO-BILL-1 uses `companies_taxed` from 0363. INTERCO-REPORT-1 must remove exactly the pair accounts of these moves.
-- `inventory-posting-service.ts` is changed by other pieces too: keep both choices of the finish and `plannedMovements`.
+1. **Rights and ways in: right.** Shown: only to who holds both rights in two or more companies. Read and pressed: both named companies, in the gateway, in the engine and in the database, again under the locks. Amounts, total and entry numbers only for who reads costs in both; else "not shown to you". A forged company or move gets the one refusal that names nobody; a forged product, place or document moves nothing and names nothing. Family `engine`, not `proposable`, no operation of its own: no step, company rule or import reaches it on this tree, and the database refuses assistants, robots and automations at every door.
+2. **Two presses: no**, see Blocking 1 and 2. A lost answer sent again later is right. A COMMIT whose answer was lost is thrown and never told as "nothing". Two presses that both reach the engine are right too: the second waits, finds the stored move and tells it.
+3. **`locks` null: safe for one press.** Stock keys go in one sorted order, then the lower company ID first, so opposite directions cannot circle; that is tested both ways. For ticked rows see the join.
+4. **The figures, by hand.** 58.80 / 12 = 4.90; 5 x 4.90 = 24.50; 58.80 - 24.50 = 34.30. Right. The bill: 12 x 0.90 = 10.80 more, 7.20 for the 8 that stayed and 3.60 for the 4 that went; after the void 60.00 and 0.00. Right.
+   Reading them, each of the seven would fail without its guard: closed stock, the undo beside the bill, and held goods would give a review instead of a refusal; the lost answer would fail on the spent yes; dated ahead would come in other words; costs in one company would show 23.31; the lot would arrive without its date.
+5. **Widened for all: nobody sees more.** `record-choices.ts` lists as the person and says "a record you cannot open" for the rest. `DesignIndex.operation` is a lookup. The other company of a named record only changes a link, which asks its own rights. The refusal words without names name nobody. The narrower offer of the record's values touches no older act, because no older act has lines.
+6. **RULE ZERO: met.** No page, route or list of its own under apps. A company puts the act on a made-up type through the ordinary button block, and the test does it by clicking.
+7. **`stock_difference_read`: right.** Compared with 0309 two things changed: the day of counting is asked only where something was counted, and the cents of a move need the cost right in both companies. Nothing else.
 
 ## Filed
 
-1. A movement dated ahead in the receiver passes the review and is refused at the yes with a code text. Only the sender is asked (0364:196). Nothing moves.
-2. A lock wait that runs out before the halves is thrown raw, without the sentence "Nothing was moved".
-3. The refusals `costSince` and `costUnknown` tell a person without the cost right that a cost was added or is missing. No amount is told.
-4. `costSince` also stops an undo for a cost on another, later receipt of the same item: more careful than needed.
-5. After a move and its undo, a cost added before the move can no longer be taken back, and a bill with a price difference no longer voided, because the undo is an adjustment and not a reversal. Refused in words, no wrong cent.
-6. Undo of an undo, and a request key used for another ask, answer with the sentence about rights.
-7. An expired lot is moved without a question, and arrives undated where the receiver keeps no dates.
-8. A rental unit that is also equipment stays in the sender's asset register, as the record says.
-9. The record still holds `@@GATES@@` (line 67) and "CI tier: pending full".
+1. Behind the button a lost answer is NOT given again once the act was closed or a right went away: `may` refuses first, with "Nothing was moved in either company" (`MOVE_REFUSALS.notAllowed` and `.notFound`). The record and the test claim it for the closed act, but only through the engine. That person cannot send again. Cure with Blocking 2: take that sentence out of both.
+2. `cm:1152`: reading the finished move stands inside the `try`. A connection lost there says "nothing was done", which the merge of Blocking 1 cures. A release or policy changed in that instant says "This move does not exist, or you cannot open it". Cure: read outside the `try`, and say that the goods went and cannot be shown now.
+3. A review left open until its yes ran out ends in a thrown error, not in "read it again". Nothing moved.
+4. `company-moves-owed.test.ts`, costs in one company: the pattern `/7\.77|23\.31|2331|777/` also reads random IDs and the digest. By my count "777" turns up there about once in twenty runs. Look at the amounts, or leave the IDs out.
+5. `company-moves-bill.test.ts` does not check the shop beside the standing bill: 8 pieces at 47.20.
+6. `recordChoices` gives no company to a list that needs one. Products and places need none; a type kept per company would throw.
+7. The button to take a move back asks the posting right in both companies when shown, and the right to make a document there only when read. Then it is refused in words.
+8. The cure of question 7 is read back on a move only, not on an ordinary adjustment.
+9. The record: "A lock wait that ran out says that nothing was done" goes with Blocking 2; CI tier as in point 40.
+
+## For the join of batch 282
+
+- Numbers: 0379 stands also in INTERCO-BILL-1 (keep ONE `companies_taxed`), 0380 also in INTERCO-BILL-1 and TICK-ACT-1. Renumber; the controls and `CLASSIFIED` follow; snapshot and shards anew.
+- No other branch of 280 to 284 restates `stock_books_reconcile_movements` or `stock_difference_read` today: the text here is the last one. Look again at the join.
+- Point 33 (`onlyByYes` read to the approver and to the person who presses) must be in the joined tree: here it is only written.
+- TICK-ACT-1 (51d5d417a) does not read `locks` yet, and `moveToCompany` has no `ticked` part, so nothing is open today. When it gets one: `each` only, never `all` (a second move in one transaction is refused by the ledger), and each row a key of its own, or `did` answers row two with row one's move.
+- Four control files of other packets name pages the contract deleted; BUTTON-ACTS-1 re-points them.
+- INTERCO-BILL-1 beside a move: goods that are moved and also invoiced are owed twice. Its review says so; this one speaks only of a price ("make an invoice"). One sentence here would close it.
