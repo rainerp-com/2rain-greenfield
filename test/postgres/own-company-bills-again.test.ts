@@ -470,7 +470,7 @@ test(
           );
           assert.deepEqual([read.pairs.length, read.more], [200, true]);
           assert.ok(owed);
-          assert.ok(end - from < 15_000, `too slow for one page: ${known}`);
+          assert.ok(end - from < 5_000, `too slow for one page: ${known}`);
         }
       });
 
