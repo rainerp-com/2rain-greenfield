@@ -59,6 +59,7 @@ import {
 import {
   engineSourceReader,
   type EngineReadAt,
+  type EngineRelation,
   type EngineRow,
 } from './engine-source-reads.js';
 import { activeReportCompany } from './grouped-report.js';
@@ -115,6 +116,8 @@ export function createSourceListReader(options: {
     view: RequestRuntimeView,
     sourceId: string,
     company: string,
+    /** What is left of the read's time: the questions about rights take of it. */
+    remaining: () => number = () => Infinity,
   ): Promise<AllowedSource | null> => {
     const source = pinnedEngineEntries<ProvidedSource>(
       view,
@@ -134,6 +137,7 @@ export function createSourceListReader(options: {
     const hidden = new Set<string>();
     const partIds: string[] = [];
     for (const { partId, rests } of source.parts) {
+      if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
       const may = await ask(rests);
       if (!may) continue;
       partIds.push(partId);
@@ -185,12 +189,27 @@ export function createSourceListReader(options: {
         const { company, query } = request;
         const end = now() + REPORT_READER_POLICY.deadlineMs;
         const remaining = () => Math.max(1, Math.floor(end - now()));
-        const may = await allowed(view, query.source!, company);
+        const may = await allowed(view, query.source!, company, remaining);
         if (!may) return null;
         const storage = await options.storage(view.release.releaseId);
         if (!storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
         const context = trustedContextForRequestRuntimeView(view);
+        const at = { view, company, pool, queryGateway };
+        const reader = engineSourceReader(may.source.provider);
         try {
+          const prepared = await once(
+            view,
+            JSON.stringify([query.source, company, may.partIds]),
+            async () =>
+              (await reader.prepare?.({
+                ...at,
+                sourceId: may.source.sourceId,
+                partIds: may.partIds,
+                own: may.own,
+                hidden: may.hidden,
+                remaining,
+              })) ?? null,
+          );
           const result = await withReportReadSnapshot(
             pool,
             context,
@@ -216,7 +235,15 @@ export function createSourceListReader(options: {
                   view.environmentId,
                   company,
                 ))
-                  ? listRows(client, view, storage, request, may, remaining)
+                  ? listRows(
+                      client,
+                      view,
+                      storage,
+                      request,
+                      may,
+                      remaining,
+                      prepared,
+                    )
                   : null,
               );
             },
@@ -230,7 +257,11 @@ export function createSourceListReader(options: {
                 verifyReportAuthority(client, view as never, remaining),
               remaining,
             );
-          return result;
+          return result && reader.shown
+            ? await withShown(result, may, (rows) =>
+                reader.shown!(at, may.source.sourceId, rows),
+              )
+            : result;
         } catch (error) {
           if (
             error instanceof Error &&
@@ -242,6 +273,68 @@ export function createSourceListReader(options: {
         }
       }),
   };
+}
+
+/** The answers a page has prepared, for as long as its view lives: the same
+ * person, rights and release. */
+const prepared = new WeakMap<
+  RequestRuntimeView,
+  Map<string, Promise<EngineRelation | null>>
+>();
+function once(
+  view: RequestRuntimeView,
+  question: string,
+  work: () => Promise<EngineRelation | null>,
+): Promise<EngineRelation | null> {
+  const asked = prepared.get(view) ?? new Map<string, never>();
+  prepared.set(view, asked);
+  const known = asked.get(question);
+  if (known) return known;
+  const answer = work();
+  asked.set(question, answer);
+  // A failed step may be asked again.
+  answer.catch(() => asked.delete(question));
+  return answer;
+}
+
+/** The rows of a page with the columns that are known for shown rows only. */
+async function withShown(
+  result: SemanticQueryResultEnvelope,
+  { columns }: AllowedSource,
+  shown: (
+    rows: readonly { readonly rowId: string; readonly values: EngineRow }[],
+  ) => Promise<ReadonlyMap<string, EngineRow>>,
+): Promise<SemanticQueryResultEnvelope> {
+  const late = new Set(
+    columns.flatMap(({ columnId, known }) =>
+      known === 'shown' ? [columnId] : [],
+    ),
+  );
+  if (!late.size || !result.records.length) return result;
+  const found = await shown(
+    result.records.map(({ recordId, values }) => ({
+      rowId: recordId,
+      values: values as EngineRow,
+    })),
+  );
+  return Object.freeze({
+    ...result,
+    records: Object.freeze(
+      result.records.map((record) =>
+        Object.freeze({
+          ...record,
+          values: Object.freeze({
+            ...record.values,
+            ...Object.fromEntries(
+              Object.entries(found.get(record.recordId) ?? {}).filter(([id]) =>
+                late.has(id),
+              ),
+            ),
+          }),
+        }),
+      ),
+    ),
+  });
 }
 
 async function listRows(
@@ -259,6 +352,7 @@ async function listRows(
   },
   { source, columns, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
+  prepared: EngineRelation | null,
 ): Promise<SemanticQueryResultEnvelope> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);
@@ -277,7 +371,8 @@ async function listRows(
     hidden,
     remaining,
   };
-  const relation = await reader.source!(at, source.sourceId, partIds);
+  const relation =
+    prepared ?? (await reader.source!(at, source.sourceId, partIds));
   if (
     relation.kind === 'tooMany' ||
     (relation.kind === 'rows' && relation.rows.length > source.limits.rows)
@@ -403,11 +498,6 @@ async function listRows(
       ]),
     ) as EngineRow,
   }));
-  const late =
-    reader.shown && columns.some(({ known }) => known === 'shown')
-      ? await reader.shown(at, source.sourceId, shownRows)
-      : null;
-
   const countValues = [...values];
   const bind = bindTo(countValues);
   const isKept = kept(query.conditions, bind);
@@ -457,16 +547,15 @@ async function listRows(
   if (Number(count.every) > source.limits.rows)
     throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
   const totalCount = Number(count.total);
-  const records = shownRows.map(({ rowId, values: known }) => {
-    const shown = { ...known, ...late?.get(rowId) };
-    return Object.freeze({
+  const records = shownRows.map(({ rowId, values: known }) =>
+    Object.freeze({
       archived: false,
       entityId: source.sourceId,
       recordId: rowId,
       revision: 1,
-      values: Object.freeze(shown),
-    });
-  });
+      values: Object.freeze(known),
+    }),
+  );
   const listCoverage: SharedListCoverage = Object.freeze({
     effectivePageSize: query.effectivePageSize,
     hasMore,

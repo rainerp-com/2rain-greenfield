@@ -14,14 +14,17 @@
  * comparing, sorting, counting and adding up are done by the database, before a
  * page is cut. Values are bound, never written into the text.
  */
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RecordPartAnswer } from '../../canonical-model/src/record-parts.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
 
 export interface EngineReadAt {
@@ -47,6 +50,22 @@ export interface EngineReadAt {
   readonly hidden: ReadonlySet<string>;
   /** Milliseconds this read may still take. */
   readonly remaining: () => number;
+}
+
+/** What an engine may use when no snapshot is open. */
+export interface EngineShownAt {
+  readonly view: RequestRuntimeView;
+  readonly company: string;
+  readonly pool: Pool;
+  readonly queryGateway: SemanticQueryGateway;
+}
+export interface EnginePrepareAsk
+  extends EngineShownAt, Pick<EngineReadAt, 'own' | 'hidden' | 'remaining'> {
+  readonly sourceId: string;
+  readonly partIds: readonly string[];
+  readonly only?: EngineOnly;
+  /** What the person answered to the questions a source asks, if it has any. */
+  readonly answers?: Readonly<Record<string, string>>;
 }
 
 /** Values by column ID, as the declared kind writes them; null is empty. A
@@ -140,19 +159,27 @@ export interface EngineSourceReader {
     partIds: readonly string[],
     only?: EngineOnly,
   ): Promise<EngineRelation>;
-  /** The columns that are known for one page only, for the rows of a page. */
+  /**
+   * Instead of `source`, for an engine that needs a step of its own first: its
+   * rows, worked out BEFORE the block opens its snapshot and while nobody holds
+   * a connection; the block then joins them. It is asked once for the same
+   * question within one page. Null: this source has no such step.
+   */
+  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation> | null;
+  /** The columns that are known for one page only, for the rows of a page. It
+   * is asked after the snapshot is closed, and reads as this person. */
   shown?(
-    at: EngineReadAt,
+    at: EngineShownAt,
     sourceId: string,
     rows: readonly { readonly rowId: string; readonly values: EngineRow }[],
   ): Promise<ReadonlyMap<string, EngineRow>>;
 }
 
 const readers = new Map<string, EngineSourceReader>();
-const HALVES = ['figure', 'source', 'record'] as const;
+const HALVES = ['figure', 'source', 'prepare', 'shown', 'record'] as const;
 
-/** One registration for each provider and half: a list and a record page read
- * the same engine, and neither can take the other's place. */
+/** One registration for each provider and half; the halves may be registered
+ * apart, and none can take the place of another. */
 export function registerEngineSourceReader(reader: EngineSourceReader): void {
   const prior = readers.get(reader.provider);
   if (prior === reader) return;
