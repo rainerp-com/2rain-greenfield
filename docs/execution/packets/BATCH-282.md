@@ -49,6 +49,10 @@ The "Download" links, `/?wholeLedger`, `ledger-file.ts` (words of the file), rea
 - PostgreSQL on `58d2712b5`: 27 files, 233 passed, 0 failed, all files of the two companies among them. Earlier on the joined tree, green: `companies-together-rights`, `own-numbering` and its `-edges`, `-guards`, `-ways`, `-large`, `parts-by-section` and `-moved`, `clock-fix-clicks`, `loose-ends-clicks`, `merge-clocked-time`, `time-billing-invoice-type`, `customization-validation-record-button`, `billing-binding-button`, `merge-records`, `open-accounts`, `tax-report`, `own-result`, `ledger-report-reads`, `ledger-statements`, `monthly-books-clicks`.
 - Architecture, 51 files. Red, for the orchestrator to run with a real Docker and as a user who is not root: `dependency-boundaries` ("matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"), `repository-hygiene` ("matrix lock and legacy-process waits fail busy at their bounded deadline"), `test-lock-observability` ("the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease").
 
+## The first full run (52169676184 on `2ac41a5e7`): 873 jobs green, two shards not
+- Shard 208, `three-in-one-together`: the browser's log and the server's were compared while a font was still on its way. The wait for it (`ca1d1caaa`, a test helper) comes with batch 283. The file is green twice with that wait: 52175954868, 52175958810.
+- Shard 471 ran into its 30 minutes on one machine that did every step about five times slower (`bill-at-cap-over` 1,387 s; 290 s on main, 192 s in 52175954868). Its two files are green there.
+
 ## Not verified
 Hosted CI; the controls named above; every other PostgreSQL file; the combined report with large books and linked papers together.
 
