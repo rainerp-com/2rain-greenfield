@@ -3,13 +3,12 @@
 Status: BUILDING
 CI tier: pull request
 
-RULE ZERO, the test: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
+RULE ZERO: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
 company builds the same in Customize without us: it makes the list, its columns, its views, its card and its CSV by clicking.
 Base `8ff7509bbb`. Contract: commit 'contract(ENGINE-SOURCES)' (`bbedd49c96`, widened `3cca63dcec`, `2ddd588d78`).
 
 ## Questions for the owner
-None stops the work. 1. A record type all companies share (items) has no company, so no company's day: there a view may compare
-fixed dates only, and "before today" is refused in words. 2. "This week" begins on Monday, as the weekly report already does.
+None stops the work. A record type all companies share (items) has no company's day: "before today" is refused there in words.
 
 ## The contracts
 **ENGINE-SOURCES** (`engine-sources.ts`, `engine-source-reads.ts`). FIGURE (beside each record of a type) and SOURCE (rows of an
