@@ -99,4 +99,8 @@ Short read of the cure at 096b5d556: REVISE, one fault, cured in `7573d72eb4` (d
 cursor for a source only, every other list and every export stays refused; no counts are asked for where no saved view is left. Tests at the page
 (`source-lists`, both red on the code before): page 2 of a source list, and a list whose only view goes by a hidden amount; the parser's rule in `view-conditions`.
 Green there: types, lint of the four files, `regen-shared --check`, `source-lists` 12, `due-again-pages` 10, `view-conditions` 11, four other files of the list's parser 31.
-Running: 18 PostgreSQL files and the controls on the changed files.
+All runs have ended, at `7573d72eb4`. PostgreSQL, 23 files green: the two above, due-again (and -clicks, -joins, -histories), first-page (and -clicks), read-link-clicks,
+ready-lines, engine-figures, step-late, repeating-journals (and -run), rent-stops-stock, small-gaps-clicks, customer-link-days, batch-280-read-and-change,
+proof2-make-contract, linked-views, view-conditions, source-list-clicks, own-result-doors. Controls, 28 red as they should be and restored: all 8 of SMART-LIST-1,
+the 6 of FIRST-PAGE-1 and the 14 of SERVICE-DUE-1 on the files changed since c2f7ab6d5. 93 web contracts green; the 35 unit and integration files that read the
+list's parser or the page: 616 green, 1 red, `learn-tour`, red on the base as said above. Not run again after the cure: the other unit files.
