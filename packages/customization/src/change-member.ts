@@ -129,6 +129,8 @@ const KIND_EFFECTS: Readonly<
   declareChangeHistory: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
+  // SCAN-1: whoever may edit a record may put a code on it.
+  declareRecordCodes: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -272,6 +274,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFileImport: 'Lets a list take a file of records',
+  declareRecordCodes: 'Lets records have codes to scan',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',

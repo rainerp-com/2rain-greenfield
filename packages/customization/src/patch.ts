@@ -58,6 +58,7 @@ import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { FileImportPatch } from './change-kinds/declare-file-import.js';
+import { RecordCodesPatch } from './change-kinds/declare-record-codes.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
 import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
@@ -965,6 +966,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StockCostsPatch,
   ChangeHistoryPatch,
   FileImportPatch,
+  RecordCodesPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,

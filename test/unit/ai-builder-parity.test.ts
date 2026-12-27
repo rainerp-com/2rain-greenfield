@@ -1647,6 +1647,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
+  // SCAN-1: the same form; parity is asserted in
+  // declare-record-codes-customize.test.ts.
+  'declareRecordCodes',
   // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
   // asserted in declare-budget-customize.test.ts.
   'declareBudget',

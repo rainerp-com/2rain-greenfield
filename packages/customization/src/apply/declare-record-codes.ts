@@ -1,0 +1,42 @@
+import {
+  recordCodeRefusal,
+  recordCodesOf,
+} from '../../../canonical-model/src/record-codes.js';
+import type { SingleCustomizationPatch } from '../patch.js';
+import { type Json, type Outcome, list, refusal } from './shared.js';
+
+/** SCAN-1: one entry in `recordCodes`, written, changed or taken off. No
+ * permission, action, field or stored value is written. */
+export function applyRecordCodes(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareRecordCodes' }>,
+): Outcome | null {
+  const refuse = (sentence: string) =>
+    refusal('CUSTOMIZE_RECORD_CODES_INVALID', sentence);
+  const entity = list(authored, 'entities').find(
+    (row) => row.entityId === patch.entity,
+  );
+  if (!entity)
+    return refuse(`Choose a record type that is in use (${patch.entity}).`);
+  const type = String(entity.label);
+  const all = recordCodesOf(authored);
+  const now = all.find((one) => one.entityId === patch.entity);
+  const makes = patch.codes === 'addAndMake';
+  if (patch.codes === 'none' ? !now : now?.makes === makes)
+    return refuse(
+      now
+        ? `Records of “${type}” already have codes in this way.`
+        : `Records of “${type}” have no codes.`,
+    );
+  const why =
+    patch.codes === 'none' ? null : recordCodeRefusal(authored, patch.entity);
+  if (why)
+    return refuse(`Records of “${type}” cannot have codes, because ${why}.`);
+  const next = [
+    ...all.filter((one) => one.entityId !== patch.entity),
+    ...(patch.codes === 'none' ? [] : [{ entityId: patch.entity, makes }]),
+  ];
+  if (next.length) authored.recordCodes = next as unknown as Json[];
+  else delete authored.recordCodes;
+  return null;
+}

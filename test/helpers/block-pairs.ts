@@ -203,6 +203,7 @@ export const BLOCKS = {
       'addMetricCard',
       'declareChangeHistory',
       'declareFileImport',
+      'declareRecordCodes',
       'declareBudget',
       'declareMonthlyBooks',
     ],

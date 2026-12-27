@@ -81,6 +81,7 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { fileImportSchemas } from './file-import.js';
+import { recordCodeSchemas } from './record-codes.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import { monthlyBookSchemas } from './monthly-books.js';
@@ -3798,6 +3799,8 @@ const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
+// SCAN-1: the record types whose records can have codes.
+const recordCodes = recordCodeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4338,6 +4341,7 @@ const v6NormalizedShape = {
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
+  ...recordCodes,
   ...companyBudget,
   ...monthlyBooks,
   ...catalogPricing,
@@ -4538,6 +4542,7 @@ const v6AuthoredShape = {
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
+  ...recordCodes,
   ...companyBudget,
   ...monthlyBooks,
   ...catalogPricing,

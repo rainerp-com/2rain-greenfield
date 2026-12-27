@@ -64,6 +64,7 @@ import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { createRecordCodesGateway } from './record-codes.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -862,6 +863,12 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // SCAN-1: which record a barcode, a QR code or a tag belongs to.
+  const recordCodes = createRecordCodesGateway({
+    pool: runtimePool,
+    queries: queryGateway,
+    operations: operationGateway,
+  });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
   const fileImports = (
@@ -935,6 +942,7 @@ export function composeServingGateways(
     heldRoles,
     ownResult,
     recordChanges,
+    recordCodes,
     fileImports,
     pressTold,
     recordMerges,

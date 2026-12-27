@@ -1,0 +1,7 @@
+{
+  "packet": "SCAN-1",
+  "rationale": {
+    "unobserved": "SCAN-1 adds recordCodes, the record types whose records can have codes to scan. No first-party package declares it, so the coverage packages do not observe it. recordCodeRefusal is its one check, called by Customize apply and the compiler; test/unit/declare-record-codes-customize.test.ts observes the block present, absent, changed and refused, and test/postgres/record-codes.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": ["authoredLanguage:$.recordCodes.$presence"]
+}

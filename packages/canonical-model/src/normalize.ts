@@ -774,6 +774,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // SCAN-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordCodes && {
+        recordCodes: [...authored.recordCodes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

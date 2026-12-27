@@ -362,6 +362,7 @@ import {
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
+import type { RecordCodesGateway } from '../../../packages/runtime/src/record-codes.js';
 import {
   renderFileImportPage,
   type FileImportPage,
@@ -534,6 +535,7 @@ import {
   launcherTiles,
   loadDeclaredListCounts,
   resolveLauncherScan,
+  SCAN_CODE_MAXIMUM_LENGTH,
   type LauncherRenderData,
 } from './surface-launcher.js';
 import {
@@ -1765,6 +1767,8 @@ export interface SurfaceRuntimeGateways {
   readonly ownResult?: MyResultPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** SCAN-1: which record a scanned code belongs to. */
+  readonly recordCodes?: Pick<RecordCodesGateway, 'find'>;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -2598,6 +2602,15 @@ async function renderSurfaceRuntimeWithDataInContext(
     const code = url.searchParams.get('scan') ?? '';
     let scan: LauncherRenderData['scan'] = null;
     if (code.trim() !== '') {
+      // SCAN-1: a code somebody put on a record goes before a number that only
+      // reads the same.
+      const coded =
+        code.length <= SCAN_CODE_MAXIMUM_LENGTH
+          ? await gateways.recordCodes?.find(view, company, code)
+          : null;
+      const codedPage =
+        coded && recordPageHref(view, selection.surfaces, coded, company);
+      if (codedPage) return { html: '', statusCode: 303, location: codedPage };
       const resolved = await resolveLauncherScan(
         view,
         launcher,

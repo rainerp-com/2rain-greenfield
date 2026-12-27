@@ -1925,6 +1925,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // SCAN-1: a retired record type identifies it.
+  declareRecordCodes: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareRecordCodes',
+      entity: id('entity.custom_repair_order'),
+      codes: 'addAndMake',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,

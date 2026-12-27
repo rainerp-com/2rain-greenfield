@@ -41,6 +41,7 @@
   "declareBudget": "account amountField entity month remove remove=yes",
   "declareChangeHistory": "entity show",
   "declareFileImport": "entity take",
+  "declareRecordCodes": "codes codes=add codes=addAndMake codes=none entity",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
   "declareClockStart": "entity wordsField jobAtEnd jobAtEnd=asks jobAtEnd=ends",

@@ -2519,6 +2519,11 @@ part(
     take: true,
   },
 );
+part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
+  kind: 'declareRecordCodes',
+  entity: 'northstar.app:entity.location',
+  codes: 'addAndMake',
+});
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',
