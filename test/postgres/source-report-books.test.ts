@@ -305,17 +305,22 @@ test(
             const permission = `${NS}:permission.custom_office_payment_read`;
             await without(permission);
             const page = await read(SUPPLIER);
+            // Given back first: what comes after reads the payments again.
+            await w.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                WHERE tenant_id = $1 AND permission_id = $2`,
+              [w.tenantId, permission],
+            );
+            await w.pool.query(
+              'UPDATE platform.current_policy_epochs SET policy_version = policy_version + 1 WHERE tenant_id = $1',
+              [w.tenantId],
+            );
             assert.deepEqual(
               page.rows,
               [],
               'the payments of a supplier counted as 0.00',
             );
             assert.match(page.text, /you may not read it/u);
-            await w.pool.query(
-              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
-                WHERE tenant_id = $1 AND permission_id = $2`,
-              [w.tenantId, permission],
-            );
           },
         );
 
