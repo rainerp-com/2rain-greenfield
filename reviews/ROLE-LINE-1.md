@@ -1,10 +1,20 @@
 Verdict: ACCEPT
-96ed1e1c028e80eca3d68d40e6c739548835cb86
+05b5741555228fa8439715440b2d871d4ecb7529
 
-Read only; no test was run by the reviewer. The record has no gates, controls or filed section yet and still says BUILDING; no code it names is missing.
+First read in full at 96ed1e1c0. Read only; no test was run by the reviewer.
 No blocking point.
 
-## What was traced
+## The correction after the first reading (96ed1e1c0 to 05b574155): right, no blocking point
+Read: the difference in `packages` and `test`, and the code around it. Nothing was run.
+- **Both places lend the same wrapper.** `#preparing` is the old wrapper moved, unchanged, into one function; the press and the linked step both use it. Lines, own totals and the header's totals of a linked step now ask, with that step's own policy version and the pressing person's context, on the write's own connection after the session check.
+- **Every rule a calculation can bring.** `rulePathsOf` takes the rules bound to the action and, for a move, those of the type's edits: the same set the check later draws from once a calculation has set values. For a new record and an edit it is the action's own rules; for a link that is set, the same list as before. Asking for more never evaluates more: which rules are checked is still decided by `validationBindingsFor`.
+- **Nothing wider.** An added read counts only when the person holds it or a tick shows that field; the other paths stay unread. A refusal's words can name nothing the person may not read.
+- **No press that worked is refused.** An owner and a clerk with full reads get the same answers. A move that waits keeps its guard, its stored row and its words. Work without a person was answered with an empty list there; now its own live rights are asked, and a no is the same refusal. The only new stop is an ended session, which stops the write anyway.
+- **The cache** lives for one write of one person at one policy version; its key is the company and the exact fields. It holds rights, never a value: the linked record is read each time. A linked step has a cache of its own.
+- **The test is real:** refused without the tick and nothing changed, 8 with the tick, refused again after the item got another name. The moved fixture is the same text.
+- The test owed below is thereby done.
+
+## What was traced (at 96ed1e1c0)
 - **How wide the new read is.** A rule of a line may read a field of the linked item, customer or place when (a) the person reads that type anyway, or (b) a tick of their role shows it. For (b) all of these must hold: the tick is held in the company of the record that is written; the field is on the one list of what the tick shows (`sharedRecordFieldIds`); the ordinary door for reads is open; the decision is of the same policy version. Costs and hidden fields are taken off afterwards, also for a person who reads the type. The answer opens no list, page, search or choice: it is asked under a kind of its own (`LINKED_RULE_READ_POLICY_INPUT_KIND`) that no other gateway accepts.
 - **The unit of an item** is checked for everybody who may write the line, with or without the tick (the coordinator's ruling). By trying units a person can learn the unit, nothing else.
 - **What a refusal tells.** "This needs “Item name” of the linked “Product”, which you may not see." names the field and the link of the record the person is writing. It is the same words when the typed value is right, wrong, the tick is missing or the field is withheld, and also when the link is empty. No value, no price, no name of the linked record. A move that waits for a record of one company keeps the owner's own words.
@@ -18,7 +28,8 @@ No blocking point.
 - **Older releases:** no new key, no migration, no reader number; the bytes of a design stay.
 - **Stricter than before:** a rule that reads a cost through a link now refuses a person who may not see costs, where it was silently evaluated. That is what the brief asks.
 
-## Tests owed (no round)
+## Tests owed
+None left. Done in cfbf32653:
 1. A linked step whose calculation changes a header field that its lines read, pressed by a holder of the tick. In `module-runtime-interpreter.ts` near 6332 `prepare` is still `prepareMutationOnClient.bind(...)`, not the new wrapper, so `ASK_RULE_READS` counts there as an empty list: the lines are refused as "which you may not see" although the person may. It is refused as before this piece and tells nothing, so it is no block; but the words are wrong and the record says a linked step is covered. Cure: use the same wrapper there.
 
 ## Join notes
@@ -34,4 +45,4 @@ No blocking point.
 - In the go-live check `#authorizeValidationReads` no longer returns the reads for names and amounts: a refusal there names no blocking record. Only words inside the check; every answer stays a refusal.
 - An assistant that works for a storeman with the tick is refused where the storeman is not.
 - `workflow-revoked-automation-grant` proves one kill less, because a second check now refuses too; the test stays.
-- The record lacks its gates, controls and "Filed".
+- A move or an edit now also asks for the reads of rules that do not fire in the end: a few more questions per save, no other effect.
