@@ -9,7 +9,10 @@ import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
 import { issueAccountGuidance } from '../../apps/web/src/ledger-refusals.js';
-import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import {
+  plainRefusalSentence,
+  refusalSentence,
+} from '../../apps/web/src/plain-refusals.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openStockDifferences } from './count-books-world.js';
@@ -1555,7 +1558,10 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     assert.deepEqual(await w.books(), end);
     await w.did('books_close', close('2025-12-31'));
     assert.match(
-      await said(w.post(`${BILL}_action_issue`, late)),
+      await w.post(`${BILL}_action_issue`, late).then(
+        () => 'done',
+        (error: unknown) => refusalSentence(error) ?? String(error),
+      ),
       /The books are closed through 31 January 2026\./u,
     );
     assert.deepEqual(await w.books(), end);

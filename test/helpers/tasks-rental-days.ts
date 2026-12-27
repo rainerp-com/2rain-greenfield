@@ -1018,7 +1018,7 @@ async function emailed(r: Rental, d: Days, invoice: string) {
     const shown = await post(formOf(form.html, 'review'));
     assert.match(
       words(shown.html),
-      /Send this email\? .*To office@brightwater\.example .*The total is 160\.00 CAD\. Attached Invoice PDF YI-\d+\.pdf/u,
+      /Send this email\? .*To the email address on the customer’s record, which is not shown to you The address on the record of Brightwater Farm\. .*The total is 160\.00 CAD\. Attached Invoice PDF YI-\d+\.pdf/u,
     );
     return post(formOf(shown.html, 'confirm'));
   };
