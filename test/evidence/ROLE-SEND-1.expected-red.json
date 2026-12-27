@@ -29,8 +29,8 @@
       "name": "role-sends-compiled-list",
       "file": "db/migrations/0354_role_sends.sql",
       "claim": "What is worked out from a hidden field is hidden with it: the compiled list is asked, not the company’s own words.",
-      "original": "platform.live_role_reads() RETURNS jsonb\nLANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$\n  SELECT coalesce((SELECT north_star_internal.booking_projection(i.tenant_id,i.environment_id,p.release_id,'queryCatalogPayload')->'roleReads'",
-      "replacement": "platform.live_role_reads() RETURNS jsonb\nLANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$\n  SELECT coalesce((SELECT platform.document_app(i.tenant_id,i.environment_id,p.release_id)->'roleReads'",
+      "original": "  SELECT coalesce((SELECT north_star_internal.booking_projection(i.tenant_id,i.environment_id,p.release_id,'queryCatalogPayload')->'roleReads'",
+      "replacement": "  SELECT coalesce((SELECT platform.document_app(i.tenant_id,i.environment_id,p.release_id)->'roleReads'",
       "test": {
         "files": ["test/postgres/role-sends-email.test.ts"],
         "namePattern": "a role sends customers the papers it can open, by email"
