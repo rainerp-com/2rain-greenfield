@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { canonicalize } from '@north-star/canonical-model';
-import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import type {
+  WorkflowDefinition,
+  WorkflowTakenOff,
+} from '../../canonical-model/src/schemas.js';
 import type { verifyWorkflowBundle } from './workflow-bundle.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 import { flowBranchWords } from '../../canonical-model/src/workflow-flow.js';
@@ -118,11 +121,19 @@ export function renderWorkflowReview(
     'Source',
     source,
   ];
-  const text = lines.join('\n');
+  return reviewed(workflow.bodyDigest, lines.join('\n'));
+}
+
+/** What whoever approves reads when a workflow is taken off. */
+export const renderWorkflowTakenOff = ({ workflowId }: WorkflowTakenOff) =>
+  reviewed(
+    workflowId,
+    `Takes off the workflow ${workflowId}. Nothing starts it any more. Its open runs stand still, and what they still ask can no longer be answered. What was done stays.`,
+  );
+
+function reviewed(of: string, text: string) {
   const digest = createHash('sha256')
-    .update(
-      canonicalize(['northstar.workflow-review/v1', workflow.bodyDigest, text]),
-    )
+    .update(canonicalize(['northstar.workflow-review/v1', of, text]))
     .digest('hex');
   return { text, digest };
 }

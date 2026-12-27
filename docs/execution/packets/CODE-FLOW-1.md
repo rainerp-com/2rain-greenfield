@@ -12,14 +12,14 @@ Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 | # | Workflow | Before | Now | Without code today |
 |---|---|---|---|---|
 | 1 | Unit back with 260 hours: Needs service, charge 150.00 | stops | works | company rule on Returned; a workflow only when the yes comes later |
-| 2 | For every late hire a call-back | stops | works, a button that makes one, proposed for each | list with a condition and a ticked act |
-| 3 | Wait until the hire is back, or 3 days | stops | works | none |
+| 2 | For every late hire a call-back | stops | by the same calls, eight open at a time; not tried live | list with a condition and a ticked act |
+| 3 | Wait until the hire is back, or 3 days | stops | works (a record saved, a day, a time) | none |
 | 4 | Which hires have this loader | stops | question (a) above | list of a query (CODE-READ-1) |
 | 5 | Estimate over 500.00: ask, then Finish | stops | refused, with the way: the approval stands on the move | approval by amount |
 | 6 | Job done: a call-back a week later | works | works | reminder rule |
 | 7 | Set the promised day | stops | works | a step that sets a field |
 | 8 | Frame welded: make a check | works | works | a step that makes a record |
-| 9 | Ask foreman and buyer at once | stops | works, two proposals, first answer | none |
+| 9 | Ask foreman and buyer at once | stops | works: two proposals, each answered by itself | none |
 | 10 | What is late, what is due (engine) | stops | works (`grants.reads`) | figure in a record part |
 
 ## Blocks that exist near this one
@@ -44,3 +44,6 @@ Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 
 ## Figures by hand
 260 hours: two proposals; yes to the first, no to the second: one move, no charge, the run says both. The answer lost and two people at once: one move. 3a: yes on day two, run looks on day four with time up: told done, not time. 6: 260 put right to 206 while the yes is under way: refused, 0 moves; read again it says 260.00 → 206.00 first.
+
+## Proof
+Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Probe), all through Customize's own kinds: pure `test/integration/workflow-flow.test.ts`; on PostgreSQL `workflow-proposals` (what can happen to a proposal), `-told` (who is told what, called off, raised by hand, nobody, too many, ten thousand waits), `-design` (a changed design; a record waited for; the engine read); in Chromium `-clicks`: the part and its button placed by clicking, the move done and the charge declined on the page, the run read in words.

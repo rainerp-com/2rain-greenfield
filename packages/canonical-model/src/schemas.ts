@@ -4231,6 +4231,12 @@ export const WorkflowDefinitionSchema = z.strictObject({
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
+/** CODE-FLOW-1: instead of a definition in a change: this one is taken off. */
+export const WorkflowTakenOffSchema = z.strictObject({
+  workflowId: WorkflowDefinitionSchema.shape.workflowId,
+  takenOff: z.literal(true),
+});
+export type WorkflowTakenOff = z.infer<typeof WorkflowTakenOffSchema>;
 
 const workflows = z
   .array(WorkflowDefinitionSchema)

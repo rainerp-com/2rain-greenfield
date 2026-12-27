@@ -33,9 +33,13 @@ import {
   ReleaseVerificationIntegrityError,
 } from './release-verification-service.js';
 import { RemovedWorkflowAction } from './workflow-sdk-version.js';
-import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import type {
+  WorkflowDefinition,
+  WorkflowTakenOff,
+} from '../../canonical-model/src/schemas.js';
 import {
   renderWorkflowReview,
+  renderWorkflowTakenOff,
   workflowReviewDecision,
 } from './workflow-review.js';
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
@@ -4458,8 +4462,9 @@ export class PostgresCustomizationService {
   async #workflowReview(
     context: TrustedRequestContext,
     releaseId: MintedUuid,
-    workflow: WorkflowDefinition,
+    workflow: WorkflowDefinition | WorkflowTakenOff,
   ) {
+    if ('takenOff' in workflow) return renderWorkflowTakenOff(workflow);
     const base = await this.#loadRelease(context, releaseId);
     const view = await new PostgresWorkflowGateway(
       this.connection.runtimePool,
@@ -8192,7 +8197,7 @@ export class PostgresCustomizationService {
             { findings: missingKinds, blocked: [] },
           );
         for (const patch of chain) {
-          if (patch.kind === 'saveWorkflow')
+          if (patch.kind === 'saveWorkflow' && !('takenOff' in patch.workflow))
             await readWorkflowBundle(
               client,
               context,
@@ -8380,7 +8385,9 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'addValidation':
       return patch.rule.message;
     case 'saveWorkflow':
-      return patch.workflow.workflowId;
+      return 'takenOff' in patch.workflow
+        ? `${patch.workflow.workflowId}: taken off`
+        : patch.workflow.workflowId;
     case 'removeCompanyRule':
       return patch.logicBlockId;
     case 'addRecordType':

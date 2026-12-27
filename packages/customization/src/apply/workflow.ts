@@ -19,12 +19,21 @@ export function saveWorkflow(
 ): Outcome | null {
   const workflows =
     authored.workflows === undefined ? [] : list(authored, 'workflows');
-  authored.workflows = [
-    ...workflows.filter(
-      ({ workflowId }) => workflowId !== patch.workflow.workflowId,
-    ),
-    patch.workflow,
-  ];
+  const others = workflows.filter(
+    ({ workflowId }) => workflowId !== patch.workflow.workflowId,
+  );
+  if (!('takenOff' in patch.workflow)) {
+    authored.workflows = [...others, patch.workflow];
+    return null;
+  }
+  if (others.length === workflows.length)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no workflow ${patch.workflow.workflowId}.`,
+    );
+  // The last one takes the optional part with it, as a company rule does.
+  if (others.length) authored.workflows = others;
+  else delete authored.workflows;
   return null;
 }
 

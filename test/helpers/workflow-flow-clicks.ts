@@ -166,6 +166,22 @@ export async function flowClicks(
         );
       },
     );
+    await t.test(
+      'the owner takes the workflow off again by clicking',
+      async () => {
+        await o.visit(`${origin}/?customize`);
+        await o.press('Take it off', LONG);
+        assert.match(
+          await live(),
+          /Takes off the workflow levy-over-250\. Nothing starts it any more\./u,
+        );
+        const { outing, zibbet } = await at.back('After it', '260');
+        assert.equal((await desk.runs(outing)).length, 0);
+        // The pages stand; what the workflow filled is simply not there.
+        await record('zibbet', zibbet);
+        assert.equal(await part('Waits for you').count(), 0);
+      },
+    );
     assert.deepEqual(o.problems(), []);
   } finally {
     await browser.close();

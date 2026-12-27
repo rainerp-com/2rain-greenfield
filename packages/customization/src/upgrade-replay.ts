@@ -875,6 +875,14 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // CODE-FLOW-1: the workflow it takes off is not there.
+  if (patch.kind === 'saveWorkflow' && 'takenOff' in patch.workflow)
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.workflow.workflowId,
+      expected: { workflow: patch.workflow.workflowId },
+      observed: outcome.message,
+    };
   // COMPANY-RULES-1: the rule it takes off is not there.
   if (patch.kind === 'removeCompanyRule')
     return {

@@ -27,7 +27,11 @@ import {
   mayReadEngine,
   pinnedReads,
 } from '../../packages/postgres-provider/src/workflow-engine-reads.js';
-import { renderReleaseDiff } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+  renderReleaseDiff,
+} from '../../packages/customization/src/index.js';
 import { actWords } from '../../packages/customization/src/workflow-start-words.js';
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
@@ -726,4 +730,40 @@ test('an engine is read whole or not at all: nobody who is kept to a part is tol
     await mayReadEngine(as('whole'), pinned, query('outing_get'), company),
     null,
   );
+});
+
+test('a company takes a workflow off again: the design is what it was, and a second time says there is none', () => {
+  const { workflowId, trigger: started, grants: granted } = levyOver250();
+  const saved = {
+    kind: 'saveWorkflow',
+    workflow: {
+      schemaVersion: 'v6',
+      workflowId,
+      trigger: started,
+      bodyDigest: 'a'.repeat(64),
+      grants: granted,
+    },
+  };
+  const off = {
+    kind: 'saveWorkflow',
+    workflow: { workflowId, takenOff: true },
+  };
+  const after = flowRelease([saved, off]).authored;
+  assert.deepEqual(after, release.authored);
+  assert.match(
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] } as never,
+        storage: [],
+        from: flowRelease([saved]).authored as never,
+        to: after as never,
+      }),
+    ),
+    /Removes workflow “levy-over-250”\. Nothing starts it from now on/u,
+  );
+  const again = applyCustomizationPatches(after, [
+    CustomizationPatchSchema.parse(off),
+  ]);
+  assert.ok(again.status === 'refused', JSON.stringify(again));
+  assert.match(again.message, /There is no workflow levy-over-250/u);
 });

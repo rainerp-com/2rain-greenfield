@@ -672,6 +672,8 @@ interface LiveWorkflow {
   readonly grants: {
     readonly queries: readonly string[];
     readonly operations: readonly string[];
+    readonly proposes?: readonly string[];
+    readonly reads?: readonly string[];
   };
 }
 
@@ -3652,12 +3654,13 @@ export function renderCustomizeUnavailable(
 
 function renderLiveWorkflow(workflow: LiveWorkflow): string {
   const { trigger } = workflow;
-  const { operations, queries } = workflow.grants;
+  const { operations, queries, proposes = [], reads = [] } = workflow.grants;
   const describe = (id: string) =>
     id.slice(id.lastIndexOf('.') + 1).replaceAll('_', ' ');
   const actions = [
     ...operations.map((id) => `use the ${describe(id)} action`),
-    ...queries.map((id) => `read ${describe(id)}`),
+    ...[...queries, ...reads].map((id) => `read ${describe(id)}`),
+    ...proposes.map((id) => `ask a person to do ${describe(id)}`),
   ];
   const summary = actions.length
     ? `When ${trigger.toLowerCase()}, this workflow may ${new Intl.ListFormat('en').format(actions)}.`
@@ -3666,8 +3669,9 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
     `<dt>${label}</dt><dd>${ids.length ? ids.map((id) => `<code>${escapeHtml(id)}</code>`).join('<br>') : 'None'}</dd>`;
   return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3><p>${escapeHtml(summary)}</p>
     <dl><dt>Trigger</dt><dd>${escapeHtml(trigger)}</dd>
-    ${grant('Query grants', queries)}${grant('Operation grants', operations)}</dl>
+    ${grant('Query grants', queries)}${grant('Operation grants', operations)}${proposes.length ? grant('May propose', proposes) : ''}${reads.length ? grant('Reads of the system', reads) : ''}</dl>
     <details><summary>View code</summary><pre class="workflow-plan-input"><code>${escapeHtml(workflow.body)}</code></pre></details>
+    <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveWorkflow"><input type="hidden" name="takeOff" value="${escapeHtml(workflow.workflowId)}"><button class="secondary-action">Take it off</button></form>
   </article>`;
 }
 
@@ -4814,6 +4818,11 @@ export function patchFromForm(
     };
   };
   switch (form.kind) {
+    case 'saveWorkflow':
+      return {
+        kind: form.kind,
+        workflow: { workflowId: form.takeOff, takenOff: true },
+      };
     case 'declareJournalCostObject': {
       if (!form.operationId)
         return { kind: form.kind, entityId: form.entityId };
