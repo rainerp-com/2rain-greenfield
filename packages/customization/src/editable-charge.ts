@@ -5,7 +5,8 @@ import {
   type PostedChargeTerms,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
-import { isTenantId, lineTableEntityId, slug } from './apply/shared.js';
+import { mainLinesOf } from '../../canonical-model/src/main-lines.js';
+import { isTenantId, slug } from './apply/shared.js';
 
 // The Builder creates these members and resolves their exact IDs using the
 // same naming rule as addLineTable and addLink. Never choose a field by
@@ -58,7 +59,7 @@ function chargeInputs(
   )
     return null;
   const { entityId, orderUnitPriceFieldId } = choice;
-  const line = lineTableEntityId(entityId);
+  const line = mainLinesOf(model, entityId);
   const hasLifecycle = (id: string) =>
     model.stateMachines.some((machine) => machine.entity.targetId === id) ||
     model.openItems?.some((item) => item.entityId === id);
@@ -334,7 +335,7 @@ export function chargeSourceView(
   entityId: string,
 ) {
   if (model.languageVersion !== 'v6' || !isTenantId(entityId)) return null;
-  const line = lineTableEntityId(entityId);
+  const line = mainLinesOf(model, entityId);
   const target = (id: string, label: string) =>
     model.relations.find(
       (r) =>

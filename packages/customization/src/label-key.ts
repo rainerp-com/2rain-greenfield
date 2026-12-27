@@ -15,6 +15,11 @@
  * that ever held a record is reused for another type. The type does not tell a
  * currency or a unit: `returnedAmountProblem` refuses the reuse that would
  * change one, and `returnedNameProblem` one under another name.
+ *
+ * ROLLBACK-DRIFT-2: the first lines of a record type have the ID
+ * `<type>_lines` whatever their name, so no other label helps. When other
+ * lines had it before (another name in this company, or another shape on the
+ * database), the new lines get an ID of their own name, stored the same way.
  */
 import {
   physicalNameFor,
@@ -31,6 +36,7 @@ import { relationLabels } from './relation-labels.js';
 import {
   TENANT_LOCAL_PREFIX,
   isTenantId,
+  lineTableEntityId,
   localOf,
   recordTypeEntityId,
   slug,
@@ -120,14 +126,24 @@ const spoken = (label: unknown): string =>
     .toLowerCase()
     .replace(/(?<=[\p{L}\p{N}])[\s_-]+(?=[\p{L}\p{N}])/gu, ' ');
 
+/** The last name an ID had before, when none of them was this one. */
+const anotherName = (
+  before: readonly string[] | undefined,
+  label: unknown,
+): string | undefined =>
+  before?.every((one) => spoken(one) !== spoken(label))
+    ? before.at(-1)
+    : undefined;
+
 type Choice = { readonly optionId: string; readonly label: string };
 const choicesOf = (field: Definition['fields'][number]): readonly Choice[] =>
   field.fieldType.kind === 'enumFieldType' ? field.fieldType.options : [];
 
-/** The fields, choices and links `next` declares and `live` does not, by ID. A
- * stage of a lifecycle is a choice of its status field. */
+/** The record types, line tables, fields, choices and links `next` declares and
+ * `live` does not, by ID. A stage of a lifecycle is a choice of its status field. */
 export function addedNameIds(live: unknown, next: unknown): string[] {
   const ids = (def: Definition) => [
+    ...def.entities.map((entity) => entity.entityId as string),
     ...def.fields.flatMap((field) => [
       field.fieldId as string,
       ...choicesOf(field).map((choice) => choice.optionId),
@@ -145,6 +161,8 @@ export function addedNameIds(live: unknown, next: unknown): string[] {
  * taken away, the field or the choice finds the values kept under it, and they
  * would read as what nobody typed. A name that any earlier release gave the ID
  * returns, as it always did. Null, or the sentence that refuses the change.
+ * The same holds for a record type and for lines, whose ID may not come from
+ * their name at all.
  */
 export function returnedNameProblem(
   live: unknown,
@@ -154,7 +172,13 @@ export function returnedNameProblem(
   const added = new Set(addedNameIds(live, next));
   if (added.size === 0) return null;
   const before = new Map<string, string[]>();
-  for (const past of earlier as readonly Definition[])
+  for (const past of earlier as readonly Definition[]) {
+    for (const entity of past.entities)
+      if (added.has(entity.entityId))
+        before.set(entity.entityId, [
+          ...(before.get(entity.entityId) ?? []),
+          String(entity.label),
+        ]);
     for (const field of past.fields)
       for (const [id, label] of [
         [field.fieldId as string, field.label],
@@ -164,6 +188,7 @@ export function returnedNameProblem(
       ] as const)
         if (added.has(id))
           before.set(id, [...(before.get(id) ?? []), String(label)]);
+  }
   const other = (id: string, label: string): string | undefined => {
     const labels = before.get(id);
     // A name of ours that we reworded keeps its ID though its letters changed:
@@ -174,7 +199,31 @@ export function returnedNameProblem(
       ? labels.at(-1)
       : undefined;
   };
-  for (const field of (next as Definition).fields) {
+  const def = next as Definition;
+  for (const entity of def.entities) {
+    const parent = def.relations.find(
+      (relation) =>
+        relation.ownership === 'parentScopedChild' &&
+        relation.sourceEntity.targetId === entity.entityId,
+    )?.targetEntity.targetId;
+    if (parent === undefined) {
+      const was = other(entity.entityId, entity.label);
+      if (was !== undefined)
+        return `"${entity.label}" would show the records of "${was}" from before that was taken away. Choose another name.`;
+      continue;
+    }
+    const was = anotherName(before.get(entity.entityId), entity.label);
+    if (was === undefined) continue;
+    const header = def.entities.find((one) => one.entityId === parent);
+    return `"${entity.label}" would show the lines of "${was}" from before those were taken away. ${
+      entity.entityId !== lineTableEntityId(parent)
+        ? 'Choose another name.'
+        : added.has(parent)
+          ? `Give "${String(header?.label)}" another name.`
+          : 'Make this change again: the new lines are then kept apart.'
+    }`;
+  }
+  for (const field of def.fields) {
     const was = other(field.fieldId, field.label);
     if (was !== undefined)
       return `"${field.label}" would show what was typed in "${was}" before that was taken away. Choose another name.`;
@@ -253,6 +302,8 @@ export function labelKeyTables(
       const entity = candidate.find((e) => e.entityId === member.entity);
       if (entity) tables.add(entity.physicalTableName);
     }
+    for (const id of lineTableIds(member))
+      tables.add(physicalNameFor('table', id));
     if (member.kind === 'addRecordType' && member.key === undefined) {
       tables.add(
         physicalNameFor('table', recordTypeEntityId(namespace, member.label)),
@@ -273,6 +324,49 @@ export function labelKeyTables(
   return [...tables].sort();
 }
 
+/** `<type>_lines` and every ID of their own name lines without a key could get. */
+function lineTableIds(member: SingleCustomizationPatch): string[] {
+  if (member.kind !== 'addLineTable' || member.key !== undefined) return [];
+  return [
+    lineTableEntityId(member.entity),
+    ...ownLineKeys(member.label).map((key) =>
+      lineTableEntityId(member.entity, undefined, key),
+    ),
+  ];
+}
+const ownLineKeys = (label: string): string[] => [
+  slug(label),
+  ...Array.from({ length: LABEL_KEY_MAXIMUM_SUFFIX - 1 }, (_, index) =>
+    labelKeyFor(label, index + 2),
+  ),
+];
+
+/** Those IDs, for a caller that asks what they were before. */
+export const lineTableIdsOf = (change: CustomizationPatch): string[] => [
+  ...new Set(membersOf(change).flatMap(lineTableIds)),
+];
+
+/** One column as the storage check expects it of a table. */
+export interface ExpectedColumn {
+  readonly name: string;
+  readonly postgresqlType: string;
+  readonly nullable: boolean;
+}
+
+/** What is known of the tables lines could get (ROLLBACK-DRIFT-2). */
+export interface LineTableFacts {
+  /** record types the live release gives lines */
+  readonly headers: ReadonlySet<string>;
+  /** every column of the lines a change compiles to, by entity ID */
+  readonly expected: ReadonlyMap<string, readonly ExpectedColumn[]>;
+  /** columns that exist and may not be empty: table -> column */
+  readonly required: ReadonlyMap<string, ReadonlySet<string>>;
+  /** tables that hold, or held, a row */
+  readonly used: ReadonlySet<string>;
+  /** the names an entity ID had in this company's releases that were live */
+  readonly earlier: ReadonlyMap<string, readonly string[]>;
+}
+
 export interface LabelKeyInput {
   readonly change: CustomizationPatch;
   readonly namespace: string;
@@ -289,6 +383,8 @@ export interface LabelKeyInput {
    *  spelling as `candidate`); a numbered table that exists is compared with
    *  the record type compiled under that number */
   readonly numbered?: ReadonlyMap<string, StorageEntity>;
+  /** what decides whether new lines may have `<type>_lines`; without it they do */
+  readonly lines?: LineTableFacts;
 }
 
 export type LabelKeyOutcome =
@@ -298,8 +394,10 @@ export type LabelKeyOutcome =
   /** a member needs a fresh identity but other members of the same change
    *  name it by its label's identity: refused plainly, never compiled */
   | { readonly status: 'twoSteps'; readonly label: string }
-  /** compile `change` (the record type under the number to compare) and ask
-   *  again with its storage in `numbered` */
+  /** the same for lines, whose other name would not help */
+  | { readonly status: 'linesTwoSteps'; readonly label: string }
+  /** compile `change` (the record type or lines under the key to compare) and
+   *  ask again with its storage in `numbered` (lines: `lines.expected`) */
   | {
       readonly status: 'compile';
       readonly change: CustomizationPatch;
@@ -320,6 +418,28 @@ function otherType(
   );
 }
 
+/** Whether lines of another shape than `expected` stand in a table: a column is
+ * missing or of another type, or one that may not be empty would stay empty. */
+function otherLines(
+  present: ReadonlyMap<string, string>,
+  required: ReadonlySet<string> | undefined,
+  expected: readonly ExpectedColumn[],
+): boolean {
+  const mayBeEmpty = new Map(expected.map((c) => [c.name, c.nullable]));
+  return (
+    expected.some((c) => present.get(c.name) !== c.postgresqlType) ||
+    [...(required ?? [])].some((name) => mayBeEmpty.get(name) !== false)
+  );
+}
+
+/** A member that names an entity or anything whose ID is made from it. */
+function names(member: SingleCustomizationPatch, entityId: string): boolean {
+  const local = entityId.split(':entity.')[1]!;
+  return new RegExp(`[.:]${local}(?![a-z0-9])`, 'u').test(
+    JSON.stringify(member),
+  );
+}
+
 /**
  * The change with a key on each added field or record type whose label's
  * identity is taken by physical storage of another shape that the release it
@@ -332,11 +452,74 @@ export function chooseLabelKeys(input: LabelKeyInput): LabelKeyOutcome {
   const { namespace, candidate, live, declaredIds, physical } = input;
   const members = membersOf(input.change);
   const chosen = new Set<string>();
+  const headers = new Set(input.lines?.headers);
   let keyed = false;
   let stop: Exclude<LabelKeyOutcome, { status: 'unchanged' | 'keyed' }> | null =
     null;
-  const next = members.map((member): SingleCustomizationPatch => {
+  const next = members.map((member, at): SingleCustomizationPatch => {
     if (stop !== null) return member;
+    if (member.kind === 'addLineTable') {
+      const first = !headers.has(member.entity);
+      headers.add(member.entity);
+      const usual = lineTableEntityId(member.entity);
+      const { lines } = input;
+      const table = physical.get(physicalNameFor('table', usual));
+      const expected = lines?.expected.get(usual);
+      if (
+        member.key !== undefined ||
+        !lines ||
+        !table ||
+        !expected ||
+        lineTableEntityId(member.entity, first ? undefined : member.label) !==
+          usual ||
+        live.some((e) => e.entityId === usual)
+      )
+        return member;
+      const required = (id: string) =>
+        lines.required.get(physicalNameFor('table', id));
+      const renamed =
+        anotherName(lines.earlier.get(usual), member.label) !== undefined;
+      if (!renamed && !otherLines(table, required(usual), expected))
+        return member;
+      if (members.some((one, i) => i !== at && names(one, usual))) {
+        // Lines nobody ever had live, and empty, are brought up to date.
+        const settles =
+          !lines.earlier.has(usual) &&
+          !lines.used.has(physicalNameFor('table', usual)) &&
+          expected.every(
+            (c) => (table.get(c.name) ?? c.postgresqlType) === c.postgresqlType,
+          );
+        if (!settles) stop = { status: 'linesTwoSteps', label: member.label };
+        return member;
+      }
+      for (const key of ownLineKeys(member.label)) {
+        const id = lineTableEntityId(member.entity, undefined, key);
+        if (id === usual || declaredIds.has(id) || chosen.has(id)) continue;
+        const taken = physical.get(physicalNameFor('table', id));
+        if (taken) {
+          if (anotherName(lines.earlier.get(id), member.label) !== undefined)
+            continue;
+          const under = lines.expected.get(id);
+          if (!under) {
+            stop = {
+              status: 'compile',
+              change: rebuilt(
+                input.change,
+                members.map((one, i) => (i === at ? { ...member, key } : one)),
+              ),
+              entityId: id,
+            };
+            return member;
+          }
+          if (otherLines(taken, required(id), under)) continue;
+        }
+        chosen.add(id);
+        keyed = true;
+        return { ...member, key };
+      }
+      stop = { status: 'exhausted', label: member.label };
+      return member;
+    }
     if (member.kind === 'addField' && member.key === undefined) {
       if ('legacy' in member) return member;
       const fieldId = addedFieldId(

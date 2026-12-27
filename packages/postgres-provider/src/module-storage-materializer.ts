@@ -7061,6 +7061,24 @@ function buildExpectedColumns(
   );
 }
 
+/** Every column the check expects of one record type's table, for whoever has
+ * to know before a change is saved whether a table that is there is the same. */
+export function expectedColumnsOf(
+  target: StorageTargetPayloadV1,
+  entityId: string,
+): readonly ExpectedColumnShape[] {
+  const entity = target.entities.find((one) => one.entityId === entityId);
+  if (!entity) return [];
+  return buildExpectedColumns(
+    new Map([[entity.physicalTableName, entity]]),
+    new Map(
+      target.relations
+        .filter((relation) => relation.sourceEntityId === entityId)
+        .map((relation) => [relation.foreignKey.physicalName, relation]),
+    ),
+  ).filter((column) => column.tableName === entity.physicalTableName);
+}
+
 function buildExpectedConstraints(
   tables: ReadonlyMap<string, StorageEntityTarget>,
   relations: ReadonlyMap<string, StorageRelationTarget>,

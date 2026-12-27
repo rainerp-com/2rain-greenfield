@@ -6,6 +6,8 @@ import {
   addField,
   addLink,
   CustomLineFieldSchema,
+  lineTableKey,
+  lineTableKeyProblem,
 } from '../../canonical-model/src/record-members.js';
 export {
   CUSTOM_FIELD_TYPES,
@@ -592,12 +594,19 @@ const addLinkedStep = z
     },
   );
 
-const addLineTable = z.strictObject({
-  kind: z.literal('addLineTable'),
-  entity: canonicalId,
-  label,
-  fields: z.array(CustomLineFieldSchema).min(1).max(15),
-});
+const addLineTable = z
+  .strictObject({
+    kind: z.literal('addLineTable'),
+    entity: canonicalId,
+    label,
+    key: lineTableKey,
+    fields: z.array(CustomLineFieldSchema).min(1).max(15),
+  })
+  .superRefine((patch, context) => {
+    const problem = lineTableKeyProblem(patch.label, patch.key);
+    if (problem)
+      context.addIssue({ code: 'custom', path: ['key'], message: problem });
+  });
 
 const arrangeLayout = z
   .strictObject({

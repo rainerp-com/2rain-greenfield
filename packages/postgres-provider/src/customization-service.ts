@@ -724,6 +724,11 @@ export function labelKeyTwoStepsSentence(label: string): string {
   return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
 }
 
+/** ROLLBACK-DRIFT-2: the same for lines. Another name would not help them. */
+export function linesTwoStepsSentence(label: string): string {
+  return `Other lines were here before "${label}", so "${label}" is saved under a new internal name that the other parts of this change cannot use yet. Make the change in two steps: add the lines "${label}" first, then the rest.`;
+}
+
 /** BATCH-267: the author's line of a change whose kind was closed again. */
 export const STAFF_CHANGE_CLOSED_AGAIN =
   'This kind of change was closed again while it waited, so nobody can approve it and it does not go live. Ask whoever set this system up to open it, or withdraw it.';
@@ -3769,6 +3774,7 @@ export class PostgresCustomizationService {
           ? under.candidate
           : { refusal: under };
       },
+      (entityIds) => this.#earlierNames(context, entityIds),
     );
     if (keys.status === 'notCompiled') return keys.refusal;
     // Review F4: the one plain sentence, before any member's own.
@@ -3777,6 +3783,12 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
         message: labelKeyTwoStepsSentence(keys.label),
+      };
+    if (keys.status === 'linesTwoSteps')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+        message: linesTwoStepsSentence(keys.label),
       };
     if (keys.status === 'exhausted')
       return {
@@ -7632,6 +7644,39 @@ export class PostgresCustomizationService {
     candidate: { readonly normalizedDefinitionBytes: Uint8Array },
   ): Promise<string | null> {
     return (await this.#returned(context, live, candidate)).problem;
+  }
+
+  /** The names record types and lines had, by ID, in this company's releases
+   * that were live. */
+  async #earlierNames(
+    context: TrustedRequestContext,
+    entityIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ id: string; names: string[] }>(
+          `SELECT entity->>'entityId' AS id, array_agg(DISTINCT entity->>'label') AS names
+             FROM (SELECT DISTINCT release.app_package_revision_id AS revision_id
+                     FROM ${verifiedGenerationsSql} AS swap
+                     JOIN platform.tenant_releases AS release
+                       ON release.tenant_id=swap.tenant_id AND release.environment_id=swap.environment_id
+                      AND release.release_id=swap.activated_release_id
+                    WHERE swap.tenant_id=$1 AND swap.environment_id=$2) AS live
+             JOIN platform.app_package_revisions AS revision
+               ON revision.tenant_id=$1 AND revision.revision_id=live.revision_id
+              AND EXISTS (
+                SELECT 1 FROM unnest($3::text[]) AS asked(id)
+                 WHERE position(convert_to('"' || asked.id || '"', 'UTF8') IN revision.desired_state) > 0)
+            CROSS JOIN LATERAL jsonb_array_elements(
+              convert_from(revision.desired_state, 'UTF8')::jsonb->'entities') AS entity
+            WHERE entity->>'entityId' = ANY($3::text[])
+            GROUP BY 1`,
+          [context.tenantId, context.environmentId, entityIds],
+        ),
+    );
+    return new Map(rows.map((row) => [row.id, row.names]));
   }
 
   /** That question, and the names of what comes back with what was typed. */

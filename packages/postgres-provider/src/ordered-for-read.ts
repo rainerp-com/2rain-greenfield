@@ -545,9 +545,12 @@ export function orderedForRead(
         (b) => b.binding.host.entity === record.entityId,
       );
       if (!bound) return null;
-      const orderEntityId = bound.order.entityId;
+      const order = {
+        orderEntityId: bound.order.entityId,
+        orderLineEntityId: bound.order.lineEntityId,
+      };
       const withheld = {
-        orderEntityId,
+        ...order,
         offered: false,
         status: 'withheld',
       } as const;
@@ -566,7 +569,7 @@ export function orderedForRead(
         // it; the orders themselves and what is held are this person's to see.
         if (!supply.returnsRead)
           return {
-            orderEntityId,
+            ...order,
             offered: false,
             status: 'inPart',
             lines: supply.lines.map((line) => ({
@@ -593,7 +596,7 @@ export function orderedForRead(
           open &&
           supply.lines.some((line) => line.direct && line.toOrder !== '0');
         return {
-          orderEntityId,
+          ...order,
           status: 'ready',
           offered,
           ...(deliverable && { deliverable: true as const }),
