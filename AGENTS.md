@@ -8,7 +8,8 @@ with the plan or an accepted ADR, say so and stop — do not improvise.
 
 Owner, 27 December 2026: "never anything is created that cant be done using
 general blocks"; "the engine, the screen, everything must be general, including
-communicating between engines and blocks". Pre-made pages are fine, made from blocks.
+communicating between engines and blocks"; "engines and blocks ... or free code,
+nothing can be hard coded". Pre-made pages are fine, made from blocks.
 
 1. **Never build what a company could not put together itself in Customize.** No
    hand-made page, list, report, form, worklist, button or record type. NEVER.
@@ -27,21 +28,31 @@ communicating between engines and blocks". Pre-made pages are fine, made from bl
 7. **No excuse counts**: "a company chooses to add it", "it is small", "only for
    now", "the smallest version", "the brief asks for it", "others do it so".
 8. **The owner's example is never the scope.** A block works the same on every form,
-   list and record, on those a company makes itself too. Slice by capability (lines,
+   list and record, on those a company makes itself too, and can be used on all of
+   them from the start; a company's screens change only when it adds it. Slice by capability (lines,
    linked records, files), never by document type: no "supplier bills first".
 9. **Every record answers first**: which blocks make this, and can a company build
    the same without us? If not, it is not built. The proof is a test on a made-up
    record type that the code never names.
 10. **A reviewer answers a breach with REVISE**, however right the figures are.
-    `test/architecture/general-blocks.test.ts` refuses a new hand-made page; its
-    list of old ones only shrinks.
+    This is checked before the join. `test/architecture/general-blocks.test.ts` sees
+    page headings, addresses and change kinds, and its list of old ones only shrinks.
+    A panel, a list, a button or a branch in an old page is yours to find.
 11. **Only the owner allows an exception**, in their own words, with the date.
+
+**A company's own code is allowed**: kept with that company, seen by it alone, changed
+by it, and run through the shared safe actions with the rights of the person. OUR code
+for one company, page or feature is not.
+
+**Not meant**: signing in, Customize itself, the general "read it and say yes" step,
+refusals and error messages. They are the platform the blocks run on. Batches 277 to
+281 were accepted before the rule: their hand-made pages are debt, on the list.
 
 ## 1. What this repository is
 
 - The greenfield north-star ERP. Program authority:
   `docs/greenfield-north-star-erp-platform-plan.md`. Authority order:
-  plan > accepted ADRs (`docs/decisions/`) > skills (`.agents/skills/`) > this file.
+  RULE ZERO > plan > accepted ADRs (`docs/decisions/`) > skills (`.agents/skills/`) > this file.
 - Execution state: `docs/execution/ledger.md` (what landed),
   `docs/execution/current-plan.md` (what is next; read its top section first).
 - The prior repository `/home/rvham/2rain_erp` is a read-only quarry

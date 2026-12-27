@@ -16,7 +16,7 @@ requires changing all three deliberately; accidental drift fails CI.
 
 ## The one rule
 
-RULE ZERO (`AGENTS.md`): every page is design made of general blocks. Nobody,
+RULE ZERO (`AGENTS.md`): every page is a design made of general blocks. Nobody,
 us included, writes a page by hand.
 
 Users customize content, never grammar. The platform owns a closed set of

@@ -1,114 +1,220 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+
+import { MONTHLY_BOOK_PARTS } from '../../packages/canonical-model/src/monthly-books.js';
 
 /**
  * RULE ZERO (AGENTS.md; owner, 27 December 2026): general blocks only.
  *
- * A hand-made page cannot exist without a heading written in the web code or
- * an address the web code reads. Both are counted from the source here. Today's
- * hand-made pages are listed as debt; the list may only shrink.
- *
- * If this test is red because of your page: do not add a line to the list.
- * Build the general block, then make the page from it in Customize.
+ * This test sees three things, read from the source: page headings, addresses
+ * a page is reached by, and the kinds of change Customize offers. Each is
+ * compared with `general-blocks.baseline.json` BOTH ways: what is new is red,
+ * and what is gone has to leave the list, so one page cannot be swapped for
+ * another. It does not see a panel, a list, a button or a branch inside an old
+ * page: those are the reviewer's to find.
  */
+const HOW = [
+  'RULE ZERO: do not list a page you made by hand. Build or widen the general block and make the page from it.',
+  'Three honest ways: a refusal goes through `messageBody` (message-render.ts), which is not counted;',
+  'a new GENERAL component gets its heading in the list AND a line under `general` that names the test on a made-up record type;',
+  'a new change kind says in its line which general block it is. The list is read as Critical.',
+].join('\n');
+
 interface Baseline {
-  readonly headings: Readonly<
-    Record<string, { readonly now: number; readonly accepted: number }>
-  >;
+  readonly headings: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  readonly general: Readonly<Record<string, string>>;
   readonly handMadePages: Readonly<
-    Record<
-      string,
-      {
-        readonly page: string;
-        readonly replacedBy: string;
-        readonly acceptedIn?: string;
-      }
-    >
+    Record<string, { readonly page: string; readonly replacedBy: string }>
   >;
   readonly addresses: readonly string[];
+  readonly changeKinds: Readonly<Record<string, string>>;
+  readonly monthlyBookParts: readonly string[];
 }
+type Sources = ReadonlyMap<string, string>;
 
-const WEB_ROOT = 'apps/web/src';
-const HEADING = /<h1\b|\bbuyingHeading\(/gu;
-const ADDRESS =
-  /searchParams\s*\.\s*(?:has|get|getAll)\(\s*('[^']*'|[A-Za-z_][\w.]*)\s*,?\s*\)|pathname\s*[!=]==\s*('[^']*')/gu;
+const PAGE_ROOTS = ['apps/web/src', 'apps/api/src'];
+const KINDS = 'packages/customization/src/change-kinds';
+const HEADING =
+  /<h1\b[^>]*>([\s\S]{0,60}?)(?:<\/h1>|$|[\r\n])|\bbuyingHeading\(\s*([^\r\n]{0,60})/gu;
+const NAME = String.raw`('[^'\n]*'|"[^"\n]*"|\x60[^\x60\n]*\x60|[A-Za-z_][\w.]*)`;
+const ADDRESSES = [
+  new RegExp(
+    String.raw`\b(?:searchParams|params)\s*\??\.\s*(?:has|get|getAll)\(\s*${NAME}\s*,?\s*\)`,
+    'gu',
+  ),
+  new RegExp(String.raw`\bpathname\s*[!=]==?\s*${NAME}`, 'gu'),
+  new RegExp(
+    String.raw`\bpathname\s*\??\.\s*(?:startsWith|endsWith|includes|match)\(\s*${NAME}`,
+    'gu',
+  ),
+  /\bcase\s+(['"]\/[^'"\n]*['"])\s*:/gu,
+];
 const PAGE_MARKUP = /<(?:h1|h2|table|tr|td|button)\b/u;
 
 const baseline = JSON.parse(
   readFileSync('test/architecture/general-blocks.baseline.json', 'utf8'),
 ) as Baseline;
 
-function sources(root: string): Map<string, string> {
+function sources(...roots: readonly string[]): Map<string, string> {
   const found = new Map<string, string>();
-  for (const entry of readdirSync(root, {
-    recursive: true,
-    withFileTypes: true,
-  })) {
-    if (!entry.isFile() || !/\.tsx?$/u.test(entry.name)) continue;
-    const path = join(entry.parentPath, entry.name).replaceAll('\\', '/');
-    found.set(path, readFileSync(path, 'utf8'));
-  }
+  for (const root of roots)
+    for (const entry of readdirSync(root, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (!entry.isFile() || !/\.tsx?$/u.test(entry.name)) continue;
+      const path = join(entry.parentPath, entry.name).replaceAll('\\', '/');
+      found.set(path, readFileSync(path, 'utf8'));
+    }
   return found;
 }
 
+function headingsOf(files: Sources): Record<string, Record<string, number>> {
+  const all: Record<string, Record<string, number>> = {};
+  for (const [file, text] of files)
+    for (const match of text.matchAll(HEADING)) {
+      const words = (match[1] ?? match[2] ?? '').replace(/\s+/gu, ' ').trim();
+      const own = (all[file] ??= {});
+      own[words] = (own[words] ?? 0) + 1;
+    }
+  return all;
+}
+
+/** A name in capitals or in quotes says itself; a bare one is listed with its file. */
+function addressesOf(files: Sources): Set<string> {
+  const all = new Set<string>();
+  for (const [file, text] of files)
+    for (const pattern of ADDRESSES)
+      for (const match of text.matchAll(pattern)) {
+        const name = (match[1] ?? '').replace(/^["`]|["`]$/gu, "'");
+        all.add(
+          /^(?:'|[A-Z][A-Z\d_]*$)/u.test(name) ? name : `${file}#${name}`,
+        );
+      }
+  return all;
+}
+
 function problemsOf(
-  web: ReadonlyMap<string, string>,
+  pages: Sources,
+  kinds: readonly string[],
+  parts: readonly string[],
   listed: Baseline,
 ): string[] {
   const problems: string[] = [];
-  const read = new Set<string>();
-  for (const [file, text] of web) {
-    const headings = [...text.matchAll(HEADING)].length;
-    const allowed = listed.headings[file] ?? { accepted: 0, now: 0 };
-    if (headings > allowed.accepted)
-      problems.push(
-        `${file}: a new page heading is written by hand (${headings}, allowed ${allowed.accepted})`,
-      );
-    if (headings < allowed.now)
-      problems.push(
-        `${file}: ${headings} headings are left: lower the list from ${allowed.now}`,
-      );
-    for (const match of text.matchAll(ADDRESS))
-      read.add(match[1] ?? match[2] ?? '');
-  }
-  const known = new Set([
-    ...listed.addresses,
-    ...Object.keys(listed.handMadePages),
-  ]);
-  for (const address of read)
-    if (!known.has(address))
-      problems.push(`a new page address is read by hand: ${address}`);
-  for (const [address, page] of Object.entries(listed.handMadePages))
-    if (!read.has(address) && page.acceptedIn === undefined)
-      problems.push(`“${page.page}” is gone: take ${address} off the list`);
+  const both = (
+    what: string,
+    seen: ReadonlySet<string>,
+    known: ReadonlySet<string>,
+  ) => {
+    for (const one of seen)
+      if (!known.has(one)) problems.push(`new ${what}: ${one}`);
+    for (const one of known)
+      if (!seen.has(one))
+        problems.push(`gone, take it off the list: ${what} ${one}`);
+  };
+  const flat = (all: Baseline['headings']) =>
+    new Set(
+      Object.entries(all).flatMap(([file, own]) =>
+        Object.entries(own).map(([words, n]) => `${file} | ${words} | ${n}`),
+      ),
+    );
+  both('page heading', flat(headingsOf(pages)), flat(listed.headings));
+  both(
+    'page address',
+    addressesOf(pages),
+    new Set([...listed.addresses, ...Object.keys(listed.handMadePages)]),
+  );
+  both('change kind', new Set(kinds), new Set(Object.keys(listed.changeKinds)));
+  both(
+    'part of the monthly books',
+    new Set(parts),
+    new Set(listed.monthlyBookParts),
+  );
   return problems;
 }
 
-const web = sources(WEB_ROOT);
+const pages = sources(...PAGE_ROOTS);
+const kinds = readdirSync(KINDS).sort();
+const now = (
+  extra: Readonly<Record<string, string>> = {},
+  moreKinds: readonly string[] = [],
+  moreParts: readonly string[] = [],
+) =>
+  problemsOf(
+    new Map([...pages, ...Object.entries(extra)]),
+    [...kinds, ...moreKinds],
+    [...MONTHLY_BOOK_PARTS, ...moreParts],
+    baseline,
+  );
 
-test('RULE ZERO: no page is made by hand; the list of old ones only shrinks', () => {
-  assert.ok(web.size > 20, 'the web sources were read');
-  assert.deepEqual(problemsOf(web, baseline), []);
+test('RULE ZERO: no page is made by hand, and the list of old ones only shrinks', () => {
+  assert.ok(pages.size > 20, 'the sources were read');
+  assert.deepEqual(now(), [], HOW);
 });
 
-test('RULE ZERO: a new heading, a new address and a removed page are each seen', () => {
-  const withPage = (text: string): string[] =>
-    problemsOf(new Map([...web, [`${WEB_ROOT}/new-page.ts`, text]]), baseline);
-  assert.equal(withPage('`<h1>Pay the drivers</h1>`').length, 1);
-  assert.equal(withPage("url.searchParams.has('payDrivers')").length, 1);
-  assert.equal(withPage('url.searchParams.get(\n  PAY_DRIVERS,\n)').length, 1);
-  assert.equal(withPage("url.pathname === '/drivers'").length, 1);
+test('RULE ZERO: each way to add a page by hand is seen', () => {
+  const file = 'apps/web/src/pay-drivers.ts';
+  for (const text of [
+    '`<h1>Pay the drivers</h1>`',
+    "buyingHeading('Pay the drivers')",
+    "url.searchParams.has('payDrivers')",
+    'url.searchParams?.has("payDrivers")',
+    'url.searchParams.get(`payDrivers`)',
+    'url.searchParams.get(\n  PAY_DRIVERS,\n)',
+    'url.searchParams.has(name)',
+    "params.has('payDrivers')",
+    "url.pathname === '/drivers'",
+    'url.pathname === DRIVERS_PATH',
+    "url.pathname.startsWith('/drivers')",
+    "switch (url.pathname) { case '/drivers': }",
+  ])
+    assert.equal(now({ [file]: text }).length, 1, text);
+  assert.equal(
+    now({ 'apps/api/src/drivers.ts': '`<h1>Pay the drivers</h1>`' }).length,
+    1,
+  );
+  assert.deepEqual(now({}, ['declare-pay-drivers.ts']), [
+    'new change kind: declare-pay-drivers.ts',
+  ]);
+  assert.deepEqual(now({}, [], ['payDrivers']), [
+    'new part of the monthly books: payDrivers',
+  ]);
+});
+
+test('RULE ZERO: one page swapped for another is seen, and so is a page that is gone', () => {
+  const [file, text] = [...pages].find(([, one]) =>
+    /<h1>[^<$]+<\/h1>/u.test(one),
+  )!;
+  const swapped = now({
+    [file]: text.replace(/<h1>[^<$]+<\/h1>/u, '<h1>Pay the drivers</h1>'),
+  });
+  assert.ok(swapped.some((one) => one.startsWith('new page heading')));
+  assert.ok(swapped.some((one) => one.startsWith('gone')));
   assert.ok(
-    problemsOf(new Map(), baseline).some((line) => line.includes('is gone')),
+    problemsOf(new Map(), kinds, MONTHLY_BOOK_PARTS, baseline).length > 100,
   );
 });
 
+test('RULE ZERO: a general component names its test on a made-up record type', () => {
+  const listed = new Set(
+    Object.entries(baseline.headings).flatMap(([file, own]) =>
+      Object.keys(own).map((words) => `${file} | ${words}`),
+    ),
+  );
+  for (const [heading, proof] of Object.entries(baseline.general)) {
+    assert.ok(listed.has(heading), `${heading} is no listed heading`);
+    assert.ok(existsSync(proof), `${heading}: ${proof} does not exist`);
+  }
+});
+
 test('RULE ZERO: an engine brings no page of its own', () => {
-  for (const root of ['packages/postgres-provider/src', 'packages/domain/src'])
-    for (const [file, text] of sources(root))
-      assert.doesNotMatch(text, PAGE_MARKUP, `${file} writes page markup`);
+  const engines = readdirSync('packages')
+    .map((name) => `packages/${name}/src`)
+    .filter((root) => existsSync(root));
+  for (const [file, text] of sources(...engines))
+    assert.doesNotMatch(text, PAGE_MARKUP, `${file} writes page markup`);
 });
 
 test('RULE ZERO stands first in the doctrine and in the review', () => {
