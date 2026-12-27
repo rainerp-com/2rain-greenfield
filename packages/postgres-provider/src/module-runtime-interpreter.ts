@@ -4070,35 +4070,7 @@ export class PostgresModuleRuntimeInterpreter
             'inputContract' in op &&
             Boolean(op.inputContract?.quantityEntries?.length),
         ));
-    const quantities = this.#quantityGrant(
-      request.context,
-      request.view,
-      policyVersion,
-    );
-    const askedReads = new Map<string, Promise<ReadonlySet<string>>>();
-    const prepareMutation: PrepareMutation = async (
-      client,
-      written,
-      storage,
-      entity,
-      input,
-      verifying,
-      reads,
-      ...rest
-    ) =>
-      prepareMutationOnClient(
-        quantities,
-        client,
-        written,
-        storage,
-        entity,
-        input,
-        verifying,
-        reads === ASK_RULE_READS
-          ? await this.#askRuleReads(client, written, input, askedReads)
-          : reads,
-        ...rest,
-      );
+    const prepareMutation = this.#preparing(request, policyVersion);
     const startReads = this.#startReads(request);
     const args = [
       request.view.release.releaseId,
@@ -6329,10 +6301,7 @@ export class PostgresModuleRuntimeInterpreter
           dated,
           parsed.recordId,
         );
-        const prepare = prepareMutationOnClient.bind(
-          null,
-          this.#quantityGrant(request.context, request.view, policyVersion),
-        );
+        const prepare = this.#preparing(request, policyVersion);
         // HOLD-WRITERS-1 (review M1): B asks for no values, but its prepared
         // patch carries what a calculation set on the move. As the by-hand
         // press does, every live line reading a header field it changed is
@@ -6536,11 +6505,7 @@ export class PostgresModuleRuntimeInterpreter
     }
     if (reads.size) holderReads.set(request, authorized);
     if (!projection && !reads.size) return authorized;
-    const paths = projection
-      ? validationBindingsFor(request, input).flatMap(
-          (binding) => binding.paths ?? [],
-        )
-      : [];
+    const paths = projection ? rulePathsOf(request, input) : [];
     for (const path of paths)
       reads.set(path.readQueryId, path.readPermissionId);
     await this.#grantedReads(
@@ -6561,6 +6526,43 @@ export class PostgresModuleRuntimeInterpreter
     return authorized;
   }
 
+  /** `prepareMutationOnClient` as one write lends it to the writes it makes: a
+   * rule of theirs is asked for when it is prepared (`ASK_RULE_READS`). */
+  #preparing(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    policyVersion: string,
+  ): PrepareMutation {
+    const quantities = this.#quantityGrant(
+      request.context,
+      request.view,
+      policyVersion,
+    );
+    const asked = new Map<string, Promise<ReadonlySet<string>>>();
+    return async (
+      client,
+      written,
+      storage,
+      entity,
+      input,
+      verifying,
+      reads,
+      ...rest
+    ) =>
+      prepareMutationOnClient(
+        quantities,
+        client,
+        written,
+        storage,
+        entity,
+        input,
+        verifying,
+        reads === ASK_RULE_READS
+          ? await this.#askRuleReads(client, written, input, asked)
+          : reads,
+        ...rest,
+      );
+  }
+
   /** ROLE-LINE-1: the same for a write that a write makes: a line of a button,
    * a line that follows its record. One press asks once for the same reads. */
   async #askRuleReads(
@@ -6569,9 +6571,7 @@ export class PostgresModuleRuntimeInterpreter
     input: MutationInput,
     asked: Map<string, Promise<ReadonlySet<string>>>,
   ): Promise<ReadonlySet<string>> {
-    const paths = validationBindingsFor(written, input).flatMap(
-      (binding) => binding.paths ?? [],
-    );
+    const paths = rulePathsOf(written, input);
     if (!paths.length) return new Set();
     if (this.#documentNumbers === 'verificationSentinel')
       return new Set(paths.map(ruleField));
@@ -13522,6 +13522,40 @@ async function prepareMutationBody(
     projectedRevision: prior.revision + 1,
     recordId: input.recordId,
   };
+}
+
+/**
+ * ROLE-LINE-1: every field a rule of this write may read through a link. The
+ * reads are asked for before an approved calculation of the record runs, and
+ * what it sets can bring in one more rule of the record type's edit.
+ */
+function rulePathsOf(
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): readonly BoundValidationPath[] {
+  const { formulaRule, operation } = request.view.projections;
+  const { effect, operationId } = request.definition;
+  const edits = new Set([operationId]);
+  if (formulaRule && effect.kind === 'transitionStateEffect')
+    for (const op of parsePinnedOperationCatalog(operation.payload))
+      if (
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'updateRecordEffect' &&
+        op.effect.entity.targetId === effect.entity.targetId
+      )
+        edits.add(op.operationId);
+  const paths = new Map<string, BoundValidationPath>();
+  for (const binding of [
+    ...validationBindingsFor(request, input),
+    ...(formulaRule
+      ? parseFormulaValidationBindings(formulaRule.payload).filter(({ rule }) =>
+          rule.boundOperationIds.some((id) => edits.has(id)),
+        )
+      : []),
+  ])
+    for (const path of binding.paths ?? [])
+      paths.set(`${path.relationId} ${ruleField(path)}`, path);
+  return [...paths.values()];
 }
 
 function validationBindingsFor(
