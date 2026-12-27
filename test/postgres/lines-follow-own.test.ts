@@ -27,6 +27,7 @@ import {
   withFollowing,
   withOwnLines,
 } from '../helpers/lines-follow-designs.js';
+import { moverOf, moving } from '../helpers/batch-279-lines.js';
 import { linesFollowWorld, refusal } from '../helpers/lines-follow-world.js';
 import {
   entity,
@@ -44,11 +45,15 @@ test(
   'LINES-FOLLOW-1: a role that changes only the lines it made itself',
   { timeout: 900_000 },
   async (t) => {
+    const authored = TRADES.reduce(
+      moving,
+      withOwnLines(withFollowing({ itemLater: true })),
+    );
     await withEphemeralPostgres(
       'lines-follow-own',
       async ({ connection, pool }) => {
         const w = await linesFollowWorld(
-          withOwnLines(withFollowing({ itemLater: true })),
+          authored,
           'lines-follow-own',
           connection,
           pool,
@@ -246,6 +251,52 @@ test(
                 });
                 await restore(w.manager, eva);
                 assert.deepEqual(await w.shelf(hose), stands);
+              },
+            );
+
+            await t.test(
+              `${type}: Ben moves his own line to another record, and none of Eva's`,
+              async () => {
+                await roles([HELPER, company]);
+                const { move } = moverOf(w, authored, type);
+                const belt = await sku('BELT');
+                const bolt = await sku('BOLT');
+                await w.shelve(belt, '4');
+                await w.shelve(bolt, '3');
+                const from = await r.open('Leaves', [[belt, '4']]);
+                const to = await r.open('Comes', [[bolt, '1']]);
+                const eva = from.lines[0]!;
+                const mine = await asks(from.recordId, '2');
+                await choose(BEN, mine, bolt);
+                const into = to.recordId;
+                assert.match(
+                  await move(from.recordId, { lines: [eva], into }, 'buyer'),
+                  /your role changes only the lines it made itself/u,
+                );
+                assert.match(
+                  await move(
+                    from.recordId,
+                    { lines: [mine, eva], into },
+                    'buyer',
+                  ),
+                  /your role changes only the lines it made itself/u,
+                );
+                assert.equal(await w.heldFor(eva), 4);
+                const table = w.table(entity(lineType));
+                const parent = async (line: string) =>
+                  (
+                    await pool.query<{ parent: string }>(
+                      `SELECT ${table.link(`${ns}relation.${lineType}_parent`)}::text AS parent FROM ${table.name} WHERE record_id = $1`,
+                      [line],
+                    )
+                  ).rows[0]!.parent;
+                assert.equal(await parent(mine), from.recordId);
+                assert.equal(
+                  await move(from.recordId, { lines: [mine], into }, 'buyer'),
+                  'Moved: 1 line to Comes.',
+                );
+                assert.equal(await parent(mine), into);
+                assert.equal(await parent(eva), from.recordId);
               },
             );
 

@@ -43,6 +43,7 @@ import {
   holdDraftsOf,
   lockCovers,
   standingOf,
+  needsNoItem,
 } from './bill-rules-read.js';
 import {
   BILL_RULE_WORDS,
@@ -1418,6 +1419,8 @@ export async function executeBill(
           )
         : null;
       const total = marksNow?.totals[0];
+      for (const id of [...read.unchosen.keys()])
+        if (needsNoItem(marksNow?.lines.get(id))) read.unchosen.delete(id);
       const leftOut = new Map<string, PressSentence>();
       for (const line of marksNow ? read.lines : []) {
         const is = marksNow!.lines.get(line.record_id);
