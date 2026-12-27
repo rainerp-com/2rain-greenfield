@@ -226,6 +226,7 @@ import {
 import { readCompanyCivilDays } from './company-civil-days.js';
 import {
   findStartingPrice,
+  mustBeFilled,
   rankedPriceSql,
   startingPriceOf,
   type StartingFound,
@@ -9028,7 +9029,7 @@ async function resolveStartingValues(
       }
       throw failure(
         'MODULE_STARTING_VALUE_REFUSED',
-        `${found.refusal ?? found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
+        mustBeFilled(found),
         fieldId,
       );
     }

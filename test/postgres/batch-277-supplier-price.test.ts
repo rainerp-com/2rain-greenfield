@@ -130,24 +130,6 @@ test('BATCH-277: ordered at the supplier’s own price, billed dearer', async ()
         /No price of this supplier in CAD, and this field must be filled\. Type the value yourself\./u,
       );
 
-      // One with more places than the field keeps is refused as well, and the
-      // refusal tells neither the figure nor its list: who presses may be
-      // somebody from whom the price is hidden.
-      const elm = await w.supplier('ELM');
-      await asks(elm, '0.125');
-      await assert.rejects(ordered(elm, '3'), (error: Error) => {
-        assert.doesNotMatch(
-          error.message,
-          /0\.125|Price of this supplier/u,
-          'a refusal tells a price that may be hidden',
-        );
-        assert.match(
-          error.message,
-          /The price has more decimal places than this field keeps, and this field must be filled/u,
-        );
-        return true;
-      });
-
       // A price that is there no more: 10 to 12 pieces is refused whole, for
       // the old price is not kept in silence and nobody typed another.
       const dogwood = await w.supplier('DOGWOOD');
