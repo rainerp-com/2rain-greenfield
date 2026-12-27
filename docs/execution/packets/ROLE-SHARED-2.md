@@ -1,6 +1,6 @@
 # ROLE-SHARED-2 — The ordinary form of a shared record, as the company designed it, is pressed by a role's tick
 
-Status: BUILDING
+Status: BUILDING (slice 1 of 4 built; slice 2 waits for the joined tip of batch 283)
 CI tier: pending full
 Branch `packet/ROLE-SHARED-2` from `packet/ROLE-SHARED-1` a55b89103 (its wall, accepted at 815bfd2cf); `packet/BATCH-281` 35da529c5 merged. Batch 284. Design read `claude/review-ROLE-SHARED-2` c410ffb76: ACCEPT, its points are in the text below. Critical: permissions, company separation. Trades: a hire desk that takes a new client, a workshop that keeps a shared list of insurers.
 **RULE ZERO, which blocks make this, and can a company build it itself?** Yes: the form, its fields, order, words and rules are the record type's own form of Customize; the right is a tick on a role. No page, address or button of ours.
@@ -35,3 +35,12 @@ Branch `packet/ROLE-SHARED-2` from `packet/ROLE-SHARED-1` a55b89103 (its wall, a
 ## Proof owed, then the order of work
 - A made-up shared type the code never names ("Insurer" with a child "Branch"), its list supplied by the test: added, corrected, refused once the other company uses it. Contacts called "Clients" in the real sign-in. Ruben Oak added, made a customer, given an address and chosen on an order, by clicking; none of the five Tasks above on her page. A required "Region"; a link "Price list" she may not read; both unchanged by a correction. The queries of the owner's list, form and record counted: as before. Taken off on an open form; two companies; two connections.
 - 1 the wall made general, its controls following. 2 form, company part, Tasks (on the joined tip of 283). 3 duplicates. 4 the tick offered, sign-in name `rolePartiesAdd`, menu asks `adds_parties`, one test with ROLE-SEND-1. Nothing is offered before 4.
+
+## Slice 1, built: the wall is general
+- `CONTACT_PRESS_LIST` (`role-choices.ts`) and `role_press_list()` (migration 0379, provisional) hold the same list by type, effect, field and option; a test compares them. `pressOfOperation` reads type and effect from the release; policy, gateway and the role form use it. The gateway asks for no tick by name, `askRolePress` knows no field.
+- `role_shared_press` takes the press whole, reads type and effect itself, and asks `shared_of_one_company` under 0378's locks, for a record with all its parts. Four tables more are asked than in 0378 (spread costs, supplied lines, custody, labour rates). `role-shared-tables` reads the schema and fails when a table that names a record is neither asked nor explained.
+- Second lock, `role_press_never`: credit limit of any design, the contact's credit, currency, terms, tax and salesperson, standard costs, the email address on a record that stands; and no record a sign-in could be linked to. The design names more by meaning than this lock knows (tax on documents, numbers given out): they are off the list, and slice 2 widens the lock before any other list exists.
+- The made-up type of the test is the fixture's `custom_account`, listed only inside the test's transaction: refused unlisted, added, refused while nobody uses it, corrected when only this company does, refused when the other does. "Insurer" with "Branch" through Customize comes with slice 2.
+- **Nothing is offered:** `addParties` is in no list, no name opens it.
+- **Gates here:** types, eslint, prettier, `regen-shared --check`, `expected-red validate`, snapshot of 379 migrations. `role-shared-parties` 14/14, `role-shared-month` 11/11, `role-choices` 12, `role-choices-role` 1 (the real sign-in, by clicking), current-policy 2, migrations 10, merge-records 15, party-runtime 2; units `role-shared` 6, `role-shared-tables` 1, `role-choices` 6, `line-host`, `company-rule`; press law, page seam and the gateway file. Four matrix tests need Docker. Not run: the other unit, compiler and architecture files on this base.
+- **Controls:** all 22 of ROLE-SHARED-1 on the new text and two new ones, `role-shared-meant-fields-refused` and `role-shared-unlisted-type-refused`: red and restored with the repository's runner.
