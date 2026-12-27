@@ -148,6 +148,11 @@
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
           "expected": "Missing expected rejection."
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "a shared type the code never names goes by the same wall, once it is listed",
+          "expected": "'done'"
         }
       ]
     },
@@ -194,6 +199,11 @@
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
           "expected": "Missing expected rejection."
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "a shared type the code never names goes by the same wall, once it is listed",
+          "expected": "'done'"
         }
       ]
     },
@@ -212,6 +222,11 @@
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "one added for the other company is theirs to correct, not used or used",
           "expected": "MODULE_ROLE_PRESS_REFUSED"
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "a shared type the code never names goes by the same wall, once it is listed",
+          "expected": "'done'"
         }
       ]
     },
