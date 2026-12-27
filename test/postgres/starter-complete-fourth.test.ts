@@ -1,6 +1,6 @@
 // postgres-suite: postgres-731 (estimate 950 s)
 /**
- * STARTER-2, by clicking: the fourth round, on a company where the first three
+ * STARTER-2, by clicking: the fifth round, on a company where the first four
  * are live already (published as its own changes).
  */
 import assert from 'node:assert/strict';
@@ -13,10 +13,13 @@ import {
 import { publishRounds } from '../helpers/starter-published.js';
 import { withStarterWorld } from '../helpers/starter-world.js';
 
-test('the starter goes on with its fourth round where three are live', async (t) => {
+test('the starter goes on with its fifth round where four are live', async (t) => {
   await withStarterWorld('starter-fourth', async (world) => {
-    const before = await publishRounds(world, [[0], [1, 2]]);
-    assert.equal(before.length, 17);
+    const before = await publishRounds(world, [
+      [0, 1],
+      [2, 3],
+    ]);
+    assert.equal(before.length, 18);
     const { o, page } = await world.person('manager');
     const { rounds } = await roundsByClicking(
       page,
@@ -27,7 +30,7 @@ test('the starter goes on with its fourth round where three are live', async (t)
     t.diagnostic(JSON.stringify(rounds));
     assert.deepEqual(
       rounds.map((round) => [...round.steps]),
-      [['supplier-payments', 'supplier-credits', 'today']],
+      [['return-credit', 'customer-refunds']],
     );
     const steps = await shownSteps(page);
     assert.deepEqual(
@@ -35,6 +38,6 @@ test('the starter goes on with its fourth round where three are live', async (t)
       ['credit-limit'],
     );
     assert.equal(steps['credit-limit'], 'open');
-    o.assertClean('after the fourth round of the starter');
+    o.assertClean('after the fifth round of the starter');
   });
 });

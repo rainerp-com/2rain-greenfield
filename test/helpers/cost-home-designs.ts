@@ -44,3 +44,5 @@ export const deliveriesChange = (authored: Json) =>
       stock: 'receiveAgainstSupplyWithCost',
     },
   );
+export const withDeliveries = (authored: Json): Json =>
+  changed(authored, deliveriesChange(authored));

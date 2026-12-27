@@ -1819,8 +1819,6 @@ export interface SurfaceRuntimeGateways {
   readonly queryGateway: SemanticQueryGateway;
 }
 
-type ReadySurfaceData = Extract<SurfaceDataRenderState, { status: 'READY' }>;
-
 export type SurfaceRuntimeSubmission = Readonly<Record<string, string>>;
 
 interface SelectedSurface {

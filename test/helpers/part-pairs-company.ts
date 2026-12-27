@@ -15,6 +15,12 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 
+import {
+  deliveriesChange,
+  purchasesChange,
+  withPurchases,
+} from './cost-home-designs.js';
+
 export type Row = Record<string, unknown>;
 export const NS = 'northstar.app';
 export const entity = (local: string) => `${NS}:entity.${local}`;
@@ -242,7 +248,19 @@ const bills = set([
   },
 ]);
 
-export const COMPANY_CHANGES: readonly unknown[] = [units, orders, jobs, bills];
+/** Goods come in at a cost first; lines can then take stock at that cost. */
+const arrivals: readonly unknown[] = (() => {
+  const base = shipped();
+  return [purchasesChange(base), deliveriesChange(withPurchases(base))];
+})();
+
+export const COMPANY_CHANGES: readonly unknown[] = [
+  ...arrivals,
+  units,
+  orders,
+  jobs,
+  bills,
+];
 
 /** Parsed and recorded as Save does. */
 export function recorded(change: unknown): CustomizationPatch {

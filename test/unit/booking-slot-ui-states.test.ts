@@ -463,8 +463,8 @@ test('every Task offered on the shipped release’s record pages before T5 is of
   // (never "unsupported", which would withhold the Task); later steps, such as
   // a counter sale's reserve and ship, are never evaluated.
   const app = (
-    compiled as { applications: { normalizedDefinitionBytesBase64: string }[] }
-  ).applications[0]!;
+    compiled as { application: { normalizedDefinitionBytesBase64: string } }
+  ).application;
   const d = JSON.parse(
     Buffer.from(app.normalizedDefinitionBytesBase64, 'base64').toString(),
   ) as Row;
@@ -615,14 +615,14 @@ test('set declared before the limit: the set root stays open and each member car
 async function shippedView(): Promise<RequestRuntimeView> {
   const app = (
     compiled as {
-      applications: {
+      application: {
         artifacts: { contentHash: string; canonicalBytesBase64: string }[];
         releaseManifest: {
           projections: { familyId: string; artifactRoot: string }[];
         };
-      }[];
+      };
     }
-  ).applications[0]!;
+  ).application;
   const bytes = (hash: string) =>
     JSON.parse(
       Buffer.from(

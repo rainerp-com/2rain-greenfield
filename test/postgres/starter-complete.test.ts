@@ -1,7 +1,7 @@
 // postgres-suite: postgres-687 (estimate 900 s)
 /**
- * STARTER-2, by clicking: a company nothing is entered in takes the first three
- * rounds of the starter on the Customize page. Rounds four and five have files
+ * STARTER-2, by clicking: a company nothing is entered in takes the first four
+ * rounds of the starter on the Customize page. Rounds five and six have files
  * of their own (starter-complete-fourth, starter-complete-last), and what the
  * finished company trades is in starter-complete-trading.
  */
@@ -16,7 +16,7 @@ import {
 } from '../helpers/starter-complete-clicks.js';
 import { withStarterWorld } from '../helpers/starter-world.js';
 
-test('a blank company takes the first three rounds of the starter', async (t) => {
+test('a blank company takes the first four rounds of the starter', async (t) => {
   await withStarterWorld('starter-complete', async (world) => {
     const { app, pool } = world;
     const { o, page } = await world.person('manager');
@@ -31,18 +31,18 @@ test('a blank company takes the first three rounds of the starter', async (t) =>
       page,
       app.baseUrl,
       pool,
-      3,
+      4,
     );
     t.diagnostic(
-      `from opening the starter to the third round live: ${String(Math.round((Date.now() - opened) / 1000))} s; ${JSON.stringify(rounds)}`,
+      `from opening the starter to the fourth round live: ${String(Math.round((Date.now() - opened) / 1000))} s; ${JSON.stringify(rounds)}`,
     );
     assert.deepEqual(
       rounds.map((round) => round.steps.length),
-      [2, 11, 4],
+      [1, 2, 3, 12],
     );
     const steps = Object.values(await shownSteps(page));
     assert.equal(steps.length, 21);
-    assert.equal(steps.filter((state) => state === 'live').length, 17);
+    assert.equal(steps.filter((state) => state === 'live').length, 18);
     // Every step was read in words before the one approval that carried it.
     for (const said of [
       /holds what is there for its lines, the oldest first/u,
@@ -53,7 +53,7 @@ test('a blank company takes the first three rounds of the starter', async (t) =>
         words.some((review) => said.test(review)),
         String(said),
       );
-    assert.equal(await patchCount(pool), '3');
-    o.assertClean('after three rounds of the starter');
+    assert.equal(await patchCount(pool), '4');
+    o.assertClean('after four rounds of the starter');
   });
 });

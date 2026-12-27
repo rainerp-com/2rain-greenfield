@@ -1,6 +1,6 @@
 // postgres-suite: postgres-732 (estimate 1000 s)
 /**
- * STARTER-2, by clicking: the last round, on a company where the first four
+ * STARTER-2, by clicking: the last round, on a company where the first five
  * are live already (published as its own changes); then nothing is left.
  */
 import assert from 'node:assert/strict';
@@ -17,8 +17,8 @@ import { withStarterWorld } from '../helpers/starter-world.js';
 test('the last round of the starter leaves every step live', async (t) => {
   await withStarterWorld('starter-last', async (world) => {
     const before = await publishRounds(world, [
-      [0, 1],
-      [2, 3],
+      [0, 1, 2],
+      [3, 4],
     ]);
     assert.equal(before.length, 20);
     const { o, page } = await world.person('manager');

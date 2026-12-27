@@ -39,8 +39,8 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   acknowledgement,
-  applyChain,
-  base,
+  applyChainWithArrivals as applyChain,
+  baseWithArrivals as base,
   parse,
   serializeRelease,
   tip,

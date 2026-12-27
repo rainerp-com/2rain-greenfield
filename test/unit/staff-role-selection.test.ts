@@ -181,10 +181,11 @@ test('the released schema reads the proposed roles in normalized order', () => {
 
 test('refuses empty, repeated, unknown, inactive and non-ID selections', () => {
   const model = released();
+  // The shipped application has no retired permission; one is retired here.
   const retired = model.permissions.find(
-    (entry) => entry.lifecycle === 'retired',
-  );
-  assert.ok(retired, 'the release has no retired permission');
+    (entry) => entry.lifecycle === 'active' && entry.permissionId !== read,
+  )!;
+  (retired as { lifecycle: string }).lifecycle = 'retired';
   const cases: [unknown, Record<string, unknown>][] = [
     [[], { reason: 'selection.empty' }],
     ['all', { reason: 'selection.notList' }],

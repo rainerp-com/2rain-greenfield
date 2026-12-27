@@ -5,8 +5,6 @@
  * supplied catalog. A dispatch order and a source request are test cases only.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -31,15 +29,15 @@ import {
   type StockAccessDecision,
   type StockAccessRequirement,
 } from '../../packages/customization/src/published-stock-access.js';
+import { baseWithArrivals } from '../helpers/line-stock-fixture.js';
 
 // Tests mutate deep model nodes to build refusals.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 type Model = VersionedNormalizedApplicationPackage;
 const ns = 'northstar.app:';
-const base = JSON.parse(
-  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-) as Row;
+/** The company says how goods come in at a cost; then lines can take at it. */
+const base = baseWithArrivals() as Row;
 const product = { target: ns + 'entity.item', label: 'Product' };
 
 function apply(authored: Row, draft: unknown): Row {

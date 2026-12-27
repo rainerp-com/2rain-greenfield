@@ -13,12 +13,15 @@ import {
   starterForm,
 } from '../helpers/starter-complete-clicks.js';
 import { COUNTER } from '../helpers/starter-counter.js';
+import { publishRounds } from '../helpers/starter-published.js';
 import { withStarterWorld } from '../helpers/starter-world.js';
 
 test('every starter of the file stands on the page, and a step that is undone leaves the others', async () => {
   await withStarterWorld(
     'starter-undone',
-    async ({ app, person }) => {
+    async ({ app, person, server }) => {
+      // Orders take goods at their cost, so the company receives them first.
+      await publishRounds({ server }, [[0, 1]]);
       const { page } = await person('manager');
       const address = `${app.baseUrl}/?customize`;
       await page.goto(address);
@@ -95,9 +98,6 @@ test('a starter step sent twice is one change, and nobody without the right to c
         timeout: 120_000,
       });
     await page.goto(address);
-    await starterForm(page)
-      .locator('input[name="step:sales-orders"]')
-      .uncheck();
     await starterForm(page)
       .getByRole('button', { name: 'Review these steps' })
       .click({ timeout: 120_000 });
