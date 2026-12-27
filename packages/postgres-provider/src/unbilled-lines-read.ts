@@ -943,6 +943,13 @@ export function unbilledLinesRead(
             lines,
             await reading(view, (client, storage) =>
               unbilledTaken(client, view, storage, company, source, taken),
+            ).then((units) =>
+              // Of a line the rules leave out nothing is owed; one that is
+              // gone is still not known.
+              units.filter(({ lineId }) => {
+                const is = standing?.lines.get(lineId);
+                return !is || (!is.covered && is.mark !== 'never');
+              }),
             ),
             taken.priceFieldId,
             waitsOf,

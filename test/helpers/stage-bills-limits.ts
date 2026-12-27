@@ -10,14 +10,17 @@ import {
   draftReadyStages,
   readyButtons,
 } from '../../packages/customization/src/ready-to-bill-draft.js';
+import { doesOn } from './lost-unit-design.js';
 import { BILL, CREDIT, JOB, PART_LINE } from './proof-jobs.js';
 import { entity, field, N, relation } from './proof-names.js';
 import { COST } from './proof2-repair-stock-steps.js';
 import { rulesOf, SHOP } from './stage-bills-steps.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
+export const VISIT = 'custom_visits';
 export const INSPECTION = 'custom_inspections';
 export const AFTER_INSPECTION = `${N}option.${PART_LINE}_billed_after_the_inspection`;
+export const OUR_OWN = `${N}option.${PART_LINE}_billed_our_own`;
 const waits = (action: string, requires: object): Step => ({
   name: `${action} waits`,
   draft: () => ({
@@ -37,6 +40,7 @@ const LIMIT = waits('Open', {
   },
   agreed: ['Open', 'Completed'],
 });
+const onVisit = doesOn(entity(VISIT));
 export const LIMIT_STEPS: readonly Step[] = [
   ...SHOP,
   {
@@ -71,7 +75,7 @@ export const LIMIT_STEPS: readonly Step[] = [
           field: {
             label: 'Billed',
             type: 'choice',
-            options: ['Ordinary', 'After the inspection'],
+            options: ['Ordinary', 'After the inspection', 'Our own'],
           },
         },
       ]),
@@ -79,6 +83,7 @@ export const LIMIT_STEPS: readonly Step[] = [
   rulesOf('Bill what was taken', {
     marks: {
       fieldId: field(`${PART_LINE}_billed`),
+      never: [OUR_OWN],
       waits: [
         {
           optionId: AFTER_INSPECTION,
@@ -91,6 +96,26 @@ export const LIMIT_STEPS: readonly Step[] = [
       ],
     },
   }),
+  {
+    name: 'A visit belongs to a job',
+    draft: () =>
+      set([
+        recordType('Visits', [{ label: 'Name', type: 'text', required: true }]),
+        link(entity(VISIT), 'Job', entity(JOB)),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(VISIT),
+          initial: 'Planned',
+          states: [{ label: 'Planned' }, { label: 'Done', role: 'success' }],
+          transitions: [
+            { label: 'Finish visit', from: 'Planned', to: 'Done' },
+            { label: 'Undo finish visit', from: 'Done', to: 'Planned' },
+          ],
+        },
+      ]),
+  },
+  onVisit('Finish visit', 'Bill costs'),
+  onVisit('Undo finish visit', 'Take back Finish visit'),
   {
     name: 'A closed job is ready to bill',
     draft: (authored) => {

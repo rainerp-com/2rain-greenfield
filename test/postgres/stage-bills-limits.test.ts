@@ -23,7 +23,9 @@ import {
   AFTER_INSPECTION,
   INSPECTION,
   LIMIT_STEPS,
+  OUR_OWN,
   TAX_STEPS,
+  VISIT,
 } from '../helpers/stage-bills-limits.js';
 import { billing, COSTS } from '../helpers/stage-bills-shop.js';
 import { kind } from '../helpers/stage-bills-steps.js';
@@ -260,11 +262,18 @@ test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
       const inspection = await w.create(INSPECTION, { name: 'Pressure test' });
       const kit = await w.item('Seal kit');
       await w.buy(kit, '5', '20');
+      const rag = await w.item('Rag');
+      await w.buy(rag, '5', '3');
       const { id, lines } = await w.job(
         'Sealed',
-        [{ item: kit, needed: '1', price: '54', words: 'Seal kit' }],
+        [
+          { item: kit, needed: '1', price: '54', words: 'Seal kit' },
+          { item: rag, needed: '1', price: '10', words: 'Rag' },
+        ],
         { links: { inspection } },
       );
+      // A rag of our own is never billed, and does not hide the kit.
+      await w.edit(PART_LINE, lines[1]!, { billed: OUR_OWN });
       await w.edit(PART_LINE, lines[0]!, { billed: AFTER_INSPECTION });
       await w.take(id);
       const { runtime } = w.app;
@@ -329,6 +338,26 @@ test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
         (await b.bills()).filter(({ state }) => state === 'draft').length,
         0,
       );
+    });
+
+    await t.test('a visit that billed its job: issued, it stays', async () => {
+      await b.fresh();
+      const { id } = await w.job('Visited', []);
+      await b.cost(id, 'Delivery', '45');
+      const visit = await w.create(VISIT, { name: 'Visit' }, { job: id });
+      await b.press(VISIT, visit, 'finish_visit');
+      assert.deepEqual(await b.amounts(), [['45.00']]);
+      const [bill] = await b.bills();
+      await w.issue(BILL, bill!.id);
+      const back = await b.review(VISIT, visit, 'undo_finish_visit');
+      assert.equal(back.grant ?? null, null);
+      assert.match(
+        b.words(back),
+        /was issued since, on JI-\d+\. Void that bill/u,
+      );
+      assert.equal(await w.voided(BILL, bill!.id), 'done');
+      await b.press(VISIT, visit, 'undo_finish_visit');
+      assert.equal(await w.state(VISIT, visit), 'planned');
     });
 
     await t.test('who may not read bills is told no number', async () => {
