@@ -259,9 +259,15 @@ const EVERY_PART = {
   draws: LogicBlockDrawsSchema.optional(),
   looksUp: LooksUpSchema.optional(),
 };
-/** The parts of a calculation and of a drawing, as the form and the assistant
- * know them; a query is not among them yet. */
-const { looksUp: _query, ...CALCULATION_PARTS } = EVERY_PART;
+/** The lists of a calculation alone, as the assistant knows them. */
+const plainRowsPort = rowsPortOf(scalarPort);
+const CALCULATION_PARTS = {
+  inputs: portList(z.union([inputScalarPort, plainRowsPort])),
+  outputs: portList(z.union([scalarPort, plainRowsPort])),
+};
+/** CODE-SCREEN-1: the form writes a calculation or a drawing. */
+const { inputs, outputs, draws } = EVERY_PART;
+const WRITTEN_PARTS = { inputs, outputs, draws };
 
 const blockSchema = (
   use: typeof LogicBlockUseSchema,
@@ -379,6 +385,11 @@ export const CalculationDefinitionSchema = blockSchema(
   CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
   // CODE-READ-1: nor does it know a query until its form is there (slice 4).
   CALCULATION_PARTS as unknown as typeof EVERY_PART,
+);
+/** What the Customize form writes: a calculation, or a drawing of a view. */
+export const WrittenLogicBlockSchema = blockSchema(
+  CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
+  WRITTEN_PARTS as unknown as typeof EVERY_PART,
 );
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
 

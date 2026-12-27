@@ -538,6 +538,7 @@ import {
 } from './surface-launcher.js';
 import {
   declaredListArguments,
+  declaredListParameters,
   needsWithheldName,
   declaredLinkedFilters,
   declaredViewerFilters,
@@ -847,6 +848,24 @@ import {
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
+import { utcCivilDays } from '../../../packages/runtime/src/civil-date.js';
+import {
+  DRAWING,
+  DRAWING_PROGRAM,
+  DRAWING_STYLES,
+  drawingAddresses,
+  drawingLine,
+  drawingStand,
+  drawingTableNote,
+  drawingWall,
+  drawnRows,
+  type FrameRequest,
+} from './drawings.js';
+import {
+  MOST_DRAWN_ROWS,
+  type Drawing,
+  type DrawingGateway,
+} from '../../../packages/runtime/src/drawings.js';
 import {
   LEDGER_STYLES,
   RESOURCE_TIMELINE_STYLES,
@@ -1077,6 +1096,11 @@ export function withLocalDemoIdentity(
 }
 
 export interface SurfaceRuntimeResponse {
+  /** CODE-SCREEN-1: the page holds a frame of our own with a drawing in it. */
+  readonly holdsDrawing?: true;
+  /** CODE-SCREEN-1: what the frame draws; its program runs after the reading
+   * is closed, so this is no page yet. */
+  readonly drawing?: FrameRequest;
   readonly mapPage?: true;
   readonly html: string;
   readonly statusCode: number;
@@ -1805,6 +1829,9 @@ export interface SurfaceRuntimeGateways {
    * Injectable so a test fixes the day; the wall clock when absent.
    */
   readonly clock?: () => Date;
+  /** CODE-SCREEN-1: saved views drawn by the company's own program. Absent
+   * where such programs do not run: the table stands there. */
+  readonly drawings?: DrawingGateway;
   readonly companyCivilDays?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2164,6 +2191,8 @@ export async function renderSurfaceRuntimeWithData(
     readonly finishReads: () => Promise<void>;
     readonly preview?: FieldPreviewRequest;
     readonly ask?: AssistantRequest;
+    /** CODE-SCREEN-1: a page of ours asks for the drawing in its frame. */
+    readonly drawing?: true;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
@@ -2189,6 +2218,8 @@ async function renderSurfaceRuntimeWithDataInContext(
     readonly finishReads: () => Promise<void>;
     readonly preview?: FieldPreviewRequest;
     readonly ask?: AssistantRequest;
+    /** CODE-SCREEN-1: a page of ours asks for the drawing in its frame. */
+    readonly drawing?: true;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
@@ -3163,6 +3194,72 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  const drawing = declaredList
+    ? await gateways.drawings?.of(
+        view,
+        selection.selected.surfaceId,
+        declaredList.state.viewId,
+      )
+    : null;
+  if (declaredList && reads?.drawing)
+    return drawingRows(
+      view,
+      gateways,
+      selection,
+      binding,
+      declaredList,
+      drawing ?? null,
+      url,
+    );
+  // Something it needs is kept from this person: the table, and a sentence.
+  const drawingHidden =
+    drawing?.columns.some(
+      ({ columnId, canBeHidden }) =>
+        !canBeHidden &&
+        !declaredList!.list.columns.some((one) => one.columnId === columnId),
+    ) ?? false;
+  const drawingMode = url.searchParams.get(DRAWING);
+  const stand =
+    drawing &&
+    !drawingHidden &&
+    drawingMode !== 'table' &&
+    drawingMode !== 'frame'
+      ? {
+          drawing,
+          addresses: drawingAddresses(
+            drawnListParameters(
+              view,
+              selection.selected,
+              declaredList!.state,
+              legalEntitySelection,
+            ),
+            drawing,
+          ),
+          onlyOwn: await gateways.queryGateway.previewOwnRecordsOnly(
+            view,
+            binding.query.queryId,
+            legalEntitySelection,
+          ),
+        }
+      : null;
+  if (stand && drawingMode === 'wall') {
+    await reads?.finishReads();
+    const { list, state } = declaredList!;
+    const saved = list.views.find((one) => one.viewId === state.viewId);
+    return {
+      statusCode: 200,
+      html: drawingWall(
+        stand.drawing,
+        stand.addresses,
+        stand.onlyOwn,
+        saved
+          ? `${selection.selected.label}, ${saved.label}`
+          : selection.selected.label,
+        [SURFACE_STYLESHEET.href, drawingStylesheetHref],
+      ),
+      holdsDrawing: true,
+    };
+  }
   if (declaredList && url.searchParams.get(LINKS_TO_SEND) === '1') {
     const links = await linksToSend(view, gateways, binding, url);
     if (!links)
@@ -3317,7 +3414,35 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.chargesSoFar,
         gateways.documentSends,
         gateways.documentEmails,
+        stand !== null,
       );
+      if (drawing && data.status === 'READY')
+        data = {
+          ...data,
+          drawing: stand
+            ? {
+                html: drawingStand(
+                  stand.drawing,
+                  stand.addresses,
+                  stand.onlyOwn,
+                ),
+              }
+            : {
+                note: drawingTableNote(
+                  drawing,
+                  drawingAddresses(
+                    drawnListParameters(
+                      view,
+                      selection.selected,
+                      declaredList.state,
+                      legalEntitySelection,
+                    ),
+                    drawing,
+                  ),
+                  drawingHidden,
+                ),
+              },
+        };
       if (gateways.recordNumbers && data.status === 'READY') {
         const unnumbered = await gateways.recordNumbers
           .offer(
@@ -5559,6 +5684,8 @@ async function declaredListData(
   chargesSoFar?: ChargeSoFarGateway,
   documentSends?: DocumentSendGateway,
   documentEmails?: DocumentEmailGateway,
+  /** CODE-SCREEN-1: the view is drawn, so its table is not read as well. */
+  drawn = false,
 ): Promise<SurfaceDataRenderState> {
   // MARK-SENT-1: only a list that shows the state of documents we send.
   const send = documentSends
@@ -5595,7 +5722,7 @@ async function declaredListData(
     });
   const readPage = (listState: DeclaredListState, withheld: WithheldFigures) =>
     queryGateway.invoke(view, {
-      arguments: argumentsFor('page', listState, withheld),
+      arguments: argumentsFor(drawn ? 'count' : 'page', listState, withheld),
       queryId: binding.query.queryId,
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     });
@@ -11909,55 +12036,19 @@ async function exportDeclaredList(
       : undefined;
   if (!list.export || exportMaximumResultCount === undefined)
     return renderApplicationDiagnostic(404, { code: 'QUERY_UNSUPPORTED' });
-  const exported = (withheld: WithheldFigures) =>
-    queryGateway.invoke(view, {
-      arguments: declaredListArguments(list, state, {
-        exportMaximumResultCount,
-        mode: 'export',
-        now,
-        queryId: binding.query.queryId,
-        scopeArguments: legalEntityScopeArguments(binding, url),
-        ...withoutWithheld(withheld),
-      }),
-      queryId: binding.query.queryId,
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    });
-  let result: SemanticQueryResultEnvelope | undefined;
-  let withheld: WithheldFigures = {
-    labels: await withheldListNames(
-      view,
-      queryGateway,
-      list,
-      legalEntitySelectionForSurface(binding, url),
-    ),
-    progress: null,
-    supply: null,
-  };
-  if (!viewServes(list, withheld, state, state.viewId, true))
-    return renderApplicationDiagnostic(422, {
-      code: 'QUERY_PERMISSION_DENIED',
-    });
-  try {
-    while (result === undefined) {
-      try {
-        result = await exported(withheld);
-      } catch (error) {
-        // Supplementary figures withheld: the file keeps their columns empty,
-        // as the page reads "—"; a view only they judge refuses.
-        const next = withholding(list, withheld, error, binding.query.queryId);
-        if (next === null || !viewServes(list, next, state, state.viewId, true))
-          throw error;
-        withheld = next;
-      }
-    }
-  } catch (error) {
-    return renderApplicationDiagnostic(422, { code: queryMessageCode(error) });
-  }
-  const coverage = result.listCoverage;
-  if (!coverage || coverage.outputMode !== 'export')
-    return renderApplicationDiagnostic(422, { code: 'QUERY_UNAVAILABLE' });
-  if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
-    return renderApplicationDiagnostic(422, { code: 'LIST_EXPORT_OVER_LIMIT' });
+  const whole = await wholeDeclaredList(
+    view,
+    binding,
+    list,
+    state,
+    url,
+    queryGateway,
+    now,
+    exportMaximumResultCount,
+  );
+  if ('code' in whole)
+    return renderApplicationDiagnostic(422, { code: whole.code });
+  const { result, withheld } = whole;
   return Object.freeze({
     download: Object.freeze({
       body: declaredListCsv(
@@ -11992,6 +12083,192 @@ async function exportDeclaredList(
     html: '',
     statusCode: 200,
   });
+}
+/**
+ * Every row a view holds, as this person reads it, in one statement; or the
+ * reason there is no whole. Never a part, whatever it is read for.
+ */
+async function wholeDeclaredList(
+  view: RuntimeViewContract.RequestRuntimeView,
+  binding: CompiledSurfaceDataBinding,
+  list: SurfaceList,
+  state: DeclaredListState,
+  url: URL,
+  queryGateway: SemanticQueryGateway,
+  now: Date,
+  most: number,
+): Promise<
+  | {
+      readonly result: SemanticQueryResultEnvelope;
+      readonly withheld: WithheldFigures;
+    }
+  | {
+      readonly code:
+        ReturnType<typeof queryMessageCode> | 'LIST_EXPORT_OVER_LIMIT';
+    }
+> {
+  const exported = (withheld: WithheldFigures) =>
+    queryGateway.invoke(view, {
+      arguments: declaredListArguments(list, state, {
+        exportMaximumResultCount: most,
+        mode: 'export',
+        now,
+        queryId: binding.query.queryId,
+        scopeArguments: legalEntityScopeArguments(binding, url),
+        ...withoutWithheld(withheld),
+      }),
+      queryId: binding.query.queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+  let result: SemanticQueryResultEnvelope | undefined;
+  let withheld: WithheldFigures = {
+    labels: await withheldListNames(
+      view,
+      queryGateway,
+      list,
+      legalEntitySelectionForSurface(binding, url),
+    ),
+    progress: null,
+    supply: null,
+  };
+  if (!viewServes(list, withheld, state, state.viewId, true))
+    return { code: 'QUERY_PERMISSION_DENIED' };
+  try {
+    while (result === undefined) {
+      try {
+        result = await exported(withheld);
+      } catch (error) {
+        // Supplementary figures withheld: the file keeps their columns empty,
+        // as the page reads "—"; a view only they judge refuses.
+        const next = withholding(list, withheld, error, binding.query.queryId);
+        if (next === null || !viewServes(list, next, state, state.viewId, true))
+          throw error;
+        withheld = next;
+      }
+    }
+  } catch (error) {
+    return { code: queryMessageCode(error) };
+  }
+  const coverage = result.listCoverage;
+  if (!coverage || coverage.outputMode !== 'export')
+    return { code: 'QUERY_UNAVAILABLE' };
+  if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
+    return { code: 'LIST_EXPORT_OVER_LIMIT' };
+  return { result, withheld };
+}
+
+/** CODE-SCREEN-1: what stands in the address of a list, whoever draws it. */
+function drawnListParameters(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  state: DeclaredListState,
+  legalEntitySelection: readonly string[],
+): URLSearchParams {
+  const base = new URL(
+    surfaceHref(surface, undefined, false, { view, legalEntitySelection }),
+    'http://surface-runtime.local',
+  ).searchParams;
+  return declaredListParameters(state, base, { page: 1 });
+}
+
+/**
+ * CODE-SCREEN-1: the rows a frame draws, read as the person looking: the very
+ * view the page names, with its company, filters and order. No program runs
+ * here; the server runs it when this reading is closed.
+ */
+async function drawingRows(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  {
+    list,
+    state,
+    now,
+  }: {
+    readonly list: SurfaceList;
+    readonly state: DeclaredListState;
+    readonly now: Date;
+  },
+  drawing: Drawing | null,
+  url: URL,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces } = selection;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  if (!drawing)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = { view, legalEntitySelection: companies };
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+  );
+  const frame = {
+    line: drawingLine(
+      drawing,
+      await gateways.queryGateway.previewOwnRecordsOnly(
+        view,
+        binding.query.queryId,
+        companies,
+      ),
+    ),
+    title: drawing.label,
+    addresses: drawingAddresses(
+      drawnListParameters(view, selected, state, companies),
+      drawing,
+    ),
+    // The list's own link to the record: its page asks the rights again.
+    href: (recordId: string) =>
+      surfaceHref(detail ?? selected, detail && recordId, false, context),
+  };
+  const answer = (
+    more: Pick<FrameRequest, 'handed' | 'refused'>,
+  ): SurfaceRuntimeResponse => ({
+    statusCode: 200,
+    html: '',
+    drawing: { ...frame, ...more },
+  });
+  // The page was opened before a change went live: say so, draw nothing.
+  if (url.searchParams.get(DRAWING_PROGRAM) !== drawing.digest)
+    return answer({ handed: null, refused: 'changed' });
+  const whole = await wholeDeclaredList(
+    view,
+    binding,
+    list,
+    state,
+    url,
+    gateways.queryGateway,
+    now,
+    MOST_DRAWN_ROWS,
+  );
+  if ('code' in whole)
+    return answer({
+      handed: null,
+      refused:
+        whole.code === 'LIST_EXPORT_OVER_LIMIT' ? 'tooManyRows' : 'unreadable',
+    });
+  const declared = readCompiledSurfaceManifest(view).surfaces.find(
+    ({ surfaceId }) => surfaceId === selected.surfaceId,
+  );
+  const rows = drawnRows({
+    drawing,
+    whole: declared!.list!,
+    shown: list,
+    records: whole.result.records,
+    withoutLabels: whole.withheld.labels,
+    present: (record, fieldId, value) =>
+      figureBandLabel(list, fieldId, value) ??
+      displayFieldValue(view, record, fieldId, value),
+  });
+  if (rows === 'notShown') return answer({ handed: null, refused: 'notShown' });
+  const [company] = companies;
+  const days =
+    company === undefined
+      ? utcCivilDays(now, [0])
+      : ((await gateways.companyCivilDays?.(view, company, now, [0])) ??
+        utcCivilDays(now, [0]));
+  return answer({ handed: { drawing, today: days.get(0)!.day, rows } });
 }
 
 /** Sent by the owned script only; a cross-site form cannot set a header. */
@@ -15782,6 +16059,9 @@ function renderSelectedSurface(
   return Object.freeze({
     ...(selected.archetype === 'map' &&
       data.status === 'READY' && { mapPage: true as const }),
+    ...(data.status === 'READY' &&
+      data.drawing &&
+      'html' in data.drawing && { holdsDrawing: true as const }),
     html: shellDocument(
       view,
       surfaces,
@@ -23464,7 +23744,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -23906,6 +24186,13 @@ const timelineStylesheetHref = registerStaticAsset(
   'css',
   'text/css; charset=utf-8',
   Buffer.from(RESOURCE_TIMELINE_STYLES, 'utf8'),
+  true,
+);
+const drawingStylesheetHref = registerStaticAsset(
+  'drawing',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(DRAWING_STYLES, 'utf8'),
   true,
 );
 const workPlanStylesheetHref = registerStaticAsset(

@@ -127,7 +127,7 @@ test('a drawing draws and does nothing else: no use, no other output, no column 
         ...source.draws,
         columns: source.draws.columns.map((one) => ({
           ...one,
-          ...(one.port === 'price' && { hidden: 'back' }),
+          ...(one.port === 'price' && { hidden: 'record' }),
         })),
       },
     })!,

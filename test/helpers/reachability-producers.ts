@@ -127,6 +127,7 @@ export const reachabilityProducers = [
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/engine-sources.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -624,6 +625,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/company-code.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

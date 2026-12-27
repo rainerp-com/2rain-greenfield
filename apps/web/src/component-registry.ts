@@ -1052,6 +1052,9 @@ export type SurfaceDataRenderState =
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
       readonly unnumbered?: NumberingOfferNow;
+      /** CODE-SCREEN-1: the view's drawing in the place of its table, or the
+       * way back to it beside the table. */
+      readonly drawing?: { readonly html: string } | { readonly note: string };
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
@@ -1912,6 +1915,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             unfilteredHref: unfilteredListHref(context),
           }),
           coverage: data.result.listCoverage,
+          ...(data.drawing && { drawing: data.drawing }),
           detailHref,
           exportLimit:
             'exportMaximumResultCount' in binding.query
@@ -10200,6 +10204,8 @@ export function withListTotals(
 }
 
 export interface DeclaredListRenderInput {
+  /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
+  readonly drawing?: { readonly html: string } | { readonly note: string };
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
   readonly sending?: ListSending;
@@ -10797,7 +10803,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
   const paging =
-    pageCount > 1
+    pageCount > 1 && !(input.drawing && 'html' in input.drawing)
       ? `<nav class="list-pagination" aria-label="List pages">${page > 1 ? `${pageLink(1, 'First')}${pageLink(page - 1, 'Previous', 'prev')}` : ''}<span class="list-page-status" data-list-page="${String(page)}" data-list-page-count="${String(pageCount)}">Page ${String(page)} of ${String(pageCount)}</span>${page < pageCount ? `${pageLink(page + 1, 'Next', 'next')}${pageLink(pageCount, 'Last')}` : ''}<form class="list-page-jump" method="get" action="/">${[
           ...declaredListParameters(state, base, { page: 1 }).entries(),
         ]
@@ -10810,8 +10816,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}<label><span class="sr-only">Go to page</span><input type="number" name="page" min="1" max="${String(pageCount)}" value="${String(page)}" inputmode="numeric"></label><button class="secondary-action" type="submit">Go</button></form></nav>`
       : '';
   const count = `${String(coverage.totalCount)} matching ${coverage.totalCount === 1 ? 'record' : 'records'}`;
+  // CODE-SCREEN-1: a drawing stands for all rows of the view, not for a page.
+  const drawn = input.drawing && 'html' in input.drawing ? input.drawing : null;
   const range =
-    coverage.totalCount > 0
+    coverage.totalCount > 0 && !drawn
       ? `Showing ${String(firstVisible)}–${String(lastVisible)}`
       : '';
   // A List that compares dates with today names the day it was counted on.
@@ -10831,7 +10839,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
 }
 
 export function renderDocumentSection(

@@ -9786,6 +9786,7 @@ const EMPTY: LogicBlockForm = {
   body: '',
   examples: '',
   uses: '',
+  draws: '',
 };
 
 function results(check: LogicBlockCheckView): string {

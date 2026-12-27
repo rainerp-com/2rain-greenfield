@@ -1916,12 +1916,17 @@ export function renderReleaseDiff(input: {
       );
   }
   lines.push(
-    ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
-      const label: unknown =
-        to.fields.find(({ fieldId }) => fieldId === id)?.label ??
-        to.entities.find(({ entityId }) => entityId === id)?.label;
-      return typeof label === 'string' ? label : undefined;
-    }),
+    ...logicBlockReviewLines(
+      from.logicBlocks,
+      to.logicBlocks,
+      (id) => {
+        const label: unknown =
+          to.fields.find(({ fieldId }) => fieldId === id)?.label ??
+          to.entities.find(({ entityId }) => entityId === id)?.label;
+        return typeof label === 'string' ? label : undefined;
+      },
+      to,
+    ),
     ...companyRuleReviewLines(from, to),
   );
   for (const s of to.surfaces) {

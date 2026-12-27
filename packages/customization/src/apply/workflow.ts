@@ -7,8 +7,10 @@ import {
   logicBlockUseFieldProblem,
   type LogicBlockUseField,
 } from '../../../canonical-model/src/logic-block-use.js';
+import { drawnListOf } from '../../../canonical-model/src/drawing-design.js';
 import {
   isCompanyRule,
+  isDrawing,
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -34,15 +36,23 @@ export function saveLogicBlock(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
 ): Outcome | null {
-  const what = isCompanyRule(patch.block) ? 'rule' : 'calculation';
+  const what = isCompanyRule(patch.block)
+    ? 'rule'
+    : isDrawing(patch.block)
+      ? 'drawing'
+      : 'calculation';
   const before = (
     authored.logicBlocks as readonly LogicBlockDefinition[] | undefined
   )?.find(({ logicBlockId }) => logicBlockId === patch.block.logicBlockId);
   // The next version of a calculation is a calculation, and of a rule a rule.
-  if (before && isCompanyRule(before) !== isCompanyRule(patch.block))
+  if (
+    before &&
+    (isCompanyRule(before) !== isCompanyRule(patch.block) ||
+      isDrawing(before) !== isDrawing(patch.block))
+  )
     return refusal(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
-      `“${before.label}” is a ${what === 'rule' ? 'calculation' : 'company rule'} already. Give the ${what} an ID of its own.`,
+      `“${before.label}” is a ${isCompanyRule(before) ? 'company rule' : isDrawing(before) ? 'drawing' : 'calculation'} already. Give the ${what} an ID of its own.`,
     );
   // CODE-READ-1: the contract is here before what reads; until then no query
   // is saved, so none stands in a design that nothing could run.
@@ -51,6 +61,26 @@ export function saveLogicBlock(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
       `“${patch.block.label}” looks records up. That is not open yet.`,
     );
+  // CODE-SCREEN-1: a drawing goes with the list it draws, and a view has one.
+  if (patch.block.draws) {
+    const { draws, logicBlockId } = patch.block;
+    const list = drawnListOf(authored, patch.block);
+    if (typeof list === 'string')
+      return refusal('CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED', list);
+    const other = (
+      authored.logicBlocks as readonly LogicBlockDefinition[] | undefined
+    )?.find(
+      (one) =>
+        one.logicBlockId !== logicBlockId &&
+        one.draws?.surfaceId === draws.surfaceId &&
+        one.draws.viewId === draws.viewId,
+    );
+    if (other)
+      return refusal(
+        'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        `“${list.label}${list.view ? `, ${list.view}` : ''}” is drawn by “${other.label}” already. Change that drawing, or take it off first.`,
+      );
+  }
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.
   for (const use of patch.block.uses ?? []) {
     if (
@@ -155,7 +185,8 @@ export function saveLogicBlock(
 }
 
 /**
- * COMPANY-RULES-1: takes a company rule off. The last block takes the optional
+ * COMPANY-RULES-1: takes a company rule off; CODE-SCREEN-1: or a drawing, and
+ * its view is a table again. The last block takes the optional
  * part with it, so the definition is byte for byte what it was before.
  */
 export function removeCompanyRule(
@@ -167,10 +198,10 @@ export function removeCompanyRule(
   const rule = blocks.find(
     ({ logicBlockId }) => logicBlockId === patch.logicBlockId,
   );
-  if (!rule || !isCompanyRule(rule))
+  if (!rule || !(isCompanyRule(rule) || isDrawing(rule)))
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
-      `There is no company rule ${patch.logicBlockId}.`,
+      `There is no company rule or drawing ${patch.logicBlockId}.`,
     );
   const left = blocks.filter((block) => block !== rule);
   if (left.length) authored.logicBlocks = left as unknown as Json[];

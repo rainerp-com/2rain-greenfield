@@ -1,5 +1,5 @@
 import {
-  CalculationDefinitionSchema,
+  WrittenLogicBlockSchema,
   LOGIC_BLOCK_SCALAR_TYPES,
   type LogicBlockDefinition,
   type LogicBlockOutputPort,
@@ -29,6 +29,8 @@ export interface LogicBlockForm {
    * guards.
    */
   readonly uses: string;
+  /** CODE-SCREEN-1: the saved view it draws, as JSON (empty: it calculates). */
+  readonly draws: string;
 }
 
 function portLines(
@@ -56,6 +58,7 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
       )
       .join('\n'),
     uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
+    draws: block.draws ? JSON.stringify(block.draws, null, 2) : '',
   };
 }
 
@@ -88,6 +91,8 @@ function parsePorts(text: string, side: string): LogicBlockPort[] {
       });
     } else if (type === 'rows') {
       ports.push({ key, label, type: 'rows', columns: [] });
+    } else if (type === 'picture' && side === 'Outputs') {
+      ports.push({ key, label, type } as never);
     } else if ((LOGIC_BLOCK_SCALAR_TYPES as readonly string[]).includes(type)) {
       ports.push({
         key,
@@ -131,12 +136,12 @@ function parseExamples(text: string) {
     });
 }
 
-function parseUses(text: string): { uses?: unknown } {
+function parseJson(text: string, name: string, problem: string) {
   if (!text.trim()) return {};
   try {
-    return { uses: JSON.parse(text) as unknown };
+    return { [name]: JSON.parse(text) as unknown };
   } catch {
-    throw new Error('Where it is used: write a JSON list of uses.');
+    throw new Error(problem);
   }
 }
 
@@ -147,7 +152,7 @@ export function logicBlockFromForm(
   | { readonly kind: 'saveLogicBlock'; readonly block: LogicBlockDefinition }
   | string {
   try {
-    const parsed = CalculationDefinitionSchema.safeParse({
+    const parsed = WrittenLogicBlockSchema.safeParse({
       logicBlockId: (form.id ?? '').trim(),
       label: form.label ?? '',
       description: form.description ?? '',
@@ -155,7 +160,16 @@ export function logicBlockFromForm(
       outputs: parsePorts(form.outputs ?? '', 'Outputs'),
       body: form.body ?? '',
       examples: parseExamples(form.examples ?? ''),
-      ...parseUses(form.uses ?? ''),
+      ...parseJson(
+        form.uses ?? '',
+        'uses',
+        'Where it is used: write a JSON list of uses.',
+      ),
+      ...parseJson(
+        form.draws ?? '',
+        'draws',
+        'The view it draws: write it as JSON.',
+      ),
     });
     if (!parsed.success)
       return parsed.error.issues
