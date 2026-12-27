@@ -365,18 +365,27 @@ test('a refused record type whose table holds a row is not converged, and the re
   });
 });
 
+/** The widened choice list is refused; the optional column Notes is not named. */
+const onlyTheChoiceList =
+  /^(?!.*managed column )CATALOG_DRIFT: .*altered managed constraint /u;
+
 test('a release that was live once is never read as a refused change, even with a prepared generation', async () => {
   await withHarness('revise-was-live', async (harness) => {
     const v1 = await liveV1(harness);
     // Notes goes live (the activation history records the swap), then the
     // pointer goes back to v1. The Notes release keeps a PREPARED generation
-    // and is no accounted root, but people may have written Notes: it is not
-    // inert, and its column is reported, never silently accepted.
+    // and is no accounted root, but people may have written with it: it is not
+    // inert. Restated by ROLLBACK-DRIFT-1: its optional column Notes stops
+    // nobody any more; the choice list it widened, which a refused change's
+    // plan would explain, is still reported, never silently accepted.
     const wide = await stage(
       harness,
-      withFields(ordinaryModuleV1(), [
-        { local: 'notes', label: 'Notes', type: textType(200) },
-      ]),
+      withRoleOptions(
+        withFields(ordinaryModuleV1(), [
+          { local: 'notes', label: 'Notes', type: textType(200) },
+        ]),
+        ['Broker'],
+      ),
       v1.compiled,
     );
     await prepare(harness, wide);
@@ -384,10 +393,7 @@ test('a release that was live once is never read as a refused change, even with 
     await goLive(harness, v1);
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(
-        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
-        'u',
-      ),
+      onlyTheChoiceList,
       'a target the activation history shows was live is never inert',
     );
   });
@@ -457,9 +463,12 @@ test('a release the history shows was swapped away from is never read as a refus
     const v1 = await liveV1(harness);
     const wide = await stage(
       harness,
-      withFields(ordinaryModuleV1(), [
-        { local: 'notes', label: 'Notes', type: textType(200) },
-      ]),
+      withRoleOptions(
+        withFields(ordinaryModuleV1(), [
+          { local: 'notes', label: 'Notes', type: textType(200) },
+        ]),
+        ['Broker'],
+      ),
       v1.compiled,
     );
     await prepare(harness, wide);
@@ -481,10 +490,7 @@ test('a release the history shows was swapped away from is never read as a refus
     }
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(
-        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
-        'u',
-      ),
+      onlyTheChoiceList,
       'a release a swap replaced is never inert',
     );
     // STORAGE-ON-1: nor when its generation went through its go-live, as every
@@ -496,10 +502,7 @@ test('a release the history shows was swapped away from is never read as a refus
     );
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(
-        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
-        'u',
-      ),
+      onlyTheChoiceList,
       'a past go-live is never read as one that failed',
     );
   });

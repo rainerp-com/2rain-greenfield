@@ -617,6 +617,52 @@ export async function expire(
   );
 }
 
+/** The outcome the activation service records at the switch: a past go-live is
+ *  then no live root, as in a deployment. */
+export async function recordSwitched(
+  harness: Harness,
+  generationId: string,
+): Promise<void> {
+  const client = await harness.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role = 'replica'");
+    await client.query(
+      `INSERT INTO platform.release_activation_attempt_outcomes (
+         tenant_id, environment_id, activation_attempt_id, outcome_id,
+         outcome_version, outcome_code, pointer_outcome, verification_outcome,
+         workflow_disposition, workflow_status, terminal, outcome_digest)
+       SELECT approval.tenant_id, approval.environment_id,
+              approval.activation_attempt_id, gen_random_uuid(),
+              'northstar.release-activation-outcome/v1', 'SWAPPED',
+              'SWAPPED', 'NOT_RUN', 'CONSUMED', 'RUNNING', false,
+              sha256('switched')
+         FROM platform.release_approvals AS approval
+         JOIN north_star_internal.module_storage_generations AS generation
+           ON generation.preparation_id = approval.preparation_id
+        WHERE generation.generation_id = $1`,
+      [generationId],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
+
+/** ROLLBACK-DRIFT-1: a design goes live, then "Roll back" makes its parent
+ *  live again: no storage step runs and nothing is dropped. */
+export async function liveThenRolledBack(
+  harness: Harness,
+  definition: Record<string, unknown>,
+  parent: Staged,
+): Promise<Staged> {
+  const staged = await stage(harness, definition, parent.compiled);
+  const { generationId } = await goLiveThroughAttempt(harness, staged);
+  await recordSwitched(harness, generationId);
+  await goLive(harness, parent);
+  return staged;
+}
+
 /** The go-live's outcome is recorded: it failed, nothing was swapped (the
  *  preparation is then no root, 0218), and the worker expires it. */
 export async function failedForGood(
