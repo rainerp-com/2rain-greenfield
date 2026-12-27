@@ -297,6 +297,13 @@ test('the approver reads who, when, what follows and what refuses', () => {
     /once a button made it out of another record .*, it is billed/u,
   );
   assert.deepEqual(linkLaterSentences(base, base), []);
+  // BATCH-278: it is asked at every change of every design, so one that lets no
+  // link change is not read through: two big companies could not go live.
+  const unread = Object.defineProperty({ ...base }, 'surfaces', {
+    enumerable: true,
+    get: () => assert.fail('the whole design was read'),
+  });
+  assert.deepEqual(linkLaterSentences(unread, unread), []);
 });
 
 test('an older runtime refuses the release, and other designs keep their bytes', () => {

@@ -25,7 +25,7 @@ Branch `packet/BATCH-280` from `packet/BATCH-279` `4127badcd`, its later heads m
 6. **`document_publish_stage`** is ROLE-PDF-1's text on 0136. FILE-OFF-1 (281) must start from 0364. The old body of `document_module_generated_allowed` is in `document_module_paper_allowed`.
 7. **SOLE-GIVER-1:** each new tick is a grant beyond "Correct time", so nobody gives themself such a role (`batch-280-role-ticks`); shared names are a grant as well. The refusal now says the way out: "If they cannot give it, because they do not hold it themself, give this role to someone else, who then corrects the time."
 8. **STAGE-BILLS-1:** that only a person presses the stage is asked again on this tree (`stage-bills-people`).
-9. **`standing-authority`** had three questions that nobody asked with a robot: two of SOLE-GIVER-1 are asked now, `booking_moments_for_records` of 279 stands beside `time_seconds_for_records`.
+9. **`standing-authority`** had three questions that nobody asked with a robot: two of SOLE-GIVER-1 are asked now, and 279 asks its own.
 10. `storageTarget` came through 278; nothing was lost.
 
 How no text was lost: every function that a piece states was compared with its last text at the piece's base and on the tip, and merged from the three where they differ. That was so only for the three functions above.
