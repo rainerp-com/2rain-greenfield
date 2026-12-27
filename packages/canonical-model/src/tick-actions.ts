@@ -152,6 +152,8 @@ export interface TickedEntry {
   readonly ownAsks?: readonly TickOwnAsk[];
   /** Of what the button was agreed to: another one makes the button idle. */
   readonly contractVersion: string;
+  /** What it does besides, in words: of its kind, and of this very action. */
+  readonly effects: readonly string[];
   /** Entries of several record types with the same words here are one action
    * where a list holds rows of all those types. */
   readonly same: string;
@@ -251,6 +253,13 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ]),
   );
   const settles = settlingApplications(def);
+  /** Moves that write to the books: a posting rule posts on them, or takes back
+   * what it posted (also a rule that is taken off does the latter). */
+  const posting = new Set(
+    rows(def, 'postingRules').flatMap(({ postStepId, reverseStepId }) =>
+      [postStepId, reverseStepId].flatMap((id) => (id ? [String(id)] : [])),
+    ),
+  );
 
   for (const operation of rows(def, 'operations')) {
     if (!active(operation)) continue;
@@ -262,12 +271,24 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       name: unknown,
       mustAsk: readonly string[] = [],
       same: string = kind,
+      posts = false,
+      alone = posts,
     ) => {
-      const { ticked } = STEP_CATALOG[kind];
-      if (!ticked) return;
+      const { ticked: offered } = STEP_CATALOG[kind];
+      if (!offered) return;
+      // One entry in the books for each row, and one transaction writes one;
+      // and a warning is worked out for one record, after the one before it.
+      const ticked = alone
+        ? { ...offered, together: ['each' as const] }
+        : offered;
       const contractVersion = layoutDigest({
         // Not its words: another sentence of ours is no other agreement.
-        entry: { kind, by: ticked.by, together: ticked.together },
+        entry: {
+          kind,
+          by: ticked.by,
+          together: ticked.together,
+          ...(posts && { posts }),
+        },
         entityId,
         effect,
         permission: operation.permission,
@@ -282,7 +303,11 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
         mustAsk,
         mayAsk: kind === 'setField',
         contractVersion,
-        same,
+        effects: stepEffects({
+          ...STEP_CATALOG[kind],
+          ...(posts && { posts }),
+        }),
+        same: posts ? `${same} posts` : same,
         on: [{ entityId, operationId, contractVersion }],
       });
     };
@@ -318,6 +343,11 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
           move.transition.label,
           asks,
           `move ${String(move.transition.label)}`,
+          posting.has(target(effect.transition)),
+          posting.has(target(effect.transition)) ||
+            rows(move.transition, 'conditions').some(
+              ({ otherwise }) => otherwise === 'warn',
+            ),
         );
       continue;
     }
@@ -404,6 +434,7 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       mayAsk: false,
       ownAsks,
       contractVersion,
+      effects: stepEffects(STEP_CATALOG[kind]),
       same: kind,
       on: [
         {
@@ -667,7 +698,7 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         kind: entry.kind,
         does: entry.name,
         says: entry.ticked.says,
-        effects: stepEffects(STEP_CATALOG[entry.kind]),
+        effects: entry.effects,
         asks: own.asks.map((ask) => {
           const question = entry.ownAsks?.find(
             ({ fieldId }) => fieldId === ask.fieldId,

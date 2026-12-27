@@ -88,6 +88,13 @@ export interface TickRequest {
   readonly action: CompiledTickAction;
   readonly rows: readonly TickPressed[];
   readonly answers: TickAnswers;
+  /** What the page of a record says before this very move of it: the owner's
+   * warnings, money still held, what is not billed. The one function of every
+   * page that asks for a yes; no move of a ticked row is done without it. */
+  readonly beforeMove: (
+    operationId: string,
+    row: TickedRow,
+  ) => Promise<readonly string[]>;
 }
 
 /** What stands in the way of a row, and which one it is. */
@@ -171,6 +178,7 @@ const digestOf = (
           result.money ?? null,
           sorted(result.parts ?? {}),
           figuresDigest(result, null, ''),
+          result.first ?? [],
           result.read ?? null,
           result.recordIds.map((id) => {
             const row = rows.find((one) => one.recordId === id);
@@ -272,10 +280,16 @@ export function tickRun(
     action,
     rows,
     answers,
+    beforeMove,
   }: TickRequest) => {
     const found = new Map<
       string,
-      { readonly digest: string; readonly sentences: readonly string[] }
+      {
+        readonly digest?: string;
+        readonly sentences: readonly string[];
+        /** Of the move itself; an error stands for what could not be read. */
+        readonly first?: readonly string[] | Error;
+      }
     >();
     if (STEP_CATALOG[action.kind].posts) return found;
     const own = view as OperationView;
@@ -297,13 +311,27 @@ export function tickRun(
         )
         // It cannot be done: the row itself then says why.
         .catch(() => null);
-      if (told) found.set(row.recordId, told);
+      const first =
+        action.kind === 'move'
+          ? await beforeMove(operationId, row).catch((error: unknown) =>
+              error instanceof Error ? error : new Error(String(error)),
+            )
+          : undefined;
+      if (told || first)
+        found.set(row.recordId, {
+          ...(told ?? { sentences: [] }),
+          ...(first && { first }),
+        });
     }
     return found;
   };
   type Follows = Awaited<ReturnType<typeof followsOf>>;
   const followDigests = (follows: Follows) =>
-    new Map([...follows].map(([id, { digest }]) => [id, digest] as const));
+    new Map(
+      [...follows].flatMap(([id, { digest }]) =>
+        digest === undefined ? [] : [[id, digest] as const],
+      ),
+    );
 
   /** Every entry whose rows are not put together: each through its own door. */
   const rowEngine = (follows: Follows) => ({
@@ -319,6 +347,9 @@ export function tickRun(
           const operationId =
             operationOf(action, row.entityId) ?? action.operationId;
           const definition = definitionOf(view, operationId);
+          // Nothing is agreed to beside a warning that could not be read.
+          const first = follows.get(row.recordId)?.first;
+          if (first instanceof Error) throw first;
           if (!definition)
             throw new SemanticOperationPolicyDeniedError(
               operationId,
@@ -384,6 +415,7 @@ export function tickRun(
                     ...notesOf(done.capabilityResult),
                     ...(follows.get(row.recordId)?.sentences ?? []),
                   ],
+                  ...(first?.length && { first }),
                   // An issued document is what it was made into: it has a
                   // number now.
                   ...((done.opened ?? review) && {

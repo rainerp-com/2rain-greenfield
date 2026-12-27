@@ -38,6 +38,9 @@ export interface TickResult {
   readonly rows: readonly (readonly string[])[];
   /** What else happens with it. */
   readonly said: readonly string[];
+  /** What a person has to look at before the yes, as the act's own page says it;
+   * the yes covers it, and nothing of it is said again once it is done. */
+  readonly first?: readonly string[];
   readonly money?: { readonly currency: string; readonly amount: string };
   /** What each row adds to `money`, by record. */
   readonly parts?: Readonly<Record<string, string>>;

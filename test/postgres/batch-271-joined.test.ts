@@ -179,6 +179,8 @@ test(
                 answers: {},
               })),
               answers: { once: { date: companyDay() } },
+              // It moves no record.
+              beforeMove: () => Promise.resolve([]),
             };
             const read = await run.review(wanted);
             assert.ok(

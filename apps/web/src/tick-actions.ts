@@ -17,6 +17,7 @@ import type {
   TickOutcome,
   TickPressed,
   TickRefused,
+  TickRequest,
   TickReview,
   TickRunGateway,
 } from '../../../packages/postgres-provider/src/tick-run.js';
@@ -43,6 +44,7 @@ import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-q
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
+import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { refusalSentence } from './plain-refusals.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
@@ -112,6 +114,8 @@ export interface TickPageHost {
     entityId: string,
     recordId: string,
   ) => Promise<string | null>;
+  /** What the page of a record says before this very move of it. */
+  readonly beforeMove: TickRequest['beforeMove'];
   /** The page of a record, or null when there is none. */
   readonly hrefOf: (entityId: string, recordId: string) => string | null;
   /** Where a file of a record opens. */
@@ -392,6 +396,10 @@ export async function tickPages(
   wrong: readonly string[] = [],
 ): Promise<TickPage> {
   const { view, draw, gateway, company } = host;
+  const doneBeforePage = (told: number) =>
+    host.shell(
+      `${panel('Done before', `<p>${h(`This form was sent before, and it was done then: ${rowsWord(told)}. Nothing was done again.`)}</p>`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
+    );
   /** How many of these rows this very form did before, whatever else changed. */
   const doneBefore = async (
     given?: readonly TickPressed[],
@@ -427,9 +435,7 @@ export async function tickPages(
   if (!action) {
     const told = step === 'press' || step === 'look' ? await doneBefore() : 0;
     return told
-      ? host.shell(
-          `${panel('Done before', `<p>${h(`This form was sent before, and it was done then: ${rowsWord(told)}. Nothing was done again.`)}</p>`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
-        )
+      ? doneBeforePage(told)
       : host.refuse('OPERATION_PERMISSION_DENIED', 403);
   }
   const back = `<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`;
@@ -482,6 +488,11 @@ export async function tickPages(
         ]
       : []),
   ];
+  // A form that was sent before says so, also when its rows went away since.
+  if (!ticked.length && (step === 'press' || step === 'look')) {
+    const told = await doneBefore();
+    if (told) return doneBeforePage(told);
+  }
   if (!ticked.length)
     return say(
       ['None of the rows you ticked can be opened now.'],
@@ -732,6 +743,7 @@ export async function tickPages(
       action,
       rows: wanted,
       answers,
+      beforeMove: host.beforeMove,
     });
     if (read.status === 'withheld')
       return host.refuse('OPERATION_PERMISSION_DENIED', 403);
@@ -796,13 +808,14 @@ export async function tickPages(
     const amounts = results.flatMap(moneyOf);
     const figures = figureTotals(host, action, rows, counted);
     const total = totalWords(amounts.length ? amounts : figures.amounts);
+    const warned = results.filter(({ first }) => first?.length).length;
     return host.shell(
       `${heading(action.button)}${really(action)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
             (figures.hidden ? `<p>${h(figures.hidden)}</p>` : '')
-      }${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
+      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
         .filter((row) => counted.includes(row.recordId))
         .map((row) => {
           const seen = results.find((one) =>
@@ -884,10 +897,11 @@ export async function tickPages(
     result.summary ||
     result.rows.length ||
     result.said.length ||
+    result.first?.length ||
     result.tables?.length
       ? panel(
           `${await nameOfResult(result)}${result.money ? `: ${totalWords(moneyOf(result))}` : ''}`,
-          `${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? draw.table(result.columns, result.rows) : ''}${(result.tables ?? []).map(partOf).join('')}${result.files?.length ? `<p>Open and read: ${result.files.map((file) => `<a href="${h(host.fileHref(file))}" target="_blank" rel="noopener" data-tick-file>${h(file.label)}</a>`).join(', ')}</p>` : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
+          `${(result.first ?? []).map((one) => `<p role="alert" data-tick-first>${h(one)}</p>`).join('')}${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? draw.table(result.columns, result.rows) : ''}${(result.tables ?? []).map(partOf).join('')}${result.files?.length ? `<p>Open and read: ${result.files.map((file) => `<a href="${h(host.fileHref(file))}" target="_blank" rel="noopener" data-tick-file>${h(file.label)}</a>`).join(', ')}</p>` : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
         )
       : '';
   /** Two values a line read as words beside their name, never as a table without
@@ -972,7 +986,14 @@ export async function tickPages(
       'Nothing was done yet',
     );
   const outcome: TickOutcome = await gateway.press(
-    { view, company, action, rows: pressed, answers },
+    {
+      view,
+      company,
+      action,
+      rows: pressed,
+      answers,
+      beforeMove: host.beforeMove,
+    },
     key,
     digest,
   );
@@ -1152,14 +1173,19 @@ function whatHappens(
     value === undefined || value === null || value === ''
       ? 'nothing'
       : draw.value(record, fieldId, value);
+  /** What stands now: one that is kept from the person is not "nothing". */
+  const now = (fieldId: string) =>
+    record.withheldFieldIds?.includes(fieldId)
+      ? NAME_NOT_SHOWN
+      : show(fieldId, record.values[fieldId]);
   const set = action.asks.flatMap((ask) => {
     if (ask.own) return [];
     const value = (ask.per === 'row' ? own : answers.once)?.[ask.fieldId];
-    return `${ask.label}: ${show(ask.fieldId, record.values[ask.fieldId])} becomes ${show(ask.fieldId, value)}`;
+    return `${ask.label}: ${now(ask.fieldId)} becomes ${show(ask.fieldId, value)}`;
   });
   const stage = move
     ? [
-        `${show(move.stateFieldId, record.values[move.stateFieldId])} becomes ${show(move.stateFieldId, move.toStateId)}`,
+        `${now(move.stateFieldId)} becomes ${show(move.stateFieldId, move.toStateId)}`,
       ]
     : [];
   return [...stage, ...set].join('; ') || action.button;

@@ -7,10 +7,6 @@ import {
 } from '../../canonical-model/src/popup-actions.js';
 import { rows } from '../../canonical-model/src/record-fact.js';
 import {
-  STEP_CATALOG,
-  stepEffects,
-} from '../../canonical-model/src/step-catalog.js';
-import {
   MOST_TICKED,
   tickActionProblem,
   tickActionsOf,
@@ -252,7 +248,7 @@ export function tickedButtonSentences(
         .join(', ');
     const [once, inRow] = [asks('press'), asks('row')];
     return [
-      `${list(one)} ${old ? 'changes' : 'gets'} the button “${one.button}” over the ticked rows${old && old.button !== one.button ? `, which was “${old.button}”` : ''}. It does “${entry?.name ?? target.operationId}” on each ticked row, at most ${String(entry?.ticked.most ?? MOST_TICKED)} at a time.${entry ? ` ${[...stepEffects(STEP_CATALOG[entry.kind]), entry.ticked.says].join(' ')}` : ''}`,
+      `${list(one)} ${old ? 'changes' : 'gets'} the button “${one.button}” over the ticked rows${old && old.button !== one.button ? `, which was “${old.button}”` : ''}. It does “${entry?.name ?? target.operationId}” on each ticked row, at most ${String(entry?.ticked.most ?? MOST_TICKED)} at a time.${entry ? ` ${[...entry.effects, entry.ticked.says].join(' ')}` : ''}`,
       ...(once ? [`The person types ${once} once for all of them.`] : []),
       ...(inRow ? [`The person types ${inRow} in each row.`] : []),
       ...(target.figureFieldId

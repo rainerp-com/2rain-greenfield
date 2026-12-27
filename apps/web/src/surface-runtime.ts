@@ -9090,6 +9090,16 @@ async function submitTicked(
           : ((await nameOf(record.entityId, record.recordId)) ??
             'A record whose name is not shown to you'),
       nameOf,
+      beforeMove: (operationId, { entityId, recordId, revision }) =>
+        wordsBeforeMove(view, gateways, surfaces, {
+          operationId,
+          pressed: operationId,
+          entityId,
+          recordId,
+          revision,
+          company: company ?? undefined,
+          heldMoney: undefined,
+        }),
       hrefOf: (entityId, recordId) => {
         const page = surfaces.find(
           (surface) =>
@@ -10352,94 +10362,19 @@ async function submitSurfaceRuntimeIntentInContext(
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
   ) => {
-    const company = legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    )[0];
-    const looked = submission.recordId
-      ? await gateways.operationGateway.previewMoveWarnings(
-          view,
-          operationId,
-          submission.recordId,
-          company ?? null,
-          without,
-        )
-      : [];
-    // JOB-RIGHT-1: a second action into the stage that posts, in an app that
-    // has had one since before it was refused.
-    const unposted = unpostedMoveSentence(
-      view.projections.query.payload,
-      view.projections.operation.payload,
+    const words = await wordsBeforeMove(view, gateways, selection.surfaces, {
       operationId,
-    );
-    // JOB-RIGHT-1: parts still out or not billed, where the owner lets this
-    // move wait for them: said before the press that would be refused.
-    const stop =
-      submission.recordId && company
-        ? await gateways.operationGateway.previewMoveStop(
-            view,
-            operationId,
-            submission.recordId,
-            company,
-          )
-        : null;
-    // Nothing else is worth saying before a press that will be refused.
-    if (stop) return stop.replace(/ Nothing was changed\.$/u, '');
-    const [held, unbilled, lines] = await Promise.all([
-      moveHeldMoneyWarning(
-        view,
-        gateways,
+      pressed: boundOperation(binding, submission.operationId)?.operationId,
+      entityId: binding.query.sourceEntityId,
+      recordId: submission.recordId,
+      revision: Number(submission.expectedRevision),
+      company: legalEntitySelectionForSurface(
         binding,
-        selection.surfaces,
-        submission.recordId,
-        company,
-      ),
-      moveUnbilledWarning(view, gateways.chargesSoFar, {
-        entityId: binding.query.sourceEntityId,
-        operationId: boundOperation(binding, submission.operationId)
-          ?.operationId,
-        recordId: submission.recordId,
-        revision: Number(submission.expectedRevision),
-        company,
-      }),
-      moveBillStopWarning(view, gateways.unbilledLines, {
-        entityId: binding.query.sourceEntityId,
-        operationId: boundOperation(binding, submission.operationId)
-          ?.operationId,
-        recordId: submission.recordId,
-        company,
-      }),
-    ]);
-    // GREEN-TAG-1: and the record the move opens beside itself.
-    const opens = opensSentence(view, [operationId], (entityId) =>
-      resourceLabel(view, entityId),
-    );
-    // SEVERAL-UNITS-1: what a removed line takes with it.
-    const removed =
-      submission.recordId &&
-      company &&
-      parsePinnedOperationCatalog(view.projections.operation.payload).some(
-        (o) =>
-          o.operationId === operationId &&
-          o.effect.kind === 'archiveRecordEffect',
-      )
-        ? await gateways.chargesSoFar?.removalWords?.(view, {
-            entityId: binding.query.sourceEntityId,
-            recordId: submission.recordId,
-            company,
-          })
-        : null;
-    const words = [
-      ...(removed ? [removed] : []),
-      ...(unposted ? [unposted] : []),
-      ...(opens ? [opens] : []),
-      ...(looked.length
-        ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
-        : []),
-      ...(held ? [held] : []),
-      ...(unbilled ? [unbilled] : []),
-      ...(lines ? [lines] : []),
-    ];
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0],
+      heldMoney: binding.heldMoney,
+      without,
+    });
     return words.length ? words.join(' ') : undefined;
   };
   // TAKEN-LINE-1: what is still on order for a record this press ends.
@@ -15757,19 +15692,120 @@ export function heldMoneyWarning(
     : undefined;
 }
 
+/** What a person has to read before one move of one record, whichever page asks
+ * for the yes: the record's own, the board, or a list with ticked rows
+ * (TICK-ACT-1). Under this person's own access. */
+async function wordsBeforeMove(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  move: {
+    readonly operationId: string;
+    /** The press it belongs to, where that is another operation. */
+    readonly pressed: string | undefined;
+    readonly entityId: string;
+    readonly recordId: string | undefined;
+    readonly revision: number;
+    readonly company: string | undefined;
+    readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+    /** COMPANY-RULES-1: the steps this press does not do. */
+    readonly without?: readonly string[];
+  },
+): Promise<readonly string[]> {
+  const { operationId, entityId, recordId, company } = move;
+  const looked = recordId
+    ? await gateways.operationGateway.previewMoveWarnings(
+        view,
+        operationId,
+        recordId,
+        company ?? null,
+        move.without ?? [],
+      )
+    : [];
+  // JOB-RIGHT-1: a second action into the stage that posts, in an app that
+  // has had one since before it was refused.
+  const unposted = unpostedMoveSentence(
+    view.projections.query.payload,
+    view.projections.operation.payload,
+    operationId,
+  );
+  // JOB-RIGHT-1: parts still out or not billed, where the owner lets this
+  // move wait for them: said before the press that would be refused.
+  const stop =
+    recordId && company
+      ? await gateways.operationGateway.previewMoveStop(
+          view,
+          operationId,
+          recordId,
+          company,
+        )
+      : null;
+  // Nothing else is worth saying before a press that will be refused.
+  if (stop) return [stop.replace(/ Nothing was changed\.$/u, '')];
+  const [held, unbilled, lines] = await Promise.all([
+    moveHeldMoneyWarning(view, gateways, move, surfaces, recordId, company),
+    moveUnbilledWarning(view, gateways.chargesSoFar, {
+      entityId,
+      operationId: move.pressed,
+      recordId,
+      revision: move.revision,
+      company,
+    }),
+    moveBillStopWarning(view, gateways.unbilledLines, {
+      entityId,
+      operationId: move.pressed,
+      recordId,
+      company,
+    }),
+  ]);
+  // GREEN-TAG-1: and the record the move opens beside itself.
+  const opens = opensSentence(view, [operationId], (one) =>
+    resourceLabel(view, one),
+  );
+  // SEVERAL-UNITS-1: what a removed line takes with it.
+  const removed =
+    recordId &&
+    company &&
+    parsePinnedOperationCatalog(view.projections.operation.payload).some(
+      (o) =>
+        o.operationId === operationId &&
+        o.effect.kind === 'archiveRecordEffect',
+    )
+      ? await gateways.chargesSoFar?.removalWords?.(view, {
+          entityId,
+          recordId,
+          company,
+        })
+      : null;
+  return [
+    ...(removed ? [removed] : []),
+    ...(unposted ? [unposted] : []),
+    ...(opens ? [opens] : []),
+    ...(looked.length
+      ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
+      : []),
+    ...(held ? [held] : []),
+    ...(unbilled ? [unbilled] : []),
+    ...(lines ? [lines] : []),
+  ];
+}
+
 /** The warning for one move, read under this person's own access. The page a
  * move starts from may carry no holds (a board); the record page does. */
 async function moveHeldMoneyWarning(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: PaymentGateways,
-  binding: CompiledSurfaceDataBinding,
+  move: {
+    readonly entityId: string;
+    readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+  },
   surfaces: readonly CompiledSurfaceDefinition[],
   recordId: string | undefined,
   company: string | undefined,
 ): Promise<string | undefined> {
-  const entity = binding.query.sourceEntityId;
+  const entity = move.entityId;
   const heldMoney =
-    binding.heldMoney ??
+    move.heldMoney ??
     surfaces.flatMap((surface) => {
       if (surface.surfaceRole !== 'record') return [];
       try {
