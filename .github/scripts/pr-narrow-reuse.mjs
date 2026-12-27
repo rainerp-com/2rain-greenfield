@@ -285,14 +285,17 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       if (++runs > RUN_LIMIT) return no('too many earlier runs to read');
       const jobs = await readJobs(run, get);
       source ??= run.id;
-      const bad = jobs.filter(
+      const rollUp = jobs.find(({ name }) => name.startsWith(ROLL_UP));
+      const others = jobs.some(
         ({ name, conclusion }) =>
-          name !== 'CI gate' && !['success', 'skipped'].includes(conclusion),
+          name !== 'CI gate' &&
+          name !== rollUp?.name &&
+          !['success', 'skipped'].includes(conclusion),
       );
-      // The full roll-up compares every test file with what ran. Red beside
-      // another red it only repeats that one; red alone it says something that
-      // no shard says and the quick roll-up does not ask.
-      if (bad.length === 1 && bad[0].name.startsWith(ROLL_UP))
+      // The full roll-up compares every test file with what ran. Beside another
+      // red it only repeats that one; alone it says something that no shard says
+      // and the quick roll-up does not ask, so then it must have said yes.
+      if (!others && rollUp?.conclusion !== 'success')
         return no(`run ${run.id}: only the full roll-up was not green`);
       for (const { name, conclusion } of jobs) {
         // Of several runs of one commit, the worst answer counts. A job stopped

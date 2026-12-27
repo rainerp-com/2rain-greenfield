@@ -1,6 +1,6 @@
 # CI-SMALL-CHANGES-1 — a small change no longer costs a full run
 
-Status: CODE FINAL (reviewed; the cures are read again before the queue)
+Status: CODE FINAL (review ACCEPT)
 CI tier: pull request
 Branch `packet/CI-SMALL-CHANGES-1` from main `9eba30306`. No product code, no migration, no grant. Owner, 26 December 2026: "to many times a small change creates a full test run or even a small one it shouldnt please help me fix this".
 
@@ -29,7 +29,7 @@ Unchanged: the merge queue runs everything on the exact commit. A pull request f
 The rule needs answers to reuse: a run stopped early gives none. Hence the new line in `AGENTS.md`: let a red run finish, cure every red, push once.
 
 ## Review
-Independent read, REVISE at `794217d0f`: main and the queue are never less than full; six points, all cured, each with a test: a draft's gate stays red while full is withheld; a full run of the head itself counts; a roll-up that is red alone runs full; a stopped job is not outvoted by a green one; the re-merge tool knows the new line; the train checks only the records it brings. Filed by the reader: language coverage is not repeated when a changed test stops writing its receipts, and the older records reuse (CI-SPEED-3) does not look at the head's own full run. The queue catches both.
+Independent read, REVISE at `794217d0f`: main and the queue are never less than full; six points, all cured, each with a test, ACCEPT at `54b14ca2e` (its one leftover, a skipped roll-up, is cured after it): a draft's gate stays red while full is withheld; a full run of the head itself counts; a roll-up that is red alone runs full; a stopped job is not outvoted by a green one; the re-merge tool knows the new line; the train checks only the records it brings. Filed by the reader: language coverage is not repeated when a changed test stops writing its receipts, and the older records reuse (CI-SPEED-3) does not look at the head's own full run. The queue catches both.
 
 ## Gates
 - `pr-narrow-reuse` 15 of 15, `ci-tiers` 16 of 16, `pr-records-reuse` 18 of 18; `ci-checkout`, `main-push`, `broken-build-stop`, `ci-main-push`, `merge-queue`, `remerge-packet` green.

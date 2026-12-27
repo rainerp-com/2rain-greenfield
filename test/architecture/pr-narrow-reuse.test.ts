@@ -338,12 +338,13 @@ test('a stopped job is not outvoted by a green one, and one at its time limit is
 });
 
 test('a full roll-up that is red alone runs full, beside another red it does not', async (t) => {
-  for (const [others, expected] of [
-    [{}, false],
-    [{ [shard(2)]: 'failure' }, true],
+  for (const [others, rollUp, expected] of [
+    [{}, 'failure', false],
+    [{}, 'skipped', false],
+    [{ [shard(2)]: 'failure' }, 'failure', true],
   ] as const) {
     const w = world(t);
-    w.ran(w.previous, others, { conclusion: 'failure' }, 'failure');
+    w.ran(w.previous, others, { conclusion: 'failure' }, rollUp);
     const decision = await w.decide(
       w.commit({ 'docs/execution/packets/LANE.md': 'x\n' }),
     );
