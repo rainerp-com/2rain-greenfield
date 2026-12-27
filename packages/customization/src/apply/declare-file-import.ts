@@ -69,7 +69,7 @@ function designOf(authored: Json, patch: Patch): FileImportDesign | string {
     return 'Choose the columns that make a row the same as a record that is there.';
   return {
     ...(patch.title && { title: patch.title }),
-    ...(patch.button && { button: patch.button }),
+    ...(patch.buttonText && { button: patch.buttonText }),
     ...(patch.columns?.length && {
       columns: patch.columns.map((column) => ({
         column,

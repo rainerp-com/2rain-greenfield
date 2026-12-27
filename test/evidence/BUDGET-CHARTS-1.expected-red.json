@@ -583,21 +583,16 @@
       "name": "paste-needs-the-right-to-add",
       "claim": "Who may not add a row of the budget does not reach the page.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "          create.operationId,\n          ...(role ? [role] : []),\n          ...(part.step",
-      "replacement": "          ...(role ? [role] : []),\n          ...(part.step",
+      "original": "          ...(part.step ? [part.step.operationId] : []),\n        ],\n        owner,\n      )) !== 'eligible' ||",
+      "replacement": "          ...(part.step ? [part.step.operationId] : []),\n        ],\n        owner,\n      ).then(() => 'eligible')) !== 'eligible' ||",
       "test": {
-        "files": ["test/postgres/file-import-rights.test.ts"]
+        "files": ["test/postgres/company-budget-limits.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/file-import-rights.test.ts",
-          "name": "without the right to add there is no page; without the right to archive no way back",
-          "expected": "404|200"
-        },
-        {
-          "file": "test/postgres/file-import-rights.test.ts",
-          "name": "a file for one company makes nothing in another",
-          "expected": "409"
+          "file": "test/postgres/company-budget-limits.test.ts",
+          "name": "pasting asks for the right to read and to add",
+          "expected": "the page opened without custom_budget_row_create"
         }
       ]
     },

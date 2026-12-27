@@ -16,7 +16,7 @@ const design = {
   entity: MOORING,
   take: true,
   title: 'Paste the moorings',
-  button: 'Keep these moorings',
+  buttonText: 'Keep these moorings',
   columns: [field('berth'), field('month'), field('fee')],
   names: 'Berth = Place',
   months: [field('month')],

@@ -208,7 +208,7 @@ function rowsPage(authored: Json, entity: string): Outcome | null {
         entity,
         take: true,
         title: 'Open bills at the start day',
-        button: 'Bring in',
+        buttonText: 'Bring in',
         columns: [
           String(item.counterpartyRelationId),
           askedColumn('number'),

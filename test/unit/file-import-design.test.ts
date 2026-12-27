@@ -56,7 +56,7 @@ const takes = (more: Json = {}): Json => ({
 });
 const whole = {
   title: 'Paste the plan',
-  button: 'Save the plan',
+  buttonText: 'Save the plan',
   columns: [field('animal'), field('month'), field('fee')],
   names: 'Animal = Name of the animal\nFee = Price',
   months: [field('month')],

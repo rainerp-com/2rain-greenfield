@@ -50,7 +50,8 @@ export const FileImportPatch = z.strictObject({
   /** Which page is changed or taken off; none: a page is added. */
   page: draftId.optional(),
   title: z.string().trim().min(1).max(FILE_IMPORT_WORDS.title).optional(),
-  button: z.string().trim().min(1).max(FILE_IMPORT_WORDS.button).optional(),
+  /** Not `button`: other kinds have an object of that name. */
+  buttonText: z.string().trim().min(1).max(FILE_IMPORT_WORDS.button).optional(),
   columns: z.array(draftId).max(40).optional(),
   names: z.string().max(4000).optional(),
   months: z.array(draftId).max(4).optional(),
@@ -259,7 +260,7 @@ export const fileImportKind = defineChangeKind({
       ),
     ],
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting: an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: button (its text); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting: an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',
@@ -283,7 +284,7 @@ export const fileImportKind = defineChangeKind({
         now: (offer) => offerOf(offer).now?.title ?? '',
       },
       {
-        name: 'button',
+        name: 'buttonText',
         label: 'Text of the button that saves the rows',
         control: 'text',
         maxLength: FILE_IMPORT_WORDS.button,
