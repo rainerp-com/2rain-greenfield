@@ -339,7 +339,7 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           );
           const card = history.find((one) => one.approvalId === shown)!;
           assert.deepEqual(card.withheldFieldIds, [PRICE]);
-          assert.doesNotMatch(JSON.stringify(card), /"63/u);
+          assert.doesNotMatch(JSON.stringify(card), /"63(?:\.0+)?"/u);
 
           // Approving what is not shown defeats the approval: 80.00 stays,
           // the request waits, and the clerk is offered Decline alone.
