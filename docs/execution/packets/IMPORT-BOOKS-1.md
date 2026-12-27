@@ -1,6 +1,6 @@
 # IMPORT-BOOKS-1 — rows from a file or from the clipboard, and what is done with them
 
-Status: BUILDING
+Status: BUILT (gates run in lane, reds of the base named below; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/IMPORT-BOOKS-1` from `packet/BATCH-281` 8ff7509bbb, with `contract(ENGINE-ACTIONS) 2` (6c459ef95) merged. Critical: money, one migration, records written, posted and taken back. No PR, no full run.
 
@@ -51,8 +51,10 @@ Doors: `/?importFile` (more words, `importPage`), `record_file_import` stated ag
 `file-import-changed` (link changed later), `customization-two-stage-draft` (16,596 B against 16,384), `line-host` (order of rungs), `learn-tour` (draft buttons 5, not 4), `link-start` (`declareClockStart` not ruled on).
 
 ## Controls, gates
-Controls, run red and restored: `IMPORT-BOOKS-1` 10 (other company, right to edit, changed since, two fit, key is there, heading or row, posts by key, stops at a refusal, right to undo, idle without its key); moved to the block, `MOVE-IN-1` 6 (two only in what they say), `BUDGET-CHARTS-1` 1, `IMPORT-FILE-1` 1. Two of older packets went with their code: `mi1-bill-heading-guess` (now `ib-heading-dates`) and `paste-count-near-the-limit` (the block has one limit for all rows).
-Typecheck, eslint, prettier, `regen-shared --check`, compiler, compile time, database picture: green. PostgreSQL: `opening-bills` 20, `import-rows` 1, `import-rows-edges` 6, `import-rows-clicks` 5, `move-in-clicks`, `file-import` 10, `file-import-rights` 9, `file-import-clicks`, `company-budget-clicks`, `company-budget-limits` 8, `batch-271-opening`, `batch-272-opening` 3, `customer-terms-supplier`, `staff-file-import`, `staff-open-kinds`, `open-item-carry-in-customize`: green. Architecture, unit and integration were run part by part; what is red is named above, or needs a real docker (container guards and leases). NOT run: the full PostgreSQL suite, the browser and performance suites (ruling: no full run).
+Controls, run red and restored at 5b6a4ff0d or a commit with the same code: 34. `IMPORT-BOOKS-1` all 14, `MOVE-IN-1` 10, `BUDGET-CHARTS-1` 8, `IMPORT-FILE-1` the 2 that name 0379. Four were repaired: `ib-key-is-there` and `mi1-bill-twice` meet the new guard first; `paste-corrected-amount-not-called-saved` named words its test does not show; the mutant of `paste-two-readings-asked` survived at f8bb06e1f0 too and stands on the deciding line now. Not run again: the other `IMPORT-FILE-1` controls and those of older packets on `app-server.ts` (each still finds its text once). `mi1-bill-heading-guess` and `paste-count-near-the-limit` went with their code earlier.
+Green: types, eslint, prettier, `regen-shared --check`, migrations and database picture, compiler 241, integration 484, compile time 5. PostgreSQL: `import-rows` 1, `import-rows-edges` 11, `import-rows-clicks` 5, `opening-bills` 21, `staff-file-import`, `file-import` 10, `file-import-rights` 9, `file-import-clicks`, `move-in-clicks`, `company-budget-clicks`, `company-budget-limits` 8, `batch-271-opening`, `batch-272-opening` 3, `customer-terms-supplier`, `staff-open-kinds`, `open-item-carry-in` 11, `open-item-carry-in-customize`, `record-import`.
+Unit, seven parts: 7,368 green, 5 red, all named here: the four of the base above and `g16-linked-reads-s2`. Walkthroughs 509 green; `language-coverage-recursion` red (decision of BUTTON-ACTS-1). Architecture, all files: red are the seam and grammar scans (`step-button.ts`), the controls on 0372, `preflight` (the same language decision, red at f8bb06e1f0) and the container guards and leases, which need a real docker (red at f8bb06e1f0 too).
+NOT run: the full PostgreSQL suite, browser, performance (ruling: no full run).
 
 ## Test it yourself
 Customize, "Records from a file", a type of yours, "its list takes a file of records": give the page a name, choose the columns, tick a total and what makes two rows the same. Open the list, press the link, paste rows from a spreadsheet, type a wrong total: nothing can be saved. Type the right one and save. Paste the same rows again: nothing to add.
@@ -72,7 +74,5 @@ Also “(-100.00)”, “--100.00”: two signs, refused in plain words. Control
 Filed, not touched (the note orders nothing of them): the other seven remarks under “Filed” of the review.
 
 ## Where this stands
-- Done: the last note, points 1 to 7 and the minus sign, with a test each. Code pushed up to 9fa548e15c.
-- Running: the controls on the files that changed; then architecture, unit, compiler, integration; then CODE FINAL.
-- Green at 9fa548e15c: types, eslint, `regen-shared --check`, database picture; PostgreSQL `import-rows-edges` 11, `opening-bills` 21, `staff-file-import` 1, `import-rows-clicks` 5.
-- Not run: the full PostgreSQL suite, browser, performance.
+- Done. Independent read of the cure: ACCEPT at 5b6a4ff0d (`reviews/IMPORT-BOOKS-1-delta.md`), range f8bb06e1f0..5b6a4ff0d; after it only this record. Its F1, F2, F4 and F5 stay filed; F3 and F6 (0379 gets another number) are the join's.
+- Nothing runs, nothing is half done.
