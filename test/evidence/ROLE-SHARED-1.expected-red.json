@@ -187,6 +187,11 @@
         },
         {
           "file": "test/postgres/role-shared-parties.test.ts",
+          "name": "one added for the other company is theirs to correct, not used or used",
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
+        },
+        {
+          "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
           "expected": "Missing expected rejection."
         }
