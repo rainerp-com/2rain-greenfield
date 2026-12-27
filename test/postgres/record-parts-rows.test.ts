@@ -39,7 +39,11 @@ import {
   ROUND,
   type FirstPageWorld,
 } from '../helpers/first-page-world.js';
-import { entity, roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import {
+  entity,
+  field,
+  roleReadsRelease,
+} from '../helpers/role-reads-fixture.js';
 
 type Row = Record<string, unknown>;
 const figure = (local: string, which: 'due' | 'late') =>
@@ -89,6 +93,20 @@ before(async () => {
       roundsInTwo,
       placed(JOB),
       placed(ROUND),
+      {
+        kind: 'addRecordType',
+        label: 'Quotes',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          {
+            label: 'Sum',
+            type: 'money',
+            currency: { kind: 'stored', fieldLabel: 'Currency' },
+          },
+        ],
+      },
     ),
   );
   await w.today('2026-12-10');
@@ -189,7 +207,7 @@ test('who may not open the closed days is told that, whether there is a day or n
   });
   for (const id of [late, fresh])
     assert.deepEqual(await told(w.ben, ROUND, id), {
-      says: ['A part of what is known here is not shown to you.'],
+      says: ['Not everything is shown to you.'],
       rows: [],
       figures: [['Not shown to you', 'Not shown to you']],
     });
@@ -243,4 +261,45 @@ test('a condition by the company’s own day decides which record has the part',
   assert.equal(await shows('2026-12-09'), 'yes');
   assert.equal(await shows('2026-12-10'), 'no');
   assert.equal(await shows('2026-12-09', [PROMISED]), 'withheld');
+});
+
+test('an amount goes with its currency: whoever may not see the one is told so of both', async () => {
+  const QUOTE = 'custom_quotes';
+  const [sum, currency] = ['sum', 'currency'].map((one) =>
+    field(`${QUOTE}_${one}`),
+  ) as [string, string];
+  const facts = (withheldFieldIds: string[]) =>
+    w.run(w.ana.actor, async (view) => {
+      const [answer] = await pagePartAnswers(
+        {
+          view,
+          company: COMPANY,
+          children: [],
+          record: {
+            entityId: entity(QUOTE),
+            recordId: 'any',
+            values: {
+              [sum]: '80.00',
+              ...(withheldFieldIds.length ? {} : { [currency]: 'CAD' }),
+            },
+            withheldFieldIds,
+          } as never,
+        },
+        w.world.runtime as never,
+        [
+          {
+            entries: [
+              {
+                source: 'page:facts',
+                show: 'figures',
+                columns: [{ columnId: sum }],
+              },
+            ],
+          },
+        ],
+      );
+      return answer!.rows[0]!.cells[sum]!.text;
+    });
+  assert.match(await facts([]), /^(?:CAD 80\.00|80\.00 CAD)$/u);
+  assert.equal(await facts([currency]), 'Not shown to you');
 });
