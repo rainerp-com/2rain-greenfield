@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
-Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: money read, rights, company separation. No PR, no full run. Review: ACCEPT at 9b66081c6d, both halves (3490b142b7; engine 99edcaf281); before that REVISE with one point at 495f6ad6c1 (f18adbbe93): buttons are now stored when drafted.
+Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: money read, rights, company separation. No PR, no full run. Review: ACCEPT at 9b66081c6d, both halves (3490b142b7; engine 99edcaf281), points 49 to 52 read at 95fe029f62 (1687b22a1b); before that REVISE with one point at 495f6ad6c1 (f18adbbe93): buttons are now stored when drafted.
 
 **The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form and the general review. A company makes, renames, orders, copies and takes off the same buttons in Customize, on its own record types, without us. The three pages failed the test; they are deleted.
 
