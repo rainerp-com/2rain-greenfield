@@ -156,6 +156,7 @@ test(
       });
 
       await t.test('a yes to something else makes nothing', async () => {
+        const count = (await w.bills()).length;
         const next = await w.invoiceTo(customer);
         const form = await w.review(next.recordId);
         const other = await w.confirm(
@@ -171,16 +172,17 @@ test(
         assert.deepEqual(await w.confirm(next.recordId, form), {
           status: 'changed',
         });
-        assert.equal((await w.bills()).length, 2, 'made what nobody read');
+        assert.equal((await w.bills()).length, count, 'made what nobody read');
         await w.nameThem(w.rental, null, supplier);
       });
 
       await t.test(
         'refused in words: a draft, tax, another currency',
         async () => {
+          const count = (await w.bills()).length;
           const said = async (recordId: string, words: RegExp) => {
             assert.match(w.refusal((await w.review(recordId)).press), words);
-            assert.equal((await w.bills()).length, 2);
+            assert.equal((await w.bills()).length, count);
           };
           const draft = await w.invoiceTo(customer, undefined, {
             issue: false,
@@ -241,6 +243,7 @@ test(
       });
 
       await t.test('who may make no bill there gets nothing', async () => {
+        const count = (await w.bills()).length;
         const next = await w.invoiceTo(customer);
         const form = await w.review(next.recordId);
         for (const right of [`${BILL}_create`, `${BILL}_lines_create`])
@@ -252,29 +255,7 @@ test(
               'made without the right',
             );
           });
-        assert.equal((await w.bills()).length, 2);
-      });
-
-      await t.test('who may not set up the books names nobody', async () => {
-        await w.without(
-          'northstar.ledger:permission.books_configure',
-          async () => {
-            assert.equal(
-              await w.companies(w.shop),
-              null,
-              'read without the right',
-            );
-            await assert.rejects(
-              w.nameThem(w.shop, stranger, null),
-              /intercompany\.unavailable/u,
-              'named without the right',
-            );
-          },
-        );
-        assert.equal(
-          (await w.companies(w.shop))!.others[0]!.named[0]!.record,
-          customer,
-        );
+        assert.equal((await w.bills()).length, count);
       });
 
       await t.test(
@@ -350,6 +331,31 @@ test(
         assert.match(
           w.refusal((await w.review(berth.recordId, w.shop, BERTH)).press),
           /It is made once/u,
+        );
+      });
+
+      await t.test('who may not set up the books names nobody', async () => {
+        await w.without(
+          'northstar.ledger:permission.books_configure',
+          async () => {
+            assert.equal(
+              await w.companies(w.shop),
+              null,
+              'read without the right',
+            );
+            await assert.rejects(
+              w.nameThem(w.shop, stranger, null),
+              /intercompany\.unavailable/u,
+              'named without the right',
+            );
+          },
+        );
+        const { others } = (await w.companies(w.shop))!;
+        assert.deepEqual(
+          others
+            .find((o) => o.company === w.rental)
+            ?.named.map((n) => n.record),
+          [customer],
         );
       });
     }),

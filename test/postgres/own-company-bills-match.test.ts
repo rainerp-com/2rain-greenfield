@@ -199,6 +199,11 @@ test(
               )
             ).rows[0]!.n;
           assert.equal(await standing(), 1);
+          await assert.rejects(
+            w.press(BILL, pair.bill, 'restore'),
+            /Another bill was made in its place since/u,
+            'the removed bill came back beside the new one',
+          );
         },
       );
 

@@ -7,8 +7,11 @@
  * no longer matches.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { setTrustedIdentity } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   BILL,
   INVOICE,
@@ -260,6 +263,8 @@ test(
           const invoice = await w.invoiceTo(customer);
           const bill = await make(invoice);
           const [to, by] = of(before);
+          // One without a bill is no part of it.
+          await w.invoiceTo(customer, [{ item: 'Labour', amount: '55' }]);
           assert.deepEqual(of(await owed(today())), [to! + 31400, by!]);
           await w.issue(BILL, bill, undefined, w.rental);
           assert.deepEqual(of(await owed(today())), [to! + 31400, by! + 31400]);
@@ -267,6 +272,68 @@ test(
           await w.worksOnlyIn(w.shop, async () => {
             assert.equal(await owed(today()), null);
           });
+        },
+      );
+
+      await t.test(
+        'the database links no draft that says something else',
+        async () => {
+          const invoice = await w.invoiceTo(customer);
+          const head = w.table(w.id('entity', BILL));
+          /** The link alone, as if this transaction had made that draft. */
+          const link = async (parts: string) => {
+            const { recordId } = await w.paper(
+              BILL,
+              w.rental,
+              { supplier },
+              [
+                { item: 'Labour', amount: '200' },
+                { item: 'Parts', amount: parts },
+              ],
+              { issue: false },
+            );
+            return w.as(async (view) => {
+              const client = await w.pool.connect();
+              try {
+                await client.query('BEGIN');
+                await setTrustedIdentity(
+                  client,
+                  trustedContextForRequestRuntimeView(view),
+                );
+                await client.query(
+                  "SET LOCAL session_replication_role='replica'",
+                );
+                await client.query(
+                  `UPDATE ${head.name} SET revision=revision WHERE record_id=$1`,
+                  [recordId],
+                );
+                await client.query(
+                  "SET LOCAL session_replication_role='origin'",
+                );
+                await client.query(
+                  'SELECT platform.intercompany_bill_link($1,$2,$3,$4,$5,$6)',
+                  [
+                    view.release.releaseId,
+                    w.shop,
+                    w.id('entity', INVOICE),
+                    invoice.recordId,
+                    recordId,
+                    randomUUID(),
+                  ],
+                );
+                return 'linked';
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            });
+          };
+          await assert.rejects(
+            link('100'),
+            /intercompany\.billDiffers/u,
+            'a bill of 300.00 was linked to an invoice of 314.00',
+          );
+          assert.equal(await link('114'), 'linked');
         },
       );
     }),
