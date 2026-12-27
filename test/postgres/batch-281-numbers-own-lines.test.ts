@@ -1,4 +1,4 @@
-// postgres-suite: postgres-833 (estimate 120 s)
+// postgres-suite: postgres-735 (estimate 120 s)
 /**
  * BATCH-281: NUMBERS-MANY-1 for somebody whose role changes only the lines it
  * made itself (LINES-FOLLOW-1). Ben gives five numbers on his own finish: the

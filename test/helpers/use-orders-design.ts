@@ -10,7 +10,7 @@
  * in the processes a test starts. Nothing in the application knows of this.
  */
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -60,9 +60,18 @@ if (!marked[MARK]) {
   wrap(fs.promises, ['readFile', 'readdir', 'stat']);
   syncBuiltinESMExports();
   const again = `--import=${pathToFileURL(self).href}`;
-  if (!process.env.NODE_OPTIONS?.includes(again))
+  // By its full path: a test may start an older copy in another folder.
+  const loader = pathToFileURL(
+    createRequire(resolve(root, 'package.json')).resolve('tsx'),
+  ).href;
+  // Playwright reads a spec first in its runner, whose child is its own worker
+  // with its own loader; only the worker starts processes for the test.
+  const playwrightRunner =
+    /[\\/]@?playwright[\\/]/u.test(process.argv[1] ?? '') &&
+    process.env.TEST_WORKER_INDEX === undefined;
+  if (!playwrightRunner && !process.env.NODE_OPTIONS?.includes(again))
     process.env.NODE_OPTIONS =
-      `${process.env.NODE_OPTIONS ?? ''} --import=tsx ${again}`.trim();
+      `${process.env.NODE_OPTIONS ?? ''} --import=${loader} ${again}`.trim();
 }
 
 /** The frozen design itself, a fresh copy each time. */
