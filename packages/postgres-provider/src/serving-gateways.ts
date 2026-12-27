@@ -62,6 +62,7 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
+import './step-due-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
@@ -1149,6 +1150,7 @@ function viewReleaseId(view: unknown): string | null {
 export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   readonly #route: RouteServing;
   readonly #fallback: SemanticQueryGateway;
+  #sources: Parameters<SemanticQueryGateway['listSourcesWith']>[0] | undefined;
 
   constructor(route: RouteServing, policy: PostgresCurrentPolicyGateway) {
     super(policy);
@@ -1247,6 +1249,19 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   }
 
   // READ-SCOPE-1: the same.
+  // SMART-LIST-1: one reader for every release; it goes by the view it is given.
+  override listSourcesWith(
+    ...args: Parameters<SemanticQueryGateway['listSourcesWith']>
+  ): void {
+    this.#sources = args[0];
+  }
+
+  override async previewSourceColumns(
+    ...args: Parameters<SemanticQueryGateway['previewSourceColumns']>
+  ): ReturnType<SemanticQueryGateway['previewSourceColumns']> {
+    return (await this.#gateway(args[0])).previewSourceColumns(...args);
+  }
+
   override async previewOwnRecordsOnly(
     ...args: Parameters<SemanticQueryGateway['previewOwnRecordsOnly']>
   ): ReturnType<SemanticQueryGateway['previewOwnRecordsOnly']> {
@@ -1268,9 +1283,10 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   async #gateway(view: unknown): Promise<SemanticQueryGateway> {
     const releaseId = viewReleaseId(view);
     // A malformed view is refused by the gateway's own view assertion.
-    return releaseId
-      ? (await routed(this.#route(releaseId))).queryGateway
-      : this.#fallback;
+    if (!releaseId) return this.#fallback;
+    const { queryGateway } = await routed(this.#route(releaseId));
+    if (this.#sources) queryGateway.listSourcesWith(this.#sources);
+    return queryGateway;
   }
 }
 

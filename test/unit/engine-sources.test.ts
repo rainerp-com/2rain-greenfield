@@ -8,6 +8,7 @@ import {
   type EngineSourceDeclaration,
 } from '../../packages/canonical-model/src/engine-sources.js';
 import { listConditionValues } from '../../packages/canonical-model/src/list-conditions.js';
+import { sourceListProblem } from '../../packages/canonical-model/src/source-list.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
 import {
   engineSourceReader,
@@ -191,5 +192,64 @@ test('one provider and one reader a key; a declaration nobody reads is an error'
   assert.throws(
     () => registerEngineSourceReader({ provider: 'acme.test' }),
     /registered twice/u,
+  );
+});
+
+test('the halves of one engine may be registered apart, none in the place of another', () => {
+  const key = 'acme.halves';
+  const source = async () => ({ kind: 'rows' as const, rows: [] });
+  const figure = source;
+  registerEngineSourceReader({ provider: key, source });
+  registerEngineSourceReader({ provider: key, figure });
+  const { source: rows, figure: values } = engineSourceReader(key);
+  assert.deepEqual([rows, values], [source, figure]);
+  assert.throws(
+    () => registerEngineSourceReader({ provider: key, source }),
+    /registered twice/u,
+  );
+});
+
+test('a source or a column that has gone leaves its own list idle, never the design refused', () => {
+  const list = {
+    schemaVersion: 'v6',
+    source: { sourceId: source.sourceId },
+    pageSize: 25,
+    defaultSort: [],
+    filters: [],
+    views: [],
+    columns: [
+      {
+        columnId: 'acme.test:column.day',
+        field: 'acme.test:column.day',
+        label: 'Day',
+        priority: 0,
+        role: 'title',
+        format: 'date',
+      },
+      {
+        columnId: 'acme.test:column.was_there',
+        field: 'acme.test:column.was_there',
+        label: 'Heat',
+        priority: 1,
+        sortable: true,
+      },
+    ],
+  } as never;
+  const at = { rowLabel: 'Firing' };
+  assert.equal(sourceListProblem(list, engineCatalogue({}), at), null);
+  assert.equal(
+    sourceListProblem(list, engineCatalogue({ sources: [source] }), at),
+    null,
+  );
+  // What is there still has to be shown as it is declared.
+  const wrong = structuredClone(list) as { columns: { format?: string }[] };
+  delete wrong.columns[0]!.format;
+  assert.match(
+    sourceListProblem(
+      wrong as never,
+      engineCatalogue({ sources: [source] }),
+      at,
+    )!.rule,
+    /as its engine declares it/u,
   );
 });

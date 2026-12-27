@@ -4,6 +4,7 @@
  * order, tab counts and pages, made and changed by the same blocks. Only what
  * a row IS differs, and that is read from the source's declaration alone.
  */
+import { conditionReads } from './condition.js';
 import {
   engineColumnValues,
   hasCondition,
@@ -60,6 +61,10 @@ export function sourceTitleColumn(source: ProvidedSource): string | undefined {
   );
 }
 
+/** What a page says of a list whose source has gone. */
+export const SOURCE_GONE =
+  'Nothing gives the rows of this list any more. Take the list off in Customize, or put back the part of the design that gives them.';
+
 /** What of a List cannot stand over this source, or null. */
 export function sourceListProblem(
   list: SurfaceList,
@@ -67,11 +72,10 @@ export function sourceListProblem(
   at: { readonly rowLabel: string },
 ): { readonly subject: string; readonly rule: string } | null {
   const source = catalogue.sources.get(String(list.source?.sourceId));
-  if (!source)
-    return {
-      subject: String(list.source?.sourceId),
-      rule: 'Nothing gives the rows of this list any more. Take the list off, or put back the part of the design that gives them.',
-    };
+  // An engine whose source has gone leaves its own lists idle, and so does a
+  // column that has gone with what goes by it: the page says so (`SOURCE_GONE`).
+  // Every other list of the design stands as before.
+  if (!source) return null;
   const declared = new Map(
     source.columns.map((column) => [column.columnId, column]),
   );
@@ -80,11 +84,7 @@ export function sourceListProblem(
   );
   for (const column of list.columns) {
     const of = declared.get(column.field);
-    if (!of)
-      return {
-        subject: column.columnId,
-        rule: `“${column.label}” is no longer among what this list can show. Take the column off.`,
-      };
+    if (!of) continue;
     if (
       column.relation ||
       column.reference ||
@@ -153,7 +153,12 @@ export function sourceListProblem(
         subject: view.viewId,
         rule: 'A view shows columns of its list, and sorts by one of them.',
       };
-    if (hasCondition(view)) {
+    if (
+      hasCondition(view) &&
+      conditionReads(view.conditions!.where).every(
+        (operand) => operand.kind !== 'engine' || declared.has(operand.valueId),
+      )
+    ) {
       const problem = listConditionProblem(values, view.conditions!, {
         rowLabel: at.rowLabel,
         ofCompany: true,
