@@ -342,8 +342,11 @@ import {
 } from './shared-names.js';
 import {
   ROLE_CHOICES_OPERATION_READER,
+  ROLE_PAPERS_OPERATION_READER,
   declaresRoleChoices,
+  declaresRolePapers,
 } from './role-choices.js';
+import { papersBesideRoleReads } from './role-reads.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -712,6 +715,10 @@ export function postingOperationReaderFloors(
   // ROLE-CHOICES-1: nor one below this rung what a role was given by a tick.
   if (declaresRoleChoices(revision))
     declared.push(ROLE_CHOICES_OPERATION_READER);
+  // ROLE-PDF-1: nor that a role may make and open papers.
+  // nor that a paper asks what a role does not see.
+  if (declaresRolePapers(revision) || papersBesideRoleReads(revision))
+    declared.push(ROLE_PAPERS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

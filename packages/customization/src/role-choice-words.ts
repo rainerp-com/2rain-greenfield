@@ -19,6 +19,7 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     takeStock:
       'Takes stock for a record and puts it back, without seeing what it cost',
     openFiles: 'Opens and downloads files and photos',
+    makePapers: 'May make and open papers of records it reads whole',
     addFiles: 'Adds files and photos',
     reportFigures: 'Reads figures in reports',
   });
@@ -31,6 +32,7 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'takeStock',
   'openFiles',
   'addFiles',
+  'makePapers',
   'reportFigures',
 ]);
 
@@ -152,9 +154,11 @@ export function roleChoiceOpens(
     takeStock:
       'Takes stock for a record and puts it back, with the buttons this role may press. The system works out what the stock cost and books it; the person confirms the quantities and is told that a cost is recorded, never how much. A role that may also read the books or the bills sees it there.',
     openFiles:
-      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. A PDF made here cannot be made or opened by a role yet, nor a signed one; when it was signed is shown with the links sent to customers, and who signed it only where this role may see that contact.',
+      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. Not a PDF made here, signed or not: that needs a right of its own. When a PDF was signed is shown with the links sent to customers, and who signed it only where this role may see that contact.',
     addFiles:
       'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
+    makePapers:
+      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper, not a customer’s statement, and not the sending of a paper to anybody. The role has to be given again after each new record type.',
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
   }[choice];
