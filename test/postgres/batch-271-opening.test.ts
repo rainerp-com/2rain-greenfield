@@ -12,7 +12,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   BILL_TYPE,
   firstOf,
-  paysBills,
+  ticksToPay,
   supplierTypes,
   today,
   withMonthlyBooks,
@@ -33,7 +33,7 @@ test(
       'batch-271-opening',
       [
         supplierTypes(),
-        paysBills(),
+        ticksToPay(),
         CASH_FLOW,
         {
           kind: 'declareOpenItemCarryIn',
@@ -84,22 +84,27 @@ test(
           'a bill of the old system moved cash',
         );
 
-        const run = w.listUrl('custom_office_payment', { books: 'pay' });
+        const run = w.listUrl('custom_office_bill');
         const open = await w.visit(run);
-        const name = `bill_${bill!.id}`;
-        const ticked = new RegExp(`name="${name}" value="(\\d+)"`, 'u').exec(
-          open.html,
-        );
+        const name = `tick_${bill!.id}`;
+        const ticked = new RegExp(
+          `name="${name}" type="checkbox" value="(\\d+)"`,
+          'u',
+        ).exec(open.html);
         assert.ok(ticked, 'an opening bill is not among those to pay');
         const review = await w.visit(run, {
           [name]: ticked[1]!,
-          payDate: today(),
-          payAccount: w.accounts.get(`${COMPANY} 1010`)!,
-          booksStep: 'review',
+          tickButton: 'Pay the ticked bills',
+          ask_date: today(),
+          ask_account: w.accounts.get(`${COMPANY} 1010`)!,
+          tickStep: 'review',
         });
-        assert.match(review.text, /1 payment, CAD 450\.00/u);
-        const paid = await w.visit(run, { ...review.fields, booksStep: 'pay' });
-        assert.match(paid.text, /Paid 1 payment, CAD 450\.00/u);
+        assert.match(review.text, /1 row, CAD 450\.00/u);
+        const paid = await w.visit(run, {
+          ...review.fields,
+          tickStep: 'press',
+        });
+        assert.match(paid.text, /Done: 1 row, CAD 450\.00/u);
         assert.deepEqual(
           await w.books(),
           { '1010': '-45000', '2000': '0', '3900': '45000' },

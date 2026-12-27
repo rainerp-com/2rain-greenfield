@@ -39,7 +39,14 @@ export function engineButtonSentences(
       ask.label,
     ]),
   );
-  const rights = target.operationIds.map((operationId) => {
+  // An action that goes along with another one (“Send by email” with an Issue) is
+  // under that one's right, and only that one is in the design.
+  const rested = target.operationIds.filter(
+    (id) =>
+      !target.operationIds.some((other) => id.startsWith(`${other}.`)) ||
+      definition.operations?.some((one) => one.operationId === id),
+  );
+  const rights = rested.map((operationId) => {
     const permissionId = (
       definition.operations?.find((one) => one.operationId === operationId)
         ?.permission as Row | undefined

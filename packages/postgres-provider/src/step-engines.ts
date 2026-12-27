@@ -36,12 +36,14 @@ import {
   type StepAskLines,
   type StepAskType,
   type StepButtonEntry,
+  type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import type { TickedHalf } from '../../runtime/src/tick-engine.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -77,7 +79,17 @@ export interface StepRecord {
   /** Its own company, where that is another than the page's. */
   readonly company?: string;
 }
-export type StepValue = string | StepRecord;
+/** A file of a record, which the page opens. */
+export interface StepFile {
+  readonly kind: 'file';
+  readonly label: string;
+  readonly surfaceId: string;
+  readonly company: string;
+  readonly recordId: string;
+  readonly linkId: string;
+  readonly versionId: string;
+}
+export type StepValue = string | StepRecord | StepFile;
 /** The general parts everything read and everything done is told in. */
 export type StepPart =
   | {
@@ -263,11 +275,26 @@ export interface StepEngine {
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */
   soFar?(carry: Readonly<Record<string, string>>): readonly string[];
+  /** TICK-ACT-1: how it is done over ticked rows that are put together, inside
+   * the one transaction of the runner (`tick-run.ts`). */
+  readonly ticked?: TickedHalf;
 }
+/** TICK-ACT-1: an engine that is only there over ticked rows. */
+export const tickedOnly = (kind: string, ticked: TickedHalf): StepEngine => ({
+  kind,
+  ticked,
+  may: () => Promise.resolve(false),
+  read: () => Promise.resolve({ kind: 'refused', reason: 'unavailable' }),
+});
 /** The engines by kind: one half for a button, the ticked rows and an import. */
 export interface StepEngines {
   readonly of: (kind: string) => StepEngine | null;
 }
+/** TICK-ACT-1: the same engines but this one, whose acts are then nowhere. */
+export const withoutEngine = (
+  { of }: StepEngines,
+  kind: StepEngineKind,
+): StepEngines => ({ of: (one) => (one === kind ? null : of(one)) });
 export function stepEngines(engines: readonly StepEngine[]): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');
@@ -433,7 +460,7 @@ const realDay = (value: string) =>
   !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 /** Why an answer is none of its type, in words; null where it is one. */
-function wrong(
+export function wrongAnswer(
   { type, required, maximumLength }: StepAsk,
   label: string,
   value: string,
@@ -948,7 +975,7 @@ export function createStepButtonGateway(options: {
           return `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`;
         for (const at of lines)
           for (const one of worded.of(ask)) {
-            const problem = wrong(
+            const problem = wrongAnswer(
               one.ask as StepAsk,
               `${one.label}, line ${String(at + 1)}`,
               answers[`${ask.id}.${String(at)}.${one.ask.id}`] ?? '',
@@ -956,7 +983,7 @@ export function createStepButtonGateway(options: {
             if (problem) return problem;
           }
       } else if (open || answers[ask.id]) {
-        const problem = wrong(ask, label, answers[ask.id] ?? '');
+        const problem = wrongAnswer(ask, label, answers[ask.id] ?? '');
         if (problem) return problem;
       }
     }

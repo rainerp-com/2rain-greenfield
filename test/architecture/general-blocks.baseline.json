@@ -34,7 +34,6 @@
       "${escapeHtml(label)}": 1,
       "${escapeHtml(title)}": 10,
       "' +": 1,
-      "Reminders to send": 1,
       "Send this email?": 1,
       "${title}": 2
     },
@@ -71,18 +70,9 @@
       "${escapeHtml(selected.label)}": 1,
       "${escapeHtml(title)}": 4,
       "${label}": 1,
-      "${planning ? 'Plan for made parts' : 'Order from this list'}": 1,
       "${title}": 1,
       "' +": 1,
-      "'Choose the account'": 1,
-      "'Drafts made'": 1,
       "'Journals that repeat'": 1,
-      "'Made before'": 1,
-      "'Order from this list'": 1,
-      "'Paid before'": 1,
-      "'Paid'": 1,
-      "'Pay several bills'": 1,
-      "'Read the payments'": 1,
       "'Repeat this journal'": 1,
       "Account setup needed": 1,
       "Approvals": 1,
@@ -101,20 +91,15 @@
       "Not sent": 1,
       "Not yours to open": 1,
       "Open bills at the start day": 1,
-      "Pay several bills": 1,
       "Payment not applied": 1,
-      "Plan for made parts": 3,
       "Price not published": 1,
       "Ready to bill": 1,
       "Ready to bill: ${escapeHtml(label)}": 1,
-      "Ready to check": 1,
-      "Ready to check: ${escapeHtml(selected.label)}": 1,
       "Record approvals": 1,
       "Review lines to add": 1,
       "This line has not been earned": 1,
       "View not available": 2,
-      "repeatName": 2,
-      "works": 1
+      "repeatName": 2
     },
     "apps/web/src/work-plan.ts": {
       "' + h(surface.label) + '": 1,
@@ -123,27 +108,16 @@
   },
   "general": {
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
-    "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source"
+    "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
+    "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts"
   },
   "handMadePages": {
     "BOOKS": {
-      "page": "Journals that repeat, Pay several bills, Cash flow statement",
-      "replacedBy": "SMART-LIST-1, TICK-ACT-1, BOOKS-REPORT-1"
-    },
-    "READY_TO_CHECK": {
-      "page": "Ready to check",
-      "replacedBy": "TICK-ACT-1"
-    },
-    "ORDER_FROM_LIST": {
-      "page": "Order from this list, Plan for made parts",
-      "replacedBy": "TICK-ACT-1"
+      "page": "Journals that repeat",
+      "replacedBy": "after TICK-ACT-1"
     },
     "ORDER_FOR": {
       "page": "Order from this list, Plan for made parts",
-      "replacedBy": "TICK-ACT-1"
-    },
-    "'emailReminders'": {
-      "page": "Reminders to send",
       "replacedBy": "TICK-ACT-1"
     },
     "READY_TO_BILL": {

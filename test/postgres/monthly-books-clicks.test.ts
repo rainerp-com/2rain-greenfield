@@ -11,7 +11,7 @@ import { chromium, type Browser } from '@playwright/test';
 
 import {
   firstOf,
-  paysBills,
+  ticksToPay,
   repeats,
   supplierTypes,
   withMonthlyBooks,
@@ -25,7 +25,7 @@ test(
   async () => {
     await withMonthlyBooks(
       'monthly-books-clicks',
-      [supplierTypes(), repeats(), paysBills(), cashFlowReport()],
+      [supplierTypes(), repeats(), ticksToPay(), cashFlowReport()],
       async (w) => {
         let browser: Browser | undefined;
         try {
@@ -82,21 +82,20 @@ test(
           );
 
           // Two bills, one supplier, one yes.
-          await o.visit(w.listUrl('custom_office_payment'));
-          await link('Pay several bills');
-          assert.equal(await o.heading(), 'Pay several bills');
+          await o.visit(w.listUrl('custom_office_bill'));
           for (const box of await main.getByRole('checkbox').all())
             await box.check();
-          await o.press('Read the payments');
-          assert.equal(await o.heading(), 'Choose the account');
+          await o.press('Pay the ticked bills');
+          assert.equal(await o.heading(), 'Pay the ticked bills');
+          await o.press('Read what will happen');
+          assert.match(await o.text(), /more than one cash account/u);
           await main.getByLabel('1010 Bank').check();
-          await o.press('Read the payments');
-          assert.equal(await o.heading(), 'Read the payments');
-          assert.match(await o.text(), /1 payment, CAD 150\.00/u);
+          await o.press('Read what will happen');
+          assert.match(await o.text(), /2 rows, CAD 150\.00/u);
           await shot('pay-review');
-          await o.press('Confirm: pay CAD 150.00');
-          assert.equal(await o.heading(), 'Paid');
-          await link(/Supplier A: CAD 150\.00/u);
+          await o.press('Confirm: Pay the ticked bills, CAD 150.00');
+          assert.match(await o.text(), /Done: 2 rows, CAD 150\.00/u);
+          await link(/^Pay the ticked bills \d/u);
           assert.match(await o.text(), /Settled/u);
           assert.equal((await w.books())['1010'], '-15000');
 

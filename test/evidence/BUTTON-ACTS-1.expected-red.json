@@ -325,7 +325,7 @@
     {
       "name": "ba1-closed-for-staff",
       "claim": "A button that starts an engine’s act stays closed in the real sign-in until its own review.",
-      "file": "db/migrations/0388_closed_parts_together.sql",
+      "file": "db/migrations/0389_closed_parts_together.sql",
       "original": "      ('addPopupActionRevision','$.**.kind ? (@ == \"engineAction\")'),\n",
       "replacement": "",
       "test": {

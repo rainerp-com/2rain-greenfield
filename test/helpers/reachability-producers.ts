@@ -387,6 +387,7 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/step-buttons.test.ts',
     'test/unit/view-conditions.test.ts',
+    'test/unit/ticked-button-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

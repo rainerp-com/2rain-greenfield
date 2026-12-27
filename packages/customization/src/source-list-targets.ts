@@ -15,6 +15,16 @@ import {
   offeredSourceColumns,
   sourceTitleColumn,
 } from '../../canonical-model/src/source-list.js';
+import {
+  tickedTypeOf,
+  tickedTypes,
+  type TickedType,
+} from '../../canonical-model/src/tick-actions.js';
+import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
+import { stepOptions } from '../../canonical-model/src/popup-actions.js';
+import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
+import { popupCommand, popupOptionId } from './popup-revision.js';
+import { tickedButtonMember } from './ticked-button.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import type { CustomizationTargets, SavedViewTarget } from './targets.js';
 
@@ -111,6 +121,79 @@ export function sourceListTargets(
       },
     ];
   });
+  let types: ReadonlyMap<string, TickedType> | undefined;
+  let offers: ReturnType<typeof buttonOffers> | undefined;
+  const design = definition as unknown as LayoutDefinition;
+  /** TICK-ACT-1: the buttons a ready list comes with, on the page it will be. */
+  const buttonsOf = (
+    source: ProvidedSource,
+    { label, buttons = [] }: NonNullable<ProvidedSource['ready']>[number],
+  ) => {
+    if (!buttons.length) return [];
+    const surface = sourceListSurfaceId(definition.package.namespace, label);
+    const slotOf = (slot: string) =>
+      `${surface.replace(':surface.', ':slot.')}_${slot}`;
+    const stands = source.columns.find(
+      ({ columnId }) => columnId === source.standsFor?.columnId,
+    )?.value;
+    const type =
+      stands?.kind === 'record'
+        ? tickedTypeOf((types ??= tickedTypes(definition)), {
+            entityIds: stands.typeIds,
+          })
+        : undefined;
+    return buttons.flatMap(
+      ({ label: button, does, together, asksOnce, asksInRow }) => {
+        if (together === undefined) {
+          // Above the list: its page stands over the first list of its rights.
+          const option = stepOptions(
+            design,
+            {
+              surfaceId: surface,
+              surfaceRole: 'list',
+              label,
+              dataSource: { targetId: source.parts[0]!.rests.queryIds[0] },
+              slots: [{ slot: 'title', slotId: slotOf('title') }],
+            },
+            (offers ??= buttonOffers(design)),
+            false,
+          ).find(({ engine }) => engine?.kind === does);
+          return option
+            ? [
+                popupCommand([option], {
+                  option: popupOptionId(option),
+                  label: button,
+                  inputs: [],
+                }),
+              ]
+            : [];
+        }
+        const entry = type?.entries.find(({ kind }) => kind === does);
+        return type && entry?.ticked.together.includes(together)
+          ? [
+              tickedButtonMember(
+                {
+                  surface,
+                  page: label,
+                  slot: slotOf('bulk_actions'),
+                  type,
+                  existing: [],
+                },
+                {
+                  label: button,
+                  ticked: {
+                    action: entry.operationId,
+                    together,
+                    askOnce: [...(asksOnce ?? [])],
+                    askInRow: [...(asksInRow ?? [])],
+                  },
+                },
+              ),
+            ]
+          : [];
+      },
+    );
+  };
   const made = [...sources.values()].map((source): ListTarget => {
     const title = sourceTitleColumn(source);
     const columns = offeredSourceColumns(source);
@@ -123,22 +206,29 @@ export function sourceListTargets(
         row: source.row,
         isNew: true,
         ...(source.ready && {
-          ready: source.ready.map(({ label, views }) => ({
+          ready: source.ready.map(({ label, views, buttons }) => ({
             label,
-            patches: views.map((view, index) => ({
-              kind: 'saveListView',
-              surface:
-                index === 0
-                  ? source.sourceId
-                  : sourceListSurfaceId(definition.package.namespace, label),
-              ...(index === 0 && { listLabel: label }),
-              label: view.label,
-              columns: view.columns,
-              sort: view.sort ?? [],
-              filters: [],
-              ...(view.conditions && { conditions: view.conditions }),
-              ...(view.totals && { totals: view.totals }),
-            })),
+            patches: [
+              ...views.map((view, index) => ({
+                kind: 'saveListView',
+                surface:
+                  index === 0
+                    ? source.sourceId
+                    : sourceListSurfaceId(definition.package.namespace, label),
+                ...(index === 0 && { listLabel: label }),
+                label: view.label,
+                columns: view.columns,
+                sort: view.sort ?? [],
+                filters: [],
+                ...(view.conditions && { conditions: view.conditions }),
+                ...(view.totals && { totals: view.totals }),
+              })),
+              ...buttonsOf(source, {
+                label,
+                views,
+                ...(buttons && { buttons }),
+              }),
+            ],
           })),
         }),
       },

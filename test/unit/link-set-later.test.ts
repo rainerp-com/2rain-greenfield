@@ -231,15 +231,24 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
     'packages/postgres-provider/src/opening-bills.ts',
+    // TICK-ACT-1: "Prepare what is due", for the Generate charges of one record
+    // each, over the figures just worked out; the page it was on is deleted.
+    'packages/postgres-provider/src/prepare-due-action.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
+    // TICK-ACT-1: one reminder of a ticked row, with the address, words and
+    // file whose digest the person said yes to; the page Reminders is deleted.
+    'packages/postgres-provider/src/send-reminder.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
-    'packages/postgres-provider/src/payment-run.ts',
+    // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of
+    // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
+    'packages/postgres-provider/src/settle-rows.ts',
+    'packages/postgres-provider/src/tick-run.ts',
   ]);
 });

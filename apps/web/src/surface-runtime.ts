@@ -1,3 +1,10 @@
+import {
+  compiledTickActions,
+  type CompiledTickAction,
+} from '../../../packages/canonical-model/src/tick-actions.js';
+import type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
+import { TICK_BUTTON, tickBox, tickPages } from './tick-actions.js';
+import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
@@ -62,8 +69,6 @@ import {
 import {
   declaresMonthlyBooks,
   hasMonthlyBook,
-  MOST_BILLS,
-  MOST_PAYMENTS,
   monthOf,
   monthsOn,
   type MonthlyBookPart,
@@ -73,41 +78,29 @@ import {
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import {
   byRunWords,
-  BILL,
-  billName,
   BOOKS,
   BOOKS_STEP,
   cannotRepeat,
   dayOfMonth,
-  dueBy,
   dueMonths,
   firstOpenMonth,
-  isDay,
   isMonth,
   lastMonthOf,
   lineWords,
   madeWords,
-  money,
   monthWords,
   MOST_MONTHS,
   movedBy,
-  PAY,
-  payDateProblem,
   REPEAT,
   repeatPreparedWords,
   repeatRunWords,
   repeatName,
   repeatRefusal,
   repeatsAlready,
-  runRefusal,
   setUpWords,
-  sumWords,
-  tickedBills,
   typedRepeat,
   undoneWords,
   type BooksLink,
-  type OpenBill,
-  type PaymentRunGateway,
   type RepeatingJournalsGateway,
 } from './monthly-books.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
@@ -279,13 +272,12 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import { voidOf } from '../../../packages/runtime/src/bill-again-operations.js';
 import {
+  ADDRESS_NOT_SHOWN,
   addressSource,
   emailNotices,
+} from '../../../packages/runtime/src/document-email-words.js';
+import {
   readEmailForm,
-  lastReminder,
-  remindersHref,
-  type ReminderRow,
-  ADDRESS_NOT_SHOWN,
   type DocumentEmailGateway,
   type EmailDraft,
 } from './document-email.js';
@@ -299,7 +291,6 @@ import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-mode
 import {
   DOCUMENT_EMAIL_LABEL,
   DOCUMENT_EMAIL_REFUSALS,
-  type DocumentEmailBinding,
   DocumentEmailArguments,
   DocumentPaperEmailArguments,
   emailGone,
@@ -471,6 +462,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  tickDraw,
   readShownRecord,
   stepDraftPages,
   stepFiguresHtml,
@@ -578,90 +570,7 @@ import {
   type SaidBillResult,
   type TypedBills,
 } from './opening-bills.js';
-import {
-  askedFor,
-  basisOf,
-  BUY_KEY,
-  BUY_STEP,
-  buyingItem,
-  buyingRow,
-  isRecordId,
-  goneWords,
-  keptOrders,
-  lineCount,
-  MOST_PICKS,
-  MOST_ROWS,
-  noPriceWords,
-  notProposed,
-  ORDER_FROM_LIST,
-  orderProblems,
-  ordersToMake,
-  pickedItems,
-  priceToAsk,
-  LINE_FIELD,
-  ORDER_FIELD,
-  orderTotal,
-  PICK_ITEM,
-  PICK_SUPPLIER,
-  typedAmount,
-  uncountedWords,
-  type BuyingItem,
-  type OrdersInto,
-  typedOrders,
-  type BuyingOrdersGateway,
-  type BuyingRow,
-  type Named,
-  type ReviewedOrder,
-} from './order-from-list.js';
-import {
-  itemName,
-  keptWorks,
-  madePage,
-  MOST_ITEMS,
-  PLAN_FOR_MADE,
-  planBasis,
-  plannedRow,
-  latestWords,
-  QUANTITY,
-  startWork,
-  unclearWords,
-  WORK_FIELD,
-  typedWorks,
-  workProblems,
-  worksToMake,
-  type MadePage,
-  type MadeRow,
-  type PlanInto,
-  type PlanWords,
-  type ReviewedWork,
-} from './made-plan-page.js';
-import { madePlanDeclared } from '../../../packages/canonical-model/src/made-plan.js';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
-import {
-  BUYING_ORDER_LIST,
-  buyingOrdersDeclared,
-  SHORT_ITEM_LIST,
-  type BuyingPress,
-  type CountedLine,
-} from '../../../packages/canonical-model/src/buying-orders.js';
-import {
-  changedWords,
-  madeByWords,
-  MOST_TOGETHER,
-  moneyWords,
-  notYet,
-  periodWords,
-  PREPARE_MS,
-  preparedWords,
-  READY_TO_CHECK,
-  TICK,
-  totalsOf,
-  totalWords,
-  WAITS,
-  whyNow,
-  YES,
-  type PreparedBillsGateway,
-} from './ready-to-check.js';
 import { reading } from '../../../packages/canonical-model/src/billing-refusals.js';
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
@@ -773,6 +682,7 @@ import {
   recordWorkspaceOwners,
   fieldLabel,
   findRelatedSurface,
+  listRecordTitle,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   reportRecordsHtml,
@@ -789,7 +699,6 @@ import {
   renderEmailForm,
   renderEmailPanel,
   renderEmailReview,
-  renderReminders,
   statementAccountActionsHtml,
   renderDocumentSection,
   surfaceSupportsRuntimeIntent,
@@ -964,6 +873,8 @@ import {
   hiddenInList,
   mayOpenList,
   sourceOfList,
+  standsForRecord,
+  turnInSource,
 } from './engine-list.js';
 import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
@@ -1422,16 +1333,14 @@ export interface SurfaceRuntimeGateways {
   readonly unbilledLines?: UnbilledLinesGateway;
   /** PART-FOR-JOB-1: ordered for a record, and what an order's lines are for. */
   readonly orderedFor?: OrderedForGateway;
-  /** BUY-FROM-LIST-1: draft orders made from the Buying worklist. */
-  readonly buyingOrders?: BuyingOrdersGateway;
   /** SHOP-PLAN-2: the dates of a work plan written onto its work. */
   readonly workPlanDates?: WorkPlanDatesGateway;
   /** MOVE-IN-1: open bills brought in at the start day. */
   readonly openingBills?: OpeningBillsGateway;
   /** BOOKS-MONTH-1: journals that stand ready again each month. */
   readonly repeatingJournals?: RepeatingJournalsGateway;
-  /** BOOKS-MONTH-1: several supplier bills paid with one yes. */
-  readonly paymentRun?: PaymentRunGateway;
+  /** TICK-ACT-1: one action on several ticked rows, with one yes. */
+  readonly tickRun?: TickRunGateway;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
@@ -1727,8 +1636,6 @@ export interface SurfaceRuntimeGateways {
   readonly ratePrices?: RatePriceGateway;
   /** RUNNING-CHARGE-2: the charge so far of the records a page shows. */
   readonly chargesSoFar?: ChargeSoFarGateway;
-  /** REPEAT-BILL-1: the drafts the daily run prepared. */
-  readonly preparedBills?: PreparedBillsGateway;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends?: DocumentSendGateway;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -2686,16 +2593,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     );
   }
-  if (url.searchParams.has('emailReminders')) {
-    const reminders = await remindersPage(
-      view,
-      gateways,
-      selection,
-      binding,
-      legalEntitySelection,
-    );
-    if (reminders) return reminders;
-  }
   if (selection.selected.map) {
     try {
       const company =
@@ -3192,27 +3089,8 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
       null,
     );
-  if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
-    return readyToCheck(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-    );
   if (declaredList && url.searchParams.get(OPENING_BILLS) === '1')
     return bringInBills(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-      null,
-    );
-  if (declaredList && url.searchParams.has(ORDER_FROM_LIST))
-    return orderFromList(
       view,
       gateways,
       selection,
@@ -3288,7 +3166,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         declaredList.now,
         selection.selected.surfaceId,
         gateways.documentSends,
-        gateways.documentEmails,
       );
       if (
         data.status === 'READY' &&
@@ -3352,46 +3229,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         ofRecords &&
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
-        selection.selected.surfaceRole === 'list' &&
-        gateways.preparedBills?.generatesFor(view, binding.query.sourceEntityId)
-          .length
-      )
-        data = {
-          ...data,
-          readyToCheck: checkPath(
-            view,
-            selection.selected,
-            legalEntitySelection,
-          ),
-        };
-      if (
-        ofRecords &&
-        data.status === 'READY' &&
-        legalEntitySelection.length === 1 &&
-        selection.selected.surfaceRole === 'list' &&
-        gateways.buyingOrders &&
-        ordersFrom(view, selection.selected)
-      )
-        data = {
-          ...data,
-          orderFromList: orderFromListPath(
-            view,
-            selection.selected,
-            legalEntitySelection,
-          ),
-          ...(madePlanDeclared(view.projections.surface.payload) && {
-            planForMade: orderFromListPath(
-              view,
-              selection.selected,
-              legalEntitySelection,
-              PLAN_FOR_MADE,
-            ),
-          }),
-        };
-      if (
-        ofRecords &&
-        data.status === 'READY' &&
-        legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list'
       ) {
         const into = await gateways.openingBills?.into(
@@ -3433,7 +3270,20 @@ async function renderSurfaceRuntimeWithDataInContext(
           ),
         };
       if (
-        ofRecords &&
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const ticks = await ticksFor(
+          view,
+          gateways,
+          selection.selected,
+          binding,
+          url,
+          data.records,
+        );
+        if (ticks) data = { ...data, ticks };
+      }
+      if (
         data.status === 'READY' &&
         gateways.kindShort &&
         legalEntitySelection.length === 1 &&
@@ -5531,7 +5381,6 @@ async function declaredListData(
   now: Date,
   surfaceId: string,
   documentSends?: DocumentSendGateway,
-  documentEmails?: DocumentEmailGateway,
 ): Promise<SurfaceDataRenderState> {
   // MARK-SENT-1: only a list that shows the state of documents we send.
   const send =
@@ -5776,14 +5625,6 @@ async function declaredListData(
                         withheld,
                       ),
                     ).then((counted) => counted?.totalCount ?? null),
-                  await listReminders(
-                    view,
-                    documentEmails,
-                    queryGateway,
-                    binding,
-                    surfaceId,
-                    legalEntitySelectionForSurface(binding, url),
-                  ),
                 ),
               }
             : {}),
@@ -5801,227 +5642,6 @@ async function declaredListData(
     : data;
 }
 
-/** SEND-MAIL-1: the link to the reminders of this type, or undefined. */
-async function listReminders(
-  view: RuntimeViewContract.RequestRuntimeView,
-  documentEmails: DocumentEmailGateway | undefined,
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
-  binding: CompiledSurfaceDataBinding,
-  surfaceId: string,
-  companies: readonly string[],
-): Promise<ListSending['reminders']> {
-  const email = documentEmailOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    binding.query.sourceEntityId,
-  )?.documentEmail;
-  const scope = binding.query.legalEntityScope?.operand.parameterId;
-  const [company, ...others] = companies;
-  if (
-    !email?.reminders ||
-    !documentEmails?.reminders ||
-    !scope ||
-    !company ||
-    others.length
-  )
-    return undefined;
-  return {
-    href: remindersHref(surfaceId, scope, company),
-    due: await (async () => {
-      for await (const _ of readableReminders(
-        view,
-        queries,
-        documentEmails.reminders!,
-        email,
-        company,
-      ))
-        return true;
-      return false;
-    })().catch(() => null),
-  };
-}
-
-/** At most this many reminders are shown at once, the latest first. */
-const REMINDERS_SHOWN = 25;
-/** At most this many are looked at to find those a person may read. */
-const REMINDERS_READ = 200;
-
-/**
- * The reminders that are due, the latest first, each read under this person's
- * own rights: a document they may not read is no row and is not counted.
- */
-async function* readableReminders(
-  view: RuntimeViewContract.RequestRuntimeView,
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
-  reminders: NonNullable<DocumentEmailGateway['reminders']>,
-  email: DocumentEmailBinding,
-  company: string,
-) {
-  const query = registeredSemanticQueryFromPinnedView(
-    view,
-    email.entityId.replace(':entity.', ':query.') + '_get',
-  );
-  const scope = query?.legalEntityScope?.operand.parameterId;
-  const link = email.customerRelationId;
-  if (!query || !scope || !link) return;
-  for (const due of await reminders(view, email, company, REMINDERS_READ)) {
-    const record = (
-      await queries.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: due.recordId,
-          [scope]: company,
-          relationTargets: [link],
-        },
-      })
-    ).records[0];
-    if (record) yield { ...due, record, scope };
-  }
-}
-
-/** SEND-MAIL-1: the page behind that link; null: this list has none. */
-async function remindersPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  companies: readonly string[],
-): Promise<SurfaceRuntimeResponse | null> {
-  const { documentEmails } = gateways;
-  const operation = documentEmailOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    binding.query.sourceEntityId,
-  );
-  const email = operation?.documentEmail;
-  const listScope = binding.query.legalEntityScope?.operand.parameterId;
-  const [company, ...others] = companies;
-  const detail = findRelatedSurface(
-    view,
-    selection.selected,
-    selection.surfaces,
-    'record',
-  );
-  if (
-    !email?.reminders ||
-    !email.customerRelationId ||
-    !documentEmails?.reminders ||
-    !listScope ||
-    !company ||
-    others.length ||
-    !detail
-  )
-    return null;
-  const link = email.customerRelationId;
-  const customerQuery = registeredSemanticQueryFromPinnedView(
-    view,
-    email.counterpartyEntityId.replace(':entity.', ':query.') + '_get',
-  );
-  const may = async (one: DocumentEmailOperation | null) =>
-    one !== null &&
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      [one.operationId],
-      company,
-    )) === 'eligible';
-  const mayAsBefore = await may(operation);
-  // ROLE-SEND-1: or by the tick of a role.
-  const byRole =
-    !mayAsBefore &&
-    (await may(
-      documentEmailOf(
-        parsePinnedOperationCatalog(view.projections.operation.payload),
-        email.entityId,
-        true,
-      ),
-    ));
-  const addressShown = await mayReadAddress(
-    view,
-    gateways.queryGateway,
-    email,
-    [company],
-  );
-  const rows: ReminderRow[] = [];
-  let more = false;
-  for await (const { recordId, days, late, record, scope } of readableReminders(
-    view,
-    gateways.queryGateway,
-    documentEmails.reminders,
-    email,
-    company,
-  )) {
-    if (rows.length === REMINDERS_SHOWN) {
-      more = true;
-      break;
-    }
-    const customer = record.relationLabels?.[link];
-    const customerScope = customerQuery?.legalEntityScope;
-    const read =
-      customer?.recordId && customerQuery
-        ? await gateways.queryGateway
-            .invoke(view, {
-              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-              queryId: customerQuery.queryId,
-              arguments: {
-                recordId: customer.recordId,
-                ...(customerScope && {
-                  [customerScope.operand.parameterId]:
-                    customerScope.cardinality === 'exactlyOne'
-                      ? company
-                      : [company],
-                }),
-              },
-            })
-            .then(
-              ({ records }) => records[0]?.values,
-              () => undefined,
-            )
-        : undefined;
-    const own = email.addressFieldId && read?.[email.addressFieldId];
-    const name =
-      email.counterpartyNameFieldId && read?.[email.counterpartyNameFieldId];
-    const shown = (fieldId: string | undefined) => {
-      const value = fieldId && record.values[fieldId];
-      return fieldId && value
-        ? displayFieldValue(view, record, fieldId, value)
-        : '';
-    };
-    rows.push({
-      name: shown(email.names.number) || 'Document',
-      customer: typeof name === 'string' ? name : null,
-      owed: shown(email.reminders.balanceFieldId),
-      due: shown(email.reminders.dueDateFieldId),
-      late,
-      days,
-      path: sentPath(detail.surfaceId, recordId, scope, company),
-      revision: record.revision,
-      noAddress:
-        typeof own === 'string' && isEmailAddress(own.trim())
-          ? null
-          : !addressShown
-            ? 'Its email address is not shown to you.'
-            : 'No email address to fill in; you type it.',
-      last: lastReminder(
-        (await documentEmails.read(view, email, [company], [recordId])).get(
-          recordId,
-        ) ?? [],
-      ),
-    });
-  }
-  return {
-    statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reminders to send · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card">${renderReminders(
-      {
-        label: selection.selected.label,
-        rows,
-        more,
-        back: `/?${new URLSearchParams({ surface: selection.selected.surfaceId, [listScope]: company }).toString()}`,
-        may: mayAsBefore || byRole,
-        sender: documentEmails.sender,
-      },
-    )}</main></body></html>`,
-  };
-}
-
 /**
  * MARK-SENT-1: the list's own answer about sending. The count is of every
  * issued document of the company not marked as sent, whatever else the page is
@@ -6036,10 +5656,8 @@ async function listSending(
   companies: readonly string[],
   active: boolean,
   count: () => Promise<number | null>,
-  reminders: ListSending['reminders'],
 ): Promise<ListSending> {
   return {
-    ...(reminders && { reminders }),
     active,
     after: send.stateFieldId,
     notSent: await count().catch(() => null),
@@ -6902,6 +6520,18 @@ const storedAmount = (value: unknown): string | null =>
 const sha256Of = (bytes: Uint8Array) =>
   createHash('sha256').update(bytes).digest('hex');
 
+/** Where a file of a record opens. */
+const recordFileHref = (file: Omit<TickFile, 'label'>): string =>
+  '/documents?' +
+  new URLSearchParams({
+    mode: 'preview',
+    surface: file.surfaceId,
+    record: file.recordId,
+    company: file.company,
+    link: file.linkId,
+    version: file.versionId,
+  }).toString();
+
 /** SEND-MAIL-1: the record of the page. The PDF is made by the press. */
 async function recordEmailSubject(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -6986,16 +6616,14 @@ async function recordEmailSubject(
           );
           return found;
         },
-        href: (link, version) =>
-          '/documents?' +
-          new URLSearchParams({
-            mode: 'preview',
-            surface: surface.surfaceId,
-            record: recordId,
+        href: (linkId, versionId) =>
+          recordFileHref({
+            surfaceId: surface.surfaceId,
             company,
-            link,
-            version,
-          }).toString(),
+            recordId,
+            linkId,
+            versionId,
+          }),
       };
     },
   };
@@ -7262,19 +6890,10 @@ async function submitDocumentEmail(
       standing,
       sender: documentEmails.sender,
     });
-    const { reminders } = email;
-    const reminding =
-      form.action === 'prepare' ? form.remind : form.draft.reminder?.days;
-    if (
-      reminding &&
-      (!reminders?.days.includes(reminding) || document.owed === null)
-    )
-      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailReminder']!);
-    const start = reminding && reminders ? reminders : email;
     // Words that name what is still to pay hold only for the amount of now.
-    const namesOwed =
-      !!reminding ||
-      emailNamesIn(`${start.subject} ${start.words}`).names.includes('owed');
+    const namesOwed = emailNamesIn(
+      `${email.subject} ${email.words}`,
+    ).names.includes('owed');
     if (namesOwed && document.owed === null)
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailAmount']!);
     const customerRevision = addressShown ? null : customer.revision;
@@ -7297,10 +6916,10 @@ async function submitDocumentEmail(
         expectedRevision: document.revision,
         to: addressShown && isEmailAddress(own) ? own : '',
         // Held to one line and to the limit; the person reads and may change it.
-        subject: fillEmailNames(start.subject, values)
+        subject: fillEmailNames(email.subject, values)
           .replace(/\s+/gu, ' ')
           .slice(0, EMAIL_SUBJECT_MAXIMUM),
-        words: fillEmailNames(start.words, values).slice(
+        words: fillEmailNames(email.words, values).slice(
           0,
           EMAIL_WORDS_MAXIMUM,
         ),
@@ -7310,7 +6929,6 @@ async function submitDocumentEmail(
         earlier: emails.length,
         earlierGone: emails.filter(emailGone).length,
         standingSend: standing?.sendNo ?? 0,
-        reminder: reminding ? { days: reminding } : null,
         owed: namesOwed ? document.owed : null,
         customerRevision,
       };
@@ -7362,7 +6980,8 @@ async function submitDocumentEmail(
       earlier: draft.earlier,
       earlierGone: draft.earlierGone,
       standingSend: draft.standingSend,
-      reminder: draft.reminder,
+      // A reminder is an act of its own (`send-reminder.ts`).
+      reminder: null,
       owed: draft.owed,
       sender: documentEmails.sender.id,
       ...(byRole && { customerRevision }),
@@ -8076,294 +7695,14 @@ async function submitReadyToBill(
   );
 }
 
-// ---- BUY-FROM-LIST-1: the pages of "Order from this list" -----------------
 const buyingHidden = (name: string, value: string) =>
   `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-const buyingCount = (row: Pick<BuyingItem, 'unit'>, quantity: string) =>
-  `${quantity}${row.unit ? ` ${row.unit}` : ''}`;
-const buyingOptions = (choices: readonly Named[], chosen: string | null) =>
-  `<option value="">Choose…</option>${choices
-    .map(
-      ({ recordId, name }) =>
-        `<option value="${recordId}"${recordId === chosen ? ' selected' : ''}>${escapeHtml(name)}</option>`,
-    )
-    .join('')}`;
-const buyingItemCell = (row: BuyingItem) =>
-  escapeHtml(row.sku ? `${row.sku} · ${row.name}` : row.name);
-/** Lines of orders, each in its own unit and what it is in the item's. */
-const buyingLines = (
-  links: BuyingLinks,
-  row: BuyingRow,
-  lines: readonly CountedLine[],
-) =>
-  lines
-    .map(
-      (l) =>
-        `${escapeHtml(l.unit === null ? lineCount(l, row.unit) : `${lineCount(l, l.unit)} (${buyingCount(row, l.counted)})`)} on ${buyingOrderLink(links, l.orderId, l.order)}`,
-    )
-    .join('<br>');
-/** How what will be there is made up, so the proposal can be followed. */
-const buyingThere = (links: BuyingLinks, row: BuyingRow) =>
-  escapeHtml(
-    `${buyingCount(row, row.projected)} (${row.usable} usable, ${row.onOrder} on order, ${row.promised} promised)`,
-  ) +
-  (row.facts.openInOther.length
-    ? `<br>${buyingLines(links, row, row.facts.openInOther)}`
-    : '');
-
-interface BuyingLinks {
-  readonly list: string;
-  readonly order: (recordId: string) => string | null;
-}
-const buyingOrderLink = (links: BuyingLinks, id: string, name: string) => {
-  const href = links.order(id);
-  return href === null
-    ? escapeHtml(name)
-    : `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>`;
-};
-const buyingDrafts = (links: BuyingLinks, row: BuyingRow) =>
-  buyingLines(links, row, row.facts.drafts) || 'None';
 const buyingNotes = (sentences: readonly string[], title: string) =>
   sentences.length
     ? `<section class="panel" role="alert" aria-label="${title}"><h2>${title}</h2><ul>${sentences.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></section>`
     : '';
 const buyingHeading = (title: string) =>
   `<header class="surface-heading"><div><h1>${escapeHtml(title)}</h1></div></header>`;
-
-/** Step 1: what must be bought, a tick and a supplier for each. */
-function renderPicks(
-  rows: readonly BuyingRow[],
-  suppliers: readonly Named[],
-  names: ReadonlyMap<string, string>,
-  words: {
-    readonly orderLabel: string;
-    readonly mayMake: boolean;
-    /** Not every row, or not every name, could be listed. */
-    readonly cut: readonly string[];
-    readonly links: BuyingLinks;
-    readonly problems?: readonly string[];
-    /** Ticks and suppliers as they were sent. */
-    readonly chosen?: ReadonlyMap<string, string>;
-  },
-): string {
-  const { links, chosen } = words;
-  const open = rows.filter((r) => r.proposed !== '0');
-  const unknown = rows.filter((r) => r.facts.uncounted.length);
-  const covered = rows.filter(
-    (r) => r.proposed === '0' && !r.facts.uncounted.length,
-  );
-  const heads = [
-    'Item',
-    'Will be there',
-    'Minimum',
-    'Up to',
-    'On drafts already',
-  ];
-  const figures = (row: BuyingRow) =>
-    readyCell('Item', buyingItemCell(row)) +
-    readyCell('Will be there', buyingThere(links, row)) +
-    readyCell('Minimum', escapeHtml(row.minimum ?? '—')) +
-    readyCell('Up to', escapeHtml(row.upTo ?? '—')) +
-    readyCell('On drafts already', buyingDrafts(links, row));
-  const supplierCell = (row: BuyingRow) => {
-    const first = [
-      ...(row.facts.preferredSupplierId ? [row.facts.preferredSupplierId] : []),
-      ...row.facts.suppliers.map((s) => s.supplierId),
-    ];
-    const known = [...new Set(first)].flatMap((recordId) => {
-      const name = names.get(recordId);
-      return name === undefined ? [] : [{ recordId, name }];
-    });
-    const others = suppliers.filter(
-      (s) => !known.some((k) => k.recordId === s.recordId),
-    );
-    return `<select name="${PICK_SUPPLIER}${row.itemId}" aria-label="Supplier of ${escapeHtml(row.name)}">${buyingOptions([...known, ...others], chosen?.get(row.itemId) ?? row.supplierId)}</select>`;
-  };
-  const body = open.length
-    ? words.mayMake
-      ? `<form method="post">${buyingHidden(BUY_STEP, 'review')}${readyTable(
-          ['Order', ...heads, 'To order', 'Supplier'],
-          open.map(
-            (row) =>
-              `<tr>${readyCell('Order', `<input type="checkbox" name="${PICK_ITEM}${row.itemId}" value="yes" aria-label="Order ${escapeHtml(row.name)}"${chosen?.has(row.itemId) ? ' checked' : ''}>`)}${figures(row)}${readyCell('To order', escapeHtml(buyingCount(row, row.proposed)))}${readyCell('Supplier', supplierCell(row))}</tr>`,
-          ),
-        )}<p>Tick up to ${String(MOST_PICKS)} items. Next you read one draft for each supplier and can change it. Nothing is made yet.</p><button type="submit">Read the orders</button></form>`
-      : `${readyTable(
-          [...heads, 'To order'],
-          open.map(
-            (row) =>
-              `<tr>${figures(row)}${readyCell('To order', escapeHtml(buyingCount(row, row.proposed)))}</tr>`,
-          ),
-        )}<p>You may read this list but not make “${escapeHtml(words.orderLabel)}”.</p>`
-    : '<p>Nothing has to be ordered now.</p>';
-  return `${buyingHeading('Order from this list')}${buyingNotes(words.problems ?? [], 'Not yet')}<p>What is below its minimum or short for open orders. “To order” brings it up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${escapeHtml(words.orderLabel)}” are looked at: what stands on a draft of any other kind of order is not seen here.</p>${words.cut.map((s) => `<p>${escapeHtml(s)}</p>`).join('')}<section class="panel" aria-label="To order"><h2>To order</h2>${body}</section>${
-    covered.length
-      ? `<section class="panel" aria-label="Nothing more to order"><h2>Nothing more to order</h2><p>These are at their minimum, or a draft covers them. Open the draft to order more.</p>${readyTable(
-          heads,
-          covered.map((row) => `<tr>${figures(row)}</tr>`),
-        )}</section>`
-      : ''
-  }${
-    unknown.length
-      ? `<section class="panel" aria-label="Not proposed"><h2>Not proposed</h2><p>An order for these is in a unit nobody said how many of the item’s own it is, so what is missing is not known. Change that line to the item’s own unit, or add a Unit conversion where your business keeps them.</p>${readyTable(
-          [...heads, 'Cannot be counted'],
-          unknown.map(
-            (row) =>
-              `<tr>${figures(row)}${readyCell('Cannot be counted', row.facts.uncounted.map((l) => `${escapeHtml(lineCount(l, l.unit))} on ${buyingOrderLink(links, l.orderId, l.order)}`).join('<br>'))}</tr>`,
-          ),
-        )}</section>`
-      : ''
-  }<p><a href="${escapeHtml(links.list)}">Back to the list</a></p>`;
-}
-
-/** Step 2: one draft for each supplier, every figure a person may change. */
-function renderReview(
-  orders: readonly ReviewedOrder[],
-  into: OrdersInto,
-  places: readonly Named[],
-  key: string,
-  words: {
-    readonly orderLabel: string;
-    readonly back: string;
-    readonly problems?: readonly string[];
-    readonly title?: string;
-    /** MADE-PLAN-1: drafts that make something, before those for suppliers. */
-    readonly works?: {
-      readonly html: string;
-      readonly making: number;
-      readonly label: string;
-    };
-  },
-): string {
-  const input = (name: string, value: string, label: string, more = '') =>
-    `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"${more}>`;
-  const decimal = ' inputmode="decimal" autocomplete="off"';
-  const { works } = words;
-  const buying = keptOrders(orders).length;
-  const making = buying + (works?.making ?? 0);
-  const made = [
-    ...(works?.making ? [`“${escapeHtml(works.label)}”`] : []),
-    ...(buying || !works ? [`“${escapeHtml(words.orderLabel)}”`] : []),
-  ].join(' and ');
-  return `${buyingHeading(works ? 'Read the drafts' : 'Read the orders')}${buyingNotes(words.problems ?? [], words.title ?? 'Not yet')}<form method="post">${buyingHidden(BUY_KEY, key)}${works?.html ?? ''}${orders
-    .map((order) => {
-      const { supplier, head, lines } = order;
-      const at = `${ORDER_FIELD}${supplier.recordId}`;
-      const total = into.priced ? orderTotal(order, into.amountByLine) : null;
-      const labelled = (label: string, html: string) =>
-        `<p><label>${escapeHtml(label)} ${html}</label></p>`;
-      return `<section class="panel" aria-label="${escapeHtml(`Order for ${supplier.name}`)}"><h2>${escapeHtml(supplier.name)}</h2>${labelled('Name', input(`${at}_name`, head.name, `Name of the order for ${supplier.name}`, ' maxlength="240"'))}${
-        into.currency
-          ? labelled(
-              'Currency',
-              input(
-                `${at}_currency`,
-                head.currency,
-                `Currency of the order for ${supplier.name}`,
-                ' maxlength="3" size="4"',
-              ),
-            )
-          : ''
-      }${
-        into.placeEntityId
-          ? labelled(
-              'Deliver to',
-              `<select name="${at}_place" aria-label="${escapeHtml(`Where the order for ${supplier.name} is delivered`)}">${buyingOptions(places, head.placeId)}</select>`,
-            )
-          : ''
-      }${
-        into.expected
-          ? labelled(
-              'Expected on',
-              input(
-                `${at}_expected`,
-                head.expected,
-                `Day the order for ${supplier.name} is expected`,
-                ' type="date"',
-              ),
-            )
-          : ''
-      }${readyTable(
-        [
-          'Item',
-          'Quantity',
-          'Unit',
-          ...(into.priced ? ['Price of one', 'Where from', 'Amount'] : []),
-        ],
-        lines.map(({ row, quantity, price, priceNote, asked }) => {
-          const own = `${LINE_FIELD}${row.itemId}`;
-          const amount = typedAmount(quantity, price, into.amountByLine);
-          return `<tr>${readyCell('Item', `${buyingHidden(`${own}_supplier`, supplier.recordId)}${buyingHidden(`${own}_basis`, basisOf(row))}${asked === undefined ? '' : buyingHidden(`${own}_asked`, asked)}${buyingItemCell(row)}`)}${readyCell('Quantity', input(`${own}_quantity`, quantity, `Quantity of ${row.name}`, decimal))}${readyCell('Unit', escapeHtml(row.unit))}${
-            into.priced
-              ? readyCell(
-                  'Price of one',
-                  input(
-                    `${own}_price`,
-                    price,
-                    `Price of one ${row.name}`,
-                    decimal,
-                  ),
-                ) +
-                readyCell('Where from', escapeHtml(priceNote)) +
-                readyCell(
-                  'Amount',
-                  amount === null ? '—' : escapeHtml(moneyText(amount)),
-                )
-              : ''
-          }</tr>`;
-        }),
-      )}${total === null ? '' : `<p>Total before tax: <strong>${escapeHtml(`${head.currency} ${moneyText(total)}`.trim())}</strong></p>`}</section>`;
-    })
-    .join(
-      '',
-    )}<p>${making === 0 ? 'Every line is 0, so Confirm makes nothing' : `Confirm makes ${making === 1 ? 'one draft' : `${String(making)} drafts, all of them or none`} of ${made}`}. Nothing is ${works ? 'started, ' : ''}sent to a supplier, received or posted. A quantity of 0 leaves the line out, and a supplier with only such lines gets no order.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
-}
-
-/** Step 3: what was made, each a link. */
-function renderMade(
-  orders: Extract<BuyingPress, { status: 'made' }>['orders'],
-  names: ReadonlyMap<string, string>,
-  links: BuyingLinks & { readonly again: string },
-  /** MADE-PLAN-1: each draft that makes something, as its own line. */
-  works: readonly string[] = [],
-  againLabel = 'Order more from this list',
-): string {
-  return `${buyingHeading('Drafts made')}<section class="panel" role="status" aria-label="Drafts made"><ul>${works.map((w) => `<li>${w}</li>`).join('')}${orders
-    .map(
-      (o) =>
-        `<li>${buyingOrderLink(links, o.orderId, o.name)} for ${escapeHtml(names.get(o.supplierId) ?? 'its supplier')}: ${String(o.lines)} ${o.lines === 1 ? 'line' : 'lines'}</li>`,
-    )
-    .join(
-      '',
-    )}</ul><p>They are drafts. Nothing was sent. Open one to check it and move it on.</p></section><p><a href="${escapeHtml(links.again)}">${againLabel}</a></p>`;
-}
-
-/** The same form sent once more: nothing new was made of it. */
-function renderMadeBefore(
-  orders: readonly Named[],
-  links: BuyingLinks & { readonly again: string },
-): string {
-  return `${buyingHeading('Made before')}<section class="panel" role="status" aria-label="Made before"><p>This form was sent before and made these drafts then. Nothing new was made now; what you changed since is not taken over. Change it on the draft itself.</p><ul>${orders
-    .map((o) => `<li>${buyingOrderLink(links, o.recordId, o.name)}</li>`)
-    .join(
-      '',
-    )}</ul></section><p><a href="${escapeHtml(links.again)}">Order more from this list</a></p>`;
-}
-
-/** BUY-FROM-LIST-1: whether this List makes orders in this release. */
-const ordersFrom = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-) =>
-  surface.surfaceId.endsWith(`:surface.${BUYING_ORDER_LIST}`) &&
-  buyingOrdersDeclared(view.projections.surface.payload) !== null;
-const orderFromListPath = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  legalEntitySelection: readonly string[],
-  what: '1' | typeof PLAN_FOR_MADE = '1',
-) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=${what}`;
 
 const openingBillsPath = (
   view: RuntimeViewContract.RequestRuntimeView,
@@ -8763,52 +8102,6 @@ async function bringInBills(
 }
 const openingZero = (amount: string) => /^-?0(?:\.0+)?$/u.test(amount);
 
-/** Every row a List's view keeps, up to a bound, with that List's figures. */
-async function listViewRows(
-  view: RuntimeViewContract.RequestRuntimeView,
-  queryGateway: SemanticQueryGateway,
-  surface: CompiledSurfaceDefinition,
-  viewLocal: string,
-  company: string,
-  now: Date,
-  most = MOST_ROWS,
-): Promise<{ readonly rows: SemanticRecordDto[]; readonly total: number }> {
-  const list = surface.list!;
-  const { query } = readCompiledSurfaceDataBinding(view, surface);
-  const kept = list.views.find((v) => v.viewId.endsWith(viewLocal));
-  if (!kept) return { rows: [], total: 0 };
-  const state = {
-    ...readDeclaredListState(list, new URL('http://surface-runtime.local')),
-    viewId: kept.viewId,
-  };
-  const withoutLabels = await withheldListNames(view, queryGateway, list, [
-    company,
-  ]);
-  const rows: SemanticRecordDto[] = [];
-  // A whole list is read by the largest page a List may have.
-  const paged = most > MOST_ROWS ? { ...list, pageSize: 100 } : list;
-  for (let total = 0, offset = 0; ; offset += paged.pageSize) {
-    const result = await queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: declaredListArguments(paged, state, {
-        mode: 'page',
-        now,
-        pageOffset: offset,
-        queryId: query.queryId,
-        scopeArguments: query.legalEntityScope
-          ? { [query.legalEntityScope.operand.parameterId]: company }
-          : {},
-        withoutLabels,
-      }),
-    });
-    total = result.listCoverage?.totalCount ?? result.records.length;
-    rows.push(...result.records);
-    if (!result.records.length || rows.length >= total || rows.length >= most)
-      return { rows, total };
-  }
-}
-
 /** SHOP-PLAN-2: old and new dates of the ticked work, then the one yes. */
 async function useWorkPlanDates(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -8872,771 +8165,6 @@ async function useWorkPlanDates(
       }),
     ),
   };
-}
-
-/**
- * BUY-FROM-LIST-1: the three steps of "Order from this list". Every step reads
- * the figures again with the person's own rights; the press compares them with
- * what the person read, and the gateway asks once more under its lock.
- */
-async function orderFromList(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission | null,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.buyingOrders;
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const into =
-    gateway && ordersFrom(view, selected) && companies.length === 1
-      ? await gateway.into(view)
-      : null;
-  if (!gateway || !into)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const company = companies[0]!;
-  // MADE-PLAN-1: the same steps over what the open orders need.
-  const planning = url.searchParams.get(ORDER_FROM_LIST) === PLAN_FOR_MADE;
-  const plans = planning ? await gateway.plans(view) : null;
-  if (planning && !plans)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const context = { view, legalEntitySelection: [company] };
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  const typeSurface = (role: 'record' | 'list', type = into.entityId) =>
-    surfaces.find(
-      (s) =>
-        s.surfaceRole === role &&
-        s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === type,
-    );
-  const page = typeSurface('record');
-  const links = {
-    list: surfaceHref(selected, undefined, false, context),
-    again: orderFromListPath(
-      view,
-      selected,
-      [company],
-      planning ? PLAN_FOR_MADE : '1',
-    ),
-    order: (recordId: string) =>
-      page ? surfaceHref(page, recordId, false, context) : null,
-  };
-  const orderLabel = typeSurface('list')?.label ?? 'orders';
-  const workPage = plans && typeSurface('record', plans.entityId);
-  const workLabel =
-    (plans && typeSurface('list', plans.entityId)?.label) ?? 'records';
-  const workLink = (recordId: string, name: string) =>
-    workPage
-      ? `<a href="${escapeHtml(surfaceHref(workPage, recordId, false, context))}">${escapeHtml(name)}</a>`
-      : escapeHtml(name);
-  const mayMake =
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      into.createOperationIds,
-      company,
-    )) === 'eligible';
-  const mayWork =
-    plans !== null &&
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      plans.createOperationIds,
-      company,
-    )) === 'eligible';
-  const picks = submission ? pickedItems(submission) : [];
-  const sentWorks = plans && submission ? typedWorks(submission) : [];
-  const typed = submission
-    ? (typedOrders(submission) ??
-      (sentWorks.length ? { lines: [], orders: [] } : null))
-    : null;
-  /** The supplier whose last price is wanted for an item. */
-  const priceOf = new Map(
-    [...picks, ...(typed?.lines ?? [])].map((p) => [p.itemId, p.supplierId]),
-  );
-
-  // Below its minimum, or short for open orders whatever its minimum.
-  const now = gateways.clock?.() ?? new Date();
-  const namespace = selected.surfaceId.split(':')[0]!;
-  const short = surfaces.find((s) =>
-    s.surfaceId.endsWith(`:surface.${SHORT_ITEM_LIST}`),
-  );
-  const reads = planning
-    ? short?.list
-      ? [[short, SHORT_ITEM_LIST, '_all'] as const]
-      : []
-    : ([
-        [selected, BUYING_ORDER_LIST, '_to_buy'],
-        ...(short?.list
-          ? [[short, SHORT_ITEM_LIST, '_shortage'] as const]
-          : []),
-      ] as const);
-  const cut: string[] = [];
-  let cutOff = false;
-  const items = new Map<
-    string,
-    NonNullable<ReturnType<typeof buyingItem>> & { readonly stocked: boolean }
-  >();
-  for (const [surface, local, viewLocal] of reads) {
-    const { rows, total } = await listViewRows(
-      view,
-      gateways.queryGateway,
-      surface,
-      viewLocal,
-      company,
-      now,
-      planning ? MOST_ITEMS : MOST_ROWS,
-    );
-    if (planning && rows.length < total)
-      return shell(
-        `<section class="panel" role="alert"><h1>Plan for made parts</h1><p>This company has ${String(total)} items, more than the ${String(MOST_ITEMS)} one plan reads, so there is no plan: a part of it could be wrong. Archive items you no longer use.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
-      );
-    if (rows.length < total) {
-      cutOff = true;
-      cut.push(
-        `Only ${String(rows.length)} of ${String(total)} items of ${surface.label} are shown. The others come up once these are on order: a draft does not move an item off this list until it is opened.`,
-      );
-    }
-    for (const record of rows) {
-      const item = record.archived
-        ? null
-        : buyingItem(record, local, namespace);
-      if (item && !items.has(item.itemId))
-        items.set(item.itemId, {
-          ...item,
-          stocked:
-            record.values[`${namespace}:list_figure.${local}_status`] !==
-            `${namespace}:list_band.${local}_not_stocked`,
-        });
-    }
-  }
-  const read = await gateway.read(
-    view,
-    company,
-    [...items.values()].map(({ itemId, unit }) => {
-      const supplierId = priceOf.get(itemId);
-      return { itemId, unit, ...(supplierId && { priceOf: supplierId }) };
-    }),
-  );
-  if (read === 'withheld')
-    return shell(
-      `<section class="panel" role="alert"><h1>${planning ? 'Plan for made parts' : 'Order from this list'}</h1><p>What is on order already is part of this page, and you may not see “${escapeHtml(orderLabel)}”. Ask an owner of the business.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
-      403,
-    );
-  let made: MadePage | null = null;
-  let making: Extract<
-    Awaited<ReturnType<typeof gateway.plan>>,
-    { makes: unknown }
-  >['makes'] = [];
-  if (plans) {
-    const answer = await gateway.plan(
-      view,
-      company,
-      new Map([...items.values()].map((i) => [i.itemId, i.unit])),
-    );
-    const planned =
-      answer === 'withheld'
-        ? {
-            refused:
-              'You may not read all of the orders, the parts lists and the records this plan is made from, so it would leave something out. Ask an owner of the business.',
-          }
-        : madePage(items, read.facts, answer, plans);
-    if ('refused' in planned)
-      return shell(
-        `<section class="panel" role="alert"><h1>Plan for made parts</h1><p>There is no plan now. ${escapeHtml(planned.refused)}</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
-        answer === 'withheld' ? 403 : 200,
-      );
-    made = planned;
-    if (answer !== 'withheld' && 'makes' in answer) making = answer.makes;
-  }
-  const rows = new Map<string, BuyingRow>(
-    [...items.values()].map((item) => [
-      item.itemId,
-      buyingRow(item, read.facts.get(item.itemId)!),
-    ]),
-  );
-  if (made) {
-    rows.clear();
-    for (const [itemId, row] of made.rows)
-      rows.set(itemId, plannedRow(row, made));
-  }
-  if (!planning && read.leftOut.length)
-    cut.push(
-      `Not looked at here, though it may have to be ordered: ${read.leftOut
-        .slice(0, 10)
-        .map((l) => `${l.item} (${uncountedWords(l.lines)})`)
-        .join(
-          '; ',
-        )}${read.leftOut.length > 10 ? `; and ${String(read.leftOut.length - 10)} more` : ''}.`,
-    );
-  if (
-    read.leftOut.length ||
-    [...rows.values()].some(
-      ({ facts }) => facts.openInOther.length > 0 || facts.uncounted.length > 0,
-    )
-  )
-    cut.push(
-      'The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.',
-    );
-
-  const namesOf = async (entityId: string) => {
-    const target = pickerListSurfaceFor(
-      view,
-      surfaces.filter((s) => s.lifecycle === 'active'),
-      entityId,
-    );
-    const found =
-      target &&
-      (await recordPickerOptions(view, target, gateways.queryGateway, [
-        company,
-      ]));
-    return {
-      more: found?.hasMore ?? false,
-      list: (found?.options ?? []).map(({ recordId, label }): Named => ({
-        recordId,
-        name: label,
-      })),
-    };
-  };
-  const suppliers = await namesOf(into.supplierEntityId);
-  const names = new Map(suppliers.list.map((s) => [s.recordId, s.name]));
-  const nameSupplier = async (recordId: string) => {
-    if (names.has(recordId)) return;
-    const name = await recordDisplayName(
-      view,
-      surfaces,
-      gateways,
-      into.supplierEntityId,
-      recordId,
-      company,
-    );
-    if (name) names.set(recordId, name);
-  };
-
-  const supplierSelect = (row: BuyingRow) => {
-    const chosen = picks.find((p) => p.itemId === row.itemId)?.supplierId;
-    const known = [
-      ...new Set([
-        ...(row.facts.preferredSupplierId
-          ? [row.facts.preferredSupplierId]
-          : []),
-        ...row.facts.suppliers.map((s) => s.supplierId),
-      ]),
-    ].flatMap((recordId) => {
-      const name = names.get(recordId);
-      return name === undefined ? [] : [{ recordId, name }];
-    });
-    return `<select name="${PICK_SUPPLIER}${row.itemId}" aria-label="Supplier of ${escapeHtml(row.name)}">${buyingOptions(
-      [
-        ...known,
-        ...suppliers.list.filter(
-          (s) => !known.some((k) => k.recordId === s.recordId),
-        ),
-      ],
-      chosen ?? row.supplierId,
-    )}</select>`;
-  };
-  const pick = async (problems: readonly string[] = []) => {
-    for (const { facts } of rows.values())
-      for (const id of [
-        ...(facts.preferredSupplierId ? [facts.preferredSupplierId] : []),
-        ...facts.suppliers.map((s) => s.supplierId),
-      ])
-        await nameSupplier(id);
-    if (made && plans)
-      return shell(
-        renderPlan(made, {
-          today: read.today,
-          workLabel,
-          orderLabel,
-          mayMake: mayWork,
-          mayOrder: mayMake,
-          neededOn: plans.neededOn,
-          cut,
-          problems,
-          chosen: picks.length ? new Set(picks.map((p) => p.itemId)) : null,
-          links: { list: links.list },
-          supplier: (row) => supplierSelect(rows.get(row.item.itemId)!),
-          step: BUY_STEP,
-          pick: PICK_ITEM,
-          making: new Map(
-            [...Map.groupBy(making, (m) => m.itemId)].map(([itemId, all]) => [
-              itemId,
-              all.map((m) => ({
-                html: `${escapeHtml(m.left)} on ${workLink(m.recordId, m.name)}${m.draft ? ' (draft)' : ''}`,
-                draft: m.draft === true,
-              })),
-            ]),
-          ),
-        }),
-        problems.length ? 422 : 200,
-      );
-    return shell(
-      renderPicks([...rows.values()], suppliers.list, names, {
-        orderLabel,
-        mayMake,
-        cut: [
-          ...cut,
-          ...(suppliers.more
-            ? [
-                `Only the first ${String(suppliers.list.length)} names can be chosen as a supplier. For another one, make it the preferred supplier of the item.`,
-              ]
-            : []),
-        ],
-        links,
-        problems,
-        ...(picks.length && {
-          chosen: new Map(picks.map((p) => [p.itemId, p.supplierId])),
-        }),
-      }),
-      problems.length ? 422 : 200,
-    );
-  };
-  if (!submission) return pick();
-  if (!mayMake && !mayWork)
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  const step = submission[BUY_STEP];
-
-  const places = into.placeEntityId
-    ? (await namesOf(into.placeEntityId)).list
-    : [];
-  const currencyOf = (row: BuyingRow, supplierId: string) =>
-    row.facts.suppliers.find((s) => s.supplierId === supplierId);
-  const workPlaces = plans?.placeEntityId
-    ? plans.placeEntityId === into.placeEntityId
-      ? places
-      : (await namesOf(plans.placeEntityId)).list
-    : [];
-  const worksIn = (works: readonly ReviewedWork[]) =>
-    made && plans
-      ? {
-          works: {
-            html: renderWorks(works, made, plans, workPlaces, workLabel),
-            making: keptWorks(works).length,
-            label: workLabel,
-          },
-        }
-      : {};
-  /** What a line starts with, and where its price comes from. */
-  const priced = (row: BuyingRow, supplierId: string, currency: string) => {
-    const last = currencyOf(row, supplierId)?.last;
-    if (!last)
-      return { price: '', note: noPriceWords(currencyOf(row, supplierId)) };
-    const said = `${last.currency ? `${last.currency} ` : ''}${moneyText(last.price)}${last.madeOn ? ` on ${last.madeOn}` : ''}, ${last.order}`;
-    return last.currency !== null && last.currency !== currency
-      ? { price: '', note: `Last ${said}: another currency` }
-      : { price: last.price, note: `Last ${said}` };
-  };
-
-  /** PRICE-LIST-ANY-1: what the supplier asks for so many, where the order's
-   * price starts from that; the last order's price otherwise, as before. */
-  const askPrices = async (
-    asks: readonly {
-      readonly row: BuyingRow;
-      readonly supplierId: string;
-      readonly currency: string;
-      readonly quantity: string;
-    }[],
-  ): Promise<
-    readonly {
-      readonly price: string;
-      readonly note: string;
-      readonly currency: string;
-      readonly asked?: string;
-    }[]
-  > => {
-    const readable = asks.flatMap(({ row, supplierId, currency, quantity }) =>
-      /^\d{1,20}(?:\.\d{1,9})?$/u.test(quantity)
-        ? [{ itemId: row.itemId, supplierId, currency, quantity }]
-        : [],
-    );
-    const found =
-      readable.length === asks.length && gateway.asked
-        ? await gateway.asked(view, company, readable)
-        : null;
-    return asks.map(({ row, supplierId, currency, quantity }, index) => {
-      const one = found?.[index];
-      return one
-        ? {
-            price: one.price ?? '',
-            note: one.note,
-            currency: one.currency,
-            asked: askedFor(quantity, one.price ?? '', one.currency),
-          }
-        : { ...priced(row, supplierId, currency), currency };
-    });
-  };
-
-  if (step === 'review') {
-    const problems = [
-      ...(picks.length ? [] : ['Tick what to order first.']),
-      ...(picks.length > MOST_PICKS
-        ? [`Tick at most ${String(MOST_PICKS)} items at a time.`]
-        : []),
-    ];
-    for (const { itemId, supplierId } of picks) {
-      const row = rows.get(itemId);
-      const planned = made?.rows.get(itemId);
-      if (planned?.plan.act === 'make' && row?.proposed !== '0') {
-        if (!mayWork)
-          problems.push(`You may not make “${workLabel}” for ${row!.name}.`);
-        continue;
-      }
-      if (planned && !mayMake) {
-        problems.push(`You may not make “${orderLabel}” for ${row!.name}.`);
-        continue;
-      }
-      const unknown = row && notProposed(row);
-      if (unknown) problems.push(unknown);
-      else if (!row || row.proposed === '0')
-        problems.push(
-          row || !cutOff
-            ? `${row?.name ?? 'An item you ticked'} need not be ordered any more. It is not ticked now.`
-            : goneWords(cutOff),
-        );
-      else if (!isRecordId(supplierId))
-        problems.push(`Choose a supplier for ${row.name}.`);
-      else await nameSupplier(supplierId);
-      if (row && isRecordId(supplierId) && !names.has(supplierId))
-        problems.push(`Choose another supplier for ${row.name}.`);
-    }
-    if (problems.length) return pick(problems);
-    const isMade = (itemId: string) =>
-      made?.rows.get(itemId)?.plan.act === 'make';
-    const works = picks
-      .filter((p) => isMade(p.itemId))
-      .map((p) =>
-        startWork(
-          made!.rows.get(p.itemId)!,
-          made!,
-          plans!,
-          read.today,
-          workPlaces,
-          rows.get(p.itemId)!.facts.mark,
-        ),
-      );
-    const grouped = Map.groupBy(
-      picks.filter((p) => !isMade(p.itemId)),
-      (p) => p.supplierId,
-    );
-    const orders: ReviewedOrder[] = [];
-    for (const [supplierId, chosen] of grouped) {
-      const own = chosen.map((p) => rows.get(p.itemId)!);
-      const bought = own.flatMap((row) => currencyOf(row, supplierId) ?? []);
-      const known = bought.find((b) => b.currency)?.currency ?? '';
-      const lead = own.map((row) => row.facts.leadTimeDays);
-      // Known only when it is known of every line: the slowest one counts.
-      const expected = lead.every((days) => days !== null)
-        ? new Date(Date.parse(read.today) + Math.max(...lead) * 86_400_000)
-            .toISOString()
-            .slice(0, 10)
-        : '';
-      const placed = bought.find(
-        (b) => b.placeId && places.some((p) => p.recordId === b.placeId),
-      )?.placeId;
-      const name = names.get(supplierId)!;
-      const prices = await askPrices(
-        own.map((row) => ({
-          row,
-          supplierId,
-          currency: known,
-          quantity: row.proposed,
-        })),
-      );
-      const currency =
-        known || (prices.find((p) => p.currency)?.currency ?? '');
-      orders.push({
-        supplier: { recordId: supplierId, name },
-        head: {
-          supplierId,
-          name: `${name.slice(0, 200)} ${read.today}`,
-          currency,
-          placeId: placed ?? (places.length === 1 ? places[0]!.recordId : ''),
-          expected,
-        },
-        lines: own.map((row, index) => {
-          const { price, note, asked } = prices[index]!;
-          return {
-            row,
-            quantity: row.proposed,
-            price,
-            priceNote: note,
-            ...(asked !== undefined && { asked }),
-          };
-        }),
-      });
-    }
-    return shell(
-      renderReview(orders, into, places, randomUUID(), {
-        orderLabel,
-        back: links.again,
-        ...worksIn(works),
-      }),
-    );
-  }
-
-  const key = submission[BUY_KEY] ?? '';
-  if ((step !== 'make' && step !== 'again') || !typed || !isRecordId(key))
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  for (const { supplierId } of typed.orders) await nameSupplier(supplierId);
-  const gone = typed.lines.filter((l) => !rows.has(l.itemId));
-  const stale = typed.lines.filter((l) => {
-    const row = rows.get(l.itemId);
-    return row && basisOf(row) !== l.basis;
-  });
-  const workMark = (itemId: string) => {
-    const row = made?.rows.get(itemId);
-    return row && made
-      ? `${planBasis(row, made)}|${row.facts.mark}`
-      : undefined;
-  };
-  const staleWorks = sentWorks.filter((w) => workMark(w.itemId) !== w.basis);
-  const works = sentWorks.flatMap((w): ReviewedWork[] => {
-    const row = made?.rows.get(w.itemId);
-    if (!row || row.plan.act !== 'make' || row.plan.unclear) return [];
-    return [
-      {
-        made: row,
-        typed: staleWorks.includes(w)
-          ? {
-              ...w,
-              quantity: startWork(row, made!, plans!, '', [], '').typed
-                .quantity,
-              basis: workMark(w.itemId)!,
-            }
-          : w,
-      },
-    ];
-  });
-  // PRICE-LIST-ANY-1: for another quantity the supplier may ask another price.
-  // A proposed price nobody typed over follows, and is read before the press.
-  const toAsk = typed.lines.flatMap((l) => {
-    const row = rows.get(l.itemId);
-    const head = typed.orders.find((o) => o.supplierId === l.supplierId);
-    if (!row || !head) return [];
-    const quantity = stale.includes(l) ? row.proposed : l.quantity;
-    return [
-      {
-        line: l,
-        row,
-        supplierId: l.supplierId,
-        currency: head.currency,
-        quantity,
-      },
-    ];
-  });
-  const answers = new Map(
-    (await askPrices(toAsk)).map((one, at) => [toAsk[at]!.line, one] as const),
-  );
-  const follows = new Map(
-    toAsk.flatMap(({ line, quantity, currency }) => {
-      const one = answers.get(line);
-      return one?.asked !== undefined &&
-        priceToAsk({ ...line, quantity }, currency)
-        ? [[line, one] as const]
-        : [];
-    }),
-  );
-  const review = (): ReviewedOrder[] =>
-    typed.orders.flatMap((head) => {
-      const lines = typed.lines.flatMap((l) => {
-        const row = rows.get(l.itemId);
-        return row && l.supplierId === head.supplierId
-          ? [
-              {
-                row,
-                // Read before something changed: what is still missing now,
-                // so that a second Confirm never orders the old need.
-                quantity: stale.includes(l) ? row.proposed : l.quantity,
-                price: follows.get(l)?.price ?? l.price,
-                priceNote:
-                  answers.get(l)?.note ??
-                  priced(row, head.supplierId, head.currency).note,
-                ...(answers.get(l)?.asked !== undefined && {
-                  asked: answers.get(l)!.asked!,
-                }),
-              },
-            ]
-          : [];
-      });
-      return lines.length
-        ? [
-            {
-              supplier: {
-                recordId: head.supplierId,
-                name: names.get(head.supplierId) ?? 'Supplier: name not shown',
-              },
-              head,
-              lines,
-            },
-          ]
-        : [];
-    });
-  const orders = review();
-  const reviewed = (
-    problems: readonly string[],
-    title?: string,
-    nextKey = key,
-  ) =>
-    orders.length || works.length
-      ? shell(
-          renderReview(orders, into, places, nextKey, {
-            orderLabel,
-            back: links.again,
-            problems,
-            ...worksIn(works),
-            ...(title !== undefined && { title }),
-          }),
-          problems.length ? 422 : 200,
-        )
-      : pick(problems);
-  /** What changed since the person read it: the new figures, in words. */
-  const changedWords = (row: BuyingRow | undefined) =>
-    row
-      ? `${row.name}: ${row.projected} will be there now${row.facts.drafts.length ? `, and ${row.facts.drafted} stands on ${row.facts.drafts.map((d) => d.order).join(', ')}` : ''}. ${row.facts.uncounted.length ? `${notProposed(row)!} Its quantity is 0 now.` : row.proposed === '0' ? 'Nothing more has to be ordered, so its quantity is 0 now.' : `${row.proposed} still has to be ordered, and that is its quantity now.`}`
-      : goneWords(cutOff);
-  const CHANGED = 'Something changed while you read. Nothing was made';
-  // The same form sent again names the drafts it made, as they are called now:
-  // what was typed since is not taken over, and the page says so.
-  const madeIds = typed.orders.length
-    ? await gateway.made(view, key, typed.orders.length)
-    : null;
-  const workedIds = await gateway.worked(view, key, sentWorks.length);
-  if (madeIds || workedIds) {
-    const before: Named[] = [];
-    for (const [type, recordId] of [
-      ...(workedIds ?? []).map((id) => [plans!.entityId, id] as const),
-      ...(madeIds ?? []).map((id) => [into.entityId, id] as const),
-    ]) {
-      const name = await recordDisplayName(
-        view,
-        surfaces,
-        gateways,
-        type,
-        recordId,
-        company,
-      );
-      if (name) before.push({ recordId, name });
-    }
-    return shell(
-      renderMadeBefore(before, {
-        ...links,
-        order: (recordId) =>
-          workPage && workedIds?.includes(recordId)
-            ? surfaceHref(workPage, recordId, false, context)
-            : links.order(recordId),
-      }),
-    );
-  }
-  if (gone.length || stale.length || staleWorks.length)
-    return reviewed(
-      [
-        ...new Set([
-          ...[...gone, ...stale].map((l) => {
-            const planned = made?.rows.get(l.itemId);
-            return planned
-              ? `${itemName(planned)}: ${planned.plan.missing} still missing now, and that is its quantity now.`
-              : changedWords(rows.get(l.itemId));
-          }),
-          ...staleWorks.map((w) => {
-            const planned = made?.rows.get(w.itemId);
-            return planned
-              ? `${itemName(planned)}: ${planned.plan.missing} still to make now, and that is its quantity now.`
-              : 'An item you chose is not needed any more and was taken off.';
-          }),
-        ]),
-      ],
-      CHANGED,
-    );
-  const problems = [
-    ...(plans ? workProblems(works, plans) : []),
-    ...(orders.length && (!plans || keptOrders(orders).length)
-      ? orderProblems(orders, into)
-      : []),
-    ...(plans && !keptOrders(orders).length && !keptWorks(works).length
-      ? ['Every line is 0, so there is no draft to make.']
-      : []),
-  ];
-  // What a person confirms is what they read.
-  const otherPrices = [...follows]
-    .filter(([line, { price }]) => price !== line.price)
-    .map(([line, { price }]) => {
-      const { name } = rows.get(line.itemId)!;
-      return price
-        ? `${name}: for ${line.quantity} the price of one is ${moneyText(price)}${line.price ? `, not ${moneyText(line.price)}` : ''}. Read the amounts and confirm again.`
-        : `${name}: there is no price for ${line.quantity} in the currency of this order. Type the price of one.`;
-    });
-  if (step === 'again') return reviewed(problems);
-  if (problems.length) return reviewed([...problems, ...otherPrices]);
-  if (otherPrices.length)
-    return reviewed(
-      otherPrices,
-      'The price is another one for this quantity. Nothing was made',
-    );
-  try {
-    const pressed = await gateway.make(
-      view,
-      company,
-      key,
-      new Map(
-        [...typed.lines, ...sentWorks].map((l) => [
-          l.itemId,
-          l.basis.split('|').at(-1)!,
-        ]),
-      ),
-      ordersToMake(orders, into),
-      made && plans ? worksToMake(works, made, plans) : [],
-    );
-    if (pressed.status === 'withheld')
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    if (pressed.status === 'changed')
-      // Read again from the start: the figures above are the old ones.
-      return orderFromList(
-        view,
-        gateways,
-        selection,
-        binding,
-        url,
-        workspaceContext,
-        submission,
-      );
-    return shell(
-      renderMade(
-        pressed.orders,
-        names,
-        links,
-        (pressed.works ?? []).map(
-          (w) =>
-            `${workLink(w.recordId, w.name)}: ${String(w.lines)} ${w.lines === 1 ? 'part' : 'parts'}`,
-        ),
-        planning ? 'Back to the plan' : undefined,
-      ),
-    );
-  } catch (error) {
-    if (uncertainFailure(error)) throw error;
-    const said =
-      plainRefusalSentence(error) ??
-      [...into.createOperationIds, ...(plans?.createOperationIds ?? [])]
-        .map((id) => validationRefusalForOperation(view, id, error)?.message)
-        .find(Boolean) ??
-      ((error as { code?: unknown }).code === 'MODULE_FIELD_VALUE_INVALID'
-        ? 'Something you typed does not fit its field on the order, for example a price with too many decimal places.'
-        : undefined) ??
-      refusalWords(error)?.sentence ??
-      'One of the orders was refused. Look at what you typed, or make this order on its own form to see why.';
-    return reviewed([`Nothing was made. ${said}`]);
-  }
 }
 
 // ---- BOOKS-MONTH-1: the parts of a normal month in the books ---------------
@@ -10064,6 +8592,7 @@ async function repeatingJournalsPage(
   const after = await gateway.read(view, company);
   return page(said, refused, after === 'withheld' ? all : after);
 }
+
 type Submitted = Readonly<Record<string, string | undefined>>;
 /** What a change form sends on to its second yes. */
 const REPEAT_FIELD =
@@ -10077,290 +8606,6 @@ const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
     amount: typed[`repeatAmount_${String(at)}`] ?? line.amount,
   })),
 });
-/**
- * "Pay several bills", beside the list of supplier payments: tick open bills,
- * read one payment for each supplier, confirm once. The review is the press
- * itself, undone (payment-run.ts); a bill that was paid or changed meanwhile is
- * left out in words, and the new totals need a new yes.
- */
-async function paymentRunPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission | null,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.paymentRun;
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const entityId = surfaceSourceEntityId(view, selected);
-  const beside =
-    gateway &&
-    entityId !== null &&
-    selected.surfaceRole === 'list' &&
-    booksPart(view, 'paymentRun', selected) &&
-    companies.length === 1
-      ? await gateway.beside(view, entityId)
-      : null;
-  if (!gateway || !beside || entityId === null)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const company = companies[0]!;
-  const context = { view, legalEntitySelection: [company] };
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  const here = booksPath(view, selected, company, { [BOOKS]: PAY });
-  const list = `<p><a href="${escapeHtml(surfaceHref(selected, undefined, false, context))}">Back to ${escapeHtml(selected.label)}</a></p>`;
-  const recordLink = (type: string, recordId: string, label: string) => {
-    const page = surfaces.find(
-      (s) =>
-        s.surfaceRole === 'record' &&
-        s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === type,
-    );
-    return page
-      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, context))}">${escapeHtml(label)}</a>`
-      : escapeHtml(label);
-  };
-  const open = await gateway.bills(view, company, entityId);
-  if (open === 'withheld')
-    return shell(
-      `<section class="panel" role="alert"><h1>Pay several bills</h1><p>You may not see every open bill of this company, so this page is not shown to you. Ask an owner of the business.</p></section>${list}`,
-      403,
-    );
-  const mayPay =
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      beside.operationIds,
-      company,
-    )) === 'eligible';
-  const names = new Map<string, string>();
-  const nameSuppliers = async (ids: readonly string[]) => {
-    for (const recordId of ids)
-      if (!names.has(recordId))
-        names.set(
-          recordId,
-          (await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            beside.supplierEntityId,
-            recordId,
-            company,
-          )) ?? 'Supplier: name not shown',
-        );
-  };
-  const supplier = (id: string) => names.get(id) ?? 'A supplier';
-
-  const pick = async (
-    problems: readonly string[] = [],
-    ticked: ReadonlySet<string> = new Set(),
-    date = open.today,
-  ) => {
-    await nameSuppliers(open.bills.map((b) => b.supplierId));
-    const due = open.bills.filter((b) => (dueBy(b) ?? '') <= open.today);
-    const later = open.bills.filter((b) => (dueBy(b) ?? '') > open.today);
-    const table = (bills: readonly OpenBill[]) =>
-      readyTable(
-        [
-          ...(mayPay ? ['Pay'] : []),
-          'Supplier',
-          'Bill',
-          'Due',
-          'Billed',
-          'Still to pay',
-        ],
-        bills.map(
-          (bill) =>
-            `<tr>${mayPay ? readyCell('Pay', `<input type="checkbox" name="${BILL}${bill.billId}" value="${String(bill.revision)}" aria-label="${escapeHtml(`Pay ${billName(bill)} of ${supplier(bill.supplierId)}, ${money(bill.currency, bill.balance)}`)}"${ticked.has(bill.billId) ? ' checked' : ''}>`) : ''}${readyCell('Supplier', escapeHtml(supplier(bill.supplierId)))}${readyCell('Bill', recordLink(bill.entityId, bill.billId, billName(bill)))}${readyCell('Due', escapeHtml(bill.due ?? (bill.date ? `${bill.date} (its own date; it names no due date)` : 'No date')))}${readyCell('Billed', escapeHtml(money(bill.currency, bill.total)))}${readyCell('Still to pay', `<strong>${escapeHtml(money(bill.currency, bill.balance))}</strong>`)}</tr>`,
-        ),
-      );
-    const sum = (bills: readonly OpenBill[]) =>
-      escapeHtml(
-        sumWords(
-          bills.map((b) => ({ currency: b.currency, amount: b.balance })),
-        ),
-      );
-    return shell(
-      `${buyingHeading('Pay several bills')}${buyingNotes(problems, 'Nothing was paid')}${
-        open.bills.length
-          ? `${mayPay ? '<form method="post">' : ''}${booksPanel(
-              'Due now',
-              due.length
-                ? `${table(due)}<p>In all: ${sum(due)}.</p>`
-                : '<p>No open bill is due today.</p>',
-            )}${later.length ? booksPanel('Due later', `${table(later)}<p>In all: ${sum(later)}.</p>`) : ''}${open.total > open.bills.length ? `<p>Only the ${String(open.bills.length)} due first of ${String(open.total)} open bills are shown.</p>` : ''}${
-              mayPay
-                ? `<p><label>Payment date <input type="date" name="payDate" value="${escapeHtml(date)}" max="${escapeHtml(open.today)}" required></label></p><p>Tick what to pay. Each bill is paid whole. All payments of one press leave the same account: tick bills that are paid from another account in the next press. Next you read one payment for each supplier. Nothing is paid yet.</p><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form>`
-                : '<p>You may read this page but not make, issue and use a payment.</p>'
-            }`
-          : booksPanel('Due now', '<p>No supplier bill is open.</p>')
-      }${list}`,
-      problems.length ? 422 : 200,
-    );
-  };
-  if (!submission) return pick();
-  if (!mayPay) return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-
-  const step = submission[BOOKS_STEP];
-  const { payDate, payKey, payDigest, payAccount } = submission;
-  const ticked = tickedBills(submission);
-  const cashAccount =
-    payAccount !== undefined && UUID_PATTERN.test(payAccount)
-      ? payAccount
-      : null;
-  if (
-    (step !== 'review' && step !== 'pay') ||
-    (step === 'pay' &&
-      (!payKey ||
-        !UUID_PATTERN.test(payKey) ||
-        !/^[0-9a-f]{64}$/u.test(payDigest ?? '')))
-  )
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const again = (problems: readonly string[]) =>
-    pick(
-      problems,
-      new Set(ticked.map((t) => t.billId)),
-      isDay(payDate) ? payDate : open.today,
-    );
-  if (!ticked.length) return again(['Tick the bills to pay first.']);
-  if (ticked.length > MOST_BILLS)
-    return again([`Tick at most ${String(MOST_BILLS)} bills at a time.`]);
-  const wrongDay = payDateProblem(payDate, open.today);
-  if (wrongDay !== null || payDate === undefined)
-    return again([wrongDay ?? '']);
-
-  /** The rehearsed review of these bills, or why there is none. */
-  const review = async (
-    bills: readonly { readonly billId: string; readonly revision: number }[],
-    left: readonly string[],
-    title: string,
-  ): Promise<SurfaceRuntimeResponse> => {
-    const read = await gateway.review(view, company, entityId, {
-      bills,
-      date: payDate,
-      cashAccount,
-    });
-    const hidden = (
-      kept: readonly { readonly billId: string; readonly revision: number }[],
-    ) =>
-      `${buyingHidden('payDate', payDate)}${kept.map((b) => buyingHidden(`${BILL}${b.billId}`, String(b.revision))).join('')}`;
-    if (read.status === 'account')
-      return shell(
-        `${buyingHeading('Choose the account')}${buyingNotes(left, title)}<form method="post">${hidden(bills)}<fieldset class="choice-list"><legend>This company has more than one cash account. Which one do these payments leave?</legend>${read.choices.map((c) => `<label><input type="radio" name="payAccount" value="${escapeHtml(c.accountId)}" required> ${escapeHtml(`${c.code} ${c.label}`)}</label>`).join('')}</fieldset><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form><p><a href="${escapeHtml(here)}">Choose other bills</a></p>`,
-      );
-    if (read.status === 'left') {
-      const gone = leftWords(read.billIds);
-      const kept = bills.filter((b) => !read.billIds.includes(b.billId));
-      return kept.length && !left.length
-        ? review(kept, gone, 'Left out')
-        : again([...left, ...gone]);
-    }
-    if (read.status === 'tooMany')
-      return again([
-        `These bills are of ${String(read.payments)} suppliers and currencies. One press pays at most ${String(MOST_PAYMENTS)}: tick fewer.`,
-      ]);
-    if (read.status === 'withheld')
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    if (read.status === 'refused') return again([await refusedWords(read)]);
-    if (read.status !== 'ready')
-      return again(['The bills changed while they were read. Try again.']);
-    await nameSuppliers(read.payments.map((p) => p.supplierId));
-    return shell(
-      `${buyingHeading('Read the payments')}${left.length ? `<section class="panel" role="alert" aria-label="${escapeHtml(title)}"><h2>${escapeHtml(title)}</h2>${booksList(left)}</section>` : ''}<section class="panel" data-confirmation-step="preview" aria-label="Totals"><h2>${escapeHtml(`${String(read.payments.length)} ${read.payments.length === 1 ? 'payment' : 'payments'}, ${sumWords(read.payments)}`)}</h2>${readyTable(
-        ['Supplier', 'Bills', 'Payment'],
-        read.payments.map(
-          (p) =>
-            `<tr>${readyCell('Supplier', escapeHtml(supplier(p.supplierId)))}${readyCell('Bills', p.bills.map((b) => escapeHtml(`${billName(b)}: ${money(b.currency, b.balance)}`)).join('<br>'))}${readyCell('Payment', `<strong>${escapeHtml(money(p.currency, p.amount))}</strong>`)}</tr>`,
-        ),
-      )}</section>${read.payments
-        .map((p) =>
-          booksPanel(
-            `In the books: ${supplier(p.supplierId)}`,
-            `<p>${escapeHtml(p.summary)}</p>${p.rows.length ? reviewPairs(p.columns, p.rows) : ''}`,
-          ),
-        )
-        .join(
-          '',
-        )}<form method="post">${hidden(bills)}${cashAccount ? buyingHidden('payAccount', cashAccount) : ''}${buyingHidden('payKey', randomUUID())}${buyingHidden('payDigest', read.digest)}<p>${escapeHtml(`One payment for each supplier, dated ${payDate}, issued into the books and used on its bills. All of them are made, or none. No bank file is made and nothing is sent: move the money at your bank.`)}</p><p><button class="primary-action" type="submit" name="${BOOKS_STEP}" value="pay">${escapeHtml(`Confirm: pay ${sumWords(read.payments)}`)}</button></p></form><p><a href="${escapeHtml(here)}">Choose other bills</a></p>`,
-      left.length ? 422 : 200,
-    );
-  };
-  /** Bills that are not as they were read, by what stands there now. */
-  const leftWords = (billIds: readonly string[]) =>
-    billIds.map((id) => {
-      const now = open.bills.find((b) => b.billId === id);
-      return now
-        ? `${billName(now)} changed since you read it: ${money(now.currency, now.balance)} is still to pay. It is left out; tick it again to pay it.`
-        : 'A bill you ticked is not open any more: it was paid or voided meanwhile. It is left out.';
-    });
-  const refusedWords = async (read: {
-    readonly supplierId: string | null;
-    readonly error: unknown;
-  }) => {
-    if (uncertainFailure(read.error)) throw read.error;
-    if (!read.supplierId)
-      return `No payment was made: ${runRefusal(read.error)}`;
-    await nameSuppliers([read.supplierId]);
-    return `No payment was made. The one to ${supplier(read.supplierId)} was stopped: ${runRefusal(read.error)}`;
-  };
-  if (step === 'review') return review(ticked, [], 'Left out');
-
-  const paid = await gateway.pay(
-    view,
-    company,
-    entityId,
-    payKey!,
-    { bills: ticked, date: payDate, cashAccount },
-    payDigest!,
-  );
-  switch (paid.status) {
-    case 'paid':
-      await nameSuppliers(paid.payments.map((p) => p.supplierId));
-      return shell(
-        `${buyingHeading('Paid')}<section class="panel" role="status" aria-label="Paid"><h2>${escapeHtml(`${String(paid.payments.length)} ${paid.payments.length === 1 ? 'payment' : 'payments'}, ${sumWords(paid.payments)}`)}</h2><ul>${paid.payments.map((p) => `<li>${recordLink(entityId, p.paymentId, `${supplier(p.supplierId)}: ${money(p.currency, p.amount)}`)} for ${escapeHtml(p.bills.map(billName).join('; '))}</li>`).join('')}</ul><p>They are in the books and used on their bills. Nothing was sent to a bank.</p></section><p><a href="${escapeHtml(here)}">Pay more bills</a></p>${list}`,
-      );
-    case 'before':
-      return shell(
-        `${buyingHeading('Paid before')}<section class="panel" role="status" aria-label="Paid before"><p>This form was sent before and made these payments then. Nothing was paid again.</p><ul>${paid.paymentIds.map((id, at) => `<li>${recordLink(entityId, id, `Payment ${String(at + 1)}`)}</li>`).join('')}</ul></section><p><a href="${escapeHtml(here)}">Pay more bills</a></p>${list}`,
-      );
-    case 'left': {
-      const kept = ticked.filter((b) => !paid.billIds.includes(b.billId));
-      const gone = leftWords(paid.billIds);
-      return kept.length
-        ? review(
-            kept,
-            [...gone, 'Read the new totals below, then confirm again.'],
-            'Nothing was paid yet',
-          )
-        : again(gone);
-    }
-    case 'changed':
-      return review(
-        ticked,
-        [
-          'What the books would take changed since you read it. Read it again below, then confirm.',
-        ],
-        'Nothing was paid yet',
-      );
-    case 'refused':
-      return again([await refusedWords(paid)]);
-    case 'withheld':
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    default:
-      return again(['Choose the account and read the payments again.']);
-  }
-}
 
 const fileImportHref = (surface: CompiledSurfaceDefinition, company: string) =>
   '/?' +
@@ -10663,9 +8908,7 @@ const booksPage: typeof repeatingJournalsPage = async (...at) => {
   const part = at[4].searchParams.get(BOOKS);
   return part === REPEAT
     ? repeatingJournalsPage(...at)
-    : part === PAY
-      ? paymentRunPage(...at)
-      : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
 };
 
 /** The links a List or a record page gets for the parts beside it. */
@@ -10714,145 +8957,197 @@ async function booksLinks(
       }
     }
   }
-  if (
-    gateways.paymentRun &&
-    entityId !== null &&
-    selected.surfaceRole === 'list' &&
-    booksPart(view, 'paymentRun', selected) &&
-    (await gateways.paymentRun.beside(view, entityId))
-  )
-    links.push({
-      href: booksPath(view, selected, company, { [BOOKS]: PAY }),
-      label: 'Pay several bills',
-    });
   return links;
 }
 
-const checkPath = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  legalEntitySelection: readonly string[],
-  page = 1,
-) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${READY_TO_CHECK}=1${page > 1 ? `&page=${String(page)}` : ''}`;
-
-/** What one invoice of a review or a press is called, and what became of it. */
-interface CheckedInvoice {
-  readonly customer: string;
-  readonly said: string;
-}
-
-/** REPEAT-BILL-1: who may read the prepared drafts here, and who may issue. */
-async function checkRoute(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  { selected, surfaces }: SelectedSurface,
+/** TICK-ACT-1: the company of a list whose rows can be ticked: one, or none
+ * where every company shares the records; undefined while several are shown. */
+function tickCompany(
   binding: CompiledSurfaceDataBinding,
   url: URL,
-) {
-  const entityId = binding.query.sourceEntityId;
+): string | null | undefined {
+  if (!binding.query.legalEntityScope) return null;
   const companies = legalEntitySelectionForSurface(binding, url);
-  const generates = gateways.preparedBills?.generatesFor(view, entityId) ?? [];
-  const issue = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find(
-    (op) =>
-      op.lifecycle === 'active' &&
-      'openItem' in op &&
-      isOpenItemIssue(op.openItem) &&
-      op.openItem.item.entityId === entityId,
-  );
-  const item =
-    issue && 'openItem' in issue && isOpenItemIssue(issue.openItem)
-      ? issue.openItem.item
-      : undefined;
-  const read = pinnedRecordReadQuery(view, entityId);
+  return companies.length === 1 ? companies[0]! : undefined;
+}
+async function tickActionsHere(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surface: CompiledSurfaceDefinition,
+  company: string | null,
+): Promise<readonly CompiledTickAction[]> {
+  const may: CompiledTickAction[] = [];
+  for (const action of compiledTickActions(view.engines, surface.surfaceId))
+    if (await gateways.tickRun?.may(view, company, action)) may.push(action);
+  return may;
+}
+/** What the bar and the boxes of a list need; undefined when the company put
+ * no button under it. */
+async function ticksFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surface: CompiledSurfaceDefinition,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  records: readonly SemanticRecordDto[],
+) {
+  const company = tickCompany(binding, url);
   if (
-    !gateways.preparedBills ||
-    !generates.length ||
-    !issue ||
-    !item ||
-    !read?.legalEntityScope ||
-    selected.surfaceRole !== 'list' ||
-    companies.length !== 1
+    !gateways.tickRun ||
+    !compiledTickActions(view.engines, surface.surfaceId).length
   )
-    return null;
-  const company = companies[0]!;
-  return {
-    gateway: gateways.preparedBills,
-    generates,
-    company,
-    issue,
-    /** An issue that also uses up a credit asks which one: on its own page. */
-    alone:
-      targetIssueSourceAuthority(view, surfaces, issue.operationId) !== null,
-    mayIssue:
-      (await gateways.operationGateway.previewTaskEligibility(
-        view,
-        [issue.operationId],
-        company,
-      )) === 'eligible',
-    dateField: item.posting?.documentDateFieldId,
-    /** The change of the invoice's own fields, for its date. */
-    update: parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ).find(
-      (op) =>
-        op.lifecycle === 'active' &&
-        op.effect.kind === 'updateRecordEffect' &&
-        op.effect.entity.targetId === entityId,
-    ),
-    /** The Generate charges this person may press here. */
-    mayPrepare: await Promise.all(
-      generates.map(
-        async (generate) =>
-          (await gateways.operationGateway.previewTaskEligibility(
-            view,
-            [generate],
-            company,
-          )) === 'eligible',
-      ),
-    ).then((may) => generates.filter((_, k) => may[k])),
-    /** The invoice as this person may read it: its customer by name, its date. */
-    invoiceOf: async (documentId: string) => {
-      const { records } = await gateways.queryGateway.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: read.queryId,
-        arguments: {
-          recordId: documentId,
-          [read.legalEntityScope!.operand.parameterId]: company,
-          relationTargets: [item.counterpartyRelationId],
-        },
-      });
-      const record = records.find((r) => r.recordId === documentId);
-      const party =
-        record?.relationLabels?.[item.counterpartyRelationId]?.recordId;
-      const type =
-        party &&
-        (await gateways.preparedBills!.customerType(
-          view,
-          item.counterpartyRelationId,
-        ));
-      const day =
-        item.posting && record?.values[item.posting.documentDateFieldId];
-      return {
-        customer:
-          (party &&
-            type &&
-            (await recordDisplayName(
-              view,
-              surfaces,
-              gateways,
-              type,
-              party,
-              company,
-            ))) ||
-          `Customer: ${NAME_NOT_SHOWN}`,
-        day: typeof day === 'string' ? day.slice(0, 10) : null,
-        revision: record?.revision,
-      };
-    },
+    return undefined;
+  if (company === undefined) {
+    // Said only to who may press one of them in a company that is shown.
+    for (const one of legalEntitySelectionForSurface(binding, url))
+      if ((await tickActionsHere(view, gateways, surface, one)).length)
+        return {
+          actions: [],
+          rows: new Map<string, ReturnType<typeof tickBox>>(),
+          chooseCompany: true as const,
+        };
+    return undefined;
+  }
+  const actions = await tickActionsHere(view, gateways, surface, company);
+  // What a row stands for: itself, or the record its engine names.
+  const source = sourceOfList(view, surface.list);
+  type Standing = Parameters<typeof tickBox>[0] & { readonly rowId: string };
+  const stand = records.flatMap((record): readonly Standing[] => {
+    if (!source) return [{ rowId: record.recordId, ...record }];
+    const named = standsForRecord(source, record);
+    // The engine itself keeps some rows from every act, and says why.
+    return named &&
+      (!source.actsWhen || record.values[source.actsWhen.columnId] === 'true')
+      ? [
+          {
+            rowId: record.recordId,
+            revision: 0,
+            ...named,
+            turn: turnInSource(source, record, records),
+          },
+        ]
+      : [];
+  });
+  const rows = new Map<string, ReturnType<typeof tickBox>>();
+  const boxed = new Set<string>();
+  for (const action of actions) {
+    const own = await gateways.tickRun.own({ view, company, action }, stand);
+    for (const row of stand)
+      // Two rows of one record are one box: it is done once.
+      if (own.has(row.recordId) && !boxed.has(row.recordId)) {
+        boxed.add(row.recordId);
+        rows.set(row.rowId, tickBox(row));
+      }
+  }
+  return { actions, rows };
+}
+/** Every step of an action on ticked rows, at the list's own address. */
+async function submitTicked(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const company = tickCompany(binding, url);
+  if (
+    !gateways.tickRun ||
+    company === undefined ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = {
+    view,
+    legalEntitySelection: company === null ? [] : [company],
   };
+  const scope = company ?? '';
+  const { tickRun } = gateways;
+  /** A record's name; a document without one is known by its number and party. */
+  const nameOf = async (
+    entityId: string,
+    recordId: string,
+  ): Promise<string | null> => {
+    const own = await recordDisplayName(
+      view,
+      surfaces,
+      gateways,
+      entityId,
+      recordId,
+      scope,
+    );
+    if (own !== null) return own;
+    const as = await issuedAs(view, gateways, entityId, recordId, scope);
+    const type =
+      as?.party && (await tickRun.linkTarget(view, as.party.relationId));
+    const party =
+      type &&
+      (await recordDisplayName(
+        view,
+        surfaces,
+        gateways,
+        type,
+        as.party!.recordId,
+        scope,
+      ));
+    return [as?.number, party].filter((one) => !!one).join(' · ') || null;
+  };
+  return tickPages(
+    {
+      view,
+      draw: tickDraw(view),
+      gateway: gateways.tickRun,
+      actions: await tickActionsHere(view, gateways, selected, company),
+      every: compiledTickActions(view.engines, selected.surfaceId),
+      company,
+      today: async () => (await sendingToday(view, gateways, scope)).day,
+      read: (entityId, recordId) =>
+        readShownRecord(view, surfaces, gateways, entityId, recordId, scope),
+      titleOf: async (record) =>
+        sourceOfList(view, selected.list) === undefined
+          ? listRecordTitle(selected, record, { view })
+          : ((await nameOf(record.entityId, record.recordId)) ??
+            'A record whose name is not shown to you'),
+      nameOf,
+      beforeMove: (operationId, { entityId, recordId, revision }) =>
+        wordsBeforeMove(view, gateways, surfaces, {
+          operationId,
+          pressed: operationId,
+          entityId,
+          recordId,
+          revision,
+          company: company ?? undefined,
+          heldMoney: undefined,
+        }),
+      hrefOf: (entityId, recordId) => {
+        const page = surfaces.find(
+          (surface) =>
+            surface.surfaceRole === 'record' &&
+            surface.lifecycle === 'active' &&
+            surfaceSourceEntityId(view, surface) === entityId,
+        );
+        return page ? surfaceHref(page, recordId, false, context) : null;
+      },
+      fileHref: recordFileHref,
+      here: `${url.pathname}${url.search}`,
+      listLabel: selected.label,
+      shell: (body, statusCode = 200) => ({
+        statusCode,
+        html: shellDocument(
+          view,
+          surfaces,
+          navigation,
+          selected,
+          body,
+          workspaceContext,
+        ),
+      }),
+      refuse: (code, status) => operationDiagnostic(code, status),
+    },
+    submission,
+  );
 }
 
 /** BATCH-268: a link to each drafted credit the words beside it name, for who
@@ -10890,638 +9185,6 @@ async function creditDraftLinks(
       );
   }
   return links.join('');
-}
-
-async function readyToCheck(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  outcomes: readonly CheckedInvoice[] = [],
-  /** What was done, in one line, and where "Prepare what is due" goes on. */
-  done: { readonly words?: string; readonly goOn?: string } = {},
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const route = await checkRoute(view, gateways, selection, binding, url);
-  if (!route)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  const context = { view, legalEntitySelection: [route.company] };
-  const list = surfaceHref(selected, undefined, false, context);
-  const asked = Number(url.searchParams.get('page') ?? '1');
-  const page = Number.isSafeInteger(asked) && asked > 0 ? asked : 1;
-  const reads = [];
-  for (const generate of route.generates)
-    reads.push(await route.gateway.read(view, generate, route.company, page));
-  const shown = reads.flatMap((read) => read ?? []);
-  if (!shown.length)
-    return shell(
-      `<section class="panel" role="alert"><h1>Ready to check</h1><p>This list shows prices and invoices, and you may not see both. Ask an owner of the business.</p><p><a href="${escapeHtml(list)}">Back to ${escapeHtml(selected.label)}</a></p></section>`,
-      403,
-    );
-  const pageOf = (entityId: string, recordId: string) => {
-    const surface = surfaces.find(
-      (s) =>
-        s.surfaceRole === 'record' &&
-        s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === entityId,
-    );
-    return surface ? surfaceHref(surface, recordId, false, context) : null;
-  };
-  const linked = (href: string | null, words: string) =>
-    href === null
-      ? escapeHtml(words)
-      : `<a href="${escapeHtml(href)}">${escapeHtml(words)}</a>`;
-  const nameOf = async (entityId: string, recordId: string) =>
-    (await recordDisplayName(
-      view,
-      surfaces,
-      gateways,
-      entityId,
-      recordId,
-      route.company,
-    )) ?? 'A record without a name';
-  const rows: string[] = [];
-  const drafts = shown.flatMap((read) =>
-    read.drafts.map((draft) => ({ draft, today: read.today })),
-  );
-  let ticks = 0;
-  for (const { draft, today } of drafts) {
-    const { documentId, charges } = draft;
-    const records = new Map(charges.map((c) => [c.recordId, c.entityId]));
-    const names = [];
-    for (const [recordId, entityId] of records)
-      names.push(
-        linked(pageOf(entityId, recordId), await nameOf(entityId, recordId)),
-      );
-    const { customer, day } = await route.invoiceOf(documentId);
-    const later = notYet(draft, today);
-    const tick = route.mayIssue && !route.alone && !later && !draft.stale;
-    if (tick) ticks += 1;
-    rows.push(
-      `<tr>${route.mayIssue && !route.alone ? readyCell('Issue', tick ? `<label><input type="checkbox" name="${TICK}${documentId}" value="1" aria-label="Issue the invoice of ${escapeHtml(customer)}, ${escapeHtml(totalWords(charges))}">Issue</label>` : '') : ''}` +
-        readyCell(
-          'Customer',
-          linked(pageOf(binding.query.sourceEntityId, documentId), customer),
-        ) +
-        readyCell('For', names.join(', ')) +
-        readyCell(
-          'Period',
-          escapeHtml(
-            [...new Set(charges.map((c) => periodWords(c, draft.zone)))].join(
-              '; ',
-            ),
-          ),
-        ) +
-        readyCell('Amount before tax', escapeHtml(totalWords(charges))) +
-        readyCell(
-          'Why now',
-          escapeHtml(
-            [
-              whyNow(draft),
-              ...changedWords(draft),
-              ...(later ? [later] : []),
-            ].join(' '),
-          ),
-        ) +
-        readyCell('Dated', escapeHtml(day ?? 'No date yet')) +
-        readyCell('Prepared', escapeHtml(madeByWords(draft))) +
-        '</tr>',
-    );
-  }
-  const left: string[] = [];
-  const byHand: string[] = [];
-  for (const [k, read] of reads.entries()) {
-    const entityId = read?.left.length
-      ? billedTypeOf(view, route.generates[k]!)
-      : undefined;
-    for (const one of (entityId && read?.left) || []) {
-      const { recordId, reason, day } = one;
-      (one.byHand ? byHand : left).push(
-        `<tr>${readyCell('Record', linked(pageOf(entityId!, recordId), await nameOf(entityId!, recordId)))}${readyCell(one.byHand ? 'What to do' : 'Why', escapeHtml(reason) + (await creditDraftLinks(view, surfaces, gateways, one.creditDrafts, route.company)))}${readyCell(one.byHand ? 'Found on' : 'Tried on', escapeHtml(day))}</tr>`,
-      );
-    }
-  }
-  const total = shown.reduce((sum, read) => sum + read.total, 0);
-  const section = (title: string, html: string) =>
-    `<section class="panel" aria-label="${title}"><h2>${title}</h2>${html}</section>`;
-  const heads = [
-    'Customer',
-    'For',
-    'Period',
-    'Amount before tax',
-    'Why now',
-    'Dated',
-    'Prepared',
-  ];
-  const all = drafts.flatMap(({ draft }) => draft.charges);
-  const runs = shown.flatMap((read) => read.runs);
-  const running = runs.filter((run) => run.stopped === null);
-  const about = running.length ? running : runs.slice(0, 1);
-  return shell(
-    `<header class="surface-heading"><div><h1>Ready to check: ${escapeHtml(selected.label)}</h1></div></header>` +
-      checkedHtml('What was done', outcomes, done.words) +
-      (rows.length
-        ? section(
-            'Draft invoices to check',
-            `${route.alone ? '<p>Issuing one of these also uses a credit, so open each one to issue it.</p>' : ''}<form method="post">${readyTable([...(route.mayIssue && !route.alone ? ['Issue'] : []), ...heads], rows)}<p>All rows here: ${escapeHtml(totalWords(all))}, before tax. Nothing is issued or sent until you have read the figures on the next page and confirmed them.</p>${ticks ? `<p>At most ${String(MOST_TOGETHER)} at a time.</p><button type="submit" name="checkPress" value="review">Check the ticked invoices</button>${route.update && route.dateField ? '<p><label>Another invoice date for the ticked ones<input type="date" name="checkDate"></label> <button type="submit" class="secondary-action" name="checkPress" value="date">Give them this date</button></p>' : ''}` : ''}</form>`,
-          )
-        : section(
-            'Draft invoices to check',
-            '<p>No prepared draft is waiting.</p>',
-          )) +
-      (route.mayPrepare.length
-        ? section(
-            'Prepare now',
-            `<form method="post"><input type="hidden" name="checkKey" value="${randomUUID()}">${done.goOn ? `<input type="hidden" name="checkAfter" value="${escapeHtml(done.goOn)}">` : ''}<p>Makes the draft invoice of every period that is due and not billed yet, one for each period. Nothing is issued or sent.</p><button type="submit" name="checkPress" value="prepare">${done.goOn ? 'Go on with the next records' : 'Prepare what is due'}</button></form>`,
-          )
-        : '') +
-      `<p>${[
-        ...(page > 1
-          ? [
-              `<a class="secondary-action" href="${escapeHtml(checkPath(view, selected, [route.company], page - 1))}">The drafts before these</a>`,
-            ]
-          : []),
-        ...(shown.some((read) => read.total > page * PREPARED_ON_A_PAGE)
-          ? [
-              `<a class="secondary-action" href="${escapeHtml(checkPath(view, selected, [route.company], page + 1))}">The next drafts, of ${String(total)}</a>`,
-            ]
-          : []),
-      ].join(' ')}</p>` +
-      (byHand.length
-        ? section(
-            'To do by hand',
-            `<p>No charge does these: a person does. A record leaves this list once it is done.</p>${readyTable(['Record', 'What to do', 'Found on'], byHand)}`,
-          )
-        : '') +
-      (left.length
-        ? section(
-            'Could not be prepared',
-            `<p>Nothing was drafted for these. The daily run tries them again.</p>${readyTable(['Record', 'Why', 'Tried on'], left)}`,
-          )
-        : '') +
-      section(
-        'The daily run',
-        about.length
-          ? about
-              .map(
-                (run) =>
-                  `<p>It prepares these drafts in the name of ${escapeHtml(run.holder ?? 'a person without a staff name')}, with that person’s rights in this company, once a day. What is due after its hour is prepared the next day.</p>${run.stopped ? `<p role="alert"><strong>It does not run now.</strong> ${escapeHtml(run.stopped)}</p>` : ''}${run.days.length ? `<ul>${run.days.map(({ day, words }) => `<li>${escapeHtml(day)}: ${escapeHtml(words)}</li>`).join('')}</ul>` : ''}`,
-              )
-              .join('')
-          : '<p>No owner has switched it on yet, so nothing is prepared by itself. Press “Prepare what is due”.</p>',
-      ) +
-      `<p><a href="${escapeHtml(list)}">Back to ${escapeHtml(selected.label)}</a></p>`,
-  );
-}
-const PREPARED_ON_A_PAGE = 25;
-const checkedHtml = (
-  title: string,
-  outcomes: readonly CheckedInvoice[],
-  first?: string,
-) =>
-  outcomes.length || first
-    ? `<section class="panel" role="status" aria-label="${title}"><h2>${title}</h2>${first ? `<p>${escapeHtml(first)}</p>` : ''}<ul>${outcomes.map(({ customer, said }) => `<li><strong>${escapeHtml(customer)}</strong>: ${escapeHtml(said)}</li>`).join('')}</ul></section>`
-    : '';
-/** The record type one Generate charges bills. */
-function billedTypeOf(
-  view: RuntimeViewContract.RequestRuntimeView,
-  generate: string,
-): string | undefined {
-  const readBack = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find((op) => op.operationId === generate)?.readBackQueryId;
-  return readBack === undefined
-    ? undefined
-    : registeredSemanticQueryFromPinnedView(view, readBack)?.sourceEntityId;
-}
-
-/** Why one invoice of several was not issued, in words. */
-function issueRefusalWords(error: unknown): string {
-  if (error instanceof CashAccountChoiceNeeded)
-    return 'More than one account could take it. Open it and issue it there.';
-  const message = error instanceof Error ? error.message : '';
-  if (
-    [
-      'openItem.totalChanged',
-      'openItem.linesChanged',
-      'openItemPost.previewChanged',
-      'ledger.previewChanged',
-      'openItem.recordChanged',
-    ].includes(message)
-  )
-    return 'It changed since you looked at it. Tick it again to see it as it is now.';
-  if (message === 'openItemPost.unearnedSuppliedLine')
-    return 'Its period has not been earned by the date of the invoice.';
-  if (reviewExpired(error))
-    return 'The review is too old or was used already. Tick it again.';
-  return (
-    issueAccountGuidance(error) ??
-    refusalSentence(error) ??
-    'It could not be issued. Open it to see why.'
-  );
-}
-
-/**
- * Review, then issue. The first press reads every ticked draft through its own
- * Issue review and shows them together; the second sends each its own confirmed
- * review, one after the other. One that is refused stays a draft and is named;
- * the others are issued.
- */
-async function submitReadyToCheck(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission,
-): Promise<SurfaceRuntimeResponse> {
-  const route = await checkRoute(view, gateways, selection, binding, url);
-  const { checkPress, checkKey, checkAfter, checkDate } = submission;
-  const confirm = checkPress === 'issue';
-  const prefix = confirm ? YES : TICK;
-  const named = Object.entries(submission).filter(([key]) =>
-    key.startsWith(prefix),
-  );
-  const own: readonly string[] =
-    checkPress === 'prepare'
-      ? ['checkKey', 'checkAfter']
-      : confirm
-        ? ['checkKey']
-        : ['checkDate'];
-  if (
-    !route ||
-    !['prepare', 'date', 'review', 'issue'].includes(checkPress ?? '') ||
-    ((confirm || checkPress === 'prepare') &&
-      (!checkKey || !UUID_PATTERN.test(checkKey))) ||
-    (checkAfter !== undefined &&
-      (!/^\d{1,2}:/u.test(checkAfter) ||
-        !UUID_PATTERN.test(checkAfter.replace(/^\d+:/u, '')))) ||
-    named.some(([key]) => !UUID_PATTERN.test(key.slice(prefix.length))) ||
-    Object.keys(submission).some(
-      (key) =>
-        key !== 'checkPress' && !own.includes(key) && !key.startsWith(prefix),
-    ) ||
-    (checkPress === 'prepare' && named.length)
-  )
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const { issue, company } = route;
-  const again = (
-    outcomes: readonly CheckedInvoice[],
-    done?: Parameters<typeof readyToCheck>[7],
-  ) =>
-    readyToCheck(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-      outcomes,
-      done,
-    );
-  if (checkPress === 'prepare') {
-    if (!route.mayPrepare.length)
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    return prepareWhatIsDue(
-      view,
-      gateways,
-      selection.surfaces,
-      route,
-      checkKey!,
-      checkAfter ?? null,
-      again,
-    );
-  }
-  if (!route.mayIssue || route.alone)
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  if (!named.length)
-    return again([
-      { customer: 'No invoice', said: 'Tick the invoices to issue first.' },
-    ]);
-  if (named.length > MOST_TOGETHER)
-    return again([
-      {
-        customer: 'Too many',
-        said: `Tick at most ${String(MOST_TOGETHER)} at a time.`,
-      },
-    ]);
-  const customerOf = (documentId: string) =>
-    route.invoiceOf(documentId).then(
-      ({ customer }) => customer,
-      () => 'An invoice',
-    );
-  // Of one record the oldest period goes first.
-  const asked = Number(url.searchParams.get('page') ?? '1');
-  const drafts = new Map<
-    string,
-    { readonly records: readonly string[]; readonly from: string }
-  >();
-  for (const generate of route.generates)
-    for (const { documentId, charges } of (
-      await route.gateway.read(
-        view,
-        generate,
-        company,
-        Number.isSafeInteger(asked) && asked > 0 ? asked : 1,
-      )
-    )?.drafts ?? [])
-      drafts.set(documentId, {
-        records: [...new Set(charges.map((c) => c.recordId))],
-        from: charges.map((c) => c.from).sort()[0]!,
-      });
-  const orderOf = ([key]: readonly [string, string]) =>
-    drafts.get(key.slice(prefix.length))?.from ?? '';
-  const picked = [...named].sort((x, y) => {
-    const [a, b] = [orderOf(x), orderOf(y)];
-    return a < b ? -1 : a > b ? 1 : 0;
-  });
-  if (checkPress === 'date') {
-    const { update, dateField } = route;
-    if (!update || !dateField)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
-    if (!checkDate || !/^\d{4}-\d{2}-\d{2}$/u.test(checkDate))
-      return again([
-        { customer: 'No date', said: 'Give the date of the invoices first.' },
-      ]);
-    const outcomes: CheckedInvoice[] = [];
-    for (const [key] of picked) {
-      const recordId = key.slice(prefix.length);
-      const customer = await customerOf(recordId);
-      try {
-        const { revision } = await route.invoiceOf(recordId);
-        const input = {
-          recordId,
-          expectedRevision: revision!,
-          patch: { [dateField]: checkDate },
-        };
-        const { outcome } = await gateways.operationGateway.invoke(
-          view,
-          semanticOperationRequestFor(
-            update,
-            input,
-            update.confirmation === 'humanRequired'
-              ? gateways.operationMediation.issueOrdinaryGrant(
-                  view,
-                  update.operationId,
-                  input,
-                )
-              : null,
-            randomUUID(),
-          ),
-          gateways.operationMediation.issueInvocation(view, 'UI'),
-        );
-        outcomes.push({
-          customer,
-          said:
-            outcome === 'succeeded'
-              ? `dated ${checkDate}.`
-              : 'not dated. You may not change it.',
-        });
-      } catch {
-        outcomes.push({
-          customer,
-          said: 'not dated. Open the invoice and set its date there.',
-        });
-      }
-    }
-    return again(outcomes);
-  }
-  if (confirm) {
-    const outcomes: CheckedInvoice[] = [];
-    const issued: { currency: string; cents: string }[] = [];
-    const reviewed: { currency: string; cents: string }[] = [];
-    const stopped = new Set<string>();
-    for (const [key, posted] of picked) {
-      const recordId = key.slice(prefix.length);
-      const customer = await customerOf(recordId);
-      // The amount beside the yes is only for the words of the result.
-      const [grant = '', currency = '', cents = ''] = posted.split(' ');
-      const amount = { currency, cents: /^\d+$/u.test(cents) ? cents : '0' };
-      reviewed.push(amount);
-      const records = drafts.get(recordId)?.records ?? [];
-      const refusedFor = (why: string) => {
-        records.forEach((record) => stopped.add(record));
-        outcomes.push({ customer, said: `not issued. ${why}` });
-      };
-      if (records.some((record) => stopped.has(record))) {
-        refusedFor(WAITS);
-        continue;
-      }
-      try {
-        await gateways.operationMediation.resolveConfirmationGrant(view, grant);
-        const input = gateways.operationMediation.reviewedInput(
-          view,
-          issue.operationId,
-          recordId,
-          grant,
-        );
-        const { outcome } = await gateways.operationGateway.invoke(
-          view,
-          semanticOperationRequestFor(
-            issue,
-            input,
-            grant,
-            pressKey(checkKey!, recordId),
-          ),
-          gateways.operationMediation.issueInvocation(view, 'UI'),
-        );
-        if (outcome !== 'succeeded') {
-          refusedFor('You may not issue it.');
-          continue;
-        }
-        const number = await issuedNumber(
-          view,
-          gateways,
-          binding.query.sourceEntityId,
-          recordId,
-          company,
-        );
-        issued.push(amount);
-        outcomes.push({
-          customer,
-          said: `issued${number ? ` as ${number}` : ''}. It was not sent.`,
-        });
-      } catch (error) {
-        refusedFor(issueRefusalWords(error));
-      }
-    }
-    return again(outcomes, {
-      words: `Issued: ${issued.length ? `${String(issued.length)}, ${totalWords(issued)}` : 'none'}. You had checked ${String(reviewed.length)}, ${totalWords(reviewed)}.`,
-    });
-  }
-  const reviews: string[] = [];
-  const grants: string[] = [];
-  const amounts: { currency: string; cents: string }[] = [];
-  const refused: CheckedInvoice[] = [];
-  const waits = new Set<string>();
-  for (const [key] of picked) {
-    const recordId = key.slice(prefix.length);
-    const { customer, day } = await route
-      .invoiceOf(recordId)
-      .catch(() => ({ customer: 'An invoice', day: null }));
-    const records = drafts.get(recordId)?.records ?? [];
-    if (records.some((record) => waits.has(record))) {
-      records.forEach((record) => waits.add(record));
-      refused.push({ customer, said: `cannot be issued now. ${WAITS}` });
-      continue;
-    }
-    try {
-      const { review, grant } =
-        await gateways.operationGateway.prepareIssueConfirmation(
-          view,
-          issue.operationId,
-          recordId,
-          company,
-        );
-      const exact = /^(\d+)(?:\.(\d{1,2})0*)?$/u.exec(
-        review.money?.total ?? '',
-      );
-      if (!review.money || !exact) throw new Error('openItem.recordMissing');
-      const { currency } = review.money;
-      amounts.push({
-        currency,
-        cents: `${exact[1]!}${(exact[2] ?? '').padEnd(2, '0')}`,
-      });
-      grants.push(
-        `<input type="hidden" name="${YES}${recordId}" value="${escapeHtml(`${grant} ${currency} ${amounts.at(-1)!.cents}`)}">`,
-      );
-      reviews.push(
-        `<section aria-label="${escapeHtml(customer)}"><h2>${escapeHtml(customer)}: ${escapeHtml(moneyWords(currency, BigInt(amounts.at(-1)!.cents)))}</h2><p>${escapeHtml(`Dated ${day ?? 'nothing yet'}. ${review.summary}`)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}</section>`,
-      );
-    } catch (error) {
-      records.forEach((record) => waits.add(record));
-      refused.push({
-        customer,
-        said: `cannot be issued now. ${issueRefusalWords(error)}`,
-      });
-    }
-  }
-  if (!grants.length) return again(refused);
-  const back = `${url.pathname}${url.search}`;
-  return {
-    statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${String(grants.length)} invoices · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(selection.selected))}</p><h1>Issue ${String(grants.length)} ${grants.length === 1 ? 'invoice' : 'invoices'}</h1><p>Check every one, then confirm once. Each is issued by itself, with its own entry in the books, the oldest first. They are not sent. To give one another date, go back to the list.</p>${readyTable(
-      ['Currency', 'Invoices', 'Total'],
-      totalsOf(amounts).map(
-        ([currency, cents]) =>
-          `<tr>${readyCell('Currency', escapeHtml(currency))}${readyCell('Invoices', String(amounts.filter((a) => a.currency === currency).length))}${readyCell('Total', `<strong>${escapeHtml(moneyWords(currency, cents))}</strong>`)}</tr>`,
-      ),
-    )}${checkedHtml('Left out', refused)}${reviews.join('')}<form method="post" action="${escapeHtml(back)}"><input type="hidden" name="checkPress" value="issue"><input type="hidden" name="checkKey" value="${randomUUID()}">${grants.join('')}<button class="primary-action" type="submit">Issue ${grants.length === 1 ? 'this invoice' : `these ${String(grants.length)} invoices`}</button><a class="secondary-action" href="${escapeHtml(back)}">Back to the list</a></form></main></body></html>`,
-  };
-}
-
-/**
- * "Prepare what is due": what the daily run does, pressed by a person and under
- * that person's own rights. It goes through the records in the order of their IDs
- * for a bounded time and says how far it came. The same press twice drafts nothing
- * twice: each record's Generate looks at what is charged already, under its lock.
- */
-async function prepareWhatIsDue(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  surfaces: readonly CompiledSurfaceDefinition[],
-  route: NonNullable<Awaited<ReturnType<typeof checkRoute>>>,
-  key: string,
-  from: string | null,
-  again: (
-    outcomes: readonly CheckedInvoice[],
-    done?: Parameters<typeof readyToCheck>[7],
-  ) => Promise<SurfaceRuntimeResponse>,
-): Promise<SurfaceRuntimeResponse> {
-  const { gateway, company } = route;
-  const outcomes: CheckedInvoice[] = [];
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const started = performance.now();
-  let prepared = 0;
-  // The place is which record type, and after which of its records.
-  const [at = '0', record] = from?.split(':') ?? [];
-  for (const [k, generate] of route.mayPrepare.entries()) {
-    if (k < Number(at)) continue;
-    const operation = catalog.find((op) => op.operationId === generate)!;
-    const entityId = billedTypeOf(view, generate);
-    let after = k === Number(at) ? (record ?? null) : null;
-    for (;;) {
-      const page = await gateway.due(view, generate, company, after);
-      for (const due of page.due) {
-        const name =
-          (entityId &&
-            (await recordDisplayName(
-              view,
-              surfaces,
-              gateways,
-              entityId,
-              due.recordId,
-              company,
-            ))) ||
-          'A record without a name';
-        const ready = await gateway.input(view, generate, company, due);
-        if ('nothing' in ready) continue;
-        if ('refused' in ready) {
-          outcomes.push({
-            customer: name,
-            said: `not prepared. ${ready.refused}`,
-          });
-          continue;
-        }
-        const pressed = await gateway.pressed(() =>
-          gateways.operationGateway.invoke(
-            view,
-            semanticOperationRequestFor(
-              operation,
-              ready.input as Record<
-                string,
-                RuntimeViewContract.ImmutableJsonValue
-              >,
-              gateways.operationMediation.issueOrdinaryGrant(
-                view,
-                generate,
-                ready.input,
-              ),
-              pressKey(key, due.recordId),
-            ),
-            gateways.operationMediation.issueInvocation(view, 'UI', company),
-          ),
-        );
-        if ('refused' in pressed)
-          outcomes.push({
-            customer: name,
-            said: `not prepared. ${pressed.refused}`,
-          });
-        else if (pressed.done.outcome === 'succeeded') prepared += 1;
-        else
-          outcomes.push({
-            customer: name,
-            said: 'not prepared. You may not generate its charges.',
-          });
-      }
-      after = page.next;
-      if (after === null) break;
-      if (performance.now() - started >= PREPARE_MS)
-        return again(outcomes, {
-          words: `Drafts were prepared for ${String(prepared)} ${prepared === 1 ? 'record' : 'records'} so far. There are more records to look at: go on below.`,
-          goOn: `${String(k)}:${after}`,
-        });
-    }
-  }
-  return again(outcomes, {
-    words: preparedWords(prepared, outcomes.length),
-  });
 }
 
 /** RUNNING-CHARGE-2: the same figure on the record's own page. */
@@ -11976,26 +9639,11 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  // BUTTON-ACTS-1: a button of this page that starts an engine's action.
-  if (Object.hasOwn(submission, 'stepButton')) {
-    if (!sameOrigin || fragment)
-      return renderApplicationDiagnostic(400, {
-        code: 'UNTRUSTED_CONTEXT_REJECTED',
-      });
-    return submitStepButton(
-      view,
-      gateways,
-      selection,
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-      submission,
-    );
-  }
-  if (Object.hasOwn(submission, 'checkPress')) {
+  if (Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return submitReadyToCheck(
+    return submitTicked(
       view,
       gateways,
       selection,
@@ -12010,6 +9658,21 @@ async function submitSurfaceRuntimeIntentInContext(
         url,
         entry,
       ),
+      submission,
+    );
+  }
+  // BUTTON-ACTS-1: a button of this page that starts an engine's action.
+  if (Object.hasOwn(submission, 'stepButton')) {
+    if (!sameOrigin || fragment)
+      return renderApplicationDiagnostic(400, {
+        code: 'UNTRUSTED_CONTEXT_REJECTED',
+      });
+    return submitStepButton(
+      view,
+      gateways,
+      selection,
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
     );
   }
@@ -12078,28 +9741,6 @@ async function submitSurfaceRuntimeIntentInContext(
       selection,
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
-      submission,
-    );
-  }
-  if (Object.hasOwn(submission, BUY_STEP)) {
-    if (!sameOrigin || fragment)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return orderFromList(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      await loadWorkspaceContextBar(
-        view,
-        selection,
-        binding,
-        gateways.queryGateway,
-        legalEntitySelectionForSurface(binding, url),
-        url,
-        entry,
-      ),
       submission,
     );
   }
@@ -12742,94 +10383,19 @@ async function submitSurfaceRuntimeIntentInContext(
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
   ) => {
-    const company = legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    )[0];
-    const looked = submission.recordId
-      ? await gateways.operationGateway.previewMoveWarnings(
-          view,
-          operationId,
-          submission.recordId,
-          company ?? null,
-          without,
-        )
-      : [];
-    // JOB-RIGHT-1: a second action into the stage that posts, in an app that
-    // has had one since before it was refused.
-    const unposted = unpostedMoveSentence(
-      view.projections.query.payload,
-      view.projections.operation.payload,
+    const words = await wordsBeforeMove(view, gateways, selection.surfaces, {
       operationId,
-    );
-    // JOB-RIGHT-1: parts still out or not billed, where the owner lets this
-    // move wait for them: said before the press that would be refused.
-    const stop =
-      submission.recordId && company
-        ? await gateways.operationGateway.previewMoveStop(
-            view,
-            operationId,
-            submission.recordId,
-            company,
-          )
-        : null;
-    // Nothing else is worth saying before a press that will be refused.
-    if (stop) return stop.replace(/ Nothing was changed\.$/u, '');
-    const [held, unbilled, lines] = await Promise.all([
-      moveHeldMoneyWarning(
-        view,
-        gateways,
+      pressed: boundOperation(binding, submission.operationId)?.operationId,
+      entityId: binding.query.sourceEntityId,
+      recordId: submission.recordId,
+      revision: Number(submission.expectedRevision),
+      company: legalEntitySelectionForSurface(
         binding,
-        selection.surfaces,
-        submission.recordId,
-        company,
-      ),
-      moveUnbilledWarning(view, gateways.chargesSoFar, {
-        entityId: binding.query.sourceEntityId,
-        operationId: boundOperation(binding, submission.operationId)
-          ?.operationId,
-        recordId: submission.recordId,
-        revision: Number(submission.expectedRevision),
-        company,
-      }),
-      moveBillStopWarning(view, gateways.unbilledLines, {
-        entityId: binding.query.sourceEntityId,
-        operationId: boundOperation(binding, submission.operationId)
-          ?.operationId,
-        recordId: submission.recordId,
-        company,
-      }),
-    ]);
-    // GREEN-TAG-1: and the record the move opens beside itself.
-    const opens = opensSentence(view, [operationId], (entityId) =>
-      resourceLabel(view, entityId),
-    );
-    // SEVERAL-UNITS-1: what a removed line takes with it.
-    const removed =
-      submission.recordId &&
-      company &&
-      parsePinnedOperationCatalog(view.projections.operation.payload).some(
-        (o) =>
-          o.operationId === operationId &&
-          o.effect.kind === 'archiveRecordEffect',
-      )
-        ? await gateways.chargesSoFar?.removalWords?.(view, {
-            entityId: binding.query.sourceEntityId,
-            recordId: submission.recordId,
-            company,
-          })
-        : null;
-    const words = [
-      ...(removed ? [removed] : []),
-      ...(unposted ? [unposted] : []),
-      ...(opens ? [opens] : []),
-      ...(looked.length
-        ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
-        : []),
-      ...(held ? [held] : []),
-      ...(unbilled ? [unbilled] : []),
-      ...(lines ? [lines] : []),
-    ];
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0],
+      heldMoney: binding.heldMoney,
+      without,
+    });
     return words.length ? words.join(' ') : undefined;
   };
   // TAKEN-LINE-1: what is still on order for a record this press ends.
@@ -15267,6 +12833,7 @@ async function submitStepButton(
         selection.surfaces,
         own ?? company,
       )(entityId, recordId),
+    file: recordFileHref,
     // A form keeps its key until it has done its work, so that it is never done
     // twice; the button on a page starts another one.
     requestKey: UUID_PATTERN.test(asked.yes.requestKey)
@@ -15572,20 +13139,11 @@ function renderSelectedSurface(
     (data.status === 'READY' && data.readyToBill
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
       : '') +
-    (data.status === 'READY' && data.readyToCheck
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
-      : '') +
     (data.status === 'READY' && data.openingBills
       ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
       : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
-      : '') +
-    (data.status === 'READY' && data.orderFromList
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`
-      : '') +
-    (data.status === 'READY' && data.planForMade
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.planForMade)}">Plan for made parts</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
@@ -18171,19 +15729,120 @@ export function heldMoneyWarning(
     : undefined;
 }
 
+/** What a person has to read before one move of one record, whichever page asks
+ * for the yes: the record's own, the board, or a list with ticked rows
+ * (TICK-ACT-1). Under this person's own access. */
+async function wordsBeforeMove(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  move: {
+    readonly operationId: string;
+    /** The press it belongs to, where that is another operation. */
+    readonly pressed: string | undefined;
+    readonly entityId: string;
+    readonly recordId: string | undefined;
+    readonly revision: number;
+    readonly company: string | undefined;
+    readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+    /** COMPANY-RULES-1: the steps this press does not do. */
+    readonly without?: readonly string[];
+  },
+): Promise<readonly string[]> {
+  const { operationId, entityId, recordId, company } = move;
+  const looked = recordId
+    ? await gateways.operationGateway.previewMoveWarnings(
+        view,
+        operationId,
+        recordId,
+        company ?? null,
+        move.without ?? [],
+      )
+    : [];
+  // JOB-RIGHT-1: a second action into the stage that posts, in an app that
+  // has had one since before it was refused.
+  const unposted = unpostedMoveSentence(
+    view.projections.query.payload,
+    view.projections.operation.payload,
+    operationId,
+  );
+  // JOB-RIGHT-1: parts still out or not billed, where the owner lets this
+  // move wait for them: said before the press that would be refused.
+  const stop =
+    recordId && company
+      ? await gateways.operationGateway.previewMoveStop(
+          view,
+          operationId,
+          recordId,
+          company,
+        )
+      : null;
+  // Nothing else is worth saying before a press that will be refused.
+  if (stop) return [stop.replace(/ Nothing was changed\.$/u, '')];
+  const [held, unbilled, lines] = await Promise.all([
+    moveHeldMoneyWarning(view, gateways, move, surfaces, recordId, company),
+    moveUnbilledWarning(view, gateways.chargesSoFar, {
+      entityId,
+      operationId: move.pressed,
+      recordId,
+      revision: move.revision,
+      company,
+    }),
+    moveBillStopWarning(view, gateways.unbilledLines, {
+      entityId,
+      operationId: move.pressed,
+      recordId,
+      company,
+    }),
+  ]);
+  // GREEN-TAG-1: and the record the move opens beside itself.
+  const opens = opensSentence(view, [operationId], (one) =>
+    resourceLabel(view, one),
+  );
+  // SEVERAL-UNITS-1: what a removed line takes with it.
+  const removed =
+    recordId &&
+    company &&
+    parsePinnedOperationCatalog(view.projections.operation.payload).some(
+      (o) =>
+        o.operationId === operationId &&
+        o.effect.kind === 'archiveRecordEffect',
+    )
+      ? await gateways.chargesSoFar?.removalWords?.(view, {
+          entityId,
+          recordId,
+          company,
+        })
+      : null;
+  return [
+    ...(removed ? [removed] : []),
+    ...(unposted ? [unposted] : []),
+    ...(opens ? [opens] : []),
+    ...(looked.length
+      ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
+      : []),
+    ...(held ? [held] : []),
+    ...(unbilled ? [unbilled] : []),
+    ...(lines ? [lines] : []),
+  ];
+}
+
 /** The warning for one move, read under this person's own access. The page a
  * move starts from may carry no holds (a board); the record page does. */
 async function moveHeldMoneyWarning(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: PaymentGateways,
-  binding: CompiledSurfaceDataBinding,
+  move: {
+    readonly entityId: string;
+    readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+  },
   surfaces: readonly CompiledSurfaceDefinition[],
   recordId: string | undefined,
   company: string | undefined,
 ): Promise<string | undefined> {
-  const entity = binding.query.sourceEntityId;
+  const entity = move.entityId;
   const heldMoney =
-    binding.heldMoney ??
+    move.heldMoney ??
     surfaces.flatMap((surface) => {
       if (surface.surfaceRole !== 'record') return [];
       try {
@@ -24409,14 +22068,21 @@ async function actionsWithout(
   return found;
 }
 
-/** The number of an issued record, through the reader's own right, or null. */
-async function issuedNumber(
+/** The number of an issued record and the ID of its party, through the reader's
+ * own right, or null. */
+async function issuedAs(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
   entityId: string,
   recordId: string,
   company: string,
-): Promise<string | null> {
+): Promise<{
+  readonly number: string | null;
+  readonly party: {
+    readonly relationId: string;
+    readonly recordId: string;
+  } | null;
+} | null> {
   for (const operation of parsePinnedOperationCatalog(
     view.projections.operation.payload,
   )) {
@@ -24429,24 +22095,34 @@ async function issuedNumber(
     );
     const scope = read?.legalEntityScope;
     if (!read) return null;
-    const number = await gateways.queryGateway
+    const { numberFieldId, counterpartyRelationId: relationId } = binding.item;
+    const record = await gateways.queryGateway
       .invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: read.queryId,
         arguments: {
           recordId,
+          relationTargets: [relationId],
           ...(scope && {
             [scope.operand.parameterId]:
               scope.cardinality === 'exactlyOne' ? company : [company],
           }),
         },
       })
-      .then((result) => result.records[0]?.values[binding.item.numberFieldId])
-      .catch(() => null);
-    return typeof number === 'string' && number ? number : null;
+      .then((result) => result.records[0])
+      .catch(() => undefined);
+    if (!record) return null;
+    const number = record.values[numberFieldId];
+    const party = record.relationLabels?.[relationId]?.recordId;
+    return {
+      number: typeof number === 'string' && number ? number : null,
+      party: party ? { relationId, recordId: party } : null,
+    };
   }
   return null;
 }
+const issuedNumber = async (...at: Parameters<typeof issuedAs>) =>
+  (await issuedAs(...at))?.number ?? null;
 
 /** STEPS-2: how to undo what this record's own presses posted. A read that
  * fails shows nothing: it is advice, not a figure. */
@@ -25600,165 +23276,3 @@ export const resolveFormFillTarget: FormFillTargetResolver = (
     claim,
     (surface, surfaces, mode) => formFieldLabels(view, surface, surfaces, mode),
   );
-
-/** MADE-PLAN-1: the page "Plan for made parts"; its figures and sentences are
- * worked out in `made-plan-page.ts`. */
-const planCell = (label: string, html: string) =>
-  `<td data-label="${label}">${html}</td>`;
-const planTable = (heads: readonly string[], rows: readonly string[]) =>
-  `<table><thead><tr>${heads.map((head) => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-const planCount = (row: MadeRow, quantity: string) =>
-  escapeHtml(`${quantity}${row.item.unit ? ` ${row.item.unit}` : ''}`);
-const PLAN_HEADS = [
-  'Item',
-  'Needed for made parts',
-  'On hand',
-  'Promised',
-  'On the way',
-  'On drafts',
-  'Missing',
-  'Order or start by',
-];
-function renderPlan(page: MadePage, words: PlanWords): string {
-  const rows = [...page.rows.values()];
-  const open = rows.filter((r) => r.plan.missing !== '0' && !r.plan.unclear);
-  const unclear = rows.filter((r) => r.plan.unclear);
-  const covered = rows.filter((r) => r.plan.missing === '0' && !r.plan.unclear);
-  const figures = (row: MadeRow) => {
-    const making = words.making.get(row.item.itemId) ?? [];
-    return (
-      planCell('Item', escapeHtml(itemName(row))) +
-      planCell('Needed for made parts', planCount(row, row.plan.needed)) +
-      planCell('On hand', planCount(row, row.plan.onHand)) +
-      planCell('Promised', planCount(row, row.plan.promised)) +
-      planCell(
-        'On the way',
-        `${planCount(row, row.plan.onTheWay)}${making.map((m) => `<br>${m.html}`).join('')}`,
-      ) +
-      planCell('On drafts', planCount(row, row.plan.drafted)) +
-      planCell(
-        'Missing',
-        `<strong>${planCount(row, row.plan.missing)}</strong>`,
-      ) +
-      planCell('Order or start by', escapeHtml(latestWords(row, words.today)))
-    );
-  };
-  const mayDraft = (row: MadeRow) =>
-    row.plan.act === 'make' ? words.mayMake : words.mayOrder;
-  const act = (row: MadeRow) =>
-    row.plan.act === 'make'
-      ? escapeHtml(`Make: a draft of “${words.workLabel}”`)
-      : mayDraft(row)
-        ? `Buy from ${words.supplier(row)}`
-        : 'Buy';
-  const drafting = words.mayMake || words.mayOrder;
-  const body = !open.length
-    ? '<p>Nothing is missing for the open orders.</p>'
-    : planTable(
-        [...(drafting ? ['Draft'] : []), ...PLAN_HEADS, 'How'],
-        open.map(
-          (row) =>
-            `<tr>${
-              drafting
-                ? planCell(
-                    'Draft',
-                    mayDraft(row)
-                      ? `<input type="checkbox" name="${words.pick}${row.item.itemId}" value="yes" aria-label="Draft ${escapeHtml(row.item.name)}"${words.chosen?.has(row.item.itemId) ? ' checked' : ''}>`
-                      : '—',
-                  )
-                : ''
-            }${figures(row)}${planCell('How', act(row))}</tr>`,
-        ),
-      );
-  const form =
-    open.length && drafting
-      ? `<form method="post"><input type="hidden" name="${words.step}" value="review">${body}<p>Next you read the drafts and can change them. Nothing is made yet.</p><button type="submit">Read the drafts</button></form>`
-      : body;
-  const missingRight = [
-    ...(words.mayMake ? [] : [words.workLabel]),
-    ...(words.mayOrder ? [] : [words.orderLabel]),
-  ];
-  return `<header class="surface-heading"><div><h1>Plan for made parts</h1></div></header>${
-    words.problems.length
-      ? `<section class="panel" role="alert" aria-label="Not yet"><h2>Not yet</h2><ul>${words.problems.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></section>`
-      : ''
-  }<p>Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes; “${escapeHtml(words.workLabel)}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here: see “Order from this list”.</p>${
-    words.neededOn
-      ? ''
-      : '<p>No day of the orders is named in Customize, so no latest day is known.</p>'
-  }${words.cut.map((s) => `<p>${escapeHtml(s)}</p>`).join('')}${
-    missingRight.length
-      ? `<p>You may read this plan but not make ${missingRight.map((l) => `“${escapeHtml(l)}”`).join(' or ')}.</p>`
-      : ''
-  }<section class="panel" aria-label="Missing"><h2>Missing</h2>${form}</section>${
-    unclear.length
-      ? `<section class="panel" aria-label="Not planned"><h2>Not planned</h2>${planTable(
-          ['Item', 'Why'],
-          unclear.map(
-            (row) =>
-              `<tr>${planCell('Item', escapeHtml(itemName(row)))}${planCell('Why', escapeHtml(unclearWords(row)))}</tr>`,
-          ),
-        )}</section>`
-      : ''
-  }${
-    covered.length
-      ? `<section class="panel" aria-label="Covered"><h2>Covered</h2>${planTable(
-          PLAN_HEADS,
-          covered.map((row) => `<tr>${figures(row)}</tr>`),
-        )}</section>`
-      : ''
-  }<p>Hours are not planned here.</p><p><a href="${escapeHtml(words.links.list)}">Back to the list</a></p>`;
-}
-
-/** The drafts that make something, as the review shows them. */
-function renderWorks(
-  works: readonly ReviewedWork[],
-  page: MadePage,
-  into: PlanInto,
-  places: readonly Named[],
-  label: string,
-): string {
-  const input = (name: string, value: string, says: string, more = '') =>
-    `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(says)}"${more}>`;
-  return works
-    .map(({ made, typed }) => {
-      const at = `${WORK_FIELD}${typed.itemId}`;
-      const { name } = made.item;
-      const field = (says: string, html: string) =>
-        `<p><label>${escapeHtml(says)} ${html}</label></p>`;
-      const parts = QUANTITY.test(typed.quantity)
-        ? page.parts(made.plan.listId!, typed.quantity)
-        : [];
-      return `<section class="panel" aria-label="${escapeHtml(`${label} for ${name}`)}"><h2>${escapeHtml(`Make ${name}`)}</h2><input type="hidden" name="${at}_basis" value="${escapeHtml(typed.basis)}">${field('Name', input(`${at}_name`, typed.name, `Name of the draft for ${name}`, ' maxlength="240"'))}${field(`How many${made.item.unit ? ` (${made.item.unit})` : ''}`, input(`${at}_quantity`, typed.quantity, `How many ${name} to make`, ' inputmode="decimal" autocomplete="off"'))}${
-        into.due
-          ? field(
-              'Needed by',
-              input(
-                `${at}_due`,
-                typed.due,
-                `Day ${name} is needed`,
-                ' type="date"',
-              ),
-            )
-          : ''
-      }${
-        into.placeEntityId
-          ? field(
-              'Place',
-              `<select name="${at}_place" aria-label="${escapeHtml(`Where ${name} is made`)}"><option value="">Choose…</option>${places.map((p) => `<option value="${p.recordId}"${p.recordId === typed.placeId ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>`,
-            )
-          : ''
-      }${
-        parts.length
-          ? `<p>Its lines, for this number:</p>${planTable(
-              ['Part', 'Quantity'],
-              parts.map(
-                (p) =>
-                  `<tr>${planCell('Part', escapeHtml(p.item))}${planCell('Quantity', escapeHtml(`${p.quantity}${p.unit ? ` ${p.unit}` : ''}`))}</tr>`,
-              ),
-            )}`
-          : '<p>Its parts list has no lines, so the draft gets none.</p>'
-      }</section>`;
-    })
-    .join('');
-}

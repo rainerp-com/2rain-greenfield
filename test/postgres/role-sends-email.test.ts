@@ -17,6 +17,8 @@ import {
 import { DOCUMENT_EMAIL_CAPABILITY } from '../../packages/canonical-model/src/document-send.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { REMINDERS_SOURCE } from '../../packages/canonical-model/src/reminder-source.js';
+import { pageText, tickPresses } from '../helpers/tick-pages.js';
 import { openSigner } from '../helpers/document-email-signer.js';
 import { openEmailWorld, testSender } from '../helpers/document-email-world.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
@@ -66,6 +68,19 @@ test(
           assert.equal(draft.status, 'drafted', JSON.stringify(draft));
           await opened.service.approve(draft.patchId);
           await opened.service.activate(draft.patchId);
+          // TICK-ACT-1: the reminders that are due are a list the company makes,
+          // with one press on its ready-made design.
+          const ready = (await opened.service.targets()).lists.find(
+            ({ surfaceId }) => surfaceId === REMINDERS_SOURCE,
+          )?.ofSource?.ready?.[0];
+          assert.ok(ready, 'Customize does not offer the list of reminders');
+          const listed = await opened.service.draft(
+            { kind: 'changeSet', patches: ready.patches },
+            'visualBuilder',
+          );
+          assert.equal(listed.status, 'drafted', JSON.stringify(listed));
+          await opened.service.approve(listed.patchId);
+          await opened.service.activate(listed.patchId);
           const { runtime, world } = w;
           const papers = await rolePapers({ pool, runtime, world });
           const { as, hold, party, person, tenantId, environmentId } = papers;
@@ -669,24 +684,43 @@ test(
                 .toISOString()
                 .slice(0, 10);
               const late = await issued('160', COMPANY, { [DUE]: day });
-              const at = w.path('fee_note', late);
-              const list = await page(
-                `/?${new URLSearchParams({
-                  surface: `${N}surface.custom_fee_note_list`,
-                  [`${N}parameter.custom_fee_note_list_legal_entity_scope`]:
-                    COMPANY,
-                  emailReminders: 'due',
-                }).toString()}`,
+              const at = `/?${new URLSearchParams({
+                surface: `${N}surface.custom_reminders_to_send_list`,
+                [`${N}parameter.custom_fee_note_list_legal_entity_scope`]:
+                  COMPANY,
+              }).toString()}`;
+              const list = await page(at);
+              assert.match(pageText(list.html), /not shown to you/u);
+              assert.ok(!list.html.includes(OFFICE), 'the list told it');
+              const reminders = tickPresses(
+                (form) => page(at, form),
+                'Send a reminder',
               );
-              assert.match(list.html, /Its email address is not shown to you/u);
-              assert.ok(!list.html.includes(OFFICE));
-              const { shown } = await (async () => {
-                const form = await page(at, w.formOf(list.html, 'prepare'));
-                assert.equal(form.status, 200, form.html);
-                return { shown: (await press(at, 'review', form.html)).html };
-              })();
-              assert.match(shown, /160\.00/u);
-              assert.equal((await press(at, 'confirm', shown)).status, 303);
+              const asked = await reminders.tick([late]);
+              assert.equal(asked.status, 200, asked.html);
+              assert.match(pageText(asked.html), /to no other/u);
+              // An address that is typed goes nowhere, also from here.
+              const typed = await reminders.review(asked, {
+                [`row_0_${late}`]: 'someone@else.test',
+              });
+              assert.match(
+                pageText(typed.html),
+                /only to the address on the customer’s record/u,
+              );
+              assert.deepEqual(await w.outbox(late), []);
+              const read = await reminders.review(asked);
+              assert.equal(read.status, 200, read.html);
+              assert.match(pageText(read.html), /160\.00/u);
+              assert.match(
+                pageText(read.html),
+                /the email address on the customer’s record, which is not shown to you/u,
+              );
+              assert.ok(!read.html.includes(OFFICE), 'the review told it');
+              const done = await reminders.press(read);
+              assert.equal(done.status, 200, done.html);
+              assert.ok(!done.html.includes(OFFICE), 'the answer told it');
+              const [first] = await w.outbox(late);
+              assert.equal(first?.to, OFFICE);
               for (let n = 0; n < 4; n++)
                 assert.equal(
                   (await send(w.path('fee_note', await issued('1')))).status,

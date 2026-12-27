@@ -149,6 +149,7 @@ import {
 } from './patch.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
+import { tickedOptionId } from './ticked-button.js';
 import { presentationMember } from './presentation-revision.js';
 import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
@@ -1255,6 +1256,48 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 })),
               }),
             ),
+        ]
+      : []),
+    ...(targets.tickedButtons?.length
+      ? [
+          'Lists whose ticked rows can have a button (option, page, actions with what each always asks, fields a person may type, numbers to add up, buttons there now):',
+          ...targets.tickedButtons.map((o) =>
+            JSON.stringify({
+              option: tickedOptionId(o),
+              page: o.page,
+              actions: o.type.entries.map((e) => ({
+                action: e.operationId,
+                label: e.name,
+                together: e.ticked.together,
+                ...(e.mustAsk.length ? { mustAsk: e.mustAsk } : {}),
+                ...(e.ownAsks?.length
+                  ? {
+                      mayAsk: e.ownAsks.map(({ fieldId, label }) => ({
+                        id: fieldId,
+                        label,
+                      })),
+                    }
+                  : {}),
+              })),
+              ...(o.type.entries.some((e) => e.mayAsk)
+                ? {
+                    fields: o.type.fields.map((f) => ({
+                      id: f.fieldId,
+                      label: f.label,
+                    })),
+                  }
+                : {}),
+              numbers: o.type.figures.map((f) => ({
+                id: f.fieldId,
+                label: f.label,
+              })),
+              buttons: o.existing.map(({ revision }) => ({
+                label: revision.label.text,
+                actionId: revision.actionId,
+                predecessor: revision.revisionId,
+              })),
+            }),
+          ),
         ]
       : []),
     'Map collections (list surface, collection, direct Address fields, route-order fields, group fields, day fields, saved views):',
@@ -2800,7 +2843,13 @@ function convertMember(
     case 'addPresentationRevision':
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
-      return [popupCommand(base.popupActions ?? [], req.button)];
+      return [
+        popupCommand(
+          base.popupActions ?? [],
+          req.button,
+          base.tickedButtons ?? [],
+        ),
+      ];
     case 'addLinkedStep':
       return [
         (input as { opens?: unknown }).opens !== undefined

@@ -282,6 +282,11 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
+import { tickedFields } from '../../../packages/canonical-model/src/tick-actions.js';
+import {
+  tickedOptionId,
+  type TickedButtonOffer,
+} from '../../../packages/customization/src/ticked-button.js';
 import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import {
   takesFrom,
@@ -506,6 +511,7 @@ interface CustomizationTargets {
   readonly sourceReports?: SourceReportTargets;
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
+  readonly tickedButtons?: readonly TickedButtonOffer[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly signatureTargets?: ServiceTargets['signatureTargets'];
   readonly signatureSlots?: ServiceTargets['signatureSlots'];
@@ -970,11 +976,16 @@ export async function renderCustomizeScreen(
       if (popup)
         return page(
           'Customize a record button',
-          popupEditor(
-            (await loadTargets()).popupActions ?? [],
-            popup,
-            url.searchParams.get('button'),
-          ),
+          await (async () => {
+            const { popupActions, tickedButtons } = await loadTargets();
+            const button = url.searchParams.get('button');
+            const list = tickedButtons?.find(
+              (o) => tickedOptionId(o) === popup,
+            );
+            return list
+              ? tickedEditor(list, button)
+              : popupEditor(popupActions ?? [], popup, button);
+          })(),
         );
       const template = url.searchParams.get('documentTemplate');
       if (template) {
@@ -2970,10 +2981,15 @@ export async function renderCustomizeScreen(
                             (await loadTargets()).popupActions ?? [],
                             submission,
                           )
-                        : popupSubmission(
-                            (await loadTargets()).popupActions ?? [],
-                            submission,
-                          )
+                        : submission.popup?.endsWith('/tickedRows')
+                          ? tickedSubmission(
+                              (await loadTargets()).tickedButtons ?? [],
+                              submission,
+                            )
+                          : popupSubmission(
+                              (await loadTargets()).popupActions ?? [],
+                              submission,
+                            )
                       : submission.kind === 'addDocumentTemplateRevision'
                         ? templatePatchFromForm(
                             submission,
@@ -3387,7 +3403,7 @@ function overviewGroups(
         layoutPicker(targets.layouts ?? []),
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
-        popupPicker(targets.popupActions ?? []),
+        popupPicker(targets.popupActions ?? [], targets.tickedButtons ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         pressUndoForms(targets.pressUndos ?? []),
         lineMoveForms(targets.lineMoves ?? []),
@@ -4666,9 +4682,21 @@ function readyLists(list: SavedList): string {
     .map(
       ({ label, patches }) =>
         `<form class="panel" method="post" data-customize-form="readyList"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="ready" value="${escapeHtml(JSON.stringify(patches))}"><p>There is a list ready for this: “${escapeHtml(label)}”, with ${escapeHtml(
-          (patches as readonly { readonly label: string }[])
-            .map((patch) => `“${patch.label}”`)
+          (patches as readonly { readonly label: unknown }[])
+            .flatMap(({ label: view }) =>
+              typeof view === 'string' ? [`“${view}”`] : [],
+            )
             .join(', '),
+        )}${escapeHtml(
+          // TICK-ACT-1: the buttons over its ticked rows.
+          (patches as readonly { readonly label: unknown }[])
+            .flatMap(({ label: button }) =>
+              typeof button === 'object' && button !== null
+                ? [`“${String((button as { text?: unknown }).text)}”`]
+                : [],
+            )
+            .join(', ')
+            .replace(/^(?=.)/u, ', and with the buttons '),
         )}. You can change everything about it afterwards.</p><p><button class="primary-action">Draft “${escapeHtml(label)}”</button></p></form>`,
     )
     .join('');
@@ -6434,16 +6462,92 @@ function layoutSubmission(
   });
 }
 
-const POPUP_PLACES: Readonly<Record<string, string>> = {
+/** TICK-ACT-1: the same button block, for the ticked rows of a list. */
+function tickedEditor(o: TickedButtonOffer, actionId: string | null) {
+  const prior = o.existing.find(
+    ({ revision }) => revision.actionId === actionId,
+  );
+  if (actionId && !prior)
+    return (
+      pageHeading('Customize a button') + '<p>Choose an available button.</p>'
+    );
+  const { revision, idle } = prior ?? {};
+  const own =
+    revision?.target.kind === 'tickedRows' ? revision.target : undefined;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  const choice = (val: string, label: string, selected: boolean) =>
+    `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const { entries, figures } = o.type;
+  const asked = tickedFields(o.type);
+  const how = (id: string) =>
+    own?.asks.find((ask) => ask.fieldId === id)?.per ?? '';
+  return `${pageHeading(o.page + ' · over the ticked rows')}${idle ? `<p role="alert">${escapeHtml(idle)}</p>` : ''}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', tickedOptionId(o))}${hidden('predecessor', revision?.revisionId ?? '')}${hidden('button', revision?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(revision?.label.text ?? '')}"></label><label>What it does on each ticked row <select name="ticked:action" required>${choice('', 'Choose…', !own)}${entries
+    .map((entry) =>
+      choice(
+        entry.operationId,
+        entry.name +
+          (entry.ticked.together.length > 1
+            ? ''
+            : entry.ticked.together[0] === 'all'
+              ? ' (all or none)'
+              : ' (each by itself)'),
+        entry.operationId === own?.operationId,
+      ),
+    )
+    .join(
+      '',
+    )}</select></label><label>When one row is refused <select name="ticked:together" required>${choice('', 'Choose…', !own)}${choice('all', 'Nothing is done: all rows or none', own?.together === 'all')}${choice('each', 'The others are done: each row by itself', own?.together === 'each')}</select></label>${asked.length ? `<fieldset><legend>What the person types</legend>${asked.map((f) => `<label>${escapeHtml(f.label)} <select name="${escapeHtml(`ticked:ask:${f.fieldId}`)}">${choice('', 'Do not ask', how(f.fieldId) === '')}${choice('press', 'Once for all rows', how(f.fieldId) === 'press')}${choice('row', 'In each row', how(f.fieldId) === 'row')}</select></label>`).join('')}</fieldset>` : ''}${figures.length ? `<label>Add up this number of the rows <select name="ticked:addUp">${choice('', 'Nothing', !own?.figureFieldId)}${figures.map((f) => choice(f.fieldId, f.label, f.fieldId === own?.figureFieldId)).join('')}</select></label>` : ''}<button class="primary-action">Draft button</button>${revision ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+}
+
+function tickedSubmission(
+  lists: readonly TickedButtonOffer[],
+  form: CustomizeScreenSubmission,
+) {
+  const ask = (per: string) =>
+    Object.entries(form).flatMap(([name, value]) =>
+      name.startsWith('ticked:ask:') && value === per
+        ? [name.slice('ticked:ask:'.length)]
+        : [],
+    );
+  return popupCommand(
+    [],
+    {
+      option: form.popup,
+      label: form.label,
+      inputs: [],
+      ...(form.button ? { actionId: form.button } : {}),
+      ...(form.predecessor ? { predecessor: form.predecessor } : {}),
+      retire: form.retire === 'yes',
+      ...(form['ticked:action'] && form['ticked:together']
+        ? {
+            ticked: {
+              action: form['ticked:action'],
+              together: form['ticked:together'],
+              askOnce: ask('press'),
+              askInRow: ask('row'),
+              ...(form['ticked:addUp'] ? { addUp: form['ticked:addUp'] } : {}),
+            },
+          }
+        : {}),
+    },
+    lists,
+  );
+}
+const POPUP_PLACES = {
   record: 'on the page',
   line: 'beside each line',
   row: 'beside each row',
   list: 'above the list',
-};
-const popupPlace = ({ place }: PopupOption) => place && POPUP_PLACES[place];
+  tickedRows: 'over the ticked rows',
+} as const;
+const popupPlace = ({ place }: PopupOption): string | undefined =>
+  place && (POPUP_PLACES as Readonly<Record<string, string>>)[place];
 
-function popupPicker(options: readonly PopupOption[]) {
-  if (!options.length) return '';
+function popupPicker(
+  options: readonly PopupOption[],
+  lists: readonly TickedButtonOffer[],
+) {
   const link = (o: PopupOption, actionId: string) =>
     `/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(actionId)}`;
   const edit = options.flatMap((o) =>
@@ -6463,14 +6567,33 @@ function popupPicker(options: readonly PopupOption[]) {
         return `<li><a href="${link(o, r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a>${changed ? ` <small data-button-idle>${escapeHtml(changed)}</small>` : ''}</li>`;
       }),
   );
-  const offered = options.filter(({ idle }) => !idle);
+  const ticked = lists.flatMap((o) =>
+    o.existing.map(
+      ({ revision: { actionId, label }, idle }) =>
+        `<li><a href="/?customize&amp;popup=${encodeURIComponent(tickedOptionId(o))}&amp;button=${encodeURIComponent(actionId)}">Edit ${escapeHtml(label.text)} over the ticked rows of ${escapeHtml(o.page)}</a>${idle ? ` <small data-button-idle>It does nothing now. ${escapeHtml(idle)}</small>` : ''}</li>`,
+    ),
+  );
+  const choices = [
+    ...options
+      .filter(({ idle }) => !idle)
+      .map((o) => ({
+        id: popupOptionId(o),
+        words: `${o.page} — ${o.label}${popupPlace(o) ? ` (${popupPlace(o)!})` : ''}`,
+      })),
+    ...lists
+      .filter((o) => o.type.entries.length)
+      .map((o) => ({
+        id: tickedOptionId(o),
+        words: `${o.page} — one action (${POPUP_PLACES.tickedRows})`,
+      })),
+  ];
   // BUTTON-ACTS-1: an engine a company turned on before its buttons were there
   // brings none by itself; here they are added in one press.
   const without = actsWithoutButton(options);
   const missing = without.length
     ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
     : '';
-  return `${missing}${offered.length ? `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${offered.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}${popupPlace(o) ? ` (${escapeHtml(popupPlace(o)!)})` : ''}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
+  return `${missing}${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
 
 function popupEditor(

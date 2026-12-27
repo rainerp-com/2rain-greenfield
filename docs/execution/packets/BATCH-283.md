@@ -7,14 +7,15 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7. Integrator lane: no
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type.
 
 ## Where this stands
-Joined: SMART-LIST-1 with its cure of page 2, BOOKS-REPORT-1.
-Next: RECORD-PARTS-1 `51b597b45`, TICK-ACT-1 and WRITTEN-AT-APPLY-1 (all accepted; notes 56, 59, 60). Waiting for a review: IMPORT-BOOKS-1, ROLLBACK-DRIFT-2. Not all pieces are joined.
+Joined: SMART-LIST-1 with its cure of page 2, BOOKS-REPORT-1, TICK-ACT-1.
+Next: RECORD-PARTS-1 `51b597b45` and WRITTEN-AT-APPLY-1 (accepted; notes 56, 60). Waiting for a review: IMPORT-BOOKS-1, ROLLBACK-DRIFT-2. Not all pieces are joined.
 
 ## Pieces
 | Piece | Joined at | Migration, reader |
 |---|---|---|
 | SMART-LIST-1 | `096b5d556`, then `c1122b140` (accepted at `7573d72eb`, after it records only) | 0386, pages 273 and 274 |
 | BOOKS-REPORT-1 | `27ccbdd11` | 0387, page 275 |
+| TICK-ACT-1 | `0ba8a9e52` (accepted at `f39663eb3`; after it SMART-LIST-1's cure, one test, records) | 0388, operation 275 |
 
 ## Closed parts
 `closed_parts_together` is the last text and stays last: 282's rows and each lane's. `closed-parts-kept.test.ts` names each lane's rows one by one.
@@ -24,3 +25,6 @@ Next: RECORD-PARTS-1 `51b597b45`, TICK-ACT-1 and WRITTEN-AT-APPLY-1 (all accepte
 - `read-link` and `batch-279-limit-and-waits` of 282 read what is waiting the way the lists do now; their claims are the same.
 - An engine may refuse with its own words (BOOKS-REPORT-1); a figure beside records and the second look at a page then stop, never an empty value.
 - `keptWithTheirUnits` holds SMART-LIST-1's fuller rule: a currency all of whose amounts are kept goes with them (note 55). `mayDo` reaches lists, figures and reports by one way (notes 46, 55); no source rests on an act yet.
+- **A role's tick and the ticked reminder** (READ THIS FIRST in the join review). ROLE-SEND-1 of 282 lets a role send papers without seeing the address; TICK-ACT-1 took away the page where it sent reminders and knew the older right alone. The engine now asks both, as the email's page does: the address of the record only, a typed one refused, never shown. Test: `role-sends-email`.
+- **A leak that only the join had, closed**: the list "Reminders that are due" told a customer's address to a role that opens customers by a tick alone. `engine-rests.ts` asks what such a tick keeps back, once for lists, reports and figures. A name or address that is kept says "not shown to you", not a dash.
+- Note 59: a move that lets a record through at the credit limit, and one that a company rule gives steps, are not offered on ticked rows (`ticked-button-customize`).

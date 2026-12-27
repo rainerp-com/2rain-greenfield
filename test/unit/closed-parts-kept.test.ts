@@ -41,6 +41,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'arrangeLayout $.**.written',
   ],
   'BOOKS-REPORT-1': ['addReportRevision $.**.sourceId'],
+  'TICK-ACT-1': ['addPopupActionRevision $.**.kind ? (@ == "tickedRows")'],
 };
 
 for (const [lane, closed] of Object.entries(OF_LANES))

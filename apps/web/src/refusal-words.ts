@@ -1075,6 +1075,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The record does not say clearly how often it is billed. Fill that in.',
   'billing.sourceChanged':
     'What is to be billed changed at this moment. Bill again.',
+  SOURCE_LIST_CHANGED:
+    'The application was changed while this list was read. Open the page again.',
+  SOURCE_LIST_TOO_MANY:
+    'There is too much to work this list out at once, so nothing is shown. Open the list of the records instead.',
   BILLING_PRICE_ALREADY_BILLED:
     'Days from that date on are billed already, so a new price cannot begin there. Choose a later day.',
   BILLING_PRICED_ITEM_INVALID:

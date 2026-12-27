@@ -295,6 +295,28 @@ export const standsForRecord = (
   { values }: SemanticRecordDto,
 ): NamedRecord | null => recordOf(standsFor && values[standsFor.columnId]);
 
+/** TICK-ACT-1: with which rows of this page an act takes this one in turn, and
+ * its place in the source's own order, however the page is sorted. */
+export function turnInSource(
+  { inTurn, order }: ProvidedSource,
+  record: SemanticRecordDto,
+  records: readonly SemanticRecordDto[],
+): { readonly of: string; readonly at: number } | undefined {
+  const of = inTurn && record.values[inTurn.columnId];
+  if (typeof of !== 'string') return undefined;
+  const before = (a: SemanticRecordDto, b: SemanticRecordDto): boolean => {
+    for (const { columnId, direction } of order) {
+      const [x, y] = [a, b].map((one) => String(one.values[columnId] ?? ''));
+      if (x !== y) return direction === 'ascending' ? x! < y! : x! > y!;
+    }
+    return a.recordId < b.recordId;
+  };
+  return {
+    of: of.split(' ').at(-1)!,
+    at: records.filter((one) => before(one, record)).length,
+  };
+}
+
 /** The record a cell names: a column of records, or the text that names one. */
 export const recordInCell = (
   { columns }: Pick<ProvidedSource, 'columns'>,

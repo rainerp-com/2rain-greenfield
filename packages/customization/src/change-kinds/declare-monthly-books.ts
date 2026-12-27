@@ -18,7 +18,7 @@ export interface MonthlyBooksOffer {
   readonly shown: boolean;
 }
 
-/** The persisted member (and the drafter input: the model emits it as is). */
+/** The persisted member, and the drafter input (the model emits it as is). */
 export const MonthlyBooksPatch = z.strictObject({
   kind: z.literal('declareMonthlyBooks'),
   part: z.enum(MONTHLY_BOOK_PARTS),
@@ -43,12 +43,13 @@ const PARTS: Readonly<
     off: (label) =>
       `“${label}” no longer repeats. Drafts that were made stay, and so does what was set up: it stands again when the part is added again.`,
   },
+  // TICK-ACT-1: only a design that has it from before still shows it.
   paymentRun: {
-    name: 'Pay several bills',
+    name: 'Pay several bills (it does nothing any more)',
     on: (label) =>
-      `“${label}” gets “Pay several bills”: a person ticks open supplier bills, reads one payment for each supplier with its total and what the books take, and confirms once. Each payment is made, issued into the books and used on its bills; all of them, or none. A bill somebody paid meanwhile is left out and named, and the person reads the new totals before a new yes. No bank file is made and nothing is sent: the money itself is moved at the bank. It needs the rights to make, issue and apply a “${label}”, which some roles have already. No permission is added.`,
+      `“${label}” keeps an entry for the page “Pay several bills”, which is gone. Several bills are paid from a list: under “Save a list view” stands the list “Bills to pay”, ready with the button “Pay”.`,
     off: (label) =>
-      `“${label}” no longer pays several bills at once. Payments that were made stay.`,
+      `“${label}” no longer has the entry of the page “Pay several bills”. Payments that were made stay.`,
   },
   cashFlow: {
     name: 'Cash flow statement, the earlier page',
@@ -75,6 +76,8 @@ export const monthlyBooksOffers = (
       label: `${PARTS[part].name}: ${label}`,
       shown: hasMonthlyBook(definition, part, entityId),
     }))
+    // It can be taken off, and not be added again.
+    .filter(({ part, shown }) => part !== 'paymentRun' || shown)
     .sort((left, right) => left.label.localeCompare(right.label));
 
 /** What the approver reads for each part that comes or goes. */
@@ -114,7 +117,7 @@ export const monthlyBooksKind = defineChangeKind({
   drafter: {
     input: MonthlyBooksPatch,
     guidance:
-      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. part paymentRun: open supplier bills are ticked and paid with one review, one payment for each supplier; it makes no bank file. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
+      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. part paymentRun does nothing any more and is only taken off; to pay several supplier bills at once, use a button over the ticked rows of the list of the bills (addPopupActionRevision). Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
     examples: [
       {
         kind: 'declareMonthlyBooks',

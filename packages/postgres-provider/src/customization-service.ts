@@ -173,6 +173,7 @@ import {
 } from '@north-star/compiler';
 import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
+import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
@@ -3322,14 +3323,18 @@ export class PostgresCustomizationService {
     );
     const roles = await this.#permissionRoles(context);
     const options = targets.popupActions ?? [];
+    const lists = targets.tickedButtons ?? [];
     const permitted =
-      options.length && roles.length
+      (options.length || lists.length) && roles.length
         ? await this.#popupGrants(context, active.releaseId, [
-            ...new Set(
-              options.flatMap(({ target }) =>
+            ...new Set([
+              ...options.flatMap(({ target }) =>
                 target.kind === 'engineAction' ? [] : [target.operationId],
               ),
-            ),
+              ...lists.flatMap((o) =>
+                o.type.entries.map((entry) => entry.operationId),
+              ),
+            ]),
           ])
         : new Set();
     const available = {
@@ -3341,6 +3346,16 @@ export class PostgresCustomizationService {
         ({ target }) =>
           target.kind === 'engineAction' || permitted.has(target.operationId),
       ),
+      // TICK-ACT-1: a button there now can be changed or taken off by anybody
+      // who may change the application.
+      tickedButtons: lists.flatMap((o) => {
+        const entries = o.type.entries.filter((entry) =>
+          permitted.has(entry.operationId),
+        );
+        return entries.length || o.existing.length
+          ? [{ ...o, type: { ...o.type, entries } }]
+          : [];
+      }),
     };
     const base = definition as unknown as Record<string, unknown>;
     if (!roles.length)
@@ -3911,18 +3926,25 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: share,
       };
-    // BUTTON-ACTS-1: applying a stored button never fails for what it does, so
-    // that later changes and upgrades go on; a new one is refused here.
-    const buttonProblem = engineButtonsProblem(provisional, normalized);
-    if (buttonProblem)
+    // TICK-ACT-1, BUTTON-ACTS-1: applying a stored button never fails for what it
+    // does, so that later changes and upgrades go on; a new one is refused here,
+    // on the design it leads to.
+    const buttonProblem = (change: CustomizationPatch) =>
+      newTickedButtonProblem(
+        normalized,
+        (change.kind === 'changeSet' ? change.patches : [change]).flatMap(
+          (one) => (one.kind === 'addPopupActionRevision' ? [one] : []),
+        ),
+      ) ?? engineButtonsProblem(change, normalized);
+    const buttonRefused = buttonProblem(provisional);
+    if (buttonRefused)
       return {
         status: 'refused',
         code: 'CUSTOMIZE_POPUP_CONFLICT',
-        message: buttonProblem,
+        message: buttonRefused,
         ...memberWhere(
           provisional,
-          (m) =>
-            engineButtonsProblem(m as CustomizationPatch, normalized) !== null,
+          (m) => buttonProblem(m as CustomizationPatch) !== null,
         ),
       };
     const patch = pinCompiledPostings(provisional, normalized);
@@ -4330,21 +4352,40 @@ export class PostgresCustomizationService {
         message: generationIds,
         ...memberWhere(change, (m) => authoredGenerationIdsProblem(m) !== null),
       };
-    if (
-      change.kind === 'addPopupActionRevision' &&
-      change.target.kind !== 'workflowStart' &&
-      change.target.kind !== 'engineAction' &&
-      !(
-        await this.#popupGrants(context, active.releaseId, [
-          change.target.operationId,
-        ])
-      ).has(change.target.operationId)
-    )
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
-        message: 'Your role cannot bind this operation.',
-      };
+    const bound = (
+      change.kind === 'changeSet' ? change.patches : [change]
+    ).flatMap((member) =>
+      member.kind === 'addPopupActionRevision' &&
+      member.target.kind !== 'workflowStart' &&
+      !(member.target.kind === 'tickedRows' && member.status === 'retired') &&
+      member.target.kind !== 'engineAction'
+        ? [member.target.operationId]
+        : [],
+    );
+    if (bound.length) {
+      const granted = await this.#popupGrants(context, active.releaseId, bound);
+      // An action that comes with this very set has no right to hold yet.
+      const made =
+        change.kind === 'changeSet'
+          ? new Set(
+              (
+                (await this.#liveOffers(context, active.revisionId)).definition
+                  .operations ?? []
+              ).map((one) => String(one.operationId)),
+            )
+          : null;
+      if (
+        bound.some(
+          (operationId) =>
+            !granted.has(operationId) && (made?.has(operationId) ?? true),
+        )
+      )
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
+          message: 'Your role cannot bind this operation.',
+        };
+    }
     let workflowReview;
     if (change.kind === 'saveWorkflow') {
       try {

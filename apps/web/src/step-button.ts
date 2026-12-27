@@ -11,6 +11,7 @@ import type {
   StepButtonGateway,
   StepButtonShown,
   StepConfirm,
+  StepFile,
   StepPart,
   StepPress,
   StepValue,
@@ -105,7 +106,7 @@ type Said = (value: StepValue) => string;
 function drawn(part: StepPart, said: Said): string {
   switch (part.kind) {
     case 'facts':
-      return `<dl class="record-fields">${part.rows.map(({ label, value }) => `<div><dt>${h(label)}</dt><dd>${said(value)}</dd></div>`).join('')}</dl>`;
+      return `<dl class="record-fields">${part.rows.map(({ label, value }) => `<div><dt>${h(label)}</dt><dd${typeof value === 'string' && value.includes('\n') ? ' class="work-log-body"' : ''}>${said(value)}</dd></div>`).join('')}</dl>`;
     case 'changes':
       return `<table data-step-changes><thead><tr><th scope="col"></th><th scope="col">Now</th><th scope="col">Becomes</th></tr></thead><tbody>${part.rows.map((one) => `<tr><th scope="row">${h(one.label)}</th><td>${said(one.now)}</td><td>${said(one.becomes)}</td></tr>`).join('')}</tbody></table>`;
     case 'table':
@@ -149,11 +150,15 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'quantity':
     case 'amount':
       return plain('', 'inputmode="decimal" ');
-    case 'text':
+    case 'text': {
+      // A longer text is written on several lines.
+      if ((ask.maximumLength ?? 0) > 240)
+        return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
       return plain(
         '',
         ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : '',
       );
+    }
   }
 }
 
@@ -175,6 +180,7 @@ export function stepPage(
       recordId: string,
       company?: string,
     ) => string | null;
+    readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
   },
@@ -182,6 +188,10 @@ export function stepPage(
   const { button } = answer;
   const said: Said = (value) => {
     if (typeof value === 'string') return h(value);
+    if ('kind' in value)
+      return page.file
+        ? `<a href="${h(page.file(value))}" target="_blank" rel="noopener">${h(value.label)}</a>`
+        : h(value.label);
     const href = page.link(value.entityId, value.recordId, value.company);
     return href ? `<a href="${h(href)}">${h(value.label)}</a>` : h(value.label);
   };

@@ -4,11 +4,13 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
+import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/src/tick-actions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
-import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import { LINK_LATER_OPERATION_READER } from '../../packages/canonical-model/src/link-later.js';
 import {
@@ -52,7 +54,6 @@ import {
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
-import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -424,7 +425,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_WITH_TIME_SURFACE_READER,
     // FACTS-OF-DATES-1, in the family of operations.
     CALENDAR_COUNT_OPERATION_READER,
+    // SMART-LIST-1, both in the family of pages.
+    VIEW_CONDITION_SURFACE_READER,
     LINK_CONDITION_OPERATION_READER,
+    SOURCE_LIST_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
     // LINES-FOLLOW-1.
@@ -441,7 +445,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
-    // BUTTON-ACTS-1, in the family of pages.
+    // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
@@ -450,6 +454,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // SMART-LIST-1, both in the family of pages.
     VIEW_CONDITION_SURFACE_READER,
     SOURCE_LIST_SURFACE_READER,
+    TICK_ACTIONS_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

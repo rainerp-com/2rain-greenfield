@@ -20,6 +20,8 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import { tickButtons, type tickBox } from './tick-actions.js';
+import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -34,12 +36,9 @@ import {
 } from './journal-reversal.js';
 import {
   ADDRESS_NOT_SHOWN,
-  draftValues,
   emailOutcome,
-  reminderValues,
-  type EmailDraft,
-  type ReminderRow,
-} from './document-email.js';
+} from '../../../packages/runtime/src/document-email-words.js';
+import { draftValues, type EmailDraft } from './document-email.js';
 import {
   DOCUMENT_EMAIL_LABEL,
   EMAIL_ADDRESS_MAXIMUM,
@@ -998,19 +997,21 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
-      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
-      readonly readyToCheck?: string;
-      /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
+      /** TICK-ACT-1: the buttons for ticked rows this person may press here,
+       * and the rows of this page they may press them on. */
+      readonly ticks?: {
+        readonly actions: readonly CompiledTickAction[];
+        readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
+        /** Several companies are shown: a yes is for one of them. */
+        readonly chooseCompany?: true;
+      };
       readonly openingBills?: string;
-      readonly orderFromList?: string;
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
         readonly href: string;
         readonly label: string;
         readonly note?: string;
       }[];
-      /** MADE-PLAN-1: what open orders still need, beside it. */
-      readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -1916,6 +1917,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                 data.result.listCoverage.totals ?? [],
               ),
               ...(on && { day: on.day }),
+              ...(source?.explains && { explains: source.explains }),
               note: (record: SemanticRecordDto, columnId: string) => {
                 const of = notes.get(columnId);
                 const said = of && record.values[of];
@@ -1984,9 +1986,18 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               : null;
           },
           selectionCell:
-            !source && hasNamedSlot(context.surface, 'bulkActions')
+            (!source || data.ticks) &&
+            hasNamedSlot(context.surface, 'bulkActions') &&
+            // TICK-ACT-1: no button for this person, so no box either.
+            (!data.ticks || data.ticks.actions.length > 0)
               ? (record, title) =>
-                  selectionCell(formId, record, recordLabel, title)
+                  selectionCell(
+                    formId,
+                    record,
+                    recordLabel,
+                    title,
+                    data.ticks?.rows,
+                  )
               : null,
           ...(data.declaredList.sending
             ? { sending: data.declaredList.sending }
@@ -2045,7 +2056,9 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (
     context.surface.report ||
     context.surface.openItemAccount ||
-    context.surface.list?.source
+    // Rows an engine gives are ticked for a button of the company's own only.
+    (context.surface.list?.source &&
+      !(context.data?.status === 'READY' && context.data.ticks))
   )
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
@@ -2053,6 +2066,22 @@ function renderBulkActions(context: SurfaceComponentContext): string {
     return slotPanel(context, '', 'bulk-actions-slot');
   }
   const formId = bulkSelectionFormId(context.surface);
+  // TICK-ACT-1: the buttons a company put under this list, for this person.
+  const ticks = data.status === 'READY' ? data.ticks : undefined;
+  if (ticks?.chooseCompany)
+    return slotPanel(
+      context,
+      '<p class="form-hint" data-choose-company>This list has buttons over its rows. Choose one company to use them.</p>',
+      'bulk-actions-slot',
+    );
+  if (ticks && !ticks.actions.length)
+    return slotPanel(context, '', 'bulk-actions-slot');
+  if (ticks)
+    return slotPanel(
+      context,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      'bulk-actions-slot',
+    );
   return slotPanel(
     context,
     `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong></div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
@@ -2747,7 +2776,7 @@ function recordTitle(
   return listRecordTitle(context.surface, record, context);
 }
 
-function listRecordTitle(
+export function listRecordTitle(
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   linkContext?: Pick<SurfaceComponentContext, 'view'>,
@@ -8906,9 +8935,14 @@ function selectionCell(
   record: SemanticRecordDto,
   recordLabel: string,
   title: string,
+  /** TICK-ACT-1: the rows this person may act on; the others have no box. */
+  ticked?: ReadonlyMap<string, ReturnType<typeof tickBox>>,
 ): string {
+  const box = record.archived ? undefined : ticked?.get(record.recordId);
+  if (ticked && !box)
+    return '<td class="selection-cell" data-column-label="Select"></td>';
   const label = `Select ${recordLabel} ${title}`;
-  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"></label></td>`;
+  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" ${box ? `name="${escapeHtml(box.name)}" type="checkbox" value="${escapeHtml(box.value)}"` : `name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"`}></label></td>`;
 }
 
 function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {
@@ -9954,6 +9988,8 @@ export interface DeclaredListRenderInput {
     readonly numbers: ReadonlySet<string>;
     readonly totals: ReturnType<typeof totalsWords>;
     readonly day?: string;
+    /** How the figures of its source come about. */
+    readonly explains?: string;
     /** What an engine says under a value, or in its place. */
     readonly note?: (
       record: SemanticRecordDto,
@@ -10362,13 +10398,16 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const workedOut = input.engine?.day
     ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
     : '';
+  const explains = input.engine?.explains
+    ? `<details class="list-notes" data-list-explains><summary>How this is worked out</summary><p>${escapeHtml(input.engine.explains)}</p></details>`
+    : '';
   const partly = coverage.partly
     ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
     : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
-  const controlBar = `${workedOut}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const controlBar = `${workedOut}${explains}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -12583,7 +12622,7 @@ function reviewRequestSentence(status: string, reason: string): string {
   );
 }
 
-// SEND-MAIL-1: "Send by email" on a document, and the list of reminders.
+// SEND-MAIL-1: "Send by email" on a document.
 
 const emailHidden = (values: Readonly<Record<string, string | number>>) =>
   Object.entries(values)
@@ -12670,40 +12709,15 @@ export function renderEmailReview(input: {
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { to, toFieldId, reminder, owed, ...others } = said;
+  const { to, toFieldId, owed, reminder: _reminder, ...others } = said;
+  void _reminder;
   // ROLE-SEND-1: '' says that the role sees the address.
   const rest =
     'customerRevision' in others
       ? { ...others, customerRevision: others.customerRevision ?? '' }
       : others;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
-}
-
-/** The unpaid documents due for a reminder today; each is approved by itself. */
-export function renderReminders(input: {
-  readonly label: string;
-  readonly rows: readonly ReminderRow[];
-  /** More are due that this person may read. */
-  readonly more: boolean;
-  readonly back: string;
-  readonly may: boolean;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
-}): string {
-  const h = escapeHtml;
-  const days = (count: number) =>
-    `${String(count)} ${count === 1 ? 'day' : 'days'}`;
-  const rows = input.rows
-    .map(
-      (row) =>
-        `<tr><td><a href="${h(row.path)}">${h(row.name)}</a></td><td>${h(row.customer ?? NAME_NOT_SHOWN)}</td><td>${h(row.owed)}</td><td>${h(row.due)}, ${h(days(row.late))} late</td><td>${h(days(row.days))} after it was due${row.last ? `<br><strong data-last-reminder>${h(row.last)}</strong>` : ''}${row.noAddress ? `<br><strong data-no-address>${h(row.noAddress)}</strong>` : ''}</td><td>${input.may ? `<form method="post" action="${h(row.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: row.revision, remind: row.days })}<button type="submit">Read and approve</button></form>` : ''}</td></tr>`,
-    )
-    .join('');
-  return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
-    rows
-      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.more ? `<p>These are the ${String(input.rows.length)} that are latest. More are due; they follow when these are done.</p>` : ''}`
-      : '<p data-no-reminders>No reminder is due today.</p>'
-  }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */

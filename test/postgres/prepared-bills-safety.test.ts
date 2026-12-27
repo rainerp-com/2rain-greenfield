@@ -371,7 +371,6 @@ test(
                   view,
                   generateOf(HIRES.local),
                   p.company,
-                  1,
                 ),
               );
               assert.match(

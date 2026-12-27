@@ -667,6 +667,9 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
+    // TICK-ACT-1: the one review of every action on ticked rows, imported only
+    // by surface-runtime.ts; it writes values with the interpreter's own words.
+    'apps/web/src/tick-actions.ts',
     'apps/web/src/link-change.ts',
     // IMPORT-FILE-1: the page that brings a file into a list and the line that
     // names the file on a record's page, imported only by surface-runtime.ts and

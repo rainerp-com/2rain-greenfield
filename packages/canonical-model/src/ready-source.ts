@@ -59,13 +59,11 @@ const rowsIn = (def: unknown, key: string): readonly Row[] => {
 const target = (reference: unknown) =>
   String((reference as { readonly targetId?: unknown } | undefined)?.targetId);
 /** The lists that tell what the customers of these buttons are called. */
-const customersOf = (
+export const customersOf = (
   revision: unknown,
-  buttons: readonly { readonly button: ReadyButtonOf }[],
+  relationIds: readonly string[],
 ) => {
-  const named = new Set(
-    buttons.map(({ button }) => button.target.counterpartyRelationId),
-  );
+  const named = new Set(relationIds);
   const types = new Set(
     rowsIn(revision, 'relations').flatMap(({ relationId, targetEntity }) =>
       named.has(String(relationId)) ? [target(targetEntity)] : [],
@@ -208,7 +206,10 @@ registerEngineSourceProvider({
         rests: {
           queryIds: [],
           fieldIds: [],
-          names: customersOf(revision, buttons),
+          names: customersOf(
+            revision,
+            buttons.map(({ button }) => button.target.counterpartyRelationId),
+          ),
         },
       },
       {

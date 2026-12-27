@@ -24,15 +24,12 @@ import {
   isDay,
   lastMonthOf,
   movedBy,
-  payDateProblem,
   repeatPreparedWords,
   repeatRefusal,
   repeatRunWords,
   repeatsAlready,
-  runRefusal,
   setUpWords,
   sumWords,
-  tickedBills,
   typedRepeat,
   undoneWords,
 } from '../../apps/web/src/monthly-books.js';
@@ -442,19 +439,6 @@ test('months before the books start are named, and never stand before a later on
   );
 });
 
-test('a payment day after today is refused in words', () => {
-  assert.equal(payDateProblem('2027-04-10', '2027-04-10'), null);
-  assert.match(payDateProblem('', '2027-04-10')!, /Give the payment date/u);
-  assert.match(
-    payDateProblem('2027-04-11', '2027-04-10')!,
-    /the payment date is after today/u,
-  );
-  assert.match(
-    runRefusal(new Error('openItemPost.forwardDate')),
-    /the payment date is after today/u,
-  );
-});
-
 test('the day of a month, over a leap year and the end of a year', () => {
   assert.equal(dayInMonth('2028-02-01', 31), '2028-02-29');
   assert.equal(dayInMonth('2027-02-01', 29), '2027-02-28');
@@ -503,7 +487,7 @@ test('what a person types is refused in words before anything is kept', () => {
   );
 });
 
-test('what a run pays is added up for each currency, and a form names whole bills', () => {
+test('amounts are added up for each currency', () => {
   assert.equal(
     sumWords([
       { currency: 'CAD', amount: '100.10' },
@@ -511,16 +495,6 @@ test('what a run pays is added up for each currency, and a form names whole bill
       { currency: 'CAD', amount: '0.2' },
     ]),
     'CAD 100.30 and USD 5.00',
-  );
-  const id = '71000000-0000-4000-8000-000000000001';
-  assert.deepEqual(
-    tickedBills({
-      [`bill_${id}`]: '2',
-      [`bill_${id}x`]: '2',
-      bill_other: '1',
-      [`bill_${id.replace('1', '2')}`]: '0',
-    }),
-    [{ billId: id, revision: 2 }],
   );
   assert.equal(isDay('2026-02-29'), false);
   assert.equal(isDay('2028-02-29'), true);

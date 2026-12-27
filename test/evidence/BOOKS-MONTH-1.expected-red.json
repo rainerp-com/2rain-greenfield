@@ -212,7 +212,7 @@
     {
       "name": "bm1-bill-of-another-company",
       "claim": "A bill of another company that is sent with a payment run is not known here and is never paid.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
+      "file": "packages/postgres-provider/src/settle-rows.ts",
       "original": "AND x.${storage.company(entity)} = $1::uuid AND",
       "replacement": "AND $1::uuid IS NOT NULL AND",
       "test": {
@@ -229,9 +229,9 @@
     {
       "name": "bm1-review-pays",
       "claim": "Reading the review of a payment run changes nothing: it is the press, undone.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
-      "original": "rehearseConfirmedSteps(pool, context, randomUUID(), () =>",
-      "replacement": "commitConfirmedSteps(pool, context, randomUUID(), () =>",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "    return rehearseConfirmedSteps(\n      pool,",
+      "replacement": "    return commitConfirmedSteps(\n      pool,",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]
       },
@@ -244,51 +244,51 @@
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "one refused payment: none is made, and it is named",
-          "expected": "Cannot read properties of null"
+          "expected": "It cannot be done now"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "a closed month pays nothing, in words",
-          "expected": "Cannot read properties of null"
+          "expected": "The books are closed through"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "a bill paid meanwhile is left out in words, and the rest needs a new yes",
-          "expected": "Cannot read properties of null"
+          "expected": "Done: 1 row, CAD 50"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "two people pay the same bills at one moment: one payment stands for each supplier",
-          "expected": "Cannot read properties of null"
+          "expected": "ledger\\.closedBooks"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "a bill partly paid is paid for the rest; one that changed is not paid at the old figure",
-          "expected": "openItem\\.targetNotOpen"
+          "expected": "ledger\\.closedBooks"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "figures that are not the ones that were read are not paid",
-          "expected": "changed since you read it"
+          "expected": "ledger\\.closedBooks"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "a bill of another company sent with a run is refused, and stays open",
-          "expected": "the review did not leave the bill of this company open"
+          "expected": "ledger\\.closedBooks"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "a full run, 10 payments of 50 bills, is read and paid within its 15 seconds; an 11th supplier is one too many",
-          "expected": "Paid 10 payments, CAD 500"
+          "expected": "ledger\\.closedBooks"
         }
       ]
     },
     {
       "name": "bm1-paid-meanwhile-named",
       "claim": "A bill that was paid or changed since it was read ends the press, by name; nothing is paid with totals nobody read.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
-      "original": "if (left.length) throw new BillsLeft(",
-      "replacement": "if (left.length < 0) throw new BillsLeft(",
+      "file": "packages/postgres-provider/src/settle-rows.ts",
+      "original": "if (left.length) throw new TickRowsLeft(",
+      "replacement": "if (left.length < 0) throw new TickRowsLeft(",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]
       },
@@ -318,8 +318,8 @@
     {
       "name": "bm1-other-figures-paid",
       "claim": "The yes covers the figures and the account that were read, and no others.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
-      "original": "if (paid.digest !== digest) throw new FiguresChanged();",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "if (now !== read) throw new TickFiguresChanged();",
       "replacement": "",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]

@@ -237,6 +237,7 @@ import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
+import { tickedButtonSentences } from './ticked-button.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
@@ -1080,6 +1081,10 @@ export function renderReleaseDiff(input: {
   // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
   lines.push(
     ...ownCompanyBillsSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // TICK-ACT-1: a button over ticked rows that comes, changes or goes.
+  lines.push(
+    ...tickedButtonSentences(from as unknown as Json, to as unknown as Json),
   );
   // MONEY-ASKS-1: which held money is a part of the price.
   for (const sentence of heldMoneySentences(
@@ -2955,7 +2960,12 @@ export function renderReleaseDiff(input: {
       const prior = ((before.popupActions ?? []) as PopupRevision[]).find(
         (r) => r.actionId === revision.actionId,
       );
-      if (prior?.revisionId === revision.revisionId) continue;
+      if (
+        prior?.revisionId === revision.revisionId ||
+        // Told in words of its own (`tickedButtonSentences`).
+        revision.target.kind === 'tickedRows'
+      )
+        continue;
       lines.push(
         `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}".${revision.target.kind === 'engineAction' ? '' : ` It opens ${revision.target.operationId}.`}`,
       );

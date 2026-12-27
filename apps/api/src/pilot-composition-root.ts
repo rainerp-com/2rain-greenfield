@@ -13,7 +13,6 @@ import {
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
-import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
 import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
 import { kindShortRead } from '../../../packages/postgres-provider/src/kind-short-read.js';
 import { bookingPlacesRead } from '../../../packages/postgres-provider/src/booking-places.js';
@@ -31,17 +30,15 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { withoutEngine } from '../../../packages/postgres-provider/src/step-engines.js';
+import { tickRun } from '../../../packages/postgres-provider/src/tick-run.js';
 import { stockDifferenceRead } from '../../../packages/postgres-provider/src/stock-difference.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
-import { preparedBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
-import {
-  documentEmailReader,
-  documentReminderReader,
-} from '../../../packages/postgres-provider/src/document-email.js';
+import { documentEmailReader } from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { openItemVoids } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
@@ -261,6 +258,7 @@ export async function createPilotApplication(options: {
       pressTold,
       recordMerges,
       linkChanges,
+      engines,
       stepButtons,
     } = composeServingGateways(
       pool,
@@ -356,13 +354,6 @@ export async function createPilotApplication(options: {
         unbilledLines: unbilledLinesRead(pool, queryGateway),
         // PART-FOR-JOB-1: ordered for a record, and what an order is for.
         orderedFor: orderedForRead(queryGateway, pool),
-        // BUY-FROM-LIST-1: draft orders from the Buying worklist.
-        buyingOrders: buyingOrders(
-          pool,
-          queryGateway,
-          operationGateway,
-          operationMediation,
-        ),
         // MOVE-IN-1: open bills brought in at the start day.
         openingBills: openingBills(pool, operationGateway, operationMediation),
         // HAS-NOW-1: who has this record now, and what it still has.
@@ -390,9 +381,6 @@ export async function createPilotApplication(options: {
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
-        // REPEAT-BILL-1: "Ready to check" and "Prepare what is due", pressed by
-        // a person. No daily run exists here.
-        preparedBills: preparedBills(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
         documentSends: documentSendReader(pool, queryGateway),
         // MONEY-ASKS-1: what a void said, and what it makes due again.
@@ -400,7 +388,6 @@ export async function createPilotApplication(options: {
         // SEND-MAIL-1: the emails of a document and what became of each.
         documentEmails: {
           read: documentEmailReader(pool, queryGateway),
-          reminders: documentReminderReader(pool),
           sender: NO_MAIL_SERVICE,
         },
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
@@ -534,6 +521,15 @@ export async function createPilotApplication(options: {
         recordMerges: recordMerges as never,
         linkChanges: linkChanges as never,
         stepButtons,
+        // TICK-ACT-1: only a design that was installed has such a button here: a
+        // signed-in owner may not draft one yet (STAFF_PARTS_CLOSED).
+        // Paying several bills has not had its own review for the sign-in.
+        tickRun: tickRun(
+          pool,
+          operationGateway,
+          operationMediation,
+          withoutEngine(engines, 'settle'),
+        ),
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

@@ -1,3 +1,7 @@
+import {
+  declaresTickActions,
+  TICK_ACTIONS_OPERATION_READER,
+} from './tick-actions.js';
 import { hasOwnLines } from './own-lines.js';
 import { waitsThroughLines } from './record-fact.js';
 import {
@@ -794,6 +798,9 @@ export function postingOperationReaderFloors(
   // INTERCO-BILL-1: nor the bills between our own companies.
   if (declaresOwnCompanyBills(revision))
     declared.push(OWN_COMPANY_BILLS_OPERATION_READER);
+  // TICK-ACT-1: a runtime below this rung shows no button for ticked rows.
+  if (declaresTickActions(revision))
+    declared.push(TICK_ACTIONS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   // SMALL-GAPS-275: a lower runtime would give the number at the create.
   if (declaresMoveNumbering(revision))
