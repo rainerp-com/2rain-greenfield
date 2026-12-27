@@ -280,7 +280,11 @@ test('every entry says all a button needs, or in words why it stands behind none
       continue;
     }
     const { button } = entry;
-    assert.ok(entry.notAStep, `${kind} says why it is no step of another act`);
+    // What pays, posts or sends may run in an import under that same yes.
+    assert.ok(
+      entry.notAStep || entry.onlyByYes,
+      `${kind} says why it is no step of another act`,
+    );
     assert.ok(!entry.proposable, `${kind}: no company rule starts it`);
     for (const words of [button.does, button.again])
       assert.match(words, /\.$/u, kind);
