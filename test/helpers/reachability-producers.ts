@@ -353,6 +353,7 @@ export const reachabilityProducers = [
     'test/unit/opened-fills.test.ts',
     'test/unit/link-later-counted.test.ts',
     'test/unit/rent-stops-customize.test.ts',
+    'test/unit/batch-279-named-work.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -436,6 +437,7 @@ export const reachabilityProducers = [
     'test/unit/line-prices.test.ts',
     'test/unit/kind-count.test.ts',
     'test/unit/passing-cause.test.ts',
+    'test/unit/declare-clock-start-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

@@ -231,6 +231,7 @@ import {
   timeCorrectionSentences,
 } from './time-correction-words.js';
 import { clockStageChangeSentences } from './clock-stage-words.js';
+import { clockStartChangeSentences } from './clock-start-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -967,6 +968,8 @@ export function renderReleaseDiff(input: {
   // CLOCK-FIX-1: at which stages a clock may start.
   for (const sentence of clockStageChangeSentences(from, to))
     lines.push(sentence);
+  // CLOCKS-1: what goes with a clock that starts.
+  lines.push(...clockStartChangeSentences(from, to));
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
@@ -2308,8 +2311,8 @@ export function renderReleaseDiff(input: {
       );
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
-        ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'
-        : `the hours clocked on it, from the time entries that have ended (open clocks are not counted), their seconds added and rounded once, half away from zero, to ${String(entry.scale)} decimal places; “Hidden” to anyone who cannot see its time`;
+        ? 'the count of the time entries clocked on it that have ended; “Hidden” to anyone who cannot see its time'
+        : `the hours clocked on it, their seconds added and rounded once, half away from zero, to ${String(entry.scale)} decimal places; a clock that still runs counts up to now, and what is billed, paid or booked counts it once it has stopped; “Hidden” to anyone who cannot see its time`;
     const clocked = clockedTotal(entry.aggregandFieldId);
     if (clocked) {
       const relation = relationOf(String(entry.relationId));
@@ -2320,7 +2323,7 @@ export function renderReleaseDiff(input: {
         relation?.ownership === 'parentScopedChild'
           ? `its own live ${counted} lines`
           : `the live ${counted} records that link to it`;
-      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
+      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once; a clock that still runs counts up to now, and what is billed, paid or booked counts it once it has stopped; “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
     }
     const relation = relationOf(String(entry.relationId));
     const over =

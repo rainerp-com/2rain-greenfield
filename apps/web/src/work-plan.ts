@@ -321,7 +321,7 @@ export function workPlanBody(
       ? '<p>For some work you may not see the hours already clocked. It is planned with its full hours, so dates may be later than needed.</p>'
       : '',
     plan.clocked
-      ? '<p>A clock that is still running is not taken off.</p>'
+      ? '<p>Time on a clock that is still running is taken off up to now.</p>'
       : '',
     plan.someBookingsHidden
       ? '<p>Some booked time here has no name you may see. Work that is itself booked in that time counts twice, so dates may be later than needed.</p>'

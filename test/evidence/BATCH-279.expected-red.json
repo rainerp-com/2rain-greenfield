@@ -42,7 +42,9 @@
       "file": "db/migrations/0357_booking_moments.sql",
       "original": "CASE WHEN c.ended <= north_star_internal.booking_now() THEN c.ended ELSE coalesce(u.effective_end,'infinity') END AS charged_until",
       "replacement": "coalesce(u.effective_end,'infinity') AS charged_until",
-      "test": { "files": ["test/postgres/batch-279-charged-time.test.ts"] },
+      "test": {
+        "files": ["test/postgres/batch-279-charged-time.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/batch-279-charged-time.test.ts",
@@ -58,6 +60,45 @@
           "file": "test/postgres/batch-279-charged-time.test.ts",
           "name": "time that was stopped and went on is not taken out",
           "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b279-item-fills-then-the-price",
+      "claim": "Work a person only named is charged by nobody, also where its item fills itself in from the job and brings a price.",
+      "file": "packages/canonical-model/src/clock-starts.ts",
+      "original": "        links.add(fieldId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/batch-279-named-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-279-named-work.test.ts",
+          "name": "an item that fills itself in from the job, and a price from that item: refused, in either order",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/unit/batch-279-named-work.test.ts",
+          "name": "the same where the price comes from the price lists: refused",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b279-price-from-a-further-place",
+      "claim": "The same where the job is only the second place that a price starts from.",
+      "file": "packages/canonical-model/src/clock-starts.ts",
+      "original": "          rows(rule, 'next').some((one) => behind(one.relationId)) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/batch-279-named-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-279-named-work.test.ts",
+          "name": "a price whose second place is the job: refused",
+          "expected": "strictly equal"
         }
       ]
     }

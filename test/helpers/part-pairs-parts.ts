@@ -1247,8 +1247,31 @@ part(
   ]),
   { needs: ['clock'] },
 );
+part(
+  'time.dayStart',
+  'The day starts with the first clock on a job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity('custom_work_days'),
+    wordsField: field('custom_work_days_name'),
+    jobAtEnd: 'asks',
+  },
+  { needs: ['time.day'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
+part(
+  'time.taskNamed',
+  'A person names a task while clocking in on the job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity(TASKS),
+    wordsField: field(`${TASKS}_what`),
+  },
+  { needs: ['time.task'] },
+);
 part(
   'time.log',
   'A work log on orders',

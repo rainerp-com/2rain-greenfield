@@ -22,6 +22,13 @@ import {
   overStagesOf,
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
+import {
+  billsHoursOf,
+  clockOperations,
+  dayStartOf,
+  NAMED_WORK_CHARGE,
+} from '../../../packages/canonical-model/src/clock-starts.js';
+import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
@@ -146,8 +153,8 @@ import {
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
-  RUNNING_NOT_IN_FIGURE,
   timeTotalNote,
+  withRunningClocks,
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { lateStockSentence } from '../../../packages/runtime/src/refusal-sentences.js';
@@ -491,6 +498,15 @@ export interface CompositionData {
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
   /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
+  /** CLOCKS-1: the type whose record a person makes by naming what they do. */
+  clockNamed?:
+    | {
+        readonly entityId: string;
+        readonly label: string;
+        readonly key: string;
+        readonly charge: keyof typeof NAMED_WORK_CHARGE;
+      }
+    | undefined;
   clockAsk?: {
     readonly sentence: string;
     readonly work: readonly LineLink[];
@@ -1130,6 +1146,83 @@ export function firstStepGuardHolds(
  * says so. A stage this person may not read, or that has no name, keeps the
  * offer: the clock's writer decides under the record's lock either way.
  */
+/** CLOCKS-1: the Clock in of a type whose records a person may name. */
+export function namedClockOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): {
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly relationId: string;
+  readonly createOperationId: string;
+  readonly stages: readonly ClockStageRule[];
+} | null {
+  const found = clockOperations({
+    operations: parsePinnedOperationCatalog(view.projections.operation.payload),
+  }).find(
+    ({ clock }) => clock.named !== undefined && clock.entityId === entityId,
+  );
+  return found
+    ? {
+        ...found.clock.named!,
+        operationId: found.operationId,
+        entityId,
+        stages: found.clock.stages ?? [],
+      }
+    : null;
+}
+
+/**
+ * CLOCKS-1: what a person may name on this record while clocking in, where the
+ * company chose that, for whoever may add it and clock in on it, and not where
+ * the work is over or the owner lets no clock start.
+ */
+async function clockNamed(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<CompositionData['clockNamed']> {
+  if (record.archived) return undefined;
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const { surfaces, documentGenerations } = view.projections.surface
+    .payload as {
+    readonly surfaces?: unknown;
+    readonly documentGenerations?: unknown;
+  };
+  for (const { clock } of clockOperations({ operations })) {
+    const rule = clock.named && namedClockOf(view, clock.entityId);
+    if (!rule || clock.named!.parentEntityId !== record.entityId) continue;
+    const stage = (fieldId: string) => record.values[fieldId];
+    const over = overStagesOf(operations, surfaces, record.entityId);
+    const chosen = rule.stages.find((one) => one.entityId === record.entityId);
+    if (
+      (over && over.stateIds.includes(String(stage(over.stateFieldId)))) ||
+      (chosen && !chosen.stateIds.includes(String(stage(chosen.stateFieldId))))
+    )
+      continue;
+    const may = await gateways.operationGateway
+      .previewTaskEligibility(
+        view,
+        [rule.operationId, rule.createOperationId],
+        scope,
+      )
+      .catch(() => null);
+    if (may === 'eligible')
+      return {
+        entityId: rule.entityId,
+        label: resourceLabel(view, rule.entityId),
+        key: randomUUID(),
+        charge: billsHoursOf(documentGenerations, rule.entityId)
+          ? ('hours' as const)
+          : ('none' as const),
+      };
+  }
+  return undefined;
+}
+
 async function clockStageStop(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
@@ -1649,6 +1742,7 @@ export async function loadSurfaceComposition(
     )
   )
     data.clockAsk = ask;
+  data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries)
     data.timeEntries = {
@@ -1851,7 +1945,7 @@ export async function loadSurfaceComposition(
       view,
       gateways,
       scope,
-      record,
+      withRunningClocks(record),
       composition.fields,
       new Set(compositionRelationTargets(view, surface)),
       new Set(
@@ -1865,8 +1959,8 @@ export async function loadSurfaceComposition(
         data.fieldNamesWithheld = true;
       },
     );
-    // TIME-TOTALS-1: a total of clocked time says that open clocks are not
-    // counted, and reads "Hidden" (never 0) when the time is withheld.
+    // TIME-TOTALS-1: a total of clocked time reads "Hidden" (never 0) when the
+    // time is withheld; CLOCKS-1: and says when a clock still runs.
     const read = registeredSemanticQueryFromPinnedView(
       view,
       surface.dataSourceQueryId,
@@ -1878,7 +1972,8 @@ export async function loadSurfaceComposition(
           )?.fieldId
         : undefined;
     const label = composition.fields.find((c) => c.field === hours)?.label;
-    const worked = hours === undefined ? undefined : record.values[hours];
+    const worked =
+      hours === undefined ? undefined : withRunningClocks(record).values[hours];
     if (label && typeof worked === 'string')
       data.clocked = { label, hours: worked };
     data.fields = {
@@ -1889,6 +1984,7 @@ export async function loadSurfaceComposition(
         data.fields.cells,
         record.withheldFieldIds ?? [],
         record.runningTime,
+        record.values,
       ),
     };
   } catch {
@@ -2408,6 +2504,12 @@ export function correctedRecordWords(
       'timeClock' in operation &&
       operation.timeClock?.operation === 'correct' &&
       operation.timeClock.day === true,
+    withDay:
+      dayStartOf({
+        operations: parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ),
+      }) !== undefined,
     approval: !approvals.length
       ? null
       : approvals.some((approved) =>
@@ -3472,7 +3574,7 @@ export function lineRemovalWords(
     return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
   const running = line.runningTime?.[hoursFieldId];
   return typeof hours === 'string' && (running || /[1-9]/u.test(hours))
-    ? `${hours} hours are clocked on this line${running ? ` and ${running.hours} are still running` : ''}. ${after}`
+    ? `${hours} hours are clocked on this line${running?.clocks ? ` and ${running.hours} are still running` : running?.forgotten ? ', and a clock was left running on it' : ''}. ${after}`
     : null;
 }
 
@@ -4128,6 +4230,13 @@ export function renderCompositionActions(
       data.clockAsk
         ? [
             `<div role="status" data-clock-ask><p>${h(data.clockAsk.sentence)}</p><ul>${data.clockAsk.work.map(({ href, name }) => `<li><a href="${h(href)}">${h(name ?? 'One without a name')}</a></li>`).join('')}</ul>${data.clockAsk.more ? '<p>There are more than these.</p>' : ''}</div>`,
+          ]
+        : [],
+    )
+    .concat(
+      data.clockNamed
+        ? [
+            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price: ${NAMED_WORK_CHARGE[data.clockNamed.charge]}.</p></form>`,
           ]
         : [],
     )
@@ -9622,8 +9731,11 @@ export function renderTimeClockIndicator(
   now: Date,
   /** The page the person is on; Clock out returns there. */
   returnTo?: string,
+  /** CLOCKS-1: the day was not ended yet, because a job's clock runs. */
+  askJobToo = false,
 ): string {
   if (!mine || mine.entries.length === 0) return '';
+  const onJob = mine.entries.find((entry) => !entry.day);
   const rows = mine.entries
     .map((entry) => {
       const where = entry.title ?? `a ${typeLabel(entry.entityId)}`;
@@ -9636,7 +9748,7 @@ export function renderTimeClockIndicator(
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
         : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button></form></li>`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -10328,6 +10440,7 @@ export async function withTimeClockIndicator<
           entityWords,
           new Date(),
           `${url.pathname}${url.search}`,
+          outcome === 'timeClock.jobRunning',
         )
       );
     });
@@ -10345,19 +10458,22 @@ export async function withTimeClockIndicator<
 /**
  * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
  * record's own, or a roll-up of them): "Hidden" when withheld (never a
- * number), otherwise the value and the note that open clocks are not counted,
- * or, while some run, how much runs on them.
+ * number), otherwise the value and, while a clock runs, that it is in it and
+ * what is billed, paid or booked.
  */
 export function clockedTotalCells(
   rollups: readonly {
     readonly fieldId: string;
     readonly source?: string;
+    readonly operator?: string;
     readonly aggregandTotal?: { readonly source?: string };
   }[],
   columns: readonly { readonly columnId: string; readonly field: string }[],
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
   running: SemanticRecordDto['runningTime'] = {},
+  /** The record's own figures: what has ended. */
+  ended: SemanticRecordDto['values'] = {},
 ): Readonly<Record<string, string>> {
   const clocked = new Map(
     rollups
@@ -10369,21 +10485,28 @@ export function clockedTotalCells(
       // LINE-HOST-1: over the record's own lines, a removed line is out too.
       .map((rollup) => [
         rollup.fieldId,
-        timeTotalNote(
-          running[rollup.fieldId] ?? undefined,
-          !!rollup.aggregandTotal && rollup.source === undefined,
-        ),
+        !!rollup.aggregandTotal && rollup.source === undefined,
       ]),
   );
   const out: Record<string, string> = { ...cells };
-  for (const column of columns) {
-    if (running[column.field] === null && column.columnId in out)
-      out[column.columnId] =
-        `${out[column.columnId]!} · ${RUNNING_NOT_IN_FIGURE}`;
-    if (!clocked.has(column.field) || !(column.columnId in out)) continue;
-    out[column.columnId] = withheld.includes(column.field)
-      ? 'Hidden'
-      : `${out[column.columnId]} · ${clocked.get(column.field)!}`;
+  for (const { columnId, field } of columns) {
+    if (!(columnId in out)) continue;
+    if (clocked.has(field) && withheld.includes(field)) {
+      out[columnId] = 'Hidden';
+      continue;
+    }
+    const own = clocked.has(field) ? ended[field] : null;
+    // A number of entries counts the ended ones; a running clock is none yet.
+    const counted = rollups.some(
+      (one) => one.fieldId === field && one.operator === 'count',
+    );
+    const time = running[field];
+    const note = timeTotalNote(
+      counted && time ? { ...time, with: null } : time,
+      typeof own === 'string' ? own : null,
+      clocked.get(field),
+    );
+    if (note) out[columnId] = `${out[columnId]!} · ${note}`;
   }
   return out;
 }

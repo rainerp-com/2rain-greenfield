@@ -184,19 +184,19 @@
     },
     {
       "name": "time-totals-page-call-site",
-      "claim": "Review 5 (confirm 5): the record page passes the get's totals to clockedTotalCells, so a clocked total reads its value with the open-clock note, or Hidden when withheld.",
+      "claim": "Review 5 (confirm 5): the record page passes the get's totals to clockedTotalCells, so a clocked total reads its value, or Hidden when withheld.",
       "file": "apps/web/src/surface-composition.ts",
       "original": "        read && read.queryType === 'get' ? (read.rollups ?? []) : [],",
       "replacement": "        [],",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
-        "namePattern": "^review 5: the record page shows a clocked total with the open\\-clock note, and Hidden \\(never 0\\) to a reader without the time permission$"
+        "namePattern": "^review 5: the record page shows a clocked total, and Hidden \\(never 0\\) to a reader without the time permission$"
       },
       "kills": [
         {
           "file": "test/postgres/time-totals.test.ts",
-          "name": "review 5: the record page shows a clocked total with the open-clock note, and Hidden (never 0) to a reader without the time permission",
-          "expected": "the record page showed a clocked total without the open-clock note"
+          "name": "review 5: the record page shows a clocked total, and Hidden (never 0) to a reader without the time permission",
+          "expected": "a withheld clocked total does not read Hidden"
         }
       ]
     },

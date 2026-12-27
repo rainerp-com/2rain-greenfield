@@ -19,6 +19,7 @@ import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
+import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
 import {
   CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
@@ -77,7 +78,6 @@ import {
   MADE_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
-  TIME_TOTAL_OPEN_NOTE,
 } from '../../packages/canonical-model/src/index.js';
 import { LINK_CONDITION_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { CALENDAR_COUNT_OPERATION_READER } from '../../packages/canonical-model/src/derived-calculation.js';
@@ -387,6 +387,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // FACTS-OF-DATES-1, in the family of operations.
     CALENDAR_COUNT_OPERATION_READER,
     LINK_CONDITION_OPERATION_READER,
+    // CLOCKS-1.
+    CLOCK_START_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
@@ -531,7 +533,7 @@ test('pay rates and billing of time on a line are refused in words, whichever bl
     );
 });
 
-test('the page says that open clocks and removed lines are out of the hours of lines', () => {
+test('the page says that removed lines are out of the hours of lines', () => {
   const cells = clockedTotalCells(
     [
       { fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } },
@@ -549,7 +551,7 @@ test('the page says that open clocks and removed lines are out of the hours of l
     [],
   );
   assert.equal(cells.a, `6.50 · ${LINE_TIME_TOTAL_NOTE}`);
-  assert.equal(cells.b, `1.00 · ${TIME_TOTAL_OPEN_NOTE}`);
+  assert.equal(cells.b, '1.00');
   assert.equal(
     clockedTotalCells(
       [{ fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } }],
