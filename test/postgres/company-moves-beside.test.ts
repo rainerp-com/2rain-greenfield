@@ -156,10 +156,39 @@ test(
               'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
               [SHOP, day],
             );
-          await between(press, () => close(today));
+          try {
+            await between(press, () => close(today));
+          } finally {
+            await close(null);
+          }
           assert.deepEqual(await m.book(RENTAL, item), [5, 1500]);
           await m.agrees(SHOP, 'after the close');
-          await close(null);
+        });
+
+        await t.test('beside a stock close in the second company', async () => {
+          const { item, press } = await ready('5');
+          const lock = w.f.storage.entities.find(
+            (e) => e.entityId === w.ns + 'entity.inventory_period_lock',
+          )!;
+          const column = lock.columns.find(
+            (c) =>
+              c.canonicalFieldId ===
+              w.ns + 'field.inventory_period_lock_closed_through',
+          )!.physicalName;
+          const close = (until: string) =>
+            pool.query(
+              `UPDATE north_star_module."${lock.physicalTableName}" SET "${column}"=${until} WHERE "${lock.legalEntity!.column}"=$1`,
+              [SHOP],
+            );
+          // It waits for the move, which was read while stock was open.
+          try {
+            await between(press, () =>
+              close("clock_timestamp()+interval '1 hour'"),
+            );
+          } finally {
+            await close('NULL');
+          }
+          assert.deepEqual(await m.book(RENTAL, item), [5, 1500]);
         });
 
         await t.test('both entries carry one day and one moment', async () => {
