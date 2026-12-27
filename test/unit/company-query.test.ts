@@ -6,7 +6,9 @@ import {
   companyQueries,
   companyQueryProblem,
   companyQuerySourceId,
-  engineSources,
+  companyQueryProvider,
+  engineCatalogue,
+  registerEngineSourceProvider,
   LogicBlockDefinitionSchema,
   type CompanyAnswer,
   type LogicBlockDefinition,
@@ -18,6 +20,7 @@ import {
   type CompanyReadingDoor,
   type ReadRow,
 } from '../../packages/postgres-provider/src/company-query-run.js';
+import { companyQueryRelation } from '../../packages/postgres-provider/src/company-query-source.js';
 import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import {
   IsolateCeiling,
@@ -26,6 +29,13 @@ import {
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { IDLE_LOADERS, idleDesign } from '../helpers/company-code-fixture.js';
 
+registerEngineSourceProvider(companyQueryProvider);
+/** As every block reads the catalogue. */
+const sourcesOf = (design: unknown) => {
+  const { sources, problems } = engineCatalogue(design);
+  assert.deepEqual(problems, []);
+  return [...sources.values()];
+};
 const COMPANY = '10000000-0000-4000-8000-000000000001';
 const IDS = [1, 2, 3].map(
   (n) => `20000000-0000-4000-8000-00000000000${String(n)}`,
@@ -349,7 +359,7 @@ test('places go round between customers, and one ceiling holds for all sets toge
 });
 
 test('a query is a source of the shared catalogue, and what it rests on is worked out', () => {
-  const [source, ...others] = engineSources(idleDesign());
+  const [source, ...others] = sourcesOf(idleDesign());
   assert.equal(others.length, 0);
   assert.equal(source!.sourceId, companyQuerySourceId('idle-loaders'));
   assert.deepEqual(source!.parts[0]!.rests, {
@@ -366,6 +376,10 @@ test('a query is a source of the shared catalogue, and what it rests on is worke
       'tenant.sample:field.request_name',
       'tenant.sample:field.request_sort',
     ],
+    wholeQueryIds: [
+      'tenant.sample:query.machine_list',
+      'tenant.sample:query.request_list',
+    ],
   });
   assert.deepEqual(
     source!.columns.map(({ label, value }) => [label, value.kind]),
@@ -377,7 +391,27 @@ test('a query is a source of the shared catalogue, and what it rests on is worke
       ['Requests refused', 'count'],
     ],
   );
-  assert.equal(engineSources(idleDesign([])).length, 0);
+  assert.equal(sourcesOf(idleDesign([])).length, 0);
+});
+
+test('its answer stands in the catalogue as any engine writes its rows', async () => {
+  const answer = await ask(IDLE);
+  assert.ok(answer.outcome === 'done');
+  const relation = companyQueryRelation(planned(IDLE) as never, answer);
+  const [source] = sourcesOf(idleDesign());
+  const declared = source!.columns.map(({ columnId }) => columnId).sort();
+  for (const { values } of relation.rows)
+    assert.deepEqual(Object.keys(values).sort(), declared);
+  assert.deepEqual(relation.rows[0], {
+    rowId: IDS[2],
+    values: {
+      'company.query:column.idle-loaders.machine': `tenant.sample:entity.machine ${IDS[2]}`,
+      'company.query:title.idle-loaders.machine': 'Loader C',
+      'company.query:column.idle-loaders.name': 'Loader C',
+      'company.query:column.idle-loaders.days': '40',
+      'company.query:column.idle-loaders.missed': '2',
+    },
+  });
 });
 
 test('a query whose field is gone goes idle alone', async () => {
@@ -392,7 +426,7 @@ test('a query whose field is gone goes idle alone', async () => {
   };
   const design = idleDesign([IDLE, other]);
   assert.deepEqual(
-    engineSources(design).map(({ sourceId }) => sourceId),
+    sourcesOf(design).map(({ sourceId }) => sourceId),
     [companyQuerySourceId('idle-loaders')],
   );
   const queries = companyQueries(design);

@@ -449,7 +449,8 @@ export async function answerCompanyQuery(
         company: { companyId: company, day: reading.day },
         reader: 'person',
         restsOn: {
-          ...plan.rests,
+          queryIds: plan.rests.queryIds,
+          fieldIds: plan.rests.fieldIds,
           operationIds: [],
           companyIds: [company],
         },

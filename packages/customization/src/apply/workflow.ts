@@ -170,7 +170,7 @@ export function removeCompanyRule(
   if (!rule || !(isCompanyRule(rule) || looksUp(rule)))
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
-      `There is no company rule or query ${patch.logicBlockId}.`,
+      `There is no company rule ${patch.logicBlockId}.`,
     );
   const left = blocks.filter((block) => block !== rule);
   if (left.length) authored.logicBlocks = left as unknown as Json[];

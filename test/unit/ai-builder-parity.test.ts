@@ -1361,6 +1361,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       }),
     },
   },
+  // CODE-READ-1: a query is taken off by a click; the assistant takes nothing
+  // off yet.
+  'screen removeCompanyRule': {
+    kind: 'removeCompanyRule',
+    status: { exception: true },
+  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },

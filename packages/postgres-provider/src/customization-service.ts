@@ -3508,6 +3508,35 @@ export class PostgresCustomizationService {
   }
 
   /**
+   * CODE-READ-1: the query of a change that is drafted or approved, as it is
+   * recorded, for whoever may open Customize to try with their own rows. Null:
+   * there is no such change, or it holds no query.
+   */
+  async recordedQuery(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockDefinition | null> {
+    const context = await this.#context(actor);
+    if (!/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) => {
+        const { rows } = await client.query<{ payload: Buffer }>(
+          'SELECT payload FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3',
+          [context.tenantId, context.environmentId, patchId],
+        );
+        if (!rows[0]) return null;
+        const parsed = LogicBlockDefinitionSchema.safeParse(
+          (JSON.parse(rows[0].payload.toString('utf8')) as { block?: unknown })
+            .block,
+        );
+        return parsed.success && parsed.data.looksUp ? parsed.data : null;
+      },
+    );
+  }
+
+  /**
    * SANDBOXED-LOGIC-2: one calculation check in flight per person and
    * environment (each forks a 512 MB, 60 s child); a second press while one
    * runs is refused, not queued.

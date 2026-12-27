@@ -1,3 +1,11 @@
+import {
+  isCompanyRule,
+  type LogicBlockDefinition,
+} from '../../canonical-model/src/logic-block.js';
+import {
+  companyQueryOffers,
+  type CompanyQueryOffer,
+} from '../../canonical-model/src/company-query.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -371,6 +379,11 @@ export interface CustomizationTargets {
   readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
+  /** CODE-READ-1: the company's own calculations and queries, to open, change,
+   * copy or take off; without what they compiled to. */
+  readonly programs?: readonly LogicBlockDefinition[];
+  /** CODE-READ-1: the lists a company's own query can read. */
+  readonly queryLists?: readonly CompanyQueryOffer[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -2571,6 +2584,8 @@ function formOffers(definition: unknown): {
   openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
+  queryLists?: readonly CompanyQueryOffer[];
+  programs?: readonly LogicBlockDefinition[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
@@ -2656,6 +2671,25 @@ function formOffers(definition: unknown): {
       billedTypes: [],
       invoices: [],
     },
+  );
+  const queryLists = safe(
+    'query lists',
+    () => companyQueryOffers(definition, relationLabels(definition)),
+    [],
+  );
+  const programs = safe(
+    'programs',
+    () =>
+      (
+        (definition as { logicBlocks?: readonly LogicBlockDefinition[] })
+          .logicBlocks ?? []
+      )
+        .filter((block) => !isCompanyRule(block))
+        .map(({ compiled, ...block }) => {
+          void compiled;
+          return block;
+        }),
+    [],
   );
   const lineBilling = safe(
     'line billing',
@@ -2820,6 +2854,8 @@ function formOffers(definition: unknown): {
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),
+    ...(queryLists.length ? { queryLists } : {}),
+    ...(programs.length ? { programs } : {}),
   };
 }
 

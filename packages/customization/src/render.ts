@@ -1932,7 +1932,7 @@ export function renderReleaseDiff(input: {
         to.fields.find(({ fieldId }) => fieldId === id)?.label ??
         to.entities.find(({ entityId }) => entityId === id)?.label ??
         // CODE-READ-1: a query also names lists, links, choices and stages.
-        companyQueryLabel(to, id);
+        companyQueryLabel(to, id, relationLabels(to));
       return typeof label === 'string' ? label : undefined;
     }),
     ...companyRuleReviewLines(from, to),

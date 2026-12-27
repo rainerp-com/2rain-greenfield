@@ -419,6 +419,8 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  /** CODE-READ-1: the company's own calculations and queries. */
+  readonly programs?: readonly LogicBlockDefinition[] | undefined;
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -739,6 +741,7 @@ import { draftCollect } from '../../../packages/customization/src/collect-draft.
 import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
 import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
 import {
+  logicBlockForm,
   logicBlockFromForm,
   type LogicBlockForm,
 } from '../../../packages/customization/src/logic-block-draft.js';
@@ -888,6 +891,11 @@ export interface CustomizeScreenService {
     block: unknown,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockCheckView>;
+  /** CODE-READ-1: the query a recorded change holds. */
+  recordedQuery?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockDefinition | null>;
 }
 
 const FIELD_ROWS = 6;
@@ -1123,8 +1131,44 @@ export async function renderCustomizeScreen(
               'This link is no longer available. Choose a linked record with stages.',
             );
       }
-      if (url.searchParams.get('logicBlock') !== null)
-        return page('Add a calculation', logicBlockEditor() + backLink());
+      // CODE-READ-1: whoever reviews a query sees their own first rows of it.
+      const recorded = url.searchParams.get('queryRows');
+      if (recorded && service.recordedQuery) {
+        const block = await service.recordedQuery(recorded, actor);
+        return page(
+          'First rows of a query',
+          pageHeading(block?.label ?? 'First rows of a query') +
+            (!block
+              ? trialRefused('This change holds no query, so it has no rows.')
+              : tryQuery
+                ? queryTrialRows(await tryQuery(block))
+                : trialRefused(
+                    'Trying a query with your records is not set up here.',
+                  )) +
+            backLink(),
+        );
+      }
+      const program = url.searchParams.get('logicBlock');
+      if (program !== null) {
+        const found = (await loadTargets()).programs?.find(
+          ({ logicBlockId }) => logicBlockId === program,
+        );
+        const copy = url.searchParams.get('copy') !== null;
+        return page(
+          found && !copy ? found.label : 'Add a calculation',
+          logicBlockEditor(
+            found
+              ? {
+                  ...logicBlockForm(found),
+                  ...(copy && {
+                    id: '',
+                    label: `${found.label} (copy)`.slice(0, 80),
+                  }),
+                }
+              : {},
+          ) + backLink(),
+        );
+      }
       // UNIVERSAL-CALCULATIONS-1: the formula editor.
       const formula = url.searchParams.get('formula');
       if (formula)
@@ -1157,6 +1201,19 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // CODE-READ-1: a query is taken off as any change is made.
+        if (submission.kind === 'removeCompanyRule')
+          return drafted(
+            await service.draft(
+              {
+                kind: 'removeCompanyRule',
+                logicBlockId: String(submission.logicBlockId ?? ''),
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         // SANDBOXED-LOGIC-1: a calculation; "Run examples" records nothing.
         if (submission.kind === 'saveLogicBlock') {
           const member = logicBlockFromForm(submission);
@@ -3231,6 +3288,12 @@ async function overview(
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
             : '';
+      const rowsOf =
+        patch.kind === 'saveLogicBlock' &&
+        ['drafted', 'approved'].includes(patch.state) &&
+        service.recordedQuery
+          ? ` <a href="/?customize&amp;queryRows=${encodeURIComponent(patch.patchId)}">First rows, if it is a query</a>`
+          : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
@@ -3248,7 +3311,7 @@ async function overview(
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
               : ''),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
-          action,
+          action + rowsOf,
         ],
       };
     });
@@ -3383,7 +3446,7 @@ function overviewGroups(
         calculatedDisplaySelector(targets),
         formulaSelector(targets.validationTargets),
         ratioSelector(targets),
-        logicBlockSelector(),
+        logicBlockSelector(targets),
         structureSelector(targets),
       ].join(''),
     },
@@ -4353,8 +4416,23 @@ function ratioTargets(targets: CustomizationTargets) {
 }
 
 /** SANDBOXED-LOGIC-1: the way into the calculation form. */
-function logicBlockSelector(): string {
-  return '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>';
+function logicBlockSelector({ programs = [] }: CustomizationTargets): string {
+  const own = programs
+    .map(({ logicBlockId, label, looksUp }) => {
+      const at = `/?customize&amp;logicBlock=${encodeURIComponent(logicBlockId)}`;
+      return `<li data-program="${escapeHtml(logicBlockId)}">${escapeHtml(label)} (${looksUp ? 'query' : 'calculation'}) <a href="${at}">Open</a> <a href="${at}&amp;copy">Copy</a>${
+        looksUp
+          ? ` <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form>`
+          : ''
+      }</li>`;
+    })
+    .join('');
+  return (
+    (own
+      ? `<section class="panel"><h4>Your calculations and queries</h4><ul>${own}</ul></section>`
+      : '') +
+    '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, or a question across your records that no list or report answers, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>'
+  );
 }
 
 function ratioSelector(targets: CustomizationTargets): string {

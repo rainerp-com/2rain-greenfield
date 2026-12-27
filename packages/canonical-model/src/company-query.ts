@@ -22,9 +22,9 @@ import {
 } from './company-code.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import {
-  registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
+  type EngineSourceProvider,
   type EngineValue,
 } from './engine-sources.js';
 import type { LogicBlockDefinition, LogicBlockPort } from './logic-block.js';
@@ -40,7 +40,7 @@ export const companyQuerySourceId = (logicBlockId: string) =>
   `${COMPANY_QUERY_SOURCE}${logicBlockId}`;
 export const companyQueryColumnId = (logicBlockId: string, key: string) =>
   `company.query:column.${logicBlockId}.${slug(key)}`;
-const titleColumnId = (logicBlockId: string, key: string) =>
+export const companyQueryTitleId = (logicBlockId: string, key: string) =>
   `company.query:title.${logicBlockId}.${slug(key)}`;
 
 export type LookingBlock = LogicBlockDefinition & { readonly looksUp: LooksUp };
@@ -83,6 +83,9 @@ export interface CompanyQueryPlan {
   readonly rests: {
     readonly queryIds: readonly string[];
     readonly fieldIds: readonly string[];
+    /** Lists whose every record counts: whoever is kept to their own is given
+     * no answer. All but those of a read that says `onlyOwn`. */
+    readonly wholeQueryIds: readonly string[];
   };
   /** The options of every choice its answer gives, by the field. */
   readonly options: ReadonlyMap<string, readonly string[]>;
@@ -392,6 +395,16 @@ function planOf(types: Design, block: LookingBlock): CompanyQueryPlan | string {
     rests: {
       queryIds: [...queries].sort(),
       fieldIds: [...fields].sort(),
+      wholeQueryIds: [
+        ...new Set(
+          reads
+            .filter(({ onlyOwn }) => !onlyOwn)
+            .flatMap(({ queryId, links }) => [
+              queryId,
+              ...links.map((link) => link.queryId),
+            ]),
+        ),
+      ].sort(),
     },
     options: new Map(
       block.looksUp.gives.columns.flatMap(({ value }) =>
@@ -431,10 +444,101 @@ export function companyQueries(definition: unknown): CompanyQueries {
   return { of: (id) => plans.get(id), ids: [...plans.keys()] };
 }
 
+/** A list a query can read, as the assistant is told of it: names, kinds and
+ * choices of the design, and no value of any record. */
+export interface CompanyQueryOffer {
+  readonly list: string;
+  readonly type: string;
+  readonly label: string;
+  readonly fields: readonly {
+    readonly of: string;
+    readonly label: string;
+    /** The input it fills. */
+    readonly fills: LogicBlockPort['type'];
+    readonly decimals?: number;
+    /** An amount: always this currency, or read its own beside it. */
+    readonly currency?: string;
+    readonly choices?: readonly {
+      readonly value: string;
+      readonly label: string;
+    }[];
+  }[];
+  readonly links: readonly {
+    readonly of: string;
+    readonly label: string;
+    readonly to: string;
+  }[];
+}
+export function companyQueryOffers(
+  definition: unknown,
+  /** A link's name stands on the pages that show it. */
+  linkLabel: (relationId: string) => string,
+): readonly CompanyQueryOffer[] {
+  const types = design(definition);
+  const linksOf = new Map<string, Json[]>();
+  for (const relation of types.relations.values()) {
+    const typeId = target(relation.sourceEntity);
+    linksOf.set(typeId, [...(linksOf.get(typeId) ?? []), relation]);
+  }
+  return [...types.listOf].flatMap(([typeId, list]) => {
+    const entity = types.entities.get(typeId);
+    if (!entity) return [];
+    const fields = selectedFieldIds(list).flatMap((fieldId) => {
+      const field = types.fields.get(fieldId);
+      const fills = field && FILLS[kindOf(field)]?.[0];
+      if (!field || !fills) return [];
+      const type = field.fieldType as Json;
+      const currency = amountOf(types, field)?.currency as Json | undefined;
+      return [
+        {
+          of: fieldId,
+          label: String(field.label),
+          fills,
+          ...(typeof type.scale === 'number' && { decimals: type.scale }),
+          ...(currency && {
+            currency:
+              currency.kind === 'fixed'
+                ? String(currency.currencyCode)
+                : 'read it beside the amount with as "currency"',
+          }),
+          ...(type.options !== undefined && {
+            choices: (type.options as Json[]).map(({ optionId, label }) => ({
+              value: String(optionId),
+              label: String(label),
+            })),
+          }),
+        },
+      ];
+    });
+    return fields.length
+      ? [
+          {
+            list: String(list.queryId),
+            type: typeId,
+            label: String(entity.label),
+            fields,
+            links: (linksOf.get(typeId) ?? []).flatMap((relation) =>
+              types.listOf.has(target(relation.targetEntity))
+                ? [
+                    {
+                      of: String(relation.relationId),
+                      label: linkLabel(String(relation.relationId)),
+                      to: target(relation.targetEntity),
+                    },
+                  ]
+                : [],
+            ),
+          },
+        ]
+      : [];
+  });
+}
+
 /** What a list, link, choice or stage that a query names is called. */
 export function companyQueryLabel(
   definition: unknown,
   id: string,
+  linkLabel?: (relationId: string) => string,
 ): string | undefined {
   const found = (section: string, key: string, one = id) =>
     rows(definition, section).find((row) => row[key] === one);
@@ -444,7 +548,7 @@ export function companyQueryLabel(
       ? found('entities', 'entityId', target(list.sourceEntity))
       : undefined
     )?.label ??
-    found('relations', 'relationId')?.label ??
+    (found('relations', 'relationId') ? linkLabel?.(id) : undefined) ??
     [...allFields(definition).values()]
       .flatMap((field) =>
         field.fieldId === id
@@ -542,7 +646,7 @@ export function companyQuerySource(
       };
       if (shown.kind !== 'record') return [own];
       // What it is called stands in a column the platform fills.
-      const title = titleColumnId(logicBlockId, key);
+      const title = companyQueryTitleId(logicBlockId, key);
       return [
         { ...own, value: { ...shown, title: { columnId: title } } },
         {
@@ -564,13 +668,18 @@ export function companyQuerySource(
     }),
     parts: [{ partId: `company.query:part.${logicBlockId}`, label, rests }],
     speaksOf: 'now',
+    companies: 'one',
     // The rows stand as the program gave them.
     order: [],
     limits: { rows: COMPANY_CODE_LIMITS.rowsGiven },
   };
 }
 
-registerEngineSourceProvider({
+/**
+ * The declaring half. It is registered together with the reading half, so that
+ * no list or report can choose a query that nothing could answer yet.
+ */
+export const companyQueryProvider: EngineSourceProvider = {
   provider: COMPANY_QUERY_PROVIDER,
   sources(definition) {
     const queries = companyQueries(definition);
@@ -583,4 +692,4 @@ registerEngineSourceProvider({
         : [companyQuerySource(definition, plan, fields)];
     });
   },
-});
+};

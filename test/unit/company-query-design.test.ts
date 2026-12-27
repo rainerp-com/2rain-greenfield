@@ -4,12 +4,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  AuthoredLogicBlockSchema,
   companyQueries,
+  companyQueryOffers,
   parseNormalizedApplicationPackageJson,
   type LogicBlockDefinition,
 } from '../../packages/canonical-model/src/index.js';
 import { companyQueryLabel } from '../../packages/canonical-model/src/company-query.js';
+import {
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+  logicBlockForm,
+  logicBlockFromForm,
+} from '../../packages/customization/src/index.js';
 import { companyQuerySummary } from '../../packages/customization/src/logic-block-review.js';
+import { relationLabels } from '../../packages/customization/src/relation-labels.js';
+import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import {
   coldKilns,
   dearSkiffs,
@@ -56,7 +67,8 @@ test('a query does not stop a role from being kept to less, nor the other way ro
 
 test('the approver reads every list, field, question and limit by its name', () => {
   const { authored } = trades(...QUERIES());
-  const names = (id: string) => companyQueryLabel(authored, id);
+  const names = (id: string) =>
+    companyQueryLabel(authored, id, relationLabels(authored));
   const words = (block: LogicBlockDefinition) =>
     companyQuerySummary(block as never, names).join('\n');
   const kilns = words(coldKilns());
@@ -74,6 +86,10 @@ test('the approver reads every list, field, question and limit by its name', () 
     assert.ok(kilns.includes(part), `${part}\n${kilns}`);
   assert.doesNotMatch(kilns, /cannot read other records/u);
   assert.match(
+    words(dearSkiffs()),
+    /Keeper \(northstar\.app:relation\.custom_skiffs_keeper\), what it is called/u,
+  );
+  assert.match(
     words(dearSkiffs(true)),
     /for a person who sees only their own records, worked out from those alone/u,
   );
@@ -90,7 +106,7 @@ test('a query is taken off, and the last one leaves nothing behind', () => {
   assert.ok(!('logicBlocks' in authored));
   assert.match(
     String(trades(off('cold-kilns')).said),
-    /no company rule or query/u,
+    /no company rule cold-kilns/u,
   );
 });
 
@@ -118,4 +134,65 @@ test('a query never turns into a calculation that somebody saves by', () => {
     ),
     /is a query already/u,
   );
+});
+
+test('the form, the assistant and the stored member are one and the same query', async () => {
+  const { compiled, ...block } = dearSkiffs(true);
+  void compiled;
+  const member = { kind: 'saveLogicBlock', block };
+  assert.deepEqual(logicBlockFromForm(logicBlockForm(block)), member);
+  const { authored } = trades();
+  const targets = customizationTargets(authored as never);
+  const drafted = await draftPatchFromRequest(
+    scriptedDrafter([
+      () => ({
+        toolCalls: [{ name: DRAFT_CUSTOMIZATION_TOOL, input: member }],
+      }),
+    ]),
+    'Which skiffs cost more to repair than they are worth?',
+    targets,
+  );
+  assert.equal(drafted.status, 'parsed', JSON.stringify(drafted).slice(0, 500));
+  assert.deepEqual((drafted as { patch: unknown }).patch, member);
+});
+
+test('the assistant is told lists, fields, choices and links by name, and no value of a record', () => {
+  const offers = companyQueryOffers(
+    trades().authored,
+    relationLabels(trades().authored),
+  );
+  const kilns = offers.find(({ label }) => label === 'Kilns')!;
+  assert.deepEqual(
+    kilns.fields.map(({ label, fills, choices }) => [
+      label,
+      fills,
+      choices?.map((one) => one.label),
+    ]),
+    [
+      ['Name', 'text', undefined],
+      ['Kind', 'text', ['Gas', 'Wood']],
+      ['Last fired', 'date', undefined],
+    ],
+  );
+  const skiffs = offers.find(({ label }) => label === 'Skiffs')!;
+  assert.deepEqual(
+    skiffs.links.map(({ label, to }) => [label, to]),
+    [['Keeper', 'northstar.app:entity.party']],
+  );
+});
+
+test('a company rule is written by neither the form nor the assistant', () => {
+  const block = {
+    ...coldKilns(),
+    uses: [
+      {
+        entityId: 'northstar.app:entity.custom_kilns',
+        inputs: [],
+        sets: [],
+        guards: [],
+        proposes: {},
+      },
+    ],
+  };
+  assert.equal(AuthoredLogicBlockSchema.safeParse(block).success, false);
 });

@@ -308,6 +308,10 @@ export const CalculationDefinitionSchema = blockSchema(
 export const QueryDefinitionSchema = blockSchema(
   CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
 ).refine(({ looksUp }) => looksUp !== undefined, 'Say what it looks up.');
+/** What the assistant writes: a calculation or a query, never a rule. */
+export const AuthoredLogicBlockSchema = blockSchema(
+  CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
+);
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
 
 /** COMPANY-RULES-1: whether a block is a company rule, not a calculation. */
